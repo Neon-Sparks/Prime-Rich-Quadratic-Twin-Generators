@@ -8,3 +8,89 @@ stage builds a fast twin-prime generator (with proofs where possible) that uses 
 as proven, exact or conditional on the Riemann hypothesis, and only real results are reported.
 
 See `LOG.md` for progress, `TESTS.md` for the pre-registered tests and `research/prior_work.md` for related work.
+
+## Results
+
+Best squarefree k at each size (full table: `results/kt_record.md`).
+
+<!-- table:start -->
+Exact and interval values are conditional: exact on GRH, interval on RH. 'every k' = complete search of that size; 'sweep' / 'forced' = best found in the time given.
+
+| digits | best k | C2 | C(P) | C(Q) | squarefree status | method | run | verification |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 3 | 1.67462 | 1.0376 | 0.8405 | proven | every k | run1 | exact 1.6746423 (conditional, GRH), interval 1.67446 to 1.67481 (conditional, RH), count z=+0.29 |
+| 2 | 78 | 3.72465 | 1.5439 | 2.4497 | proven | every k | run1 | exact 3.7246169 (conditional, GRH), interval 3.72391 to 3.72528 (conditional, RH), count z=-0.66 |
+| 3 | 462 | 8.44192 | 2.4313 | 3.4893 | proven | every k | run1 | exact 8.4420711 (conditional, GRH), interval 8.44018 to 8.44390 (conditional, RH), count z=+1.17 |
+| 4 | 9030 | 8.59855 | 3.0475 | 2.8331 | proven | every k | run1 | exact 8.5986536 (conditional, GRH), interval 8.59622 to 8.60104 (conditional, RH), count z=+0.69 |
+| 5 | 85470 | 9.27342 | 3.2279 | 2.8962 | proven | every k | run1 | exact 9.2732061 (conditional, GRH), interval 9.27023 to 9.27626 (conditional, RH), count z=+0.43 |
+| 6 | 995610 | 10.17127 | 3.1533 | 3.2338 | proven | every k | run1 | exact 10.1709145 (conditional, GRH), interval 10.16714 to 10.17476 (conditional, RH), count z=-1.51 |
+| 7 | 2905518 | 11.16948 | 3.7019 | 3.0259 | proven | every k | run1 | exact 11.1695003 (conditional, GRH), interval 11.16525 to 11.17411 (conditional, RH), count z=-1.54 |
+| 8 | 83645562 | 12.51848 | 3.6959 | 3.3921 | proven | every k | run1 | exact 12.5188211 (conditional, GRH), interval 12.51305 to 12.52467 (conditional, RH), count z=-0.01 |
+| 9 | 186114390 | 13.21578 | 3.9596 | 3.3414 | proven | every k | run1 | exact 13.2154789 (conditional, GRH), interval 13.20920 to 13.22189 (conditional, RH), count z=+0.12 |
+| 10 | 2799260310 | 14.59515 | 3.9805 | 3.6728 | proven | every k | run1 | exact 14.5951862 (conditional, GRH), interval 14.58752 to 14.60313 (conditional, RH), count z=-0.47 |
+| 11 | 81959474982 | 14.90975 | 3.8631 | 3.8628 | proven | every k | run1 | exact 14.9095155 (conditional, GRH), interval 14.90075 to 14.91872 (conditional, RH), count z=-0.30 |
+| 12 | 881609116542 | 15.69049 | 4.1500 | 3.7841 | proven | forced | run1 | exact 15.6899262 (conditional, GRH), interval 15.67990 to 15.70031 (conditional, RH), count z=-0.16 |
+| 13 | 3336301378410 | 16.18552 | 4.0962 | 3.9560 | proven | forced | run1 | exact 16.1851943 (conditional, GRH), interval 16.17433 to 16.19626 (conditional, RH), count z=+0.44 |
+| 14 | 26617778651310 | 17.85528 | 4.1852 | 4.2706 | proven | forced | run1 | exact 17.8549140 (conditional, GRH), interval 17.84213 to 17.86781 (conditional, RH), count z=+0.60 |
+| 15 | 993771295333278 | 17.43587 | 4.8066 | 3.6313 | proven | sweep | run1 | exact 17.4357971 (conditional, GRH), interval 17.42211 to 17.44973 (conditional, RH), count z=+0.02 |
+| 16 | 7282944941762490 | 17.84342 | 4.0860 | 4.3687 | proven | forced | run1 | exact 17.8434494 (conditional, GRH), interval 17.82866 to 17.85836 (conditional, RH), count z=+0.80 |
+| 17 | 87159921172521582 | 18.16301 | 4.6442 | 3.9132 | proven | sweep | run1 | exact 18.1632772 (conditional, GRH), interval 18.14742 to 18.17946 (conditional, RH), count z=+0.68 |
+| 18 | 579220550597045742 | 18.78593 | 4.2978 | 4.3736 | proven | forced | run1 | exact 18.7862251 (conditional, GRH), interval 18.76881 to 18.80339 (conditional, RH), count z=-1.00 |
+| 19 | 7766638459398550578 | 19.20664 | 4.1216 | 4.6627 | proven | forced | run1 | exact 19.2079699 (conditional, GRH), interval 19.18913 to 19.22649 (conditional, RH), count z=+0.20 |
+| 20 | 28223278691360029662 | 19.58556 | 4.1651 | 4.7038 | proven | forced | run1 | exact 19.5866039 (conditional, GRH), interval 19.56707 to 19.60619 (conditional, RH), count z=-0.57 |
+| 21 | 803032763714070433698 | 19.67814 | 4.2580 | 4.6238 | proven | forced | run1 | exact 19.6777766 (conditional, GRH), interval 19.65684 to 19.69879 (conditional, RH), count z=-0.77 |
+| 22 | 5654248653002793015018 | 19.54686 | 4.4457 | 4.3986 | proven | forced | run1 | exact 19.5459678 (conditional, GRH), interval 19.52466 to 19.56786 (conditional, RH), count z=+0.20 |
+| 23 | 28294432951426547783262 | 19.93499 | 4.4002 | 4.5329 | proven | forced | run1 | exact 19.9341448 (conditional, GRH), interval 19.91173 to 19.95709 (conditional, RH), count z=+0.79 |
+| 24 | 898330479563234042805018 | 19.97977 | 4.2902 | 4.6581 | proven | forced | run1 | exact 19.9792836 (conditional, GRH), interval 19.95563 to 20.00387 (conditional, RH), count z=-0.92 |
+| 25 | 8476755714307942896514218 | 20.37706 | 4.5660 | 4.4641 | proven | forced | run1 | exact 20.3775720 (conditional, GRH), interval 20.35209 to 20.40314 (conditional, RH), count z=-0.27 |
+| 26 | 57423465207295272694665210 | 20.48781 | 4.4318 | 4.6246 | proven | forced | run1 | exact 20.4875623 (conditional, GRH), interval 20.46096 to 20.51386 (conditional, RH), count z=+0.81 |
+| 27 | 989064484148003554501305942 | 21.12557 | 4.5057 | 4.6907 | proven | forced | run1 | exact 21.1257671 (conditional, GRH), interval 21.09738 to 21.15435 (conditional, RH), count z=+0.30 |
+| 28 | 4897158881515817485782226398 | 21.39011 | 4.9955 | 4.2837 | proven | forced | run1 | exact 21.3899183 (conditional, GRH), interval 21.36032 to 21.41938 (conditional, RH), count z=-0.16 |
+| 29 | 77398011491019634395995858382 | 21.64380 | 4.6813 | 4.6250 | proven | forced | run1 | exact 21.6431158 (conditional, GRH), interval 21.61236 to 21.67453 (conditional, RH), count z=-0.82 |
+| 30 | 218930778393415376053592820378 | 21.62012 | 4.9774 | 4.3451 | proven | forced | run1 | exact 21.6201122 (conditional, GRH), interval 21.58837 to 21.65138 (conditional, RH), count z=+0.25 |
+| 31 | 1208207488367388041786312893218 | 21.40027 | 4.4528 | 4.8077 | proven | forced | run1 | exact 21.4010483 (conditional, GRH), interval 21.36895 to 21.43279 (conditional, RH), count z=+0.60 |
+| 32 | 80636819370524736608603542384002 | 21.79391 | 4.7144 | 4.6247 | proven | forced | run1 | exact 21.7942972 (conditional, GRH), interval 21.75961 to 21.82831 (conditional, RH), count z=+0.39 |
+| 33 | 949608713721347224375594507820538 | 22.20309 | 4.6264 | 4.8004 | proven | forced | run1 | exact 22.2036662 (conditional, GRH), interval 22.16763 to 22.23983 (conditional, RH), count z=+0.03 |
+| 34 | 6984726542070170628575400761955138 | 21.96201 | 4.7422 | 4.6328 | proven | forced | run1 | exact 21.9615330 (conditional, GRH), interval 21.92497 to 21.99814 (conditional, RH), count z=-0.41 |
+| 35 | 79366925473825932491697635966807790 | 22.32674 | 4.5713 | 4.8854 | proven | forced | run1 | exact 22.3265776 (conditional, GRH), interval 22.28832 to 22.36490 (conditional, RH), count z=-0.54 |
+| 36 | 600463590799453873661412017492489310 | 22.56180 | 4.8283 | 4.6753 | proven | forced | run1 | exact 22.5622583 (conditional, GRH), interval 22.52237 to 22.60160 (conditional, RH), count z=-0.79 |
+| 37 | 9568457453471421496797220209720959418 | 22.43676 | 4.5057 | 4.9808 | proven | forced | run1 | interval 22.39648 to 22.47777 (conditional, RH), count z=-0.85 |
+| 38 | 35228393048251913501596615404484878942 | 22.79585 | 4.2998 | 5.3028 | proven | forced | run1 | interval 22.75340 to 22.83718 (conditional, RH), count z=+0.81 |
+| 39 | 658022380311434963642147413562050549362 | 22.60772 | 4.6131 | 4.9027 | proven | forced | run1 | interval 22.56610 to 22.65186 (conditional, RH), count z=-0.68 |
+| 40 | 3872152829096406982518155602843667429922 | 22.91473 | 4.9137 | 4.6653 | proven | forced | run1 | interval 22.87101 to 22.95957 (conditional, RH), count z=-1.85 |
+| 41 | 59830903165796631130096200088885829810682 | 23.60371 | 4.7795 | 4.9398 | proven | forced | run1 | interval 23.55627 to 23.65009 (conditional, RH), count z=-1.37 |
+| 42 | 332197120707633669157155891186273716107422 | 23.40809 | 4.8505 | 4.8273 | proven | forced | run1 | interval 23.36136 to 23.45602 (conditional, RH), count z=-1.18 |
+| 43 | 1278471413487877648992342805609345038961458 | 23.52905 | 4.8132 | 4.8895 | proven | forced | run1 | interval 23.48062 to 23.57704 (conditional, RH), count z=-1.45 |
+| 44 | 26280871091087779404328845247240346198842242 | 23.81375 | 5.1722 | 4.6060 | proven | forced | run1 | interval 23.76361 to 23.86411 (conditional, RH), count z=-0.47 |
+| 45 | 589860850764388684335160104003112596606148770 | 23.93618 | 4.7663 | 5.0231 | proven | forced | run1 | interval 23.88334 to 23.98735 (conditional, RH), count z=-0.04 |
+| 46 | 8303498562856518156663715825593704499463927830 | 23.93448 | 5.0186 | 4.7708 | proven | forced | run1 | interval 23.88114 to 23.98769 (conditional, RH), count z=+0.48 |
+| 47 | 98265872267291430810410718879229199222121017070 | 24.26310 | 4.8945 | 4.9586 | proven | forced | run1 | interval 24.20804 to 24.31847 (conditional, RH), count z=+1.64 |
+| 48 | 547492405026359434280012815186761669686845515318 | 24.28325 | 5.1783 | 4.6906 | proven | forced | run1 | interval 24.22726 to 24.33946 (conditional, RH), count z=+0.26 |
+| 49 | 4805318054149103924501091731362741266464924141502 | 24.14165 | 5.2148 | 4.6308 | proven | forced | run1 | interval 24.08537 to 24.19903 (conditional, RH), count z=+0.07 |
+| 50 | 87614873044177960290560041381316470690738632093138 | 24.43488 | 4.9560 | 4.9315 | proven | forced | run1 | interval 24.37564 to 24.49353 (conditional, RH), count z=+0.02 |
+| 51 | 514948421191421328770009757560459048192467871136438 | 24.88630 | 4.8494 | 5.1329 | proven | forced | run1 | interval 24.82495 to 24.94680 (conditional, RH), count z=+1.59 |
+| 52 | 2640979477500981955548246999642988707202653618725418 | 24.61353 | 5.0455 | 4.8793 | proven | forced | run1 | interval 24.55184 to 24.67397 (conditional, RH), count z=-1.54 |
+| 53 | 18023897826882368920843933308281408311784780066326182 | 24.88127 | 5.0884 | 4.8915 | proven | forced | run1 | interval 24.81939 to 24.94479 (conditional, RH), count z=+0.07 |
+| 54 | 627017884630479572420311927124492357498506092219146982 | 24.96045 | 4.9092 | 5.0863 | proven | forced | run1 | interval 24.89631 to 25.02567 (conditional, RH), count z=-1.73 |
+| 55 | 5059703892651416996982789893111750435113388987580058338 | 25.25299 | 4.9599 | 5.0925 | proven | forced | run1 | interval 25.18648 to 25.31948 (conditional, RH), count z=-0.45 |
+| 56 | 29222204695582493158797016151458086384115902708650169438 | 25.07658 | 4.9277 | 5.0903 | proven | forced | run1 | interval 25.00983 to 25.14367 (conditional, RH), count z=-0.83 |
+| 57 | 613193825220373385206103636521585374276158944318244680098 | 25.36369 | 5.1747 | 4.9023 | proven | forced | run1 | interval 25.29530 to 25.43378 (conditional, RH), count z=+0.35 |
+| 58 | 5921218676442063071077945860160765486254152313711726818970 | 25.45541 | 4.9894 | 5.1033 | proven | forced | run1 | interval 25.38460 to 25.52590 (conditional, RH), count z=+0.57 |
+| 59 | 61989648108206059322140471588725219628813496445930710060322 | 25.47227 | 4.9260 | 5.1725 | proven | forced | run1 | interval 25.40048 to 25.54429 (conditional, RH), count z=+0.70 |
+| 60 | 266308449021920097980437719470503234597842006018725122050510 | 25.69106 | 5.1475 | 4.9920 | proven | forced | run1 | interval 25.61919 to 25.76575 (conditional, RH), count z=-0.32 |
+| 61 | 7382117454610128068184600522230556029373931735568564710898310 | 25.58413 | 5.2091 | 4.9127 | proven | forced | run1 | interval 25.50968 to 25.65905 (conditional, RH), count z=+0.85 |
+| 62 | 15408773186206739145268824451312297586234093212166433238412898 | 26.08076 | 5.2698 | 4.9502 | proven | forced | run1 | interval 26.00337 to 26.15640 (conditional, RH), count z=+1.25 |
+| 63 | 597906277995784066793965499455614971471117339805641726858890638 | 25.68913 | 5.0635 | 5.0746 | proven | forced | run1 | interval 25.61177 to 25.76630 (conditional, RH), count z=+2.53 |
+| 64 | 7063881886837333103352032479719295811808856420835599483379487282 | 26.19056 | 5.1428 | 5.0940 | proven | forced | run1 | interval 26.11076 to 26.27091 (conditional, RH), count z=+1.29 |
+| 65 | 26458832470777386090911757251040696181166753399734803500071304922 | 26.32892 | 5.2782 | 4.9892 | proven | forced | run1 | interval 26.24732 to 26.40971 (conditional, RH), count z=+0.30 |
+| 66 | 691113329609441500755807120492457999194911590073952742033209568830 | 26.38162 | 5.4881 | 4.8080 | proven | forced | run1 | interval 26.29862 to 26.46480 (conditional, RH), count z=+0.20 |
+| 67 | 9214069436066830127770918487182483365204396127558343104398101580822 | 26.30795 | 5.1669 | 5.0929 | proven | forced | run1 | interval 26.22474 to 26.39321 (conditional, RH), count z=-1.07 |
+| 68 | 60149620939974772938648661593565547513229941743198385434539911474358 | 26.56312 | 4.8821 | 5.4420 | proven | forced | run1 | interval 26.47594 to 26.64804 (conditional, RH), count z=-0.32 |
+| 69 | 135450548258811566849451102779462241586882771648956295540671947591742 | 26.77599 | 5.0442 | 5.3095 | proven | forced | run1 | interval 26.68988 to 26.86424 (conditional, RH), count z=+0.41 |
+| 70 | 1341394253645064673826592932753831919725443063861753730838117436578798 | 26.64236 | 5.1991 | 5.1252 | proven | forced | run1 | interval 26.55401 to 26.72996 (conditional, RH), count z=+0.09 |
+| 71 | 32076861144457372265220703390876153868479979376328261786240082490784278 | 26.90432 | 5.1434 | 5.2322 | proven | forced | run1 | interval 26.81318 to 26.99430 (conditional, RH), count z=-0.79 |
+| 72 | 582329815148712960770269569276820503236439164779488859308661706335135362 | 26.85394 | 5.2193 | 5.1463 | proven | forced | run1 | interval 26.76246 to 26.94638 (conditional, RH), count z=-1.12 |
+| 73 | 6732898220129341530526516201813907757613972583792317880675740386521713662 | 27.07605 | 5.3862 | 5.0284 | proven | forced | run1 | interval 26.98202 to 27.17013 (conditional, RH), count z=+2.28 |
+| 74 | 83741154111476255511076331829267370742505579619244498214712158881427607170 | 26.99236 | 5.4674 | 4.9381 | proven | forced | run1 | interval 26.89607 to 27.08632 (conditional, RH), count z=-0.77 |
+| 75 | 123855671276278066554544823899057063002241892472342621829675578605252415870 | 27.06819 | 5.1274 | 5.2805 | proven | forced | run1 | interval 26.97320 to 27.16443 (conditional, RH), count z=+0.18 |
+<!-- table:end -->

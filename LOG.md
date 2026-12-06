@@ -31,3 +31,14 @@
   exact values (half-width 0.01% at 1 digit to 0.13% at 27 digits). On the test_t5 bests (1-7 digits) every best value
   is inside its range, the exact values keep every winner and order, and every best k is proven squarefree. A range
   costs about 4 s a k on the card plus 6.5 s for R to 10^8; an exact value about 7 s (mostly R).
+- Run 1 (6 Dec 2026, `kt_digits.py run 1 75 2 --seed 0 --tag run1`, 3.41 h): best squarefree k for every size from 1
+  to 75 digits. Every k scored up to 11 digits; 2 minutes of forced-prime search a size above. C2 of the winner:
+  1.675 (1 digit), 14.6 (10), 20.0 (24), 24.4 (50), 27.07 (75); the largest is 27.076 at 73 digits. Every winner from
+  2 digits is even and divisible by 3 and carries most small primes = 3 mod 4. Four sizes (45, 50, 70, 73) ran 4-8
+  times over their budget; cause still to be found before any run 2.
+- Run 1 checks: T4 `ALL 7 AGREE`; T6 PASS (all 75 winners proven squarefree with D digits, C2 to 10^6/10^7/10^8
+  within 0.083%, ranges contain every best value, half-widths up to 0.353%; exact values for the 180 finalists of
+  1-36 digits keep every winner and top-5 order); twin counts match the prediction (mean z -0.04, sd 0.89).
+- T7 (square multipliers, `software/t7_square.py`): k = a^2 m never gives more twins below a fixed size than m. In the
+  one pair where every p | a is forced (a = 2, m = 3) the counts are identical (17284); otherwise k's count is about
+  1/a of m's, while C2(k)/C2(m) is 2 or 1. A large C2 from a square factor is not a real gain.

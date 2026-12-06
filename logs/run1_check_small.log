@@ -1,0 +1,8 @@
+1 digits: best k = 3  C2(to 1e5) = 1.673872  (5 squarefree k)  card k = 3  agree
+2 digits: best k = 78  C2(to 1e5) = 3.719012  (55 squarefree k)  card k = 78  agree
+3 digits: best k = 462  C2(to 1e5) = 8.445177  (547 squarefree k)  card k = 462  agree
+4 digits: best k = 9030  C2(to 1e5) = 8.610962  (5475 squarefree k)  card k = 9030  agree
+5 digits: best k = 85470  C2(to 1e5) = 9.261790  (54711 squarefree k)  card k = 85470  agree
+6 digits: best k = 995610  C2(to 1e5) = 10.165167  (547132 squarefree k)  card k = 995610  agree
+7 digits: best k = 2905518  C2(to 1e5) = 11.140975  (5471365 squarefree k)  card k = 2905518  agree
+ALL 7 AGREE

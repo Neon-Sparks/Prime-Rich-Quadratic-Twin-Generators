@@ -1,0 +1,253 @@
+k = 3: exact C2 = 1.67464230 (h_P = 1, h_Q = 1)
+k = 2: exact C2 = 1.28826655 (h_P = 1, h_Q = 1)
+k = 7: exact C2 = 1.00457396 (h_P = 1, h_Q = 1)
+k = 6: exact C2 = 0.91409859 (h_P = 1, h_Q = 2)
+  1 digits: winner kept; order of 5 same; largest difference 0.0018%
+k = 5: exact C2 = 0.72339805 (h_P = 1, h_Q = 2)
+k = 78: exact C2 = 3.72461694 (h_P = 2, h_Q = 4)
+k = 42: exact C2 = 3.11311330 (h_P = 2, h_Q = 4)
+k = 30: exact C2 = 2.47049290 (h_P = 2, h_Q = 4)
+k = 57: exact C2 = 2.14306104 (h_P = 1, h_Q = 4)
+  2 digits: winner kept; order of 5 same; largest difference 0.0016%
+k = 15: exact C2 = 1.98512027 (h_P = 2, h_Q = 2)
+k = 462: exact C2 = 8.44207110 (h_P = 4, h_Q = 8)
+k = 762: exact C2 = 5.36685564 (h_P = 2, h_Q = 12)
+k = 798: exact C2 = 5.31059766 (h_P = 4, h_Q = 16)
+k = 330: exact C2 = 5.18808219 (h_P = 4, h_Q = 8)
+  3 digits: winner kept; order of 5 same; largest difference 0.0025%
+k = 942: exact C2 = 5.07217380 (h_P = 2, h_Q = 12)
+k = 9030: exact C2 = 8.59865360 (h_P = 8, h_Q = 48)
+k = 1722: exact C2 = 7.93702747 (h_P = 4, h_Q = 24)
+k = 3570: exact C2 = 7.88126945 (h_P = 8, h_Q = 32)
+k = 2982: exact C2 = 7.14170269 (h_P = 4, h_Q = 24)
+  4 digits: winner kept; order of 5 same; largest difference 0.0015%
+k = 1302: exact C2 = 6.85882555 (h_P = 4, h_Q = 16)
+k = 85470: exact C2 = 9.27320608 (h_P = 16, h_Q = 160)
+k = 45402: exact C2 = 9.05461297 (h_P = 8, h_Q = 80)
+k = 40110: exact C2 = 8.57841802 (h_P = 8, h_Q = 96)
+k = 12558: exact C2 = 8.11851892 (h_P = 8, h_Q = 64)
+  5 digits: winner kept; order of 5 same; largest difference 0.0034%
+k = 26598: exact C2 = 8.11538857 (h_P = 8, h_Q = 80)
+k = 995610: exact C2 = 10.17091450 (h_P = 16, h_Q = 480)
+k = 517902: exact C2 = 9.61601862 (h_P = 32, h_Q = 320)
+k = 462210: exact C2 = 9.59896495 (h_P = 16, h_Q = 288)
+k = 318318: exact C2 = 9.51381276 (h_P = 32, h_Q = 256)
+  6 digits: winner kept; order of 5 same; largest difference 0.0035%
+k = 781242: exact C2 = 9.44988065 (h_P = 32, h_Q = 384)
+k = 2905518: exact C2 = 11.16950027 (h_P = 16, h_Q = 768)
+k = 2974818: exact C2 = 11.01274686 (h_P = 16, h_Q = 704)
+k = 8371902: exact C2 = 10.99707875 (h_P = 8, h_Q = 1296)
+k = 2943402: exact C2 = 10.95835280 (h_P = 16, h_Q = 608)
+  7 digits: winner kept; order of 5 same; largest difference 0.0029%
+k = 8551158: exact C2 = 10.70164544 (h_P = 16, h_Q = 1152)
+k = 83645562: exact C2 = 12.51882110 (h_P = 64, h_Q = 3968)
+k = 81363282: exact C2 = 12.50285321 (h_P = 64, h_Q = 3968)
+k = 49253358: exact C2 = 12.01830602 (h_P = 32, h_Q = 2688)
+k = 95259318: exact C2 = 11.99608028 (h_P = 32, h_Q = 3840)
+  8 digits: winner kept; order of 5 same; largest difference 0.0056%
+k = 97641390: exact C2 = 11.99353307 (h_P = 192, h_Q = 4480)
+k = 186114390: exact C2 = 13.21547888 (h_P = 128, h_Q = 6912)
+k = 121321662: exact C2 = 13.12948911 (h_P = 32, h_Q = 4608)
+k = 220776402: exact C2 = 13.07344164 (h_P = 32, h_Q = 6272)
+k = 946277178: exact C2 = 12.79887292 (h_P = 64, h_Q = 12800)
+  9 digits: winner kept; order of 5 same; largest difference 0.0054%
+k = 160101942: exact C2 = 12.79431663 (h_P = 512, h_Q = 5888)
+k = 2799260310: exact C2 = 14.59518623 (h_P = 128, h_Q = 25600)
+k = 8439774882: exact C2 = 14.36046231 (h_P = 192, h_Q = 34304)
+k = 3975898542: exact C2 = 14.08547312 (h_P = 64, h_Q = 25856)
+k = 6745246662: exact C2 = 13.80065165 (h_P = 32, h_Q = 30464)
+ 10 digits: winner kept; order of 5 same; largest difference 0.0034%
+k = 2300582130: exact C2 = 13.79986458 (h_P = 128, h_Q = 23552)
+k = 81959474982: exact C2 = 14.90951552 (h_P = 128, h_Q = 110080)
+k = 71023684578: exact C2 = 14.61813691 (h_P = 128, h_Q = 95744)
+k = 27040269102: exact C2 = 14.57517953 (h_P = 64, h_Q = 58240)
+k = 43672296822: exact C2 = 14.57498393 (h_P = 64, h_Q = 74240)
+ 11 digits: winner kept; order of 5 same; largest difference 0.0053%
+k = 92141393190: exact C2 = 14.55177643 (h_P = 128, h_Q = 139520)
+k = 881609116542: exact C2 = 15.68992623 (h_P = 128, h_Q = 365056)
+k = 539089888722: exact C2 = 15.60872182 (h_P = 256, h_Q = 265728)
+k = 282553277622: exact C2 = 15.43731638 (h_P = 32, h_Q = 191424)
+k = 824053578810: exact C2 = 15.31018210 (h_P = 256, h_Q = 423424)
+ 12 digits: winner kept; order of 5 same; largest difference 0.0059%
+k = 217478803542: exact C2 = 15.26571571 (h_P = 1024, h_Q = 202752)
+k = 3336301378410: exact C2 = 16.18519428 (h_P = 2048, h_Q = 901120)
+k = 8755020855042: exact C2 = 15.80228448 (h_P = 3328, h_Q = 1124352)
+k = 3412258342878: exact C2 = 15.79664820 (h_P = 64, h_Q = 602880)
+k = 7939084828290: exact C2 = 15.79579197 (h_P = 256, h_Q = 1297920)
+ 13 digits: winner kept; order of 5 same; largest difference 0.0022%
+k = 8475874134882: exact C2 = 15.75597210 (h_P = 128, h_Q = 1058560)
+k = 26617778651310: exact C2 = 17.85491395 (h_P = 14336, h_Q = 2220032)
+k = 89224379617758: exact C2 = 16.95994495 (h_P = 1024, h_Q = 3345408)
+k = 42935184856410: exact C2 = 16.77356819 (h_P = 512, h_Q = 2764800)
+k = 46330424544558: exact C2 = 16.76840971 (h_P = 2816, h_Q = 2298368)
+ 14 digits: winner kept; order of 5 same; largest difference 0.0020%
+k = 42913505074902: exact C2 = 16.60677344 (h_P = 512, h_Q = 2525184)
+k = 993771295333278: exact C2 = 17.43579710 (h_P = 2048, h_Q = 13260800)
+k = 671142477843222: exact C2 = 17.14213801 (h_P = 96, h_Q = 9603072)
+k = 674386403631402: exact C2 = 17.13652267 (h_P = 512, h_Q = 10409984)
+k = 262917165504378: exact C2 = 17.05632821 (h_P = 256, h_Q = 6042624)
+ 15 digits: winner kept; order of 5 same; largest difference 0.0032%
+k = 738851996499078: exact C2 = 16.90697533 (h_P = 256, h_Q = 10724864)
+k = 7282944941762490: exact C2 = 17.84344943 (h_P = 512, h_Q = 37263360)
+k = 5914486563803202: exact C2 = 17.67759899 (h_P = 256, h_Q = 28608512)
+k = 8342485526348358: exact C2 = 17.64661076 (h_P = 256, h_Q = 32064000)
+k = 9467798297971398: exact C2 = 17.55826074 (h_P = 256, h_Q = 33287168)
+ 16 digits: winner kept; order of 5 same; largest difference 0.0059%
+k = 5228822489534490: exact C2 = 17.55414632 (h_P = 3072, h_Q = 31981568)
+k = 87159921172521582: exact C2 = 18.16327720 (h_P = 1024, h_Q = 119746560)
+k = 96321867802332018: exact C2 = 18.16165593 (h_P = 512, h_Q = 102973440)
+k = 93781510379850678: exact C2 = 17.87093358 (h_P = 3072, h_Q = 117278720)
+k = 85329793112417238: exact C2 = 17.81326218 (h_P = 512, h_Q = 105922560)
+ 17 digits: winner kept; order of 5 same; largest difference 0.0040%
+k = 93704826348108822: exact C2 = 17.74794200 (h_P = 1024, h_Q = 95711232)
+k = 579220550597045742: exact C2 = 18.78622512 (h_P = 1024, h_Q = 272308224)
+k = 537656692286942382: exact C2 = 18.42485680 (h_P = 256, h_Q = 241088512)
+k = 204102864705124770: exact C2 = 18.38264221 (h_P = 1024, h_Q = 181626880)
+k = 810559764970415922: exact C2 = 18.37531766 (h_P = 19456, h_Q = 308992000)
+ 18 digits: winner kept; order of 5 same; largest difference 0.0035%
+k = 286363724038470078: exact C2 = 18.36001311 (h_P = 3072, h_Q = 206901248)
+k = 7766638459398550578: exact C2 = 19.20796991 (h_P = 1024, h_Q = 922003456)
+k = 9905282479504192242: exact C2 = 19.15373328 (h_P = 1536, h_Q = 1092420608)
+k = 9185713937610847098: exact C2 = 19.08384709 (h_P = 4096, h_Q = 1118797824)
+k = 9504855488497097190: exact C2 = 18.98734770 (h_P = 1024, h_Q = 1268267008)
+ 19 digits: winner kept; order of 5 same; largest difference 0.0069%
+k = 4588545668928397638: exact C2 = 18.87902403 (h_P = 3328, h_Q = 762276352)
+k = 28223278691360029662: exact C2 = 19.58660395 (h_P = 1024, h_Q = 1769431040)
+k = 86064636986393381778: exact C2 = 19.51238666 (h_P = 2048, h_Q = 3443105792)
+k = 18929809475523222738: exact C2 = 19.20289359 (h_P = 24576, h_Q = 1594695680)
+k = 62357192219574697830: exact C2 = 19.08924449 (h_P = 4096, h_Q = 3430318080)
+ 20 digits: winner kept; order of 5 same; largest difference 0.0062%
+k = 41842259479511562918: exact C2 = 19.08371715 (h_P = 512, h_Q = 2451338240)
+k = 803032763714070433698: exact C2 = 19.67777660 (h_P = 180224, h_Q = 10049650688)
+k = 743768225182662415890: exact C2 = 19.61171679 (h_P = 8192, h_Q = 11771760640)
+k = 381245249143672643730: exact C2 = 19.61046156 (h_P = 12288, h_Q = 9064833024)
+k = 620285578799043775002: exact C2 = 19.50682183 (h_P = 3072, h_Q = 8737527808)
+ 21 digits: winner kept; order of 5 same; largest difference 0.0055%
+k = 733844872650952447770: exact C2 = 19.50063804 (h_P = 1024, h_Q = 11374428160)
+k = 5654248653002793015018: exact C2 = 19.54596775 (h_P = 10240, h_Q = 26203492352)
+k = 5745104360536522739142: exact C2 = 19.50542982 (h_P = 10240, h_Q = 24842878976)
+k = 7519956606583550291778: exact C2 = 19.39237896 (h_P = 3072, h_Q = 29927680000)
+k = 1298458722120477113658: exact C2 = 19.37012895 (h_P = 4096, h_Q = 14065221632)
+ 22 digits: winner kept; order of 5 same; largest difference 0.0045%
+k = 4987244451598890959478: exact C2 = 19.31012854 (h_P = 16384, h_Q = 26232422400)
+k = 28294432951426547783262: exact C2 = 19.93414483 (h_P = 1024, h_Q = 57709754368)
+k = 20519775811117577466318: exact C2 = 19.90677682 (h_P = 512, h_Q = 49826502656)
+k = 14193923757048686943138: exact C2 = 19.81438571 (h_P = 1536, h_Q = 38512496640)
+k = 89916966118942586005998: exact C2 = 19.80797635 (h_P = 1024, h_Q = 105349877760)
+ 23 digits: winner kept; order of 5 same; largest difference 0.0058%
+k = 95760637899627561817110: exact C2 = 19.76476475 (h_P = 10240, h_Q = 127950401536)
+k = 898330479563234042805018: exact C2 = 19.97928355 (h_P = 256, h_Q = 303376071680)
+k = 130309554383621092340322: exact C2 = 19.94404183 (h_P = 1024, h_Q = 118185418752)
+k = 862456943024151220523778: exact C2 = 19.92354066 (h_P = 32768, h_Q = 341969764352)
+k = 332951522618114726088378: exact C2 = 19.91868480 (h_P = 4096, h_Q = 201541517312)
+ 24 digits: winner kept; order of 5 same; largest difference 0.0029%
+k = 550257482208153153176358: exact C2 = 19.89903017 (h_P = 4096, h_Q = 251636383744)
+k = 8476755714307942896514218: exact C2 = 20.37757203 (h_P = 256, h_Q = 1001975216640)
+k = 9660747489121556553083358: exact C2 = 20.32245754 (h_P = 1536, h_Q = 1139695033344)
+k = 4676683900031288760979518: exact C2 = 20.22598659 (h_P = 143360, h_Q = 755124903936)
+k = 3457268472622732691597058: exact C2 = 20.21192246 (h_P = 6144, h_Q = 678409711616)
+ 25 digits: winner kept; order of 5 same; largest difference 0.0031%
+k = 7924829437260970150820442: exact C2 = 20.19854231 (h_P = 4096, h_Q = 1010402598912)
+k = 57423465207295272694665210: exact C2 = 20.48756230 (h_P = 8192, h_Q = 3143078608896)
+k = 15690519254816450891403018: exact C2 = 20.42151380 (h_P = 4096, h_Q = 1471381880832)
+k = 94940724333902365403898798: exact C2 = 20.28437741 (h_P = 4096, h_Q = 3557348638720)
+k = 21213599091479609643960978: exact C2 = 20.27236245 (h_P = 8192, h_Q = 1659382513664)
+ 26 digits: winner kept; order of 5 same; largest difference 0.0062%
+k = 93006012709275674283203082: exact C2 = 20.22998247 (h_P = 2048, h_Q = 3441284112384)
+k = 989064484148003554501305942: exact C2 = 21.12576707 (h_P = 4096, h_Q = 11139948929024)
+k = 853201565669741247155311962: exact C2 = 21.03202342 (h_P = 10240, h_Q = 10250660626432)
+k = 340167583953378162566600862: exact C2 = 20.77422979 (h_P = 8192, h_Q = 6795643043840)
+k = 944090968173305049842638278: exact C2 = 20.62708225 (h_P = 1024, h_Q = 10873476345856)
+ 27 digits: winner kept; order of 5 same; largest difference 0.0033%
+k = 258767187357813803197848858: exact C2 = 20.60370763 (h_P = 8192, h_Q = 6076630827008)
+k = 4897158881515817485782226398: exact C2 = 21.38991831 (h_P = 5120, h_Q = 25964160399360)
+k = 7942959212411181975964491390: exact C2 = 21.03076305 (h_P = 26624, h_Q = 39002427555840)
+k = 8532642463207869615279174042: exact C2 = 21.03056098 (h_P = 2048, h_Q = 33987947114496)
+k = 4531989378276487832531253042: exact C2 = 20.88268964 (h_P = 1024, h_Q = 23227137085440)
+ 28 digits: winner kept; order of 5 same; largest difference 0.0055%
+k = 3623096125562413026989057442: exact C2 = 20.84108823 (h_P = 8192, h_Q = 19995252506624)
+k = 77398011491019634395995858382: exact C2 = 21.64311579 (h_P = 4096, h_Q = 101509531140096)
+k = 15625172717994670871267835762: exact C2 = 21.45704328 (h_P = 8192, h_Q = 45240076926976)
+k = 77251735254504167694373087590: exact C2 = 21.06824402 (h_P = 12288, h_Q = 109874440667136)
+k = 36757296850336208456987897682: exact C2 = 21.06527897 (h_P = 24576, h_Q = 67055715237888)
+ 29 digits: winner kept; order of 5 same; largest difference 0.0067%
+k = 67636208495120438907339700710: exact C2 = 21.04035861 (h_P = 36864, h_Q = 111088556130304)
+k = 218930778393415376053592820378: exact C2 = 21.62011220 (h_P = 12288, h_Q = 172843933442048)
+k = 391116927795280730390150355090: exact C2 = 21.45254925 (h_P = 2048, h_Q = 276794044145664)
+k = 450125324106596766526576141002: exact C2 = 21.42912774 (h_P = 24576, h_Q = 233866932142080)
+k = 326515826629744056737079373110: exact C2 = 21.39530537 (h_P = 8192, h_Q = 225116597944320)
+ 30 digits: winner kept; order of 5 same; largest difference 0.0029%
+k = 345404119195516136445087914670: exact C2 = 21.38942706 (h_P = 98304, h_Q = 251804470935552)
+k = 1208207488367388041786312893218: exact C2 = 21.40104834 (h_P = 6144, h_Q = 377235559931904)
+k = 8779706114315311724146626535122: exact C2 = 21.36833667 (h_P = 16384, h_Q = 1094420720959488)
+k = 9901318155154682471919085045818: exact C2 = 21.36833079 (h_P = 24576, h_Q = 1125917159768064)
+k = 2981089093998581017578389866218: exact C2 = 21.36602796 (h_P = 40960, h_Q = 609073766825984)
+ 31 digits: winner kept; order of 5 same; largest difference 0.0045%
+k = 2193970556461378154003242570410: exact C2 = 21.21750917 (h_P = 16384, h_Q = 647298739470336)
+k = 80636819370524736608603542384002: exact C2 = 21.79429716 (h_P = 32768, h_Q = 3179185267802112)
+k = 59212925765873160209893485254118: exact C2 = 21.67672443 (h_P = 16384, h_Q = 2800881007394816)
+k = 62131980068963600381986099724178: exact C2 = 21.58385065 (h_P = 131072, h_Q = 2700781473497088)
+k = 47388688886551531148545049259510: exact C2 = 21.43682401 (h_P = 16384, h_Q = 2930507551260672)
+ 32 digits: winner kept; order of 5 same; largest difference 0.0073%
+k = 52638011520360917883796075748082: exact C2 = 21.41009197 (h_P = 12288, h_Q = 2496807154679808)
+k = 949608713721347224375594507820538: exact C2 = 22.20366621 (h_P = 12288, h_Q = 10236019806404608)
+k = 533805200129379525128200558635342: exact C2 = 22.09866112 (h_P = 3072, h_Q = 7716113042767872)
+k = 651058372438272785022070505453598: exact C2 = 21.84885298 (h_P = 32768, h_Q = 8804769709752320)
+k = 495868113731528929207999866757458: exact C2 = 21.63095028 (h_P = 8192, h_Q = 7864328149270528)
+ 33 digits: winner kept; order of 5 same; largest difference 0.0063%
+k = 273323710011658846977469073815158: exact C2 = 21.60192098 (h_P = 4096, h_Q = 6229220938276864)
+k = 6984726542070170628575400761955138: exact C2 = 21.96153296 (h_P = 24576, h_Q = 29581183870124032)
+k = 8300771717286937364589100860933522: exact C2 = 21.91899243 (h_P = 8192, h_Q = 29263413759983616)
+k = 1582235470223227533893646486415242: exact C2 = 21.87834583 (h_P = 4096, h_Q = 12993324902686720)
+k = 3023671666507957687653697315992558: exact C2 = 21.86828991 (h_P = 28672, h_Q = 20696735419138048)
+ 34 digits: winner kept; order of 5 same; largest difference 0.0057%
+k = 9108968678137396137888430692413718: exact C2 = 21.86651639 (h_P = 344064, h_Q = 30563761178869760)
+k = 79366925473825932491697635966807790: exact C2 = 22.32657760 (h_P = 4096, h_Q = 110787417208594432)
+k = 86727896420807557639860477052643778: exact C2 = 22.25465797 (h_P = 16384, h_Q = 103633865891708928)
+k = 25330256608202399631901036278361458: exact C2 = 22.22157056 (h_P = 8192, h_Q = 56125209114050560)
+k = 18058019584744185903762973567143798: exact C2 = 22.18839677 (h_P = 180224, h_Q = 46540852259454976)
+ 35 digits: winner kept; order of 5 same; largest difference 0.0059%
+k = 34898861882005959892671018479861322: exact C2 = 22.03005211 (h_P = 196608, h_Q = 66357416552431616)
+k = 600463590799453873661412017492489310: exact C2 = 22.56225831 (h_P = 65536, h_Q = 325086083726966784)
+k = 951720652636105704772465297708389318: exact C2 = 22.31611744 (h_P = 8192, h_Q = 332644784214933504)
+k = 392611492170522771717852930136428402: exact C2 = 22.28340210 (h_P = 32768, h_Q = 212133503783600128)
+k = 216144907292036068757220624991644930: exact C2 = 22.27570076 (h_P = 65536, h_Q = 193175956400701440)
+ 36 digits: winner kept; order of 5 same; largest difference 0.0041%
+k = 612548369592993001590874386778171482: exact C2 = 22.26728984 (h_P = 4096, h_Q = 254353614288838656)
+  1 digits: winner kept; order of 5 same; largest difference 0.0018%
+  2 digits: winner kept; order of 5 same; largest difference 0.0016%
+  3 digits: winner kept; order of 5 same; largest difference 0.0025%
+  4 digits: winner kept; order of 5 same; largest difference 0.0015%
+  5 digits: winner kept; order of 5 same; largest difference 0.0034%
+  6 digits: winner kept; order of 5 same; largest difference 0.0035%
+  7 digits: winner kept; order of 5 same; largest difference 0.0029%
+  8 digits: winner kept; order of 5 same; largest difference 0.0056%
+  9 digits: winner kept; order of 5 same; largest difference 0.0054%
+ 10 digits: winner kept; order of 5 same; largest difference 0.0034%
+ 11 digits: winner kept; order of 5 same; largest difference 0.0053%
+ 12 digits: winner kept; order of 5 same; largest difference 0.0059%
+ 13 digits: winner kept; order of 5 same; largest difference 0.0022%
+ 14 digits: winner kept; order of 5 same; largest difference 0.0020%
+ 15 digits: winner kept; order of 5 same; largest difference 0.0032%
+ 16 digits: winner kept; order of 5 same; largest difference 0.0059%
+ 17 digits: winner kept; order of 5 same; largest difference 0.0040%
+ 18 digits: winner kept; order of 5 same; largest difference 0.0035%
+ 19 digits: winner kept; order of 5 same; largest difference 0.0069%
+ 20 digits: winner kept; order of 5 same; largest difference 0.0062%
+ 21 digits: winner kept; order of 5 same; largest difference 0.0055%
+ 22 digits: winner kept; order of 5 same; largest difference 0.0045%
+ 23 digits: winner kept; order of 5 same; largest difference 0.0058%
+ 24 digits: winner kept; order of 5 same; largest difference 0.0029%
+ 25 digits: winner kept; order of 5 same; largest difference 0.0031%
+ 26 digits: winner kept; order of 5 same; largest difference 0.0062%
+ 27 digits: winner kept; order of 5 same; largest difference 0.0033%
+ 28 digits: winner kept; order of 5 same; largest difference 0.0055%
+ 29 digits: winner kept; order of 5 same; largest difference 0.0067%
+ 30 digits: winner kept; order of 5 same; largest difference 0.0029%
+ 31 digits: winner kept; order of 5 same; largest difference 0.0045%
+ 32 digits: winner kept; order of 5 same; largest difference 0.0073%
+ 33 digits: winner kept; order of 5 same; largest difference 0.0063%
+ 34 digits: winner kept; order of 5 same; largest difference 0.0057%
+ 35 digits: winner kept; order of 5 same; largest difference 0.0059%
+ 36 digits: winner kept; order of 5 same; largest difference 0.0041%
+DONE 180 k; A:\quadratic-twin-generators\results\kt_finalists_run1.json

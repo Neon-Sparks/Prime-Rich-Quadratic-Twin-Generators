@@ -108,6 +108,9 @@ Format: each test is written here before it runs. Each entry has:
   9030, 85470, 995610, 2905518 (C2 to 10^5: 1.6739, 3.7190, 8.4452, 8.6110, 9.2618, 10.1652, 11.1410), identical to
   the card's "every k" winners. Squarefree counts (k >= 2) 5, 55, 547, 5475, 54711, 547132, 5471365. check_small took 2 min 54 s
   for 1-7 digits. The formal T4 result comes from run 1 in Task 9.
+- **Result (formal, run1, 6 Dec 2026):** PASS. `check_small.py 7 --tag run1` prints `ALL 7 AGREE` (log
+  `logs/run1_check_small.log`): best k 3, 78, 462, 9030, 85470, 995610, 2905518, the same as the run 1 card at every
+  size, with the same squarefree counts as the preliminary run.
 
 ## T5: Exact values, proven ranges and factorisation (`software/certify.py`, `software/bach_bound.py`, `software/kt_verify.py`, `tests/test_verify.py`)
 
@@ -143,6 +146,8 @@ Format: each test is written here before it runs. Each entry has:
   largest difference product/exact 0.0035%, 242 s; every best k is also inside with its exact value; `factor`: all 7
   best k fully factored, squarefree proven (3, 2*3*13, 2*3*7*11, 2*3*5*7*43, 2*3*5*7*11*37, 2*3*5*7*11*431,
   2*3*7*11*19*331).
+  (iv) on run 1 (formal): `interval` 0 outside for all 75 sizes, half-widths 0.0105% to 0.353% (prediction "about
+  0.4% at 75 digits"), 546 s. PASS.
 
 ## T6: Run 1, best k for 1-75 digits (`software/kt_digits.py run 1 75 2 --seed 0 --tag run1`)
 
@@ -158,7 +163,22 @@ Format: each test is written here before it runs. Each entry has:
   Best k carry most of the small primes that leave 3 when divided by 4 (3, 7, 11, 19, 23, ...), each multiplying C2 by
   p/(p-2). C2 of the winner rises with D roughly like a constant times the log of the product of those primes; this is
   reported, not predicted to a number. Run time about 2.5-3 hours (sizes 12-75 overrun their 2 minutes by 10-20%).
-- **Result:** (to be filled in after the run)
+- **Result:** PASS (a)-(d); predictions held except the run time.
+  (a) all 75 winners have exactly D digits and all 75 are fully factored with every prime factor proven
+  (`kt_verify.py factor`: 75 "proven", 0 "NOT squarefree").
+  (b) C2 to 10^6, 10^7 and 10^8 agree within 0.083% for every winner (limit 0.2%).
+  (c) T4 formal: `ALL 7 AGREE`.
+  (d) T5 (iv): `kt_verify.py interval` 0 outside for all 75 winners; half-widths 0.0105% (1 digit) to 0.353%
+  (75 digits), inside the predicted "up to about 0.4%". Also `finalists 36`: 180 finalists, at every size 1-36 the
+  winner and the whole order of the top 5 are the same with exact values (largest difference 0.0073%).
+  Predictions: every winner from 2 digits is even and divisible by 3 (held at all 74 sizes). Winners carry most small
+  primes = 3 mod 4 (at 75 digits: 3, 7, 11, 19, 23, 31, 43, 47, 59, 67, 71, 79, 83, 103, 107, 127, 131, 139, 151, 163
+  plus 2, 5 and a few others). C2 rose from 1.675 (1 digit) to 14.6 (10 digits), 20.0 (24), 24.4 (50) and 27.07 (73
+  and 75 digits; the largest value is 27.076 at 73). Twin counts against the prediction (n < 10^5 for each winner):
+  mean z = -0.04, standard deviation 0.89, 2 of 75 beyond |z| = 2 (about 3.4 expected).
+  Run time 3.41 hours, longer than the predicted 2.5-3: most sizes took 2-3 minutes as planned, but 45, 50, 70 and
+  73 digits took 491, 940, 962 and 508 s. Cause not yet found (the slow sizes all include a step of 1.39e12
+  pairings x 11 progressions, but so do about 18 sizes that ran on time); to investigate before any run 2.
 
 ## T7: Square multipliers (`kt_math.count_twins`)
 
@@ -172,4 +192,18 @@ Format: each test is written here before it runs. Each entry has:
   within noise when every prime p dividing a has w_m(p) = p - 1 (then twin values of m already need p | n; possible
   only for p <= 5, design section 3.3), and clearly smaller otherwise (a = 7); and
   C2(k)/C2(m) <= a in every pair, so a large C2 for a squareful k is not a real gain.
-- **Result:** (to be filled in)
+- **Result:** PASS, prediction held in all 5 pairs (`software/t7_square.py`, `results/t7_square.json`,
+  `logs/t7_square.log`). m = run 1 best k of 1-5 digits:
+
+  | a | m | k = a²m | count m | count k | k/m | w_m(p), p \| a | C2(k)/C2(m) |
+  |---|---|---|---|---|---|---|---|
+  | 2 | 3 | 12 | 17284 | 17284 | 1.000 | w(2) = 1 = p − 1 | 2.0000 |
+  | 3 | 78 | 702 | 30691 | 10397 | 0.339 | w(3) = 0 (3 \| m) | 1.0000 |
+  | 5 | 462 | 11550 | 62486 | 12382 | 0.198 | w(5) = 0 | 1.0000 |
+  | 6 | 9030 | 325080 | 53701 | 9008 | 0.168 | w(2) = w(3) = 0 | 1.0000 |
+  | 7 | 85470 | 4188030 | 50636 | 7268 | 0.144 | w(7) = 0 (7 \| m) | 1.0000 |
+
+  The one pair where every p | a is forced (a = 2, m odd) gives exactly the same count, as it must: m's twin values
+  already need n even. In the others the count falls to about 1/a (0.339, 0.198, 0.168, 0.144 against 1/3, 1/5, 1/6,
+  1/7). C2(k)/C2(m) is at most a in every pair (2 = a in the forced pair, 1 elsewhere): a square factor never
+  gives more twins below a fixed size, which is why the search keeps to squarefree k.
