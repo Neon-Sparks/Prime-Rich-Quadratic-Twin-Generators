@@ -27,6 +27,7 @@ SOFT = os.path.join(ROOT, "software")
 LOGS = os.path.join(ROOT, "logs")
 PAGE = os.path.join(HERE, "index.html")
 PORTS = range(8800, 8810)
+MAX_BODY = 1_000_000
 HEADER = "X-KT-Panel"
 FIGURES = ("kt_best_c2.png", "kt_singles.png", "kt_runs.png", "kt_count.png")
 LOW = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -169,7 +170,7 @@ def check_params(action, p):
         if s:
             out["seed"] = _int(p, "seed", 0, 10 ** 9)
         out.update(_tag(p))
-        for name, lo, hi in (("score_to", 1, 10 ** 6), ("refine_to", 10 ** 4, 10 ** 9)):
+        for name, lo, hi in (("score_to", 253, 32767), ("refine_to", 10 ** 4, 10 ** 9)):
             if str(p.get(name, "")).strip():
                 try:
                     v = int(float(str(p[name]).strip()))
@@ -178,6 +179,9 @@ def check_params(action, p):
                 if not lo <= v <= hi:
                     raise ValueError(f"{name} must be between {lo} and {hi}")
                 out[name] = v
+        if out.get("refine_to", 10 ** 8) < 10 ** 8 and not out.get("tag", "run1").startswith("test"):
+            raise ValueError("refine_to below 10^8 is only for a tag starting with 'test' "
+                             "(the record and figures read the 10^8 values)")
         out["cpu"] = bool(p.get("cpu"))
         if out["cpu"] and out["d2"] > 8:
             raise ValueError("processor only (CPU) is for 1 to 8 digits")
@@ -450,7 +454,10 @@ class Handler(BaseHTTPRequestHandler):
                 not self.headers.get("Content-Type", "").startswith("application/json"):
             return self._send(403, {"error": "refused"})
         try:
-            n = min(int(self.headers.get("Content-Length", 0)), 10000)
+            n = int(self.headers.get("Content-Length", 0))
+            if n > MAX_BODY:
+                return self._send(413, {"error": "request too large"})
+            n = max(n, 0)
             body = json.loads(self.rfile.read(n) or b"{}")
             if self.path == "/api/start":
                 return self._send(200, start(str(body.get("action")), body.get("params", {})))

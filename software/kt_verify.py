@@ -190,7 +190,14 @@ class Store:
         run = d.get("runs", {}).get(tag)
         if run is None:
             raise SystemExit(f"no run {tag!r} in {self.path('kt_digits.json')}")
-        return {D: rec for D, rec in sorted(run.items(), key=lambda kv: int(kv[0])) if rec.get("best")}
+        out = {}
+        for D, rec in sorted(run.items(), key=lambda kv: int(kv[0])):
+            keep = [b for b in rec.get("best", []) if "C2_1e8" in b]
+            if len(keep) < len(rec.get("best", [])):
+                print(f"note: run {tag}, {D} digits: entries without C2_1e8 (refined below 10^8) skipped", flush=True)
+            if keep:
+                out[D] = dict(rec, best=keep)
+        return out
 
 
 # ------------------------------------------------------------------ commands ----------

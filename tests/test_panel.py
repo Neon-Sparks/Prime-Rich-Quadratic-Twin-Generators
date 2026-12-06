@@ -92,6 +92,28 @@ def main():
             ok = server.check_params("interval", {"tag": "run2"})
             assert server.ACTIONS["interval"][2](ok) == ["kt_verify.py", "interval", "--tag", "run2"]
             assert server.ACTIONS["exact"][2](server.check_params("exact", {})) == ["kt_verify.py", "finalists", "36"]
+            # score_to 253 to 32767; refine_to below 10^8 only for a test tag
+            base = {"d1": 1, "d2": 2, "minutes": 1}
+            for bad in ({"score_to": 252}, {"score_to": 32768}, {"refine_to": 10 ** 7},
+                        {"refine_to": 10 ** 7, "tag": "run2"}):
+                try:
+                    server.check_params("run", dict(base, **bad))
+                    raise AssertionError(bad)
+                except ValueError:
+                    pass
+            for good in ({"score_to": 253}, {"score_to": 32767}, {"refine_to": 10 ** 7, "tag": "test_x"}):
+                server.check_params("run", dict(base, **good))
+            # a negative or oversized Content-Length does not block the handler
+            for cl in ("-1", "5000000"):
+                c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+                c.putrequest("POST", "/api/pause")
+                for k, v in (("Content-Type", "application/json"), ("X-KT-Panel", "1"), ("Content-Length", cl)):
+                    c.putheader(k, v)
+                c.endheaders()
+                r = c.getresponse()
+                r.read()
+                c.close()
+                assert r.status in (200, 400, 409, 413), (cl, r.status)   # answered, not blocked
             # pause with no search running is refused; the project's results folder is untouched
             code, _ = call(port, "POST", "/api/pause", {"on": True}, hdr)
             assert code == 409, code

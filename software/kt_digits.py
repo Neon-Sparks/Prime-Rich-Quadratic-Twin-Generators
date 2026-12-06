@@ -941,10 +941,24 @@ def run_size(D, st, tag):
 
 
 # ------------------------------------------------------------------ runs ----------
+SCORE_TO_MIN, SCORE_TO_MAX = 253, 32767               # the card's scoring tables work for 253 to 2^15 - 1
+
+
+def check_settings(tag, score_to, refine_to):
+    """Refuse settings the record cannot use: score_to outside 253 to 32767, and refine_to below 10^8 unless the tag
+    starts with "test" (kt_record, the figures and the panel table read C2_1e8 of every other run)."""
+    if not SCORE_TO_MIN <= int(score_to) <= SCORE_TO_MAX:
+        raise ValueError(f"score_to must be between {SCORE_TO_MIN} and {SCORE_TO_MAX}, not {score_to}")
+    if int(refine_to) < 10 ** 8 and not str(tag).startswith("test"):
+        raise ValueError(f"refine_to {refine_to} is below 10^8: only a tag starting with 'test' may refine less "
+                         f"(tag {tag!r}); the record and the figures read C2_1e8")
+
+
 def run(D1, D2, minutes, seed=0, tag="run1", score_to=SCORE_TO, refine_to=10 ** 8, cpu=False):
     """Sizes D1..D2 into runs/tag of kt_digits.json. True when finished, False when stopped (STOP file)."""
     if cpu and D2 > CPU_MAX:
         raise ValueError(f"--cpu is for 1 to {CPU_MAX} digits")
+    check_settings(tag, score_to, refine_to)
     _lock()                                            # first the lock, then clear a stale Stop
     try:
         if os.path.exists(STOP_FILE):
@@ -957,6 +971,16 @@ def run(D1, D2, minutes, seed=0, tag="run1", score_to=SCORE_TO, refine_to=10 ** 
 def _run(D1, D2, minutes, seed, tag, score_to, refine_to, cpu):
     st = dict(minutes=float(minutes), seed=int(seed), score_to=int(score_to), refine_to=int(refine_to), cpu=bool(cpu),
               every_k_max=EVERY_K_MAX)
+
+    old = load().get("run_settings", {}).get(tag)
+    if old:
+        diff = [x for x in ("minutes", "seed", "score_to", "refine_to") if x in old and old[x] != st[x]]
+        if diff:
+            msg = (f"tag {tag!r} already has finished sizes with other settings; stored: "
+                   + ", ".join(f"{x} = {old[x]}" for x in diff) + "; new: " + ", ".join(f"{x} = {st[x]}" for x in diff)
+                   + ". Use the same settings to resume, or a new tag (sizes already finished are not redone).")
+            ledger(f"run {tag}: refused: {msg}")
+            raise ValueError(msg)
 
     def settings(d):
         d["runs"].setdefault(tag, {})
@@ -1044,8 +1068,11 @@ if __name__ == "__main__":
         tg = _opt(a, "--tag", str, "run1")
         sc = _opt(a, "--score-to", int, SCORE_TO)
         rt = _opt(a, "--refine-to", lambda v: int(float(v)), 10 ** 8)
-        sys.exit(0 if run(int(a[1]), int(a[2]), float(a[3]), seed=sd, tag=tg, score_to=sc, refine_to=rt, cpu=cpu)
-                 else 3)
+        try:
+            ok = run(int(a[1]), int(a[2]), float(a[3]), seed=sd, tag=tg, score_to=sc, refine_to=rt, cpu=cpu)
+        except ValueError as e:
+            sys.exit(f"error: {e}")
+        sys.exit(0 if ok else 3)
     elif a[:1] == ["count"]:
         count(int(a[1]) if len(a) > 1 else 100_000)
     else:

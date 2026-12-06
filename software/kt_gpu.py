@@ -487,14 +487,14 @@ class Search(Layout):
                                                 self.d_gm2, self.d_gM, self.d_gz, np.int32(len(self.guard)),
                                                 np.float32(self.base), np.int32(ns), scores))
                     sc = scores[:ns]
-                    sel = cp.arange(ns) if (keep_all or ns <= keep_top) else cp.argpartition(sc, ns - keep_top)[ns - keep_top:]
+                    sel = cp.arange(ns) if (keep_all or ns <= keep_top) else _top_by_score(cp, sc, out_i[:ns], out_j[:ns], keep_top)
                     ii, jj = out_i[sel], out_j[sel]
                     keep.append((cp.asnumpy(u1b[ii]), cp.asnumpy(self.d_u2[jj]),
                                  cp.asnumpy(jj >= thrb[ii]).astype(np.uint8), cp.asnumpy(sc[sel])))
                     kept += len(ii)
                     if not keep_all and kept > 3_000_000:
                         cols = [np.concatenate(col) for col in zip(*keep)]
-                        best = np.argsort(cols[3])[::-1][:300_000]
+                        best = np.lexsort((cols[2], cols[1], cols[0], cols[3]))[::-1][:300_000]   # ties: by u1, u2, flag
                         keep, kept = [tuple(col[best] for col in cols)], 300_000
                 now = time.perf_counter()
                 if on_progress and now - last_cb > 2:
@@ -558,6 +558,13 @@ class Search(Layout):
 def refiner():
     """A Search with L = 1 and M about 1.1 * 10^13, used for its exact products (logsums) on any k below 10^13."""
     return Search([5, 13, 17, 29, 37], [41, 53, 61, 73], [89], label="refiner")
+
+
+def _top_by_score(cp, sc, ii, jj, top):
+    """Indices of the `top` highest scores; equal scores at the cut-off are ordered by (i, j), so the choice does not
+    depend on the order the survivors were written in."""
+    order = cp.lexsort(cp.stack([jj.astype(cp.float64), ii.astype(cp.float64), sc.astype(cp.float64)]))
+    return order[len(sc) - top:]
 
 
 # ------------------------------------------------------------------ every k in a block ----------

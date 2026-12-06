@@ -10,6 +10,7 @@ Only real results are drawn: no fitted or predicted curves. Test runs (tags star
 import math
 import os
 import sys
+import time
 from pathlib import Path
 
 from matplotlib.ticker import MaxNLocator
@@ -36,10 +37,25 @@ def _finish(fig, ax, out, handles_ax=None, ncol=2, bottom=0.09):
     fig.legend(h, lab, loc="lower center", ncol=ncol, fontsize=9, frameon=False)
     fig.tight_layout(rect=(0, bottom, 1, 1))
     os.makedirs(os.path.dirname(str(out)), exist_ok=True)
-    fig.savefig(out)
+    save_png(fig, out)
     plt = _plt()
     plt.close(fig)
     return out
+
+
+def save_png(fig, out):
+    """Atomic: save to name.tmp.png, then swap it in (retrying while Windows refuses the swap), so the panel never
+    shows a half-written image."""
+    out = str(out)
+    tmp = out[:-len(".png")] + ".tmp.png"
+    fig.savefig(tmp)
+    for _try in range(240):
+        try:
+            os.replace(tmp, out)
+            return
+        except PermissionError:
+            time.sleep(0.05)
+    os.replace(tmp, out)
 
 
 def best_c2(best, figdir):

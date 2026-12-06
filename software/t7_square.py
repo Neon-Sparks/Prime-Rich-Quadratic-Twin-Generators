@@ -14,6 +14,7 @@ from multiprocessing import Pool
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kt_math as km  # noqa: E402
+import kt_record as kr  # noqa: E402
 
 N_M = 2 * 10 ** 6
 # a in {2, 3, 5, 6, 7}, m = run 1 best k of 1 to 5 digits, in order
@@ -70,9 +71,7 @@ def main(argv):
     for r in rows:
         print(f"{r['a']:>2} {r['m']:>6} {r['k']:>8} {r['count_m']:>8} {r['count_k']:>8} "
               f"{r['count_k'] / r['count_m']:>6.3f}  {str(r['w_m']):<15} {r['C2_ratio']:.4f}")
-    with open(os.path.join(results, "t7_square.json.tmp"), "w", encoding="utf-8") as f:
-        json.dump(rows, f, indent=1)
-    os.replace(os.path.join(results, "t7_square.json.tmp"), os.path.join(results, "t7_square.json"))
+    kr._atomic_write(os.path.join(results, "t7_square.json"), json.dumps(rows, indent=1))
 
 
 if __name__ == "__main__":

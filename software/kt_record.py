@@ -52,9 +52,15 @@ def is_test(tag):
     return str(tag).startswith("test")
 
 
-def run_bests(results):
+def _note(msg):
+    print("note: " + msg, file=sys.stderr, flush=True)
+
+
+def run_bests(results, fac=None):
     """{tag: {digits: record}} for the non-test runs, in the order the runs were first stored in kt_digits.json
-    (run_settings carries no date, so file order is the run order): the first-listed best of each size."""
+    (run_settings carries no date, so file order is the run order): the first-listed best of each size.
+    An entry without C2_1e8 (a run refined to less than 10^8) is skipped with a note, and so is a k that the factor
+    record in fac says is NOT squarefree (the next entry of that size is taken, if there is one)."""
     d = _read(os.path.join(results, "kt_digits.json"), None)
     if d is None:
         raise SystemExit(f"no kt_digits.json in {results}")
@@ -65,11 +71,20 @@ def run_bests(results):
         for D, rec in store.items():
             if not rec.get("best"):
                 continue
-            b = rec["best"][0]
-            out.setdefault(tag, {})[int(D)] = dict(
-                b, run=tag, method=rec.get("method", ""), coverage=rec.get("coverage", ""),
-                seconds=rec.get("seconds"), candidates=rec.get("candidates"),
-                seed=b.get("seed", rec.get("seed")), k=str(b["k"]))
+            excluded = []
+            for b in rec["best"]:
+                if "C2_1e8" not in b:
+                    _note(f"run {tag}, {D} digits: k = {b['k']} has no C2_1e8 (refined below 10^8); skipped")
+                    continue
+                if (fac or {}).get(str(b["k"]), {}).get("squarefree") == "NOT squarefree":
+                    _note(f"run {tag}, {D} digits: k = {b['k']} is NOT squarefree; excluded")
+                    excluded.append(str(b["k"]))
+                    continue
+                out.setdefault(tag, {})[int(D)] = dict(
+                    b, run=tag, method=rec.get("method", ""), coverage=rec.get("coverage", ""),
+                    seconds=rec.get("seconds"), candidates=rec.get("candidates"),
+                    seed=b.get("seed", rec.get("seed")), k=str(b["k"]), excluded_not_squarefree=excluded)
+                break
     return out
 
 
@@ -81,7 +96,8 @@ def factor_text(f):
 
 
 def build(results):
-    runs = run_bests(results)
+    fac = _read(os.path.join(results, "kt_factors.json"), {})
+    runs = run_bests(results, fac)
     best = {}
     for tag, sizes in runs.items():
         for D, b in sizes.items():
@@ -89,7 +105,6 @@ def build(results):
             if cur is None or b["C2_1e8"] > cur["C2_1e8"] + 1e-12:
                 best[D] = b
     ver = _read(os.path.join(results, "kt_verified.json"), {})
-    fac = _read(os.path.join(results, "kt_factors.json"), {})
     exact = {}
     for path in sorted(glob.glob(os.path.join(results, "kt_finalists_*.json"))):
         tag = os.path.basename(path)[len("kt_finalists_"):-len(".json")]
@@ -120,7 +135,10 @@ def verification(b):
         parts.append(f"interval {b['interval'][0]:.5f} to {b['interval'][1]:.5f} (conditional, RH)")
     if b.get("count_z") is not None:
         parts.append(f"count z={b['count_z']:+.2f}")
-    return ", ".join(parts) if parts else "none yet"
+    text = ", ".join(parts) if parts else "none yet"
+    if b.get("excluded_not_squarefree"):
+        text += "; excluded as NOT squarefree: k = " + ", ".join(b["excluded_not_squarefree"])
+    return text
 
 
 def cells(D, b):

@@ -74,6 +74,60 @@ def main():
         assert raw.count(b"<!-- table:start -->") == 1 and b"\r\n" in raw
         assert b"\n" not in raw.replace(b"\r\n", b""), "bare LF written"
         assert not list(Path(tmp).rglob("*.tmp"))
+        # a run refined to 10^7 under a non-test tag does not crash the table or the figures (skipped with a note)
+        d = json.loads((FIX / "kt_digits_small.json").read_text(encoding="utf-8"))
+        r2 = json.loads(json.dumps(d["runs"]["fixture"]))
+        for rec in r2.values():
+            for b in rec["best"]:
+                for key in ("C2_1e8", "C_P_1e8", "C_Q_1e8"):
+                    b.pop(key, None)
+                b["C2_1e7"] = 99.0
+        d["runs"]["run7"] = r2
+        res3, fig3 = Path(tmp) / "res3", Path(tmp) / "fig3"
+        res3.mkdir()
+        (res3 / "kt_digits.json").write_text(json.dumps(d), encoding="utf-8")
+        out3 = run("kt_record.py", "--results", str(res3)) + run("kt_figures.py", "--results", str(res3),
+                                                                "--figures", str(fig3))
+        assert "6 sizes from 2 run(s)" in out3 and "99.0" not in (res3 / "kt_record.md").read_text(encoding="utf-8")
+        # a best k whose factor record says NOT squarefree is left out; the next entry of the size is taken
+        fac = json.loads((FIX / "kt_factors.json").read_text(encoding="utf-8"))
+        fac["78"]["squarefree"] = "NOT squarefree"
+        res4 = Path(tmp) / "res4"
+        res4.mkdir()
+        shutil.copy(FIX / "kt_digits_small.json", res4 / "kt_digits.json")
+        (res4 / "kt_factors.json").write_text(json.dumps(fac), encoding="utf-8")
+        run("kt_record.py", "--results", str(res4))
+        row2 = [ln for ln in (res4 / "kt_record.md").read_text(encoding="utf-8").splitlines() if ln.startswith("| 2 |")][0]
+        assert not row2.startswith("| 2 | 78 |") and "NOT squarefree: k = 78" in row2, row2
+        # refine_to below 10^8: refused for an ordinary tag (CLI and kt_digits.check_settings), accepted for "test_x"
+        sys.path.insert(0, str(SOFT))
+        import kt_digits as kd
+        r = subprocess.run([sys.executable, str(SOFT / "kt_digits.py"), "run", "1", "1", "0.1", "--tag", "run2",
+                            "--refine-to", "1e7", "--cpu"], capture_output=True, text=True, cwd=str(ROOT))
+        assert r.returncode != 0 and "below 10^8" in r.stderr, (r.returncode, r.stderr)
+        for bad in (("run2", 3000, 10 ** 7), ("run2", 100, 10 ** 8), ("test_x", 40000, 10 ** 8)):
+            try:
+                kd.check_settings(*bad)
+                raise AssertionError(bad)
+            except ValueError:
+                pass
+        kd.check_settings("test_x", 3000, 10 ** 7)
+        kd.check_settings("run2", 3000, 10 ** 8)
+        # resuming a tag with other settings is refused and leaves the stored settings alone
+        res5 = Path(tmp) / "res5"
+        kd.set_results_dir(str(res5))
+        try:
+            assert kd.run(1, 1, 0.05, tag="test_s", refine_to=10 ** 5, cpu=True) is True
+            try:
+                kd.run(1, 2, 0.05, tag="test_s", refine_to=10 ** 6, cpu=True)
+                raise AssertionError("settings change accepted")
+            except ValueError as e:
+                assert "refine_to = 100000" in str(e) and "refine_to = 1000000" in str(e), str(e)
+            assert kd.load()["run_settings"]["test_s"]["refine_to"] == 10 ** 5
+            assert kd.run(1, 2, 0.05, tag="test_s", refine_to=10 ** 5, cpu=True) is True      # same settings resume
+        finally:
+            import _paths
+            kd.set_results_dir(_paths.RESULTS)
         # a test-tagged run is ignored
         d = json.loads((res / "kt_digits.json").read_text(encoding="utf-8"))
         d["runs"] = {"test_x": d["runs"]["fixture"]}
