@@ -259,6 +259,47 @@ Arithmetic back ends for very large sizes (outside suggestion, 6 Dec 2026; Claud
   after a sieve to 10^12 a survivor is prime with probability about e^γ·ln(10^12)/ln N ≈ 7·10⁻⁵, so of the order of
   10⁸ tests per twin pair (a few minutes each even with fast FFT arithmetic). Realistic targets on this PC are set
   from the measured costs.
+
+### 6.2 Record-hunt mode: getting an advantage at large sizes (author's request, 6 Dec 2026)
+
+The author asked for every clever way to reach larger twins. The fixed point first: after a sieve to B, a surviving
+pair is a twin with probability about (e^γ·ln B / ln N)², whatever k or n is used, so the expected number of tests per
+twin is about (ln N / (e^γ·ln B))². A high C2 gives more survivors per stretch of candidates, but not fewer tests per
+twin once the sieve is deep. The advantages therefore come from four levers, which multiply:
+
+1. **Stay in the family, use the fast special form.** With n = 2^e, kn² ± 1 = K·2^(2e) ± 1. Fix e and let K vary.
+   Both sides then have one-exponentiation proofs (Proth's theorem for +1, the Lucas–Lehmer–Riesel test for −1,
+   valid for K < 2^(2e)), and the arithmetic suits weighted FFT squaring. This is the record-hunt mode's default form.
+2. **Deep GPU sieve.** With e fixed, each sieving prime p needs one residue r = 2^(−2e) mod p and then removes the
+   classes K ≡ ±r mod p. A GPU can push B far deeper than a CPU sieve: tests per twin at 71,300 digits fall from about
+   1.1·10⁷ (B = 10¹²) to 6.3·10⁶ (10¹⁶) and 5.6·10⁶ (10¹⁷). The sieve stops when removing one more candidate costs
+   more than testing it (measured, not assumed).
+3. **Cheaper tests.** Own weighted-FFT squaring for K·2^m ± 1 (CPU with AVX2/AVX-512, and CUDA), with many
+   same-size candidates tested together on the GPU. GMP stays the reference and the default for general k.
+4. **Use the whole PC at once.** GPU sieving runs ahead of testing; CPU cores and the GPU test from one shared
+   queue; the −1 side is tested first and the +1 side only when it is prime (about 1 in 2,500 at 71,300 digits).
+
+Rejected after checking: P−1 factoring before each test (deep sieving over K is cheaper); testing both sides at once
+modulo PQ (twice the size, no saving); bases other than 2 or a fixed k from the table to remove small primes for free
+(the sieve already removes them at no real cost, and base 2 has the fastest arithmetic).
+
+Where the Stage 1 table still helps: in general mode (fixed k, varying n) and at sizes where the sieve is shallow,
+the best k gives more twins per stretch of n. The benchmarks measure where the special form takes over.
+
+Targets, as a ladder (rough estimates for this PC, i5-11400F and RTX 4070; figure `report/figures/stage2_cost_estimate.png`,
+assumed 2 tests/s at 71,300 digits for the full stack). Real rates from the Stage 2 benchmarks replace these numbers:
+
+| Twin size | Tests per twin (B = 10¹⁷) | Full stack | Plain GMP on CPU, B = 10¹² |
+|---|---|---|---|
+| 10,000 digits | 1.1·10⁵ | about 15 minutes | about 10 hours |
+| 20,000 digits | 4.4·10⁵ | about 4 hours | about 7 days |
+| 50,000 digits | 2.7·10⁶ | about 8 days | about 10 months |
+| 71,300 digits (enters the Prime Pages top-20 twin list) | 5.6·10⁶ | about 1 month | about 3.5 years |
+| 300,000 digits | 9.8·10⁷ | about 30 years | out of reach |
+
+Times are expected values: a search can be lucky or unlucky (about a 63% chance by the expected time, 86% by twice
+it). A run longer than a day needs the author's go-ahead. The panel shows the running chance of success.
+
 Before planning Stage 2: short prior-work check of how established twin searches sieve and prove (e.g. NewPGen and
 tpsieve for sieving, LLR for k·2ⁿ ± 1 proofs); outside programs are yardsticks only, never results of this project.
 
