@@ -46,3 +46,37 @@ Format: each test is written here before it runs. Each entry has:
   (L*M = 10^29.6, U2 337,365): 4.77 x 10^11 pairings/s with 14 filters (474 million survivors in 15 s, so scoring
   takes part of the time), 5.44 x 10^11 with 22 filters: inside the predicted range, at its lower end. Every-k kernel
   alone (high threshold): 5.1 x 10^8 k/s, so all of 12 digits (9 x 10^11 k) would take about 30 minutes.
+
+
+## T3: Size driver with checkpoints (`software/kt_digits.py`, `software/kt_cpu.py`, section 3 of `tests/test_cpu.py`, `tests/test_resume.py`)
+
+- **Name:** T3, size driver.
+- **What it checks:** (a) section 3 (processor only): `config(D, 2)` exists for every D = 1..75, every layout has
+  L*M >= 10^D / 10, only primes = 1 mod 4 as group and filter primes, only primes = 3 mod 4 (and 2) forced as class 0,
+  no prime used twice, M1 < 2^62, M2 < 2^40; the combination order of a size has no repeats and is the same for the
+  same seed (and different for another seed); a small processor-only run (`--cpu`, 1-5 digits, refined to 10^6, in a
+  scratch results folder) gives 5 distinct k of the right length at each size, each squarefree by full factorisation;
+  `save()` while another thread reads the results file 200 times: every read parses. (b) on the card
+  (`tests/test_resume.py`): a run of 20-21 digits, 0.3 min a size, seed 5, stopped (STOP file) after the first
+  progression of 21 digits and run again with the same command, gives the same records (same best k, same C2 values,
+  same pairings) as an uninterrupted run with the same seed; the card's point refinement of 3 k (12, 30 and 75 digits)
+  agrees with `kt_math.constants` to 1e-9 relative. (c) timing of `every k` at 10 and 11 digits, from which
+  `EVERY_K_MAX` is set (12 if all of 12 digits takes <= 10 min, else the largest size that fits). (d) 1-7 digits on
+  the card agree with `check_small` (checked in Task 5 under T4, ruling R3: 1-7, not 1-8).
+- **Pass mark:** `SECTION 3 PASS` (sections 1 and 2 still pass); `RESUME PASS`; EVERY_K_MAX set from the timing.
+- **Prediction:** all pass. Every k at 10 digits about 20 s and at 11 digits about 3 min (from 5.1 x 10^8 k/s), so 12
+  digits about 30 min and EVERY_K_MAX = 11. The resumed run gives exactly the same record, because the work of a size
+  is fixed in pairings (not in wall time) and an interrupted progression is redone from its start.
+- **Result:** PASS. Section 3 first run without the module: ModuleNotFoundError (red, as expected). With the module,
+  two test assumptions failed and were corrected (not the code): with only 2 combinations two seeds can give the same
+  order (the seed comparison now needs more than 20 combinations), and the 1-digit winner is k = 3, not 6 as I
+  assumed (C2 to 10^6: 3: 1.674, 2: 1.288, 7: 1.004, 6: 0.914, 5: 0.723; 6 = 1 mod 5 is a residue, so w = 4 at 5); the
+  test now compares the 1-digit order with kt_math.constants. Then `SECTION 1 PASS`, `SECTION 2 PASS`,
+  `SECTION 3 PASS` (the --cpu run of 1-5 digits: 5 distinct squarefree k at every size, by full factorisation).
+  Card (`tests/test_resume.py`): point refinement within 5.0e-16 of kt_math.constants (12, 30 and 75 digits, to 10^6
+  and 10^7); 20 digits (27 progressions, 3.77e12 pairings) and 21 digits (50 progressions, 9.62e11 pairings; stopped
+  after its first progression and resumed) gave records identical to the uninterrupted run (best k
+  204263093682143660010 = 2*3*7*11*19*..., C2 to 10^8 19.37443, equal to kt_math.constants to 9e-16); `RESUME PASS`.
+  Timing of every k (`run 10 11 --tag test_everyk`): 10 digits 46 s (scoring about 18 s, refinement of the best
+  20,000 about 28 s), 11 digits 199 s (scoring 182 s at 4.95e8 k/s). 12 digits would take about 30 min of scoring,
+  more than 10 min, so EVERY_K_MAX = 11 (as predicted). 1-7 digits against check_small: Task 5 (T4).

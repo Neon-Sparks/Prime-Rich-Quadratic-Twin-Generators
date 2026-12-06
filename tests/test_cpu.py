@@ -1,6 +1,8 @@
 """CPU tests for the kn^2 -/+ 1 family. Plain asserts; run as a script:  python tests/test_cpu.py
 Section 1: family maths (software/kt_math.py).
-Section 2: layouts of the GPU engine (software/kt_gpu.py, processor parts only; the card is not touched)."""
+Section 2: layouts of the GPU engine (software/kt_gpu.py, processor parts only; the card is not touched).
+Section 3: the size driver (software/kt_digits.py: configurations, combination order, a small --cpu run, atomic save;
+           processor only, in a scratch results folder)."""
 import math
 import sys
 from pathlib import Path
@@ -217,6 +219,134 @@ def section2():
     for fn in SECTION2_TESTS:
         fn()
     print("SECTION 2 PASS")
+
+
+# ------------------------------------------------------------------ section 3: the size driver (processor only) ----------
+def _scratch_driver():
+    """kt_digits with its results folder moved to a fresh scratch folder (the real results are not touched)."""
+    import tempfile
+    import kt_digits as kd
+    kd.set_results_dir(tempfile.mkdtemp(prefix="kt_test_"))
+    return kd
+
+
+def test_plan_covers_sizes():      # for D in 1..75 every config has L*M >= 10**D / 10 and only 1-mod-4 primes in groups/filters
+    import kt_digits as kd
+    for D in range(1, 76):
+        cfgs = kd.config(D, 2.0)
+        assert cfgs, D
+        for c in cfgs:
+            assert c["L"] * c["M"] >= 10 ** D // 10, (D, c["kind"])
+            assert all(q % 4 == 1 for q in c["groups"] + c["filters"]), (D, c)
+            if c["kind"] == "every k":
+                continue
+            assert all(p % 4 == 3 for p in c["forced3"]) and all(q % 4 == 1 for q in c["forced1"]), (D, c)
+            used = [2] + c["forced3"] + c["forced1"] + c["groups"] + c["filters"]
+            assert len(used) == len(set(used)), (D, c)
+            assert sorted(c["groups"]) == sorted(c["g1"] + c["outer"] + c["g2"])
+            assert math.prod(c["g1"] + c["outer"]) < 2 ** 62 and math.prod(c["g2"]) < 2 ** 40
+            assert c["L"] == 4 * math.prod(p * p for p in c["forced3"]) * math.prod(c["forced1"])
+            assert c["M"] == math.prod(c["groups"])
+            assert 1 <= len(c["filters"]) <= 22 and max(c["filters"]) < 65536
+            assert c["progressions"] >= 1
+
+
+def test_combinations():           # per-size combination order: no repeats, deterministic for a given seed
+    import kt_digits as kd
+    for D in (14, 21, 40, 75):
+        for c in kd.config(D, 2.0):
+            n = min(c["combos"], 3000)
+            seq = [kd.combo_choice(D, c, j, seed=0)[0] for j in range(n)]
+            keys = [tuple(sorted(ch.items())) for ch in seq]
+            assert len(set(keys)) == n, (D, c["label"])
+            assert seq == [kd.combo_choice(D, c, j, seed=0)[0] for j in range(n)]
+            if c["combos"] > 20:                     # a different seed gives another order
+                other = [kd.combo_choice(D, c, j, seed=1)[0] for j in range(min(n, 50))]
+                assert other != seq[:len(other)], (D, c["label"])
+            ch, total = kd.combo_choice(D, c, 0, seed=0)
+            assert total == c["combos"]
+            for p, m, rs in kd.forced_list(c):        # every chosen residue is an allowed one
+                assert ch[p] in rs
+    c = next(c for c in kd.config(14, 2.0) if c["combos"] <= 5000)   # a small size: all combinations, then None
+    allc = {tuple(sorted(kd.combo_choice(14, c, j, 3)[0].items())) for j in range(c["combos"])}
+    assert len(allc) == c["combos"] and kd.combo_choice(14, c, c["combos"], 3)[0] is None
+
+
+def _factor(n):
+    out, p = [], 2
+    while p * p <= n:
+        while n % p == 0:
+            out.append(p)
+            n //= p
+        p += 1
+    if n > 1:
+        out.append(n)
+    return out
+
+
+def test_results_squarefree():     # every k in a small CPU run (kt_cpu, D = 1..5) is squarefree (full factorisation)
+    kd = _scratch_driver()
+    kd.run(1, 5, 0.1, seed=0, tag="test_sq", refine_to=10 ** 6, cpu=True)
+    store = kd.load()["runs"]["test_sq"]
+    for D in range(1, 6):
+        rec = store[str(D)]
+        ks = [int(b["k"]) for b in rec["best"]]
+        assert len(ks) == 5 and len(set(ks)) == 5, (D, ks)
+        for b, k in zip(rec["best"], ks):
+            f = _factor(k)
+            assert len(f) == len(set(f)), (D, k, f)          # squarefree
+            assert len(str(k)) == D == b["digits"] and k >= 2
+            assert b["C2_1e6"] > 0
+        assert [b["C2_1e6"] for b in rec["best"]] == sorted((b["C2_1e6"] for b in rec["best"]), reverse=True)
+        assert rec["method"] == "every k" and rec["complete"]
+    assert sorted(int(b["k"]) for b in store["1"]["best"]) == [2, 3, 5, 6, 7]
+    want = sorted([2, 3, 5, 6, 7], key=lambda k: -constants(k, 10 ** 6)["C2"])   # 1 digit: the order by the product
+    assert [int(b["k"]) for b in store["1"]["best"]] == want
+
+
+def test_atomic_save():            # save() while another thread reads 200 times: every read parses
+    import json
+    import threading
+    import time
+    kd = _scratch_driver()
+    d = {"runs": {"test_atomic": {str(i): {"best": [{"k": str(10 ** 40 + i), "x": list(range(300))}]}
+                                  for i in range(60)}}, "run_settings": {}}
+    kd.save(d)
+    bad, done = [], threading.Event()
+
+    def reader():
+        for _ in range(200):
+            for _try in range(200):                  # Windows may refuse the open for a moment during a swap
+                try:
+                    with open(kd.OUT, encoding="utf-8") as f:
+                        text = f.read()
+                    break
+                except PermissionError:
+                    time.sleep(0.005)
+            try:
+                json.loads(text)
+            except ValueError as e:
+                bad.append(str(e))
+        done.set()
+
+    t = threading.Thread(target=reader)
+    t.start()
+    i = 0
+    while not done.is_set():
+        d["runs"]["test_atomic"]["0"]["n"] = i
+        kd.save(d)
+        i += 1
+    t.join()
+    assert not bad and i > 0, (bad[:3], i)
+
+
+SECTION3_TESTS = (test_plan_covers_sizes, test_combinations, test_results_squarefree, test_atomic_save)
+
+
+def section3():
+    for fn in SECTION3_TESTS:
+        fn()
+    print("SECTION 3 PASS")
 
 
 if __name__ == "__main__":
