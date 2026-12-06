@@ -272,3 +272,8 @@ Format: each test is written here before it runs. Each entry has:
   Prediction: held for record mode (9.2·10^6 primes/s per thread near 10^9, 8.5·10^6 near 10^11, m = 33,218), missed
   by a factor of about 4 in family mode (2.4·10^6 near 10^9, 2.0·10^6 near 10^11; 20-digit k, e = 16,000). Prime
   generation alone runs at 2.3-3.0·10^7 primes/s.
+- **Review addition (6 Dec 2026):** `sieve_matches_trial_division` now also covers offset ranges: record K in
+  [10^6, 1.2·10^6) (even start, m = 200), [10^6 + 1, 1.2·10^6) (odd start, m = 1000), [2^39, 2^39 + 2·10^5) (m = 64) and
+  [2^39 + 1, 2^39 + 2·10^5 + 1) (m = 200); family c in [50,001, 150,000) for k = 78 and the 20-digit k, e = 40 and 300.
+  The reference primorial is built with rug's `next_prime`. PASS, exact in all 18 cases; a wrong start offset (record
+  or family) now makes the test fail, which the k_lo = c_lo = 1 cases alone could not show.

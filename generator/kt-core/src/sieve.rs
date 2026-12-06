@@ -650,9 +650,12 @@ mod tests {
 
     /// Product of the primes 3 <= p < b.
     fn primorial(b: u64) -> Integer {
+        // Built with rug's next_prime, so the reference shares no code with the sieve's prime generator.
         let mut acc = Integer::from(1u32);
-        for p in primes_in(3, b) {
-            acc *= p;
+        let mut p = Integer::from(3u32);
+        while p < b {
+            acc *= &p;
+            p.next_prime_mut();
         }
         acc
     }
@@ -680,27 +683,47 @@ mod tests {
     #[test]
     fn sieve_matches_trial_division() {
         let b = 100_000u64;
-        // Record mode: the first 10^5 odd K, K in [1, 2*10^5).
-        for m in [64u32, 200, 1000] {
-            let mut s = RecordSieve::new(m, 1, 200_000).unwrap();
+        // Record mode: (m, k_lo, k_hi). First 10^5 odd K; an even and an odd start; a large start near 2^39.
+        let big = 1u64 << 39;
+        let record = [
+            (64u32, 1u64, 200_000u64),
+            (200, 1, 200_000),
+            (1000, 1, 200_000),
+            (200, 1_000_000, 1_200_000),
+            (1000, 1_000_001, 1_200_000),
+            (64, big, big + 200_000),
+            (200, big + 1, big + 200_001),
+        ];
+        for (m, lo, hi) in record {
+            let mut s = RecordSieve::new(m, lo, hi).unwrap();
             let st = s.sieve_to(b, 4).unwrap();
-            let cands: Vec<u64> = (1..200_000).step_by(2).collect();
+            let cands: Vec<u64> = ((lo | 1)..hi).step_by(2).collect();
+            assert!(cands.len() >= 99_999);
             let want = reference(&cands, |k| Integer::from(k) << m, b);
-            assert_eq!(st.removed as usize, cands.len() - want.len(), "record m={m} removed");
-            assert_eq!(s.survivors(), want, "record m={m}");
+            assert_eq!(st.removed as usize, cands.len() - want.len(), "record m={m} [{lo},{hi}) removed");
+            assert_eq!(s.survivors(), want, "record m={m} [{lo},{hi})");
         }
-        // Family mode: N = k * c^2 * 4^e.
+        // Family mode: N = k * c^2 * 4^e, c from 1 and from 50,001.
+        let mut family = Vec::new();
         for k in ["3", "78", "9030", TABLE_K20] {
-            let k: Integer = k.parse().unwrap();
             for e in [40u32, 300] {
-                let mut s = FamilySieve::new(k.clone(), e, 1, 100_000).unwrap();
-                let st = s.sieve_to(b, 4).unwrap();
-                let cands: Vec<u64> = (1..100_000).collect();
-                let kk = k.clone();
-                let want = reference(&cands, move |c| Integer::from(&kk * c) * c << (2 * e), b);
-                assert_eq!(st.removed as usize, cands.len() - want.len(), "family k={k} e={e} removed");
-                assert_eq!(s.survivors(), want, "family k={k} e={e}");
+                family.push((k, e, 1u64, 100_000u64));
             }
+        }
+        for k in ["78", TABLE_K20] {
+            for e in [40u32, 300] {
+                family.push((k, e, 50_001, 150_000));
+            }
+        }
+        for (k, e, lo, hi) in family {
+            let k: Integer = k.parse().unwrap();
+            let mut s = FamilySieve::new(k.clone(), e, lo, hi).unwrap();
+            let st = s.sieve_to(b, 4).unwrap();
+            let cands: Vec<u64> = (lo..hi).collect();
+            let kk = k.clone();
+            let want = reference(&cands, move |c| Integer::from(&kk * c) * c << (2 * e), b);
+            assert_eq!(st.removed as usize, cands.len() - want.len(), "family k={k} e={e} [{lo},{hi}) removed");
+            assert_eq!(s.survivors(), want, "family k={k} e={e} [{lo},{hi})");
         }
     }
 
