@@ -14,6 +14,7 @@ import glob
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 import _paths
@@ -31,12 +32,29 @@ def _read(path, default):
     return default
 
 
+def _atomic_write(path, text):
+    """Write path.tmp, then swap it in (retrying while Windows refuses the swap). Line endings kept as given."""
+    path = str(path)
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+    for _try in range(240):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            time.sleep(0.05)
+    os.replace(tmp, path)
+
+
 def is_test(tag):
     return str(tag).startswith("test")
 
 
 def run_bests(results):
-    """{tag: {digits: record}} for the non-test runs: the first-listed best of each size, with the size's settings."""
+    """{tag: {digits: record}} for the non-test runs, in the order the runs were first stored in kt_digits.json
+    (run_settings carries no date, so file order is the run order): the first-listed best of each size."""
     d = _read(os.path.join(results, "kt_digits.json"), None)
     if d is None:
         raise SystemExit(f"no kt_digits.json in {results}")
@@ -97,9 +115,9 @@ def build(results):
 def verification(b):
     parts = []
     if b.get("exact") is not None:
-        parts.append(f"exact {b['exact']:.7f} (GRH)")
+        parts.append(f"exact {b['exact']:.7f} (conditional, GRH)")
     if b.get("interval"):
-        parts.append(f"interval {b['interval'][0]:.5f} to {b['interval'][1]:.5f} (RH)")
+        parts.append(f"interval {b['interval'][0]:.5f} to {b['interval'][1]:.5f} (conditional, RH)")
     if b.get("count_z") is not None:
         parts.append(f"count z={b['count_z']:+.2f}")
     return ", ".join(parts) if parts else "none yet"
@@ -124,32 +142,37 @@ def table(best, columns=None):
 
 def write(best, runs, results):
     os.makedirs(results, exist_ok=True)
-    with open(os.path.join(results, "kt_record.json"), "w", encoding="utf-8") as f:
-        json.dump({"columns": COLUMNS, "runs": sorted(runs), "sizes": {str(D): b for D, b in best.items()}}, f,
-                  indent=1)
+    _atomic_write(os.path.join(results, "kt_record.json"),
+                  json.dumps({"columns": COLUMNS, "runs": list(runs), "sizes": {str(D): b for D, b in best.items()}},
+                             indent=1))
     lines = ["# Best squarefree k at each number of digits, for P = k n^2 - 1 and Q = k n^2 + 1", "",
              "C2 = product over odd primes below 10^8 of (1 - w/p)/(1 - 1/p)^2, w = number of n mod p with "
              "p | P(n) Q(n) (two random odd numbers = 1). C(P), C(Q): the single constants. Best over all runs "
-             f"({', '.join(sorted(runs)) or 'none'}); test runs are left out.", "",
+             f"({', '.join(runs) or 'none'}); test runs are left out.", "",
              "Method: 'every k' = every k of that size was scored (complete); 'sweep' and 'forced' = the best found "
              "by search in the time given. Seconds and candidates are those of the run named.", "",
              "Verification: exact = C2 from class numbers (PARI), conditional on GRH; interval = proven range "
-             "conditional on RH; count = counted twin values against the prediction, z = (counted - predicted) / "
+             "conditional on RH (both labelled 'conditional' in the table); count = counted twin values against the prediction, z = (counted - predicted) / "
              "sqrt(predicted).", ""] + table(best)
-    with open(os.path.join(results, "kt_record.md"), "w", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n")
+    _atomic_write(os.path.join(results, "kt_record.md"), "\n".join(lines) + "\n")
 
 
 def readme(best):
     rows = table(best, ["digits", "best k", "C2", "C(P)", "C(Q)", "squarefree status", "method", "run",
                         "verification"])
-    text = README.read_text(encoding="utf-8") if README.exists() else ""
+    text = ""
+    if README.exists():
+        with open(README, encoding="utf-8", newline="") as f:      # keep the file's own line endings
+            text = f.read()
+    nl = "\r\n" if "\r\n" in text else "\n"
     if START not in text or END not in text:
-        text = text.rstrip("\n") + f"\n\n## Results\n\nBest squarefree k at each size (full table: " \
-               f"`results/kt_record.md`).\n\n{START}\n{END}\n"
+        text = text.rstrip("\r\n") + (f"{nl}{nl}## Results{nl}{nl}Best squarefree k at each size (full table: "
+                                        f"`results/kt_record.md`).{nl}{nl}{START}{nl}{END}{nl}")
+    legend = ("Exact and interval values are conditional: exact on GRH, interval on RH. 'every k' = complete search "
+              "of that size; 'sweep' / 'forced' = best found in the time given.")
     a, z = text.index(START), text.index(END)
-    text = text[:a] + START + "\n" + "\n".join(rows) + "\n" + text[z:]
-    README.write_text(text, encoding="utf-8", newline="")
+    text = text[:a] + START + nl + legend + nl + nl + nl.join(rows) + nl + text[z:]
+    _atomic_write(README, text)
 
 
 def parse(argv):

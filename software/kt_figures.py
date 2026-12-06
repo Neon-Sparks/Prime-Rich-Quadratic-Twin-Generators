@@ -3,7 +3,7 @@
   python software/kt_figures.py [--results DIR] [--figures DIR]
     kt_best_c2.png   best C2 (to 10^8) by digits; filled = every k method, open = best found by search
     kt_singles.png   C(P), C(Q) and their geometric mean by digits
-    kt_runs.png      each run's best by digits and the gain of the best over the first run (more than one run only)
+    kt_runs.png      each run's best by digits and the gain of the best over the first stored run (more than one run only)
     kt_count.png     counted twin values against the prediction, with the z panel (sizes that have counts only)
 Only real results are drawn: no fitted or predicted curves. Test runs (tags starting "test") are ignored.
 """
@@ -88,7 +88,7 @@ def singles(best, figdir):
 
 def runs_fig(best, runs, figdir):
     plt = _plt()
-    tags = sorted(runs)
+    tags = list(runs)                       # run order = order stored in kt_digits.json (no dates exist)
     cols = [BLUE, ORANGE, GREY] + EXTRA
     fig, (a1, a2) = plt.subplots(2, 1, figsize=(10, 7), dpi=130, sharex=True,
                                  gridspec_kw={"height_ratios": [2, 1]})
