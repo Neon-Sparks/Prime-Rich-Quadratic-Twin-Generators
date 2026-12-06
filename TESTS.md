@@ -143,3 +143,33 @@ Format: each test is written here before it runs. Each entry has:
   largest difference product/exact 0.0035%, 242 s; every best k is also inside with its exact value; `factor`: all 7
   best k fully factored, squarefree proven (3, 2*3*13, 2*3*7*11, 2*3*5*7*43, 2*3*5*7*11*37, 2*3*5*7*11*431,
   2*3*7*11*19*331).
+
+## T6: Run 1, best k for 1-75 digits (`software/kt_digits.py run 1 75 2 --seed 0 --tag run1`)
+
+- **Name:** T6, run 1. Written 6 Dec 2026 before the run starts.
+- **Settings:** sizes 1-75 digits; every k on the card up to `EVERY_K_MAX` = 11 digits; 2 minutes a size from 12 digits
+  (budgeted search, even k only, 2 forced, coverage field per size); seed 0; first pass to primes below 3000, refinement
+  to 10^8. Log `logs/run1_1to75.log`.
+- **What it checks / pass mark:** (a) every size 1-75 has a winner with exactly D digits that is squarefree (`kt_verify.py factor`:
+  "proven" or "no square factor below 10^6", never "NOT squarefree"); (b) for every winner, C2 to 10^6, 10^7 and 10^8
+  agree within 0.2%; (c) T4: `check_small.py 7` prints `ALL 7 AGREE` against run1; (d) T5 (iv): `kt_verify.py interval`
+  reports 0 outside.
+- **Prediction:** all of (a)-(d) pass. The best k is even and divisible by 3 at every size from 2 digits (1 digit: 3).
+  Best k carry most of the small primes that leave 3 when divided by 4 (3, 7, 11, 19, 23, ...), each multiplying C2 by
+  p/(p-2). C2 of the winner rises with D roughly like a constant times the log of the product of those primes; this is
+  reported, not predicted to a number. Run time about 2.5-3 hours (sizes 12-75 overrun their 2 minutes by 10-20%).
+- **Result:** (to be filled in after the run)
+
+## T7: Square multipliers (`kt_math.count_twins`)
+
+- **Name:** T7, square multipliers. Written 6 Dec 2026 before it runs.
+- **What it checks:** for 5 pairs (m, k = a^2 m) with a in {2, 3, 5, 6, 7} and m a best k from run 1 (small sizes, so
+  the counts are quick), count twin values with P < X for both: n < sqrt(X/k) for k and n < sqrt(X/m) for m. X is set
+  per pair to m * (2 * 10^6)^2, so m is counted over n < 2 * 10^6 and k over n < 2 * 10^6 / a (the plan's X = 10^30
+  would need about 10^14 values of n, far too many to count one by one; ruling 6 Dec 2026).
+- **Pass mark:** the counts and the ratio C2(k)/C2(m) are recorded for all 5 pairs.
+- **Prediction:** the count for k is at most that for m in every pair (k gives a subset of m's values below X), equal
+  within noise when every prime p dividing a has w_m(p) = p - 1 (then twin values of m already need p | n; possible
+  only for p <= 5, design section 3.3), and clearly smaller otherwise (a = 7); and
+  C2(k)/C2(m) <= a in every pair, so a large C2 for a squareful k is not a real gain.
+- **Result:** (to be filled in)
