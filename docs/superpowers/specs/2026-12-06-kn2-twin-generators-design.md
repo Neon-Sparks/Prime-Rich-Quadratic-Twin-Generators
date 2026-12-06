@@ -300,6 +300,14 @@ assumed 2 tests/s at 71,300 digits for the full stack). Real rates from the Stag
 Times are expected values: a search can be lucky or unlucky (about a 63% chance by the expected time, 86% by twice
 it). A run longer than a day needs the author's go-ahead. The panel shows the running chance of success.
 
+Author's decision (6 Dec 2026): calibrate first, then optimise, then go higher.
+- Calibration searches at 1,000, 5,000 and 10,000 digits come first. Each records the sieve time and depth, tests
+  per second, tests to the twin, and total time per proven pair, and is compared with the prediction above. The
+  measured times replace the estimates in the ladder.
+- Every part is then optimised as far as possible (sieve, test arithmetic, CPU/GPU scheduling), re-measured at the
+  same three sizes after each change, before any search above 10,000 digits.
+- Each calibration and optimisation step gets a pre-registered prediction in TESTS.md.
+
 Before planning Stage 2: short prior-work check of how established twin searches sieve and prove (e.g. NewPGen and
 tpsieve for sieving, LLR for k·2ⁿ ± 1 proofs); outside programs are yardsticks only, never results of this project.
 
