@@ -384,7 +384,7 @@ Format: each test is written here before it runs. Each entry has:
   `cargo test -p kt-core --release -- --ignored timing --nocapture`): LLR at 10,000 digits 1.0-1.3 s with the
   special reduction (4.07 s generic in T11), and a gain of about 2.5-3.5× from 3,000 digits up.
 - **Result:** PASS. `cargo test` (workspace, 32 passed, warning-free) and `python tests/test_recheck.py` (PASS line).
-  `special_reduction_matches_generic` checks 18,360 values (30 forms × both signs × 306 values) with zero
+  `special_reduction_matches_generic` checks 18,972 values (31 forms × both signs × 306 values; corrected from "30 forms, 18,360" after the task review) with zero
   differences from `x mod N`; the five BPSW tests run on both reductions with zero disagreements;
   `resume_tests_each_survivor_once` now also checks that the record stores `"reduce": "special"`, that resuming
   the tag with `--reduce generic` is refused (`reduce: stored "special", asked "generic"`), and that a generic hunt
@@ -408,3 +408,39 @@ Format: each test is written here before it runs. Each entry has:
   Proth gains a little less (2.2× at 3,000, 2.6× at 10,000), because its generic path was already GMP `powm`; the
   two tests now cost the same. Squaring alone is about 1.07 s of the 1.15 s at 10,000 digits, so the reduction
   is now under 10% of a test.
+
+## T13: record-mode calibration (`kt hunt record`, special reduction, automatic depth)
+
+- **Name:** T13, record-mode calibration. Written 6 Dec 2026 before any calibration run.
+- **What it checks:** the whole program at small sizes. `kt hunt record --digits D --twins T --minutes 30 --seed 1
+  --tag cal_rec_D` (12 threads, K of 40 bits) with D, T = 300, 10; 1,000, 3; 2,000, 1; 3,000, 1. Also 1,000 digits
+  with `--reduce generic` (tag `cal_rec_1000_generic`) to show the gain, and at 3,000 digits the test throughput with
+  6 and with 12 threads (`--depth 2^34 --max-tests 600 --twins 0`-style runs, tags `cal_thr6`, `cal_thr12`).
+  At 5,000 and 10,000 digits only `kt time` and the sieve speed are measured, and a time per twin is predicted.
+  Every certificate is re-checked with `python software/recheck_cert.py`.
+- **Pass mark:** every certificate re-checks OK; every pair in the JSON is "proven"; at each size the total −1 test
+  count lies inside the 5%-95% range of a sum of T geometric variables with mean E(B) = (ln N/(e^γ ln B))² at the depth
+  chosen (a run that hits the 30-minute cap is reported with its test count, not counted as a failure).
+- **Prediction:** depths about 2^27, 2^30, 2^33 and 2^34; tests per twin about 430, 3,900, 12,800 and 27,000;
+  time per twin (12 threads, special reduction) under 1 s, about 5-10 s, about 40-60 s and about 3-5 minutes.
+  The generic run at 1,000 digits about 2-2.5 times slower per test. 12 threads give 0-30% more tests per second
+  than 6.
+- **Result:** (pending)
+
+## T14: table k against ordinary k (family mode, 300 digits, fixed budget)
+
+- **Name:** T14, table k against ordinary k. Written 6 Dec 2026 before any run.
+- **What it checks:** whether the Stage 1 table k gives more twins for the same work, and how that changes with sieve
+  depth. k = the run 1 best k of 20 digits (28223278691360029662) against 5 random squarefree 20-digit k (seed 14,
+  squarefree proven by factoring). Each k gets the same budget: c in [1, 1,000,001) at 300 digits (pairs of 300 to
+  about 312 digits), every survivor tested (`--max-tests 1000000000`), at three depths: B = 10 ("none"), 10^4
+  ("shallow") and auto ("deep"). Recorded per run: candidates, survivors, −1 tests, −1 primes, twins found against
+  twins predicted, tests per twin, sieve and test seconds.
+- **Pass mark:** every certificate re-checks OK, and each k's twin count is consistent with its own prediction
+  (|z| < 3, z = (found − predicted)/√predicted). The prediction uses the family constant with the p = 2 factor of this
+  form: P and Q are always odd here, so the factor at 2 is 4 for every k, odd or even.
+- **Prediction:** twins found scale with the family constant (the table k several times more twins than a typical
+  random k for the same range); survivors per candidate also scale with it at every depth, so twins per survivor
+  (tests per twin) are about equal for all k at the same depth, within statistical error. The table k needs no more
+  sieve time for the same depth.
+- **Result:** (pending)
