@@ -21,3 +21,4 @@
   each record says in words what was searched ("coverage"; from 12 digits only even k), the lock is atomic and also
   held by `count`, one checkpoint per tag. Measured cost model: 2.5e8 survivors scored a second, 0.03 s a progression
   plus 0.01 s a card batch. Sizes take 10-20% longer than planned plus a few seconds of refinement.
+- Task 5: wrote `software/check_small.py` (independent 1-7 digit search, kt_math only); T4 pre-registered, preliminary run in a scratch folder.

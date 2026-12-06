@@ -91,3 +91,20 @@ Format: each test is written here before it runs. Each entry has:
   seconds). Timed sizes at 2 min (scratch folder): 13 digits 134 s (steps 120 s, planned 120 s; relaxation to stage 2,
   then configurations 2*3*7, 2*3*7*11, 2*3*7*11*19 added; best 3336301378410, C2 16.18552); 21 digits 142 s (steps
   137 s, planned 119 s). The test data was removed from the committed results file.
+
+## T4: Independent small search (`software/check_small.py`)
+
+- **Name:** T4, independent check of the card search for 1-7 digits (ruling R3: 1-7, not 1-8).
+- **What it checks:** `check_small.py` uses only `kt_math` and its own squarefree test (trial division by squares of
+  primes). For every squarefree k of D digits it sums the log twin factors over the primes below 10^4, keeps the top
+  300, extends them to the primes below 10^5 and names the best. The best k for D = 1..7 must equal the best k that
+  `kt_digits.py` (card, "every k" method) records for the same sizes.
+- **Pass mark:** `ALL 7 AGREE` (a tie within 1e-9 in log C2 counts as agreement when the card's winner is one of the
+  tied k). The formal T4 record is the run of tag `run1` (Task 9).
+- **Prediction:** identical winners at all seven sizes (both methods score every squarefree k with the same exact
+  tables; the only difference is the prime limit used for ranking, and the card refines its best to 10^8 while this
+  check ranks at 10^5, so a very close pair could swap; the 1e-9 tie rule covers only exact ties).
+- **Result (preliminary, test_t5, scratch folder; not the formal T4):** `ALL 7 AGREE`. Best k by size: 3, 78, 462,
+  9030, 85470, 995610, 2905518 (C2 to 10^5: 1.6739, 3.7190, 8.4452, 8.6110, 9.2618, 10.1652, 11.1410), identical to
+  the card's "every k" winners. Squarefree counts 6, 55, 547, 5475, 54711, 547132, 5471365. check_small took 2 min 54 s
+  for 1-7 digits. The formal T4 result comes from run 1 in Task 9.
