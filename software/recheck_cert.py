@@ -1,0 +1,132 @@
+"""Independent re-check of kt twin-prime certificates (format kt-cert-1).
+
+    python software/recheck_cert.py FILE...
+
+For each file prints `OK <file>` or `FAIL <file>: <reason>`; exits 1 if any file fails, 2 on usage error.
+Uses only gmpy2 and the standard library, and its own code (nothing from generator/ or software/).
+
+Checks, for P = K*2^m - 1 and Q = K*2^m + 1:
+  * K odd, 1 <= K < 2^m, m >= 2, and the digit count of Q;
+  * Proth: Jacobi(a/Q) = -1 with a >= 3, and a^((Q-1)/2) = -1 (mod Q)  =>  Q prime;
+  * LLR (Rodseth 1994): x >= 3 with Jacobi((x-2)/P) = 1 and Jacobi((x+2)/P) = -1; u0 = V_K(x, 1) mod P,
+    u <- u^2 - 2 (mod P) m - 2 times, and the result is 0  =>  P prime.
+V_K is computed here by powers of the 2x2 matrix [[x, -1], [1, 0]] (V_{n+1} = x V_n - V_{n-1}), a method
+written separately from the Lucas ladder in the Rust program.
+"""
+import sys
+
+import gmpy2
+from gmpy2 import mpz
+
+FORMAT = "kt-cert-1"
+MINUS = "K*2^m-1 prime by LLR (Rodseth), x = "
+PLUS = "K*2^m+1 prime by Proth, a = "
+KEYS = ("format", "K", "m", "minus", "plus", "digits", "found", "seconds", "program")
+
+
+class Bad(Exception):
+    pass
+
+
+def parse(text):
+    vals = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if " = " not in line:
+            raise Bad(f"bad line {line!r}")
+        key, val = line.split(" = ", 1)
+        if key not in KEYS:
+            raise Bad(f"unknown key {key!r}")
+        if key in vals:
+            raise Bad(f"repeated key {key!r}")
+        vals[key] = val
+    for key in KEYS:
+        if key not in vals:
+            raise Bad(f"missing key {key!r}")
+    if vals["format"] != FORMAT:
+        raise Bad(f"format is {vals['format']!r}, not {FORMAT}")
+    for key, prefix in (("minus", MINUS), ("plus", PLUS)):
+        if not vals[key].startswith(prefix):
+            raise Bad(f"{key} line does not read {prefix!r}")
+
+    def integer(s, what):
+        if not s.isdigit():
+            raise Bad(f"{what} is not a non-negative integer: {s!r}")
+        return mpz(s)
+
+    return {
+        "K": integer(vals["K"], "K"),
+        "m": int(integer(vals["m"], "m")),
+        "x": integer(vals["minus"][len(MINUS):], "x"),
+        "a": integer(vals["plus"][len(PLUS):], "a"),
+        "digits": int(integer(vals["digits"], "digits")),
+    }
+
+
+def mat_mul(A, B, n):
+    return (
+        ((A[0][0] * B[0][0] + A[0][1] * B[1][0]) % n, (A[0][0] * B[0][1] + A[0][1] * B[1][1]) % n),
+        ((A[1][0] * B[0][0] + A[1][1] * B[1][0]) % n, (A[1][0] * B[0][1] + A[1][1] * B[1][1]) % n),
+    )
+
+
+def lucas_v(k, x, n):
+    """V_k(x, 1) mod n via M^k with M = [[x, -1], [1, 0]]: (V_{k+1}, V_k) = M^k (V_1, V_0) = M^k (x, 2)."""
+    result = ((mpz(1), mpz(0)), (mpz(0), mpz(1)))
+    base = ((x % n, (n - 1) % n), (mpz(1) % n, mpz(0)))
+    e = mpz(k)
+    while e > 0:
+        if e & 1:
+            result = mat_mul(result, base, n)
+        base = mat_mul(base, base, n)
+        e >>= 1
+    # Second row of M^k times (x, 2) gives V_k.
+    return (result[1][0] * x + result[1][1] * 2) % n
+
+
+def check(text):
+    c = parse(text)
+    K, m, a, x = c["K"], c["m"], c["a"], c["x"]
+    if m < 2:
+        raise Bad(f"m = {m} is below 2")
+    if K < 1 or K % 2 == 0:
+        raise Bad("K is not odd and positive")
+    if K >= mpz(1) << m:
+        raise Bad("K is not below 2^m")
+    P = K * (mpz(1) << m) - 1
+    Q = P + 2
+    if len(str(Q)) != c["digits"]:
+        raise Bad(f"digits = {c['digits']} but K*2^m+1 has {len(str(Q))}")
+    if a < 3 or gmpy2.jacobi(a, Q) != -1:
+        raise Bad(f"Jacobi(a/Q) is not -1 for a = {a}")
+    if x < 3 or gmpy2.jacobi(x - 2, P) != 1 or gmpy2.jacobi(x + 2, P) != -1:
+        raise Bad(f"Jacobi conditions ((x-2)/P) = 1, ((x+2)/P) = -1 fail for x = {x}")
+    if gmpy2.powmod(a, (Q - 1) // 2, Q) != Q - 1:
+        raise Bad("Proth: a^((Q-1)/2) is not -1 mod Q")
+    u = lucas_v(K, x, P)
+    for _ in range(m - 2):
+        u = (u * u - 2) % P
+    if u != 0:
+        raise Bad("LLR: u_(m-2) is not 0 mod P")
+
+
+def main(argv):
+    if not argv:
+        print(__doc__.strip().splitlines()[2].strip(), file=sys.stderr)
+        return 2
+    failed = False
+    for name in argv:
+        try:
+            with open(name, encoding="utf-8") as f:
+                check(f.read())
+            print(f"OK {name}")
+        except (Bad, OSError, UnicodeDecodeError) as e:
+            print(f"FAIL {name}: {e}")
+            failed = True
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

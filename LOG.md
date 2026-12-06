@@ -50,3 +50,10 @@
   near 10^9 and 8.5·10^6 near 10^11; family mode 2.4·10^6 near 10^9 and 2.0·10^6 near 10^11 (two to four Montgomery
   powers a prime: 4^e, a root, and for p ≡ 1 mod 4 an inverse and two square roots). Generating the primes alone
   runs at 2.3-3.0·10^7 a second.
+- Stage 2A task 4 (6 Dec 2026): Proth and LLR tests, certificates and the independent checker
+  (`generator/kt-core/src/proof.rs`, `software/recheck_cert.py`, `tests/test_recheck.py`); T11 passed. LLR uses
+  Rödseth's start value (smallest x >= 3 with ((x−2)/P) = 1, ((x+2)/P) = −1), checked against Küçüksakallı, J. Integer
+  Seq. 21 (2018) 18.6.2, Theorem 4 (after Rödseth 1994; the BIT and Math. Comp. originals were not reachable). The
+  tests agree with BPSW on every number tried (odd K < 2^12 at m = 12, 14, 16; 3 | K < 2^16 at m = 16, 18, 20; every
+  valid K at m = 1-11). One test with GMP (release, K = 2^40 − 1): LLR / Proth 0.5 / 0.5 ms at 300 digits,
+  20 / 11 ms at 1,000, 78 / 55 ms at 2,000, 0.19 / 0.16 s at 3,000, 0.72 / 0.56 s at 5,000, 4.07 / 3.02 s at 10,000.

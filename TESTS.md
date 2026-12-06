@@ -277,3 +277,50 @@ Format: each test is written here before it runs. Each entry has:
   [2^39 + 1, 2^39 + 2·10^5 + 1) (m = 200); family c in [50,001, 150,000) for k = 78 and the 20-digit k, e = 40 and 300.
   The reference primorial is built with rug's `next_prime`. PASS, exact in all 19 cases; a wrong start offset (record
   or family) now makes the test fail, which the k_lo = c_lo = 1 cases alone could not show.
+
+## T11: tests, proofs and the independent checker (`generator/kt-core/src/proof.rs`, `software/recheck_cert.py`)
+
+- **Name:** T11, tests, proofs and the independent checker. Written 6 Dec 2026 before it runs.
+- **What it checks:** `proth` (Q = K·2^m + 1; a = smallest integer >= 3 with Jacobi (a/Q) = −1; Q prime iff
+  a^((Q−1)/2) ≡ −1 mod Q) and `llr` (P = K·2^m − 1, m >= 2; x = smallest integer >= 3 with ((x−2)/P) = 1 and
+  ((x+2)/P) = −1; u₀ = V_K(x, 1) by a Lucas ladder, u ← u² − 2, P prime iff u_{m−2} ≡ 0), the certificate text
+  format kt-cert-1 and `verify_certificate`, and the independent gmpy2 checker. Rust tests (`cargo test -p kt-core`):
+  `proth_matches_bpsw` and `llr_matches_bpsw` (every odd K < 2^12 with m ∈ {12, 14, 16} against GMP
+  `is_probably_prime(30)`), `llr_matches_bpsw_3_divides_k` (K ≡ 0 mod 3, K < 2^16, m ∈ {16, 18, 20}),
+  `small_m_matches_bpsw` (every valid odd K < 2^m for m = 1..11, both tests; LLR refuses m = 1), `known_twins`
+  (every pair found by brute force in the same ranges is reported prime on both sides and its certificate verifies),
+  `certificate_round_trip` (to_text, from_text, equal, verifies; a changed K, a, x or a K ≥ 2^m fails to verify),
+  `refuses_k_not_below_2m` (both tests return an error for K ≥ 2^m or even K). Python tests
+  (`python tests/test_recheck.py`): good certificates written by hand from pairs found and checked with gmpy2 in the
+  test pass with `OK`; a changed K, a wrong a, a wrong x and K ≥ 2^m each give `FAIL <file>: <reason>` and a non-zero exit.
+- **Pass mark:** every Rust and Python test passes: the two tests agree with BPSW on every number tested, every
+  twin is reported prime on both sides, every bad certificate is refused with a reason, and every good one is accepted.
+- **Prediction:** zero disagreements with BPSW. Timings with GMP (release, one test each, K about 40 bits;
+  `cargo test -p kt-core --release -- --ignored timing --nocapture`): about 1 ms at 300 digits, 20 ms at 1,000,
+  0.1 s at 2,000, 0.3 s at 3,000, 1 s at 5,000 and 5 s at 10,000 for each kind, the cost growing a little faster than
+  the square of the digit count.
+- **Result:** PASS. `cargo test -p kt-core` (25 passed, warning-free): proth_matches_bpsw, llr_matches_bpsw,
+  llr_matches_bpsw_3_divides_k, small_m_matches_bpsw, known_twins, certificate_round_trip and refuses_k_not_below_2m
+  pass with zero disagreements with BPSW; `python tests/test_recheck.py` prints its PASS line (3 good certificates
+  OK, K odd at m = 100, 3 | K at m = 64, 11/13 at m = 2; every bad one refused with its reason). Added during the work
+  (6 Dec 2026, after a hand-made fault went unseen): `verify_rejects_one_composite_side` (Rust) and the matching Python
+  case — a and x meet their Jacobi conditions but one side is composite, so only the Proth power or the LLR chain can
+  refuse it; both pass. Hand-made faults each made the tests fail: LLR run for m − 1 steps; the ((x+2)/P) sign
+  flipped; a wrong Lucas ladder step; the Proth base allowed with Jacobi +1; the LLR chain or the Proth power dropped
+  from `verify_certificate`; and in the checker the a-Jacobi check, the m − 2 count, the matrix entry, the final
+  u = 0 check and the power check. Found on the way: without the 3 | P shortcut the x search finds no x for some
+  composite P (error, not a wrong answer); 3 | N and 5 | N (N > 5) are now reported composite at once.
+  Prediction: zero disagreements held. Timings (release, K = 2^40 − 1, one test each, second of two runs):
+
+  | digits | m | LLR s | Proth s |
+  |---|---|---|---|
+  | 300 | 954 | 0.0005 | 0.0005 |
+  | 1,000 | 3,280 | 0.020 | 0.011 |
+  | 2,000 | 6,602 | 0.078 | 0.055 |
+  | 3,000 | 9,924 | 0.19 | 0.16 |
+  | 5,000 | 16,568 | 0.72 | 0.56 |
+  | 10,000 | 33,176 | 4.07 | 3.02 |
+
+  Within a factor 2 of the prediction at every size (300 digits: 0.5 ms against 1 ms; 1,000: 11-20 ms against 20 ms;
+  10,000: 3.0-4.1 s against 5 s); the cost grows about as digits^2.3 from 3,000 to 10,000. Proth (GMP `powm`) is
+  about 25% faster than the LLR loop (square, subtract 2, `%=`).
