@@ -161,7 +161,8 @@ What a hunt does:
   - T14: family mode at 300 digits.
     - k: the run 1 table k of 20 digits against 5 random squarefree k of 20 digits (seeded).
     - Depths: B = 10 ("none"), 10^4 ("shallow"), and auto ("deep").
-    - Recorded per run: survivors per candidate, −1 tests, twins, tests per twin, and time per proven twin, to at least 10 twins per configuration.
+    - Every configuration gets the same fixed budget: the same range of c (the same number of candidates before sieving) and the same time cap, never "run until N twins". Some k are filtered more than others, so a configuration may find few or no twins, and that is a result, not a failure (author, 6 Dec 2026).
+    - Recorded per run: candidates, survivors per candidate, −1 tests, −1 primes, twins found against twins predicted (from C2 and the range), tests per twin where twins were found, and time per proven twin.
     - Prediction: survivors per candidate scale with C2 at shallow depth; at deep depth the tests per twin agree within their statistical error. The table k needs less sieve time to reach the same depth.
 - [ ] Before any long run, check its watch: progress line, an update to the author after each size with a table and the graph, and keep-awake.
 - [ ] Run T13 at 300, 1,000, 2,000 and 3,000, then T14, then the timing-only measurements at 5,000 and 10,000.
