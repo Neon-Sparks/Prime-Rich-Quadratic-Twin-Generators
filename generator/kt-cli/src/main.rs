@@ -1,6 +1,318 @@
+//! `kt`: twin primes K·2^m ± 1. Subcommands `time`, `test`, `sieve` and `hunt` (see `kt --help`).
+
+use clap::{Args, Parser, Subcommand};
+use kt_core::family::Form;
+use kt_core::proof::{llr, proth};
+use kt_core::search::{self, DepthRule, HuntConfig, ModeSpec, Target};
+use rug::Integer;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+/// Repo root, from where this crate was built (generator/kt-cli/../..).
+fn repo_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
+}
+
+#[derive(Parser)]
+#[command(name = "kt", version, about = "Twin primes K*2^m -/+ 1: sieve, LLR and Proth tests, certificates")]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Median seconds of 3 LLR and 3 Proth tests at a size (one thread).
+    Time {
+        #[arg(long)]
+        digits: u64,
+        /// Multiplier K (default 2^40 - 1 at the record-mode m).
+        #[arg(long)]
+        k: Option<String>,
+    },
+    /// Prove or disprove one pair K*2^M -/+ 1.
+    Test {
+        #[arg(long)]
+        k: String,
+        #[arg(long)]
+        m: u32,
+        /// On a twin, write the certificate here (it is re-read and re-checked).
+        #[arg(long)]
+        cert: Option<PathBuf>,
+    },
+    /// Run only the sieve and print its stages.
+    Sieve {
+        #[command(subcommand)]
+        mode: SieveMode,
+    },
+    /// Search for twins: sieve, test in seeded order, certificates, results JSON; the same --tag resumes.
+    Hunt {
+        #[command(subcommand)]
+        mode: HuntMode,
+    },
+}
+
+#[derive(Args, Clone)]
+struct RecordArgs {
+    #[arg(long)]
+    digits: u64,
+    /// Bits of the odd K.
+    #[arg(long, default_value_t = 40)]
+    k_bits: u32,
+    /// Number of odd K in the range (default: about 20 expected twins, at most 10^9).
+    #[arg(long, value_parser = parse_u64)]
+    k_count: Option<u64>,
+    #[arg(long, default_value_t = 0)]
+    seed: u64,
+}
+
+#[derive(Args, Clone)]
+struct FamilyArgs {
+    /// k as a number, or table:D for the run 1 best k of D digits.
+    #[arg(long)]
+    k: String,
+    #[arg(long)]
+    digits: u64,
+    #[arg(long, value_parser = parse_u64)]
+    c_lo: Option<u64>,
+    #[arg(long, value_parser = parse_u64)]
+    c_hi: Option<u64>,
+    #[arg(long, default_value_t = 0)]
+    seed: u64,
+    /// File with the table k (default: results/kt_record.json in the repo).
+    #[arg(long)]
+    table_file: Option<PathBuf>,
+}
+
+#[derive(Args, Clone)]
+struct SieveOpts {
+    /// Sieve bound: a number (1e9, 2^30, 1000000) or auto.
+    #[arg(long, value_parser = parse_depth)]
+    to: DepthRule,
+    #[arg(long)]
+    threads: Option<usize>,
+}
+
+#[derive(Subcommand)]
+enum SieveMode {
+    Record {
+        #[command(flatten)]
+        a: RecordArgs,
+        #[command(flatten)]
+        o: SieveOpts,
+    },
+    Family {
+        #[command(flatten)]
+        a: FamilyArgs,
+        #[command(flatten)]
+        o: SieveOpts,
+    },
+}
+
+#[derive(Args, Clone)]
+struct HuntOpts {
+    /// Sieve bound: a number (1e9, 2^30) or auto.
+    #[arg(long, value_parser = parse_depth, default_value = "auto")]
+    depth: DepthRule,
+    /// Worker threads (default: all logical CPUs).
+    #[arg(long)]
+    threads: Option<usize>,
+    /// Stop when this many proven twins are recorded (all sessions of the tag).
+    #[arg(long, default_value_t = 1)]
+    twins: u64,
+    /// Stop after this many minutes of this session.
+    #[arg(long)]
+    minutes: Option<f64>,
+    /// Stop after exactly this many -1 tests in total.
+    #[arg(long, value_parser = parse_u64)]
+    max_tests: Option<u64>,
+    /// Name of the record (results/stage2/<tag>.json); an existing tag is resumed.
+    #[arg(long)]
+    tag: Option<String>,
+    /// Results folder (default: results/stage2 in the repo).
+    #[arg(long)]
+    results: Option<PathBuf>,
+    /// Candidates per batch.
+    #[arg(long, default_value_t = 256)]
+    batch: usize,
+}
+
+#[derive(Subcommand)]
+enum HuntMode {
+    Record {
+        #[command(flatten)]
+        a: RecordArgs,
+        #[command(flatten)]
+        o: HuntOpts,
+    },
+    Family {
+        #[command(flatten)]
+        a: FamilyArgs,
+        #[command(flatten)]
+        o: HuntOpts,
+    },
+}
+
+/// A u64 written as 123, 1e9, 2.5e6, 2^30 or 10^12.
+fn parse_u64(s: &str) -> Result<u64, String> {
+    let s = s.trim().replace('_', "");
+    if let Some((b, e)) = s.split_once('^') {
+        let b: u64 = b.parse().map_err(|_| format!("bad number {s}"))?;
+        let e: u32 = e.parse().map_err(|_| format!("bad number {s}"))?;
+        return b.checked_pow(e).ok_or_else(|| format!("{s} does not fit in 64 bits"));
+    }
+    if let Ok(v) = s.parse::<u64>() {
+        return Ok(v);
+    }
+    let f: f64 = s.parse().map_err(|_| format!("bad number {s}"))?;
+    if !(0.0..1.8e19).contains(&f) || f.fract() != 0.0 {
+        return Err(format!("{s} is not a whole number in range"));
+    }
+    Ok(f as u64)
+}
+
+fn parse_depth(s: &str) -> Result<DepthRule, String> {
+    if s.eq_ignore_ascii_case("auto") {
+        Ok(DepthRule::Auto)
+    } else {
+        parse_u64(s).map(DepthRule::Fixed)
+    }
+}
+
+fn parse_int(s: &str) -> Result<Integer, String> {
+    s.trim().parse::<Integer>().map_err(|e| format!("bad number {s}: {e}"))
+}
+
+fn threads_or_all(t: Option<usize>) -> usize {
+    t.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1))
+}
+
+fn record_target(a: &RecordArgs) -> Target {
+    Target { mode: ModeSpec::Record { k_bits: a.k_bits, k_count: a.k_count }, digits: a.digits, seed: a.seed }
+}
+
+fn family_target(a: &FamilyArgs) -> Result<Target, String> {
+    let k = match a.k.strip_prefix("table:") {
+        Some(d) => {
+            let d: u64 = d.parse().map_err(|_| format!("bad table size {d}"))?;
+            let file = a.table_file.clone().unwrap_or_else(|| repo_root().join("results").join("kt_record.json"));
+            search::table_k(&file, d)?
+        }
+        None => parse_int(&a.k)?,
+    };
+    Ok(Target {
+        mode: ModeSpec::Family { k, label: a.k.clone(), c_lo: a.c_lo, c_hi: a.c_hi },
+        digits: a.digits,
+        seed: a.seed,
+    })
+}
+
+fn cmd_time(digits: u64, k: Option<String>) -> Result<(), String> {
+    let k = k.map(|s| parse_int(&s)).transpose()?;
+    let rep = search::time_size(k.as_ref(), digits)?;
+    let f = &rep.forms[0];
+    println!("{} digits: K = {} (and {} more K), m = {}", f.digits(), f.k, rep.forms.len() - 1, f.m);
+    println!("LLR   median {:.6} s  ({:?})", rep.llr_median(), rep.llr);
+    println!("Proth median {:.6} s  ({:?})", rep.proth_median(), rep.proth);
+    Ok(())
+}
+
+fn cmd_test(k: &str, m: u32, cert: Option<PathBuf>) -> Result<(), String> {
+    let form = Form::normalise(parse_int(k)?, m)?;
+    form.check_proth_range()?;
+    let t = std::time::Instant::now();
+    let l = llr(&form)?;
+    let p = proth(&form)?;
+    let secs = t.elapsed().as_secs_f64();
+    println!("K = {}, m = {} ({} digits)", form.k, form.m, form.digits());
+    println!("K*2^m-1: {} (LLR, x = {})", if l.prime { "prime" } else { "composite" }, l.x);
+    println!("K*2^m+1: {} (Proth, a = {})", if p.prime { "prime" } else { "composite" }, p.base);
+    if l.prime && p.prime {
+        match cert {
+            Some(path) => {
+                search::prove_twin(&form, p.base, l.x, secs, &path)?;
+                println!("verdict: twin primes, proven; certificate {} written and re-checked", path.display());
+            }
+            None => println!("verdict: twin primes (both tests passed; no certificate written, use --cert FILE)"),
+        }
+    } else {
+        println!("verdict: not a twin pair");
+    }
+    Ok(())
+}
+
+fn cmd_sieve(t: Target, o: &SieveOpts) -> Result<(), String> {
+    let threads = threads_or_all(o.threads);
+    let plan = search::plan(&t)?;
+    println!("{}", plan.describe());
+    let rep = search::sieve_only(&t, o.to, threads, &mut |s| println!("{}", s.line()))?;
+    if !rep.t_samples.is_empty() {
+        println!("t_test = {:.6} s (median of {:?})", rep.t_test, rep.t_samples);
+    }
+    println!(
+        "depth {}: {} survivors of {} ({} threads), expected {:.1} tests per twin",
+        rep.depth, rep.survivors, plan.candidates, threads, rep.expected_tests_per_twin
+    );
+    Ok(())
+}
+
+fn cmd_hunt(t: Target, o: &HuntOpts, default_tag: String) -> Result<(), String> {
+    let results = o.results.clone().unwrap_or_else(|| repo_root().join("results").join("stage2"));
+    let tag = o.tag.clone().unwrap_or(default_tag);
+    let mut cfg = HuntConfig::new(t, &tag, &results);
+    cfg.depth = o.depth;
+    cfg.threads = threads_or_all(o.threads);
+    cfg.twins = Some(o.twins);
+    cfg.max_seconds = o.minutes.map(|m| m * 60.0);
+    cfg.max_tests = o.max_tests;
+    cfg.batch = o.batch;
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = stop.clone();
+    // Ctrl+C: finish the current batch, write the checkpoint, exit.
+    let _ = ctrlc::set_handler(move || {
+        if !flag.swap(true, Ordering::SeqCst) {
+            eprintln!("Ctrl+C: stopping after this batch (checkpoint follows)");
+        }
+    });
+    let rec = search::hunt(&cfg, &stop)?;
+    println!(
+        "{}: {} twins, {} -1 tests, {} +1 tests, {} -1 primes, depth {}, {:.2} s",
+        rec.tag,
+        rec.twins.len(),
+        rec.tests_minus,
+        rec.tests_plus,
+        rec.minus_primes,
+        rec.depth,
+        rec.total_seconds
+    );
+    for tw in &rec.twins {
+        println!("  {}*2^{} -/+ 1  ({} digits, {}): {}", tw.k, tw.m, tw.digits, tw.status, tw.cert);
+    }
+    Ok(())
+}
+
+fn run() -> Result<(), String> {
+    match Cli::parse().cmd {
+        Cmd::Time { digits, k } => cmd_time(digits, k),
+        Cmd::Test { k, m, cert } => cmd_test(&k, m, cert),
+        Cmd::Sieve { mode: SieveMode::Record { a, o } } => cmd_sieve(record_target(&a), &o),
+        Cmd::Sieve { mode: SieveMode::Family { a, o } } => cmd_sieve(family_target(&a)?, &o),
+        Cmd::Hunt { mode: HuntMode::Record { a, o } } => {
+            let tag = format!("record_{}d_s{}", a.digits, a.seed);
+            cmd_hunt(record_target(&a), &o, tag)
+        }
+        Cmd::Hunt { mode: HuntMode::Family { a, o } } => {
+            let label = a.k.replace(':', "");
+            let tag = format!("family_{label}_{}d_s{}", a.digits, a.seed);
+            cmd_hunt(family_target(&a)?, &o, tag)
+        }
+    }
+}
+
 fn main() {
-    // Stub: prints the version; the first prime is a link check against kt-core.
-    let first = kt_core::primes_in(0, 3);
-    debug_assert_eq!(first, vec![2]);
-    println!("kt {}", env!("CARGO_PKG_VERSION"));
+    if let Err(e) = run() {
+        eprintln!("kt: error: {e}");
+        std::process::exit(1);
+    }
 }

@@ -324,3 +324,36 @@ Format: each test is written here before it runs. Each entry has:
   Within a factor 2 of the prediction at every size (300 digits: 0.5 ms against 1 ms; 1,000: 11-20 ms against 20 ms;
   10,000: 3.0-4.1 s against 5 s); the cost grows about as digits^2.3 from 3,000 to 10,000. Proth (GMP `powm`) is
   about 25% faster than the LLR loop (square, subtract 2, `%=`).
+
+## T12: hunt pipeline (`generator/kt-core/src/search.rs`, `generator/kt-cli/src/main.rs`)
+
+- **Name:** T12, hunt pipeline. Written 6 Dec 2026 before it runs.
+- **What it checks:** the `kt hunt` pipeline (size the form, sieve in stages, test survivors in a seeded order, LLR on
+  the −1 side and Proth on the +1 side only when the −1 side is prime, a certificate for each twin, results JSON,
+  checkpoint and resume). Rust tests (`cargo test -p kt-core search`): `tiny_hunt_finds_twin` (record mode, 300 digits,
+  K of 40 bits, seed 1, depth 2^20, one twin: the hunt finds it, its certificate file verifies in Rust, and
+  `python software/recheck_cert.py <cert>` run from the repo root through `std::process::Command` prints `OK` and
+  exits 0); `resume_tests_each_survivor_once` (a hunt stopped after exactly 50 tests and resumed under the same tag
+  ends with the same tests (−1 and +1), −1 primes, next index and twins (K, m, position) as an uninterrupted run with
+  the same seed; the first session did exactly 50 tests; −1 tests equal the next index, so no survivor was skipped or
+  repeated; a resume with another seed under the same tag is refused); `proven_only_with_certificate` (the twin
+  11, 13 = 3·2^2 ∓ 1 is accepted, its certificate exists and verifies; a non-twin with a made-up base and x, and a
+  twin whose certificate cannot be written, are refused and leave no `.cert` file; in every hunt JSON of the other
+  tests each twin has `"status": "proven"` and a certificate file that verifies); `family_hunt_table_k` (`table:3`
+  reads k = 462 from `results/kt_record.json`; family mode at 300 digits, depth 2^20, finds a twin whose certificate
+  verifies); `auto_depth_rule` (under `auto` the stages start at 2^16 and double, every stage but the last costs at
+  most t thread-seconds per removed pair, and the last costs more than t or reached the cap).
+- **Pass mark:** every test passes, warning-free, each in seconds; every twin in every JSON is backed by a
+  certificate that verifies.
+- **Prediction:** all pass. At 300 digits after a sieve to 2^20 the expected −1 tests per twin are
+  (ln N/(e^γ ln 2^20))² ≈ (690.8/24.7)² ≈ 780, so each test hunt finds its twin within a few thousand tests (well
+  under a second of test time). For `kt hunt record --digits 300` with automatic depth (t ≈ 0.5 ms a test): the sieve
+  stops near 2^26-2^27 (thread-seconds per removed pair ≈ B ln²B / (9·10^6 · 1.15 · n) with n ≈ 3.6·10^6 odd K),
+  about 460 tests a twin, a twin every fraction of a second on 12 threads.
+- **Result:** PASS. `cargo test` (workspace, 30 passed, warning-free; the five T12 tests take 0.9 s together):
+  tiny_hunt_finds_twin, resume_tests_each_survivor_once, proven_only_with_certificate, family_hunt_table_k and
+  auto_depth_rule pass; `python tests/test_recheck.py` still prints its PASS line. Seen to fail first (stubs), and
+  two hand-made faults each made a test fail: resuming one position late (resume test) and accepting a certificate
+  without `verify_certificate` (proven test). Prediction held: `kt hunt record --digits 300 --twins 10` (12 threads)
+  chose depth 2^27 with t = 0.53 ms, expected 427 tests a twin, and found 10 proven twins in 5,950 −1 tests
+  (0.82 s); every certificate re-checks OK with `recheck_cert.py`.

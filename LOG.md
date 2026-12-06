@@ -57,3 +57,14 @@
   tests agree with BPSW on every number tried (odd K < 2^12 at m = 12, 14, 16; 3 | K < 2^16 at m = 16, 18, 20; every
   valid K at m = 1-11). One test with GMP (release, K = 2^40 − 1): LLR / Proth 0.5 / 0.5 ms at 300 digits,
   20 / 11 ms at 1,000, 78 / 55 ms at 2,000, 0.19 / 0.16 s at 3,000, 0.72 / 0.56 s at 5,000, 4.07 / 3.02 s at 10,000.
+- Stage 2A task 5 (6 Dec 2026): hunt pipeline `generator/kt-core/src/search.rs` and the `kt` program
+  (`kt time`, `kt test`, `kt sieve record|family`, `kt hunt record|family`); T12 passed. Default range: about 20
+  expected twins (n = 20·ln²N/(4Π₂) odd K or c, capped at 10^9). Automatic depth: stages from 2^16 doubling, stop after
+  the first stage whose wall seconds × threads / removed pairs exceeds t (median of 3 single-thread LLR tests), cap
+  2^40. Sample `kt hunt record --digits 300 --twins 10` (12 threads, seed 0): t = 0.53 ms, depth chosen 2^27
+  (134,217,728; 0.19 s of sieving), 8,518 survivors of 3,595,368 odd K, expected 427 tests a twin; 10 proven twins in
+  5,950 −1 tests and 309 +1 tests, 0.82 s in all; resumed to 12 twins under the same tag; all 12 certificates OK by
+  `recheck_cert.py`. At 2,000 digits the same rule sieved to 2^38 (163 s, 1.6·10^8 odd K, 192,581 survivors,
+  expected 9,630 tests a twin, t = 0.067 s); the first twin came at test 298 (6 s of tests). The rule assumes every
+  survivor is tested; a hunt for one or two twins in a 20-twin range tests only a few percent of them, so the sieve
+  is deeper than that hunt needs.

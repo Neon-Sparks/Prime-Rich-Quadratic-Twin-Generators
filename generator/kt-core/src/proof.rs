@@ -201,7 +201,7 @@ fn iso_utc(secs: u64) -> String {
     format!("{y:04}-{mo:02}-{d:02}T{:02}:{:02}:{:02}Z", r / 3600, r % 3600 / 60, r % 60)
 }
 
-fn utc_now() -> String {
+pub(crate) fn utc_now() -> String {
     iso_utc(SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0))
 }
 

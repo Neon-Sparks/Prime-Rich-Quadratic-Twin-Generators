@@ -5,3 +5,4 @@ pub mod proof;
 pub mod sieve;
 
 pub use primes::{primes_in, PrimeChunks};
+pub mod search;

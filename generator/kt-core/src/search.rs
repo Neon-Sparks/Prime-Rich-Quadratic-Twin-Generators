@@ -1,0 +1,1204 @@
+//! Hunt pipeline: size the form, sieve in stages, test the survivors in a seeded order, prove every twin with a
+//! certificate, and keep a resumable JSON record (`<results>/<tag>.json`).
+//!
+//! **Range.** Record mode: odd K in a window of [2^(k_bits−1), 2^k_bits); the seed picks the window's start.
+//! Family mode: c in [c_lo, c_hi), by default [1, 1 + n). The default length n (odd K, or c) is chosen so that the
+//! range holds about 20 twins:
+//! survivors after a sieve to B ≈ n · 4Π₂e^(−2γ)/ln²B (Π₂ = 0.6601…, the pair (N − 1, N + 1) loses 2 residues
+//! mod every odd p) and expected tests per twin E(B) = (ln N/(e^γ ln B))², so survivors / E(B) = n·4Π₂/ln²N
+//! whatever B is; n = 20·ln²N/(4Π₂) makes the survivors 20 × E at any final depth (about 3.6·10^6 at 300 digits,
+//! 3.6·10^8 at 3,000). n is capped at 10^9 (a 125 MB bitset); above about 3,600 digits the cap binds and the
+//! range holds fewer than 20 expected twins. In family mode the same n is used for every k (a k with a larger twin
+//! constant simply has more twins in it); `--c-lo/--c-hi` fix the range instead.
+//!
+//! **Automatic depth.** First t = the median single-thread seconds of 3 LLR tests on candidates of the range
+//! (the first ones whose −1 side has no factor 3 or 5, which would end the test at once). Then sieve in stages to
+//! B = 2^16, 2^17, 2^18, … After each stage compute cost = (stage wall seconds × threads) / pairs removed, the
+//! thread-seconds the sieve spent per removed pair (∞ if none was removed), and stop after the first stage whose
+//! cost exceeds t. Also stop before a stage whose bound would exceed 2^40 (the cap of this plan) or reach
+//! N_min − 1 (the guard: no sieving prime may equal a candidate). `DepthRule::Fixed(B)` sieves straight to B in one
+//! stage (no stage if B <= 3).
+//!
+//! **Tests.** The survivors are shuffled by a Fisher–Yates permutation driven by SplitMix64 from the seed, and
+//! tested in batches on a rayon pool: LLR on K·2^m − 1, then Proth on K·2^m + 1 only if the −1 side is prime.
+//! The results of a batch are applied in order, one position at a time; a hunt that reaches its twin target or
+//! test cap stops exactly at that position (later results of the batch are discarded and re-done on resume), so
+//! the counts do not depend on threads or batch size, and `next_index` always equals the −1 tests done.
+//!
+//! **Twins.** For each twin the certificate is written to `<results>/certs/<tag>_<K>_<m>.cert`, read back,
+//! parsed and re-checked with `verify_certificate`; only then is the twin added to the record with
+//! `"status": "proven"`. A certificate that fails is renamed `….cert.failed` and listed under `rejected`.
+//!
+//! **Checkpoint and resume.** The JSON record is the checkpoint: settings, sieve file (`sieve/<tag>.sieve`),
+//! next index, counts and twins. It is written (atomically) after the sieve, every 60 s at a batch boundary and at
+//! exit (twin target, test cap, time cap, Ctrl+C, survivors exhausted). Running the same tag again resumes from
+//! `next_index` and refuses if the settings differ (mode, k / k_bits, digits, m / e, range, seed, depth rule;
+//! threads, batch and the stop conditions may change).
+
+use crate::family::{family_sizing, record_sizing, Form, Result};
+use crate::proof::{llr, proth, utc_now, verify_certificate, Certificate};
+use crate::sieve::{FamilySieve, RecordSieve, Sieve, StageStats};
+use rayon::prelude::*;
+use rug::Integer;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
+
+pub const EULER_GAMMA: f64 = 0.577_215_664_901_532_9;
+/// Twin prime constant Π₂ = ∏_{p>2} (1 − 1/(p−1)²).
+pub const TWIN_CONST: f64 = 0.660_161_815_846_869_6;
+/// Largest default range (odd K or c).
+pub const RANGE_CAP: u64 = 1_000_000_000;
+/// Expected twins in a default range.
+pub const TWINS_IN_RANGE: f64 = 20.0;
+pub const AUTO_START: u64 = 1 << 16;
+pub const AUTO_CAP: u64 = 1 << 40;
+pub const AUTO_RULE: &str = "stages to B = 2^16, 2^17, ...; after each stage cost = stage wall seconds x threads / \
+pairs removed; stop after the first stage with cost > t_test (median single-thread seconds of 3 LLR tests at \
+this size), or before a stage above 2^40 or reaching N_min - 1";
+
+/// Expected −1 tests per twin after a sieve to B: (ln N / (e^γ ln B))².
+pub fn expected_tests_per_twin(ln_n: f64, b: u64) -> f64 {
+    (ln_n / (EULER_GAMMA.exp() * (b.max(3) as f64).ln())).powi(2)
+}
+
+/// Default range length for numbers of size N (see the module notes).
+pub fn default_range_len(ln_n: f64) -> u64 {
+    ((TWINS_IN_RANGE * ln_n * ln_n / (4.0 * TWIN_CONST)).ceil() as u64).clamp(1, RANGE_CAP)
+}
+
+fn ln_of(form: &Form) -> f64 {
+    let (mant, exp) = form.k.to_f64_exp();
+    mant.ln() + (exp as f64 + form.m as f64) * std::f64::consts::LN_2
+}
+
+fn median(v: &[f64]) -> f64 {
+    let mut s = v.to_vec();
+    s.sort_by(|a, b| a.total_cmp(b));
+    if s.is_empty() {
+        0.0
+    } else {
+        s[s.len() / 2]
+    }
+}
+
+/// SplitMix64 (Steele, Lea, Flood 2014): a small seeded generator, fixed forever so orders can be reproduced.
+struct SplitMix64(u64);
+
+impl SplitMix64 {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+    /// A number in [0, n) (n >= 1), by the high half of a 128-bit product.
+    fn below(&mut self, n: u64) -> u64 {
+        ((self.next() as u128 * n as u128) >> 64) as u64
+    }
+}
+
+const SEED_OFFSET: u64 = 0xE703_7ED1_A0B4_28DB;
+const SEED_ORDER: u64 = 0xA076_1D64_78BD_642F;
+
+/// Fisher–Yates shuffle of the survivors, from the seed.
+pub fn permute(v: &mut [u64], seed: u64) {
+    let mut rng = SplitMix64(seed ^ SEED_ORDER);
+    for i in (1..v.len()).rev() {
+        let j = rng.below(i as u64 + 1) as usize;
+        v.swap(i, j);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// What to search.
+
+#[derive(Clone, Debug)]
+pub enum ModeSpec {
+    /// Odd K of k_bits bits; k_count odd K (default: see the module notes).
+    Record { k_bits: u32, k_count: Option<u64> },
+    /// k·c²·4^e for c in [c_lo, c_hi) (default [1, 1 + n)); `label` is how k was given (e.g. "table:3").
+    Family { k: Integer, label: String, c_lo: Option<u64>, c_hi: Option<u64> },
+}
+
+#[derive(Clone, Debug)]
+pub struct Target {
+    pub mode: ModeSpec,
+    pub digits: u64,
+    pub seed: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DepthRule {
+    Auto,
+    Fixed(u64),
+}
+
+impl DepthRule {
+    fn text(&self) -> String {
+        match self {
+            DepthRule::Auto => "auto".into(),
+            DepthRule::Fixed(b) => b.to_string(),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+enum Shape {
+    Record { m: u32 },
+    Family { k: Integer, e: u32 },
+}
+
+/// A sized search: the form, the candidate range and derived numbers.
+#[derive(Clone, Debug)]
+pub struct Plan {
+    shape: Shape,
+    pub k_bits: Option<u32>,
+    pub k_label: Option<String>,
+    pub digits: u64,
+    pub seed: u64,
+    /// Range [lo, hi): odd K in it (record) or every c in it (family).
+    pub lo: u64,
+    pub hi: u64,
+    pub candidates: u64,
+    /// Digits of K·2^m + 1 for the first and last candidate.
+    pub pair_digits: (u64, u64),
+    /// ln N at the middle of the range.
+    pub ln_n: f64,
+    n_min_minus_1: Integer,
+}
+
+/// Size the form and choose the range (see the module notes).
+pub fn plan(t: &Target) -> Result<Plan> {
+    if t.digits < 2 {
+        return Err("digits must be at least 2".into());
+    }
+    let mut p = match &t.mode {
+        ModeSpec::Record { k_bits, k_count } => {
+            let kb = *k_bits;
+            if !(3..=62).contains(&kb) {
+                return Err(format!("k_bits must be 3..=62, got {kb}"));
+            }
+            let m = record_sizing(t.digits, kb);
+            let reference = Form { k: (Integer::from(1u32) << kb) - 1u32, m };
+            let total = 1u64 << (kb - 2); // odd K in [2^(kb−1), 2^kb)
+            let n = match k_count {
+                Some(0) => return Err("k-count must be at least 1".into()),
+                Some(n) if *n > total => return Err(format!("k-count {n} exceeds the {total} odd K of {kb} bits")),
+                Some(n) => *n,
+                None => default_range_len(ln_of(&reference)).min(total),
+            };
+            let offset = SplitMix64(t.seed ^ SEED_OFFSET).below(total - n + 1);
+            let lo = (1u64 << (kb - 1)) + 2 * offset;
+            Plan {
+                shape: Shape::Record { m },
+                k_bits: Some(kb),
+                k_label: None,
+                digits: t.digits,
+                seed: t.seed,
+                lo,
+                hi: lo + 2 * n,
+                candidates: n,
+                pair_digits: (0, 0),
+                ln_n: 0.0,
+                n_min_minus_1: Integer::new(),
+            }
+        }
+        ModeSpec::Family { k, label, c_lo, c_hi } => {
+            if *k < 1 {
+                return Err("k must be at least 1".into());
+            }
+            let e = family_sizing(k, t.digits);
+            let ln1 = ln_of(&Form::normalise(k.clone(), 2 * e)?);
+            let lo = c_lo.unwrap_or(1);
+            let hi = match c_hi {
+                Some(h) => *h,
+                None => lo.checked_add(default_range_len(ln1)).ok_or("c range overflows")?,
+            };
+            if lo == 0 || lo >= hi {
+                return Err(format!("family mode needs 1 <= c_lo < c_hi, got [{lo}, {hi})"));
+            }
+            Plan {
+                shape: Shape::Family { k: k.clone(), e },
+                k_bits: None,
+                k_label: Some(label.clone()),
+                digits: t.digits,
+                seed: t.seed,
+                lo,
+                hi,
+                candidates: hi - lo,
+                pair_digits: (0, 0),
+                ln_n: 0.0,
+                n_min_minus_1: Integer::new(),
+            }
+        }
+    };
+    let first = p.form_of(p.candidate(0))?;
+    let last = p.form_of(p.candidate(p.candidates - 1))?;
+    for f in [&first, &last] {
+        f.check_proth_range()?;
+        if f.m < 2 {
+            return Err("m must be at least 2 for LLR".into());
+        }
+    }
+    p.pair_digits = (first.digits(), last.digits());
+    p.ln_n = ln_of(&p.form_of(p.candidate(p.candidates / 2))?);
+    p.n_min_minus_1 = (first.k.clone() << first.m) - 1u32;
+    Ok(p)
+}
+
+impl Plan {
+    /// The i-th candidate of the range (odd K or c).
+    pub fn candidate(&self, i: u64) -> u64 {
+        match self.shape {
+            Shape::Record { .. } => (self.lo | 1) + 2 * i,
+            Shape::Family { .. } => self.lo + i,
+        }
+    }
+
+    /// The normalised form K·2^m of a candidate.
+    pub fn form_of(&self, cand: u64) -> Result<Form> {
+        match &self.shape {
+            Shape::Record { m } => Ok(Form { k: Integer::from(cand), m: *m }),
+            Shape::Family { k, e } => {
+                let m = e.checked_mul(2).ok_or("exponent overflow")?;
+                Form::normalise(Integer::from(k * cand) * cand, m)
+            }
+        }
+    }
+
+    pub fn is_family(&self) -> bool {
+        matches!(self.shape, Shape::Family { .. })
+    }
+
+    pub fn settings(&self, depth: &DepthRule) -> Settings {
+        let (mode, k, m, e) = match &self.shape {
+            Shape::Record { m } => ("record", None, Some(*m), None),
+            Shape::Family { k, e } => ("family", Some(k.to_string()), None, Some(*e)),
+        };
+        Settings {
+            mode: mode.into(),
+            k,
+            k_bits: self.k_bits,
+            digits: self.digits,
+            m,
+            e,
+            range_lo: self.lo,
+            range_hi: self.hi,
+            seed: self.seed,
+            depth: depth.text(),
+        }
+    }
+
+    pub fn describe(&self) -> String {
+        let (d0, d1) = self.pair_digits;
+        match &self.shape {
+            Shape::Record { m } => format!(
+                "record mode: K odd in [{}, {}) ({} odd K of {} bits), m = {m}, pairs of {d0}-{d1} digits",
+                self.lo,
+                self.hi,
+                self.candidates,
+                self.k_bits.unwrap_or(0)
+            ),
+            Shape::Family { k, e } => format!(
+                "family mode: k = {k} ({}), e = {e}, c in [{}, {}) ({} values), pairs of {d0}-{d1} digits",
+                self.k_label.as_deref().unwrap_or(""),
+                self.lo,
+                self.hi,
+                self.candidates
+            ),
+        }
+    }
+
+    fn new_sieve(&self) -> Result<AnySieve> {
+        Ok(match &self.shape {
+            Shape::Record { m } => AnySieve::Record(RecordSieve::new(*m, self.lo, self.hi)?),
+            Shape::Family { k, e } => AnySieve::Family(FamilySieve::new(k.clone(), *e, self.lo, self.hi)?),
+        })
+    }
+
+    /// Load a sieve file and check it belongs to this plan.
+    fn load_sieve(&self, path: &Path) -> Result<AnySieve> {
+        match &self.shape {
+            Shape::Record { m } => {
+                let s = RecordSieve::load(path)?;
+                if s.m() != *m || s.k_range() != (self.lo, self.hi) {
+                    return Err(format!("sieve file {} is for another range", path.display()));
+                }
+                Ok(AnySieve::Record(s))
+            }
+            Shape::Family { k, e } => {
+                let s = FamilySieve::load(path)?;
+                if s.k() != k || s.e() != *e || s.c_range() != (self.lo, self.hi) {
+                    return Err(format!("sieve file {} is for another range", path.display()));
+                }
+                Ok(AnySieve::Family(s))
+            }
+        }
+    }
+}
+
+enum AnySieve {
+    Record(RecordSieve),
+    Family(FamilySieve),
+}
+
+impl AnySieve {
+    fn sieve_to(&mut self, b: u64, threads: usize) -> Result<StageStats> {
+        match self {
+            AnySieve::Record(s) => s.sieve_to(b, threads),
+            AnySieve::Family(s) => s.sieve_to(b, threads),
+        }
+    }
+    fn survivors(&self) -> Vec<u64> {
+        match self {
+            AnySieve::Record(s) => s.survivors(),
+            AnySieve::Family(s) => s.survivors(),
+        }
+    }
+    fn depth(&self) -> u64 {
+        match self {
+            AnySieve::Record(s) => s.depth(),
+            AnySieve::Family(s) => s.depth(),
+        }
+    }
+    fn save(&self, path: &Path) -> Result<()> {
+        match self {
+            AnySieve::Record(s) => s.save(path),
+            AnySieve::Family(s) => s.save(path),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Timing and sieving.
+
+fn free_of_3_and_5(n: &Integer) -> bool {
+    n.mod_u(3) != 0 && n.mod_u(5) != 0
+}
+
+/// Single-thread seconds of `count` LLR tests on the first candidates of the range whose −1 side has no factor 3
+/// or 5 (those end at once and would not measure a test).
+pub fn measure_llr(plan: &Plan, count: usize) -> Result<Vec<f64>> {
+    let mut out = Vec::new();
+    for i in 0..plan.candidates.min(100_000) {
+        let form = plan.form_of(plan.candidate(i))?;
+        if !free_of_3_and_5(&((form.k.clone() << form.m) - 1u32)) {
+            continue;
+        }
+        let t = Instant::now();
+        llr(&form)?;
+        out.push(t.elapsed().as_secs_f64());
+        if out.len() == count {
+            return Ok(out);
+        }
+    }
+    if out.is_empty() {
+        return Err("no candidate to time the LLR test on".into());
+    }
+    Ok(out)
+}
+
+/// One sieve stage as recorded.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StageRec {
+    pub from_p: u64,
+    pub to_p: u64,
+    pub removed: u64,
+    pub seconds: f64,
+    pub threads: usize,
+    /// seconds × threads / removed; None when nothing was removed.
+    pub thread_seconds_per_removed: Option<f64>,
+}
+
+impl StageRec {
+    fn of(s: &StageStats, threads: usize) -> StageRec {
+        StageRec {
+            from_p: s.from_p,
+            to_p: s.to_p,
+            removed: s.removed,
+            seconds: s.seconds,
+            threads,
+            thread_seconds_per_removed: (s.removed > 0).then(|| s.seconds * threads as f64 / s.removed as f64),
+        }
+    }
+    pub fn line(&self) -> String {
+        let cost = match self.thread_seconds_per_removed {
+            Some(c) => format!("{c:.3e} thread-s per removed pair"),
+            None => "nothing removed".into(),
+        };
+        format!("sieve {} .. {}: removed {} in {:.3} s ({cost})", self.from_p, self.to_p, self.removed, self.seconds)
+    }
+}
+
+/// Sieve by `rule` (see the module notes); `t` is the measured test time used by `Auto`.
+fn run_sieve(
+    plan: &Plan,
+    sieve: &mut AnySieve,
+    rule: &DepthRule,
+    threads: usize,
+    t: f64,
+    log: &mut dyn FnMut(&StageRec),
+) -> Result<Vec<StageRec>> {
+    let mut stages = Vec::new();
+    match *rule {
+        DepthRule::Fixed(b) => {
+            if b > sieve.depth() {
+                let s = StageRec::of(&sieve.sieve_to(b, threads)?, threads);
+                log(&s);
+                stages.push(s);
+            }
+        }
+        DepthRule::Auto => {
+            let mut b = AUTO_START;
+            while b <= AUTO_CAP && plan.n_min_minus_1 > b {
+                let s = StageRec::of(&sieve.sieve_to(b, threads)?, threads);
+                log(&s);
+                let cost = s.thread_seconds_per_removed.unwrap_or(f64::INFINITY);
+                stages.push(s);
+                if cost > t {
+                    break;
+                }
+                b *= 2;
+            }
+        }
+    }
+    Ok(stages)
+}
+
+/// Result of `sieve_only`.
+pub struct SieveReport {
+    pub t_samples: Vec<f64>,
+    pub t_test: f64,
+    pub stages: Vec<StageRec>,
+    pub depth: u64,
+    pub survivors: u64,
+    pub expected_tests_per_twin: f64,
+}
+
+/// Size, time (for `Auto`) and sieve, without testing. Used by `kt sieve`.
+pub fn sieve_only(t: &Target, rule: DepthRule, threads: usize, log: &mut dyn FnMut(&StageRec)) -> Result<SieveReport> {
+    let plan = plan(t)?;
+    let t_samples = if rule == DepthRule::Auto { measure_llr(&plan, 3)? } else { Vec::new() };
+    let t_test = median(&t_samples);
+    let mut sieve = plan.new_sieve()?;
+    let stages = run_sieve(&plan, &mut sieve, &rule, threads, t_test, log)?;
+    let depth = sieve.depth();
+    Ok(SieveReport {
+        t_samples,
+        t_test,
+        stages,
+        depth,
+        survivors: sieve.survivors().len() as u64,
+        expected_tests_per_twin: expected_tests_per_twin(plan.ln_n, depth),
+    })
+}
+
+/// `kt time`: the form used and the single-thread seconds of 3 LLR and 3 Proth tests at a size.
+pub struct TimeReport {
+    pub forms: Vec<Form>,
+    pub llr: Vec<f64>,
+    pub proth: Vec<f64>,
+}
+
+impl TimeReport {
+    pub fn llr_median(&self) -> f64 {
+        median(&self.llr)
+    }
+    pub fn proth_median(&self) -> f64 {
+        median(&self.proth)
+    }
+}
+
+/// Time 3 LLR and 3 Proth tests on numbers of `digits` digits. Without `k`: K = 2^40 − 1, 2^40 − 3, … at the
+/// record-mode m for 40-bit K. With `k`: K = k normalised, K + 2, K + 4, … at the smallest m giving `digits`
+/// digits. Only forms whose two sides have no factor 3 or 5 are timed.
+pub fn time_size(k: Option<&Integer>, digits: u64) -> Result<TimeReport> {
+    let (mut kk, m, step): (Integer, u32, i32) = match k {
+        None => ((Integer::from(1u32) << 40u32) - 1u32, record_sizing(digits, 40), -2),
+        Some(k) => {
+            let f = Form::normalise(k.clone(), 0)?;
+            let mut m = 2u32;
+            while (Form { k: f.k.clone(), m }).digits() < digits {
+                m += 1;
+            }
+            (f.k, m, 2)
+        }
+    };
+    let mut rep = TimeReport { forms: Vec::new(), llr: Vec::new(), proth: Vec::new() };
+    for _ in 0..1000 {
+        if kk < 1 {
+            break;
+        }
+        let form = Form { k: kk.clone(), m };
+        let n = form.k.clone() << m;
+        if free_of_3_and_5(&(n.clone() - 1u32)) && free_of_3_and_5(&(n + 1u32)) {
+            form.check_proth_range()?;
+            let t = Instant::now();
+            llr(&form)?;
+            rep.llr.push(t.elapsed().as_secs_f64());
+            let t = Instant::now();
+            proth(&form)?;
+            rep.proth.push(t.elapsed().as_secs_f64());
+            rep.forms.push(form);
+            if rep.forms.len() == 3 {
+                return Ok(rep);
+            }
+        }
+        kk += step;
+    }
+    Err("no form to time found".into())
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Files.
+
+fn tmp_of(path: &Path) -> PathBuf {
+    let mut s = path.as_os_str().to_owned();
+    s.push(".tmp");
+    PathBuf::from(s)
+}
+
+fn rename_retry(from: &Path, to: &Path) -> Result<()> {
+    // Windows can refuse a rename for a moment (virus scanner, indexer): retry for about 10 s.
+    let mut tries = 0;
+    loop {
+        match std::fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(_) if tries < 200 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(e) => return Err(format!("rename {} to {}: {e}", from.display(), to.display())),
+        }
+    }
+}
+
+/// Write `path.tmp`, flush it to disk, then rename it over `path`.
+pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
+    use std::io::Write;
+    let tmp = tmp_of(path);
+    let io = |e: std::io::Error| format!("write {}: {e}", tmp.display());
+    {
+        let mut f = std::fs::File::create(&tmp).map_err(io)?;
+        f.write_all(data).map_err(io)?;
+        f.sync_all().map_err(io)?;
+    }
+    rename_retry(&tmp, path)
+}
+
+/// `table:D`: the run 1 best k of D digits, `json["sizes"][str(D)]["k"]` in `results/kt_record.json`.
+pub fn table_k(path: &Path, digits: u64) -> Result<Integer> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let k = v["sizes"][digits.to_string()]["k"]
+        .as_str()
+        .ok_or_else(|| format!("{}: no table k for {digits} digits", path.display()))?;
+    k.parse().map_err(|e| format!("table k {k}: {e}"))
+}
+
+/// Write the certificate of a twin to `path`, read it back and re-check it. Ok only if the file exists, parses,
+/// names the same K and m and passes `verify_certificate`; otherwise the file is renamed `<path>.failed` (if it
+/// was written) and an error is returned. Only an Ok here allows a twin to be called proven.
+pub fn prove_twin(form: &Form, proth_base: u32, llr_x: u32, seconds: f64, path: &Path) -> Result<Certificate> {
+    let cert = Certificate::new(form, proth_base, llr_x, seconds);
+    write_atomic(path, cert.to_text().as_bytes())?;
+    let back = std::fs::read_to_string(path)
+        .map_err(|e| e.to_string())
+        .and_then(|s| Certificate::from_text(&s));
+    match back {
+        Ok(c) if c.k == form.k && c.m == form.m && verify_certificate(&c) => Ok(c),
+        other => {
+            let mut failed = path.as_os_str().to_owned();
+            failed.push(".failed");
+            let _ = rename_retry(path, Path::new(&failed));
+            Err(match other {
+                Err(e) => format!("certificate {} unreadable: {e}", path.display()),
+                Ok(_) => format!("certificate {} does not verify", path.display()),
+            })
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// The record.
+
+/// Settings that must match to resume a tag.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Settings {
+    pub mode: String,
+    /// Family mode: k (decimal).
+    pub k: Option<String>,
+    /// Record mode: bits of K.
+    pub k_bits: Option<u32>,
+    pub digits: u64,
+    /// Record mode: m.
+    pub m: Option<u32>,
+    /// Family mode: e (N = k·c²·4^e).
+    pub e: Option<u32>,
+    /// [range_lo, range_hi): odd K (record) or c (family).
+    pub range_lo: u64,
+    pub range_hi: u64,
+    pub seed: u64,
+    /// "auto" or the fixed bound B.
+    pub depth: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Twin {
+    /// Odd K (decimal) of the pair K·2^m ∓ 1.
+    pub k: String,
+    pub m: u32,
+    /// Family mode: c.
+    pub c: Option<u64>,
+    pub digits: u64,
+    /// Certificate path relative to the results folder.
+    pub cert: String,
+    /// Seconds of the two tests.
+    pub seconds: f64,
+    /// Position in the test order.
+    pub index: u64,
+    pub status: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Rejected {
+    pub k: String,
+    pub m: u32,
+    pub index: u64,
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Session {
+    pub started_utc: String,
+    pub threads: usize,
+    pub tests_minus: u64,
+    pub seconds: f64,
+    pub stop: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HuntRecord {
+    pub format: String,
+    pub tag: String,
+    pub settings: Settings,
+    /// How k was given (family mode), e.g. "table:3".
+    pub k_label: Option<String>,
+    pub depth_rule: String,
+    pub threads: usize,
+    pub twins_target: Option<u64>,
+    /// Digits of K·2^m + 1 for the first and last candidate of the range.
+    pub pair_digits: [u64; 2],
+    pub candidates: u64,
+    pub sieve_file: String,
+    pub sieve_stages: Vec<StageRec>,
+    pub depth: u64,
+    pub sieve_seconds: f64,
+    pub t_test: f64,
+    pub t_test_samples: Vec<f64>,
+    pub survivors: u64,
+    pub expected_tests_per_twin: f64,
+    pub next_index: u64,
+    pub tests_minus: u64,
+    pub tests_plus: u64,
+    pub minus_primes: u64,
+    pub twins: Vec<Twin>,
+    pub rejected: Vec<Rejected>,
+    pub test_seconds: f64,
+    pub total_seconds: f64,
+    pub status: String,
+    pub sessions: Vec<Session>,
+}
+
+pub fn read_record(path: &Path) -> Result<HuntRecord> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn write_record(path: &Path, rec: &HuntRecord) -> Result<()> {
+    let text = serde_json::to_string_pretty(rec).map_err(|e| e.to_string())?;
+    write_atomic(path, text.as_bytes())
+}
+
+fn settings_diff(a: &Settings, b: &Settings) -> String {
+    let (va, vb) = (serde_json::to_value(a).unwrap(), serde_json::to_value(b).unwrap());
+    let (oa, ob) = (va.as_object().unwrap(), vb.as_object().unwrap());
+    oa.iter()
+        .filter(|(k, v)| ob.get(*k) != Some(v))
+        .map(|(k, v)| format!("{k}: stored {v}, asked {}", ob[k]))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// The hunt.
+
+pub struct HuntConfig {
+    pub target: Target,
+    pub depth: DepthRule,
+    pub threads: usize,
+    /// Stop when this many proven twins are in the record (all sessions).
+    pub twins: Option<u64>,
+    /// Stop (at a batch boundary) after this many seconds of this session.
+    pub max_seconds: Option<f64>,
+    /// Stop after this many −1 tests in total (all sessions), exactly.
+    pub max_tests: Option<u64>,
+    pub tag: String,
+    pub results: PathBuf,
+    pub batch: usize,
+    pub progress_secs: f64,
+    pub checkpoint_secs: f64,
+    pub verbose: bool,
+}
+
+impl HuntConfig {
+    pub fn new(target: Target, tag: &str, results: &Path) -> HuntConfig {
+        HuntConfig {
+            target,
+            depth: DepthRule::Auto,
+            threads: 1,
+            twins: Some(1),
+            max_seconds: None,
+            max_tests: None,
+            tag: tag.to_string(),
+            results: results.to_path_buf(),
+            batch: 256,
+            progress_secs: 30.0,
+            checkpoint_secs: 60.0,
+            verbose: true,
+        }
+    }
+}
+
+struct Outcome {
+    minus: bool,
+    x: u32,
+    plus: bool,
+    base: u32,
+    seconds: f64,
+}
+
+fn test_one(plan: &Plan, cand: u64) -> Result<Outcome> {
+    let t = Instant::now();
+    let form = plan.form_of(cand)?;
+    let l = llr(&form)?;
+    let mut o = Outcome { minus: l.prime, x: l.x, plus: false, base: 0, seconds: 0.0 };
+    if l.prime {
+        let p = proth(&form)?;
+        o.plus = p.prime;
+        o.base = p.base;
+    }
+    o.seconds = t.elapsed().as_secs_f64();
+    Ok(o)
+}
+
+fn check_tag(tag: &str) -> Result<()> {
+    if tag.is_empty() || !tag.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) || tag.starts_with('.') {
+        return Err(format!("tag {tag:?}: use letters, digits, '-', '_' and '.' only"));
+    }
+    Ok(())
+}
+
+fn progress_line(rec: &HuntRecord, session_tests: u64, secs: f64) -> String {
+    let rate = if secs > 0.0 { session_tests as f64 / secs } else { 0.0 };
+    let left = if rate > 0.0 {
+        format!("~{:.1} s", rec.expected_tests_per_twin / rate)
+    } else {
+        "unknown".into()
+    };
+    format!(
+        "[{}] tests {} (-1) / {} (+1), {:.1} tests/s, -1 primes {}, twins {}, expected time to next twin {left}",
+        rec.tag,
+        rec.tests_minus,
+        rec.tests_plus,
+        rate,
+        rec.minus_primes,
+        rec.twins.len()
+    )
+}
+
+/// Run (or resume) a hunt; see the module notes. `stop` is checked at batch boundaries (Ctrl+C).
+pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
+    let t0 = Instant::now();
+    let started_utc = utc_now();
+    check_tag(&cfg.tag)?;
+    if cfg.threads == 0 || cfg.batch == 0 {
+        return Err("threads and batch must be at least 1".into());
+    }
+    let say = |s: &str| {
+        if cfg.verbose {
+            println!("{s}");
+        }
+    };
+    let plan = plan(&cfg.target)?;
+    let settings = plan.settings(&cfg.depth);
+    let json_path = cfg.results.join(format!("{}.json", cfg.tag));
+    let certs = cfg.results.join("certs");
+    let (mut rec, sieve, prior_total) = if json_path.exists() {
+        let rec = read_record(&json_path)?;
+        if rec.settings != settings {
+            return Err(format!(
+                "tag {} exists with other settings ({}); use another tag",
+                cfg.tag,
+                settings_diff(&rec.settings, &settings)
+            ));
+        }
+        let sieve = plan.load_sieve(&cfg.results.join(&rec.sieve_file))?;
+        if sieve.depth() != rec.depth {
+            return Err(format!("sieve file depth {} differs from the record's {}", sieve.depth(), rec.depth));
+        }
+        say(&format!(
+            "[{}] resuming at position {} of {} ({} -1 tests, {} twins so far)",
+            cfg.tag,
+            rec.next_index,
+            rec.survivors,
+            rec.tests_minus,
+            rec.twins.len()
+        ));
+        let prior = rec.total_seconds;
+        (rec, sieve, prior)
+    } else {
+        for d in [cfg.results.clone(), cfg.results.join("sieve"), certs.clone()] {
+            std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
+        }
+        say(&format!("[{}] {}", cfg.tag, plan.describe()));
+        let t_samples = measure_llr(&plan, 3)?;
+        let t_test = median(&t_samples);
+        say(&format!("[{}] t_test = {t_test:.6} s (median of {:?})", cfg.tag, t_samples));
+        let ts = Instant::now();
+        let mut sieve = plan.new_sieve()?;
+        let tag = cfg.tag.clone();
+        let stages = run_sieve(&plan, &mut sieve, &cfg.depth, cfg.threads, t_test, &mut |s| {
+            if cfg.verbose {
+                println!("[{tag}] {}", s.line());
+            }
+        })?;
+        let sieve_file = format!("sieve/{}.sieve", cfg.tag);
+        sieve.save(&cfg.results.join(&sieve_file))?;
+        let depth = sieve.depth();
+        let survivors = sieve.survivors().len() as u64;
+        let rec = HuntRecord {
+            format: "kt-hunt-1".into(),
+            tag: cfg.tag.clone(),
+            settings: settings.clone(),
+            k_label: plan.k_label.clone(),
+            depth_rule: match cfg.depth {
+                DepthRule::Auto => AUTO_RULE.into(),
+                DepthRule::Fixed(b) => format!("fixed: sieve straight to B = {b}"),
+            },
+            threads: cfg.threads,
+            twins_target: cfg.twins,
+            pair_digits: [plan.pair_digits.0, plan.pair_digits.1],
+            candidates: plan.candidates,
+            sieve_file,
+            sieve_stages: stages,
+            depth,
+            sieve_seconds: ts.elapsed().as_secs_f64(),
+            t_test,
+            t_test_samples: t_samples,
+            survivors,
+            expected_tests_per_twin: expected_tests_per_twin(plan.ln_n, depth),
+            next_index: 0,
+            tests_minus: 0,
+            tests_plus: 0,
+            minus_primes: 0,
+            twins: Vec::new(),
+            rejected: Vec::new(),
+            test_seconds: 0.0,
+            total_seconds: t0.elapsed().as_secs_f64(),
+            status: "running".into(),
+            sessions: Vec::new(),
+        };
+        say(&format!(
+            "[{}] depth {depth}: {survivors} survivors of {}, expected {:.0} tests per twin",
+            cfg.tag, plan.candidates, rec.expected_tests_per_twin
+        ));
+        write_record(&json_path, &rec)?;
+        (rec, sieve, 0.0)
+    };
+    rec.threads = cfg.threads;
+    rec.twins_target = cfg.twins;
+
+    let mut order = sieve.survivors();
+    drop(sieve);
+    if order.len() as u64 != rec.survivors {
+        return Err(format!("sieve file has {} survivors, the record {}", order.len(), rec.survivors));
+    }
+    permute(&mut order, rec.settings.seed);
+
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(cfg.threads)
+        .build()
+        .map_err(|e| format!("thread pool: {e}"))?;
+    let tl0 = Instant::now();
+    let prior_test = rec.test_seconds;
+    let tests0 = rec.tests_minus;
+    let (mut last_ckpt, mut last_prog) = (Instant::now(), Instant::now());
+    let save = |rec: &mut HuntRecord, status: &str| -> Result<()> {
+        rec.status = status.to_string();
+        rec.test_seconds = prior_test + tl0.elapsed().as_secs_f64();
+        rec.total_seconds = prior_total + t0.elapsed().as_secs_f64();
+        write_record(&json_path, rec)
+    };
+    let twins_done = |rec: &HuntRecord| cfg.twins.is_some_and(|t| rec.twins.len() as u64 >= t);
+
+    let reason = loop {
+        if twins_done(&rec) {
+            break "twins target reached";
+        }
+        if rec.next_index >= order.len() as u64 {
+            break "survivors exhausted";
+        }
+        if cfg.max_tests.is_some_and(|mx| rec.tests_minus >= mx) {
+            break "test cap";
+        }
+        if cfg.max_seconds.is_some_and(|s| t0.elapsed().as_secs_f64() >= s) {
+            break "time cap";
+        }
+        if stop.load(Ordering::SeqCst) {
+            break "interrupted";
+        }
+        let start = rec.next_index as usize;
+        let mut end = (start + cfg.batch).min(order.len());
+        if let Some(mx) = cfg.max_tests {
+            end = end.min(start + (mx - rec.tests_minus) as usize);
+        }
+        let outs: Vec<Result<Outcome>> =
+            pool.install(|| order[start..end].par_iter().map(|&c| test_one(&plan, c)).collect());
+        for (j, out) in outs.into_iter().enumerate() {
+            let idx = start + j;
+            let out = match out {
+                Ok(o) => o,
+                Err(e) => {
+                    save(&mut rec, &format!("error: {e}"))?;
+                    return Err(e);
+                }
+            };
+            rec.tests_minus += 1;
+            if out.minus {
+                rec.minus_primes += 1;
+                rec.tests_plus += 1;
+            }
+            rec.next_index = idx as u64 + 1;
+            if out.minus && out.plus {
+                let form = plan.form_of(order[idx])?;
+                let name = format!("{}_{}_{}.cert", cfg.tag, form.k, form.m);
+                match prove_twin(&form, out.base, out.x, out.seconds, &certs.join(&name)) {
+                    Ok(_) => {
+                        say(&format!("[{}] twin proven: {}*2^{} -/+ 1 ({} digits)", cfg.tag, form.k, form.m, form.digits()));
+                        rec.twins.push(Twin {
+                            k: form.k.to_string(),
+                            m: form.m,
+                            c: plan.is_family().then_some(order[idx]),
+                            digits: form.digits(),
+                            cert: format!("certs/{name}"),
+                            seconds: out.seconds,
+                            index: idx as u64,
+                            status: "proven".into(),
+                        });
+                    }
+                    Err(e) => {
+                        eprintln!("[{}] WARNING: twin {}*2^{} not recorded as proven: {e}", cfg.tag, form.k, form.m);
+                        rec.rejected.push(Rejected { k: form.k.to_string(), m: form.m, index: idx as u64, reason: e });
+                    }
+                }
+                if twins_done(&rec) {
+                    break;
+                }
+            }
+        }
+        if last_prog.elapsed().as_secs_f64() >= cfg.progress_secs {
+            say(&progress_line(&rec, rec.tests_minus - tests0, tl0.elapsed().as_secs_f64()));
+            last_prog = Instant::now();
+        }
+        if last_ckpt.elapsed().as_secs_f64() >= cfg.checkpoint_secs {
+            save(&mut rec, "running")?;
+            last_ckpt = Instant::now();
+        }
+    };
+    rec.sessions.push(Session {
+        started_utc,
+        threads: cfg.threads,
+        tests_minus: rec.tests_minus - tests0,
+        seconds: t0.elapsed().as_secs_f64(),
+        stop: reason.into(),
+    });
+    save(&mut rec, reason)?;
+    say(&progress_line(&rec, rec.tests_minus - tests0, tl0.elapsed().as_secs_f64()));
+    say(&format!("[{}] stopped: {reason}; total {:.2} s; record {}", cfg.tag, rec.total_seconds, json_path.display()));
+    Ok(rec)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::proof::{llr, proth, verify_certificate, Certificate};
+
+    fn repo_root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
+    }
+
+    fn temp_results(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("kt_search_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    fn record_target(seed: u64) -> Target {
+        Target { mode: ModeSpec::Record { k_bits: 40, k_count: None }, digits: 300, seed }
+    }
+
+    fn config(target: Target, tag: &str, results: &Path, threads: usize) -> HuntConfig {
+        let mut c = HuntConfig::new(target, tag, results);
+        c.depth = DepthRule::Fixed(1 << 20);
+        c.threads = threads;
+        c.verbose = false;
+        c
+    }
+
+    /// Every twin in the JSON record is "proven" and backed by a certificate file that verifies.
+    fn check_json_twins(results: &Path, tag: &str) -> usize {
+        let rec = read_record(&results.join(format!("{tag}.json"))).unwrap();
+        for t in &rec.twins {
+            assert_eq!(t.status, "proven");
+            let text = std::fs::read_to_string(results.join(&t.cert)).expect("certificate file exists");
+            let cert = Certificate::from_text(&text).unwrap();
+            assert_eq!(cert.k.to_string(), t.k);
+            assert_eq!(cert.m, t.m);
+            assert!(verify_certificate(&cert), "certificate {} verifies", t.cert);
+        }
+        rec.twins.len()
+    }
+
+    #[test]
+    fn tiny_hunt_finds_twin() {
+        let results = temp_results("tiny");
+        let cfg = config(record_target(1), "tiny", &results, 4);
+        let rec = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+        assert_eq!(rec.twins.len(), 1);
+        assert_eq!(rec.status, "twins target reached");
+        assert!(rec.tests_minus >= 1 && rec.tests_plus >= 1 && rec.minus_primes >= 1);
+        assert_eq!(rec.tests_plus, rec.minus_primes);
+        assert_eq!(check_json_twins(&results, "tiny"), 1);
+        let t = &rec.twins[0];
+        assert!((299..=301).contains(&t.digits));
+        let cert_path = results.join(&t.cert);
+        let out = std::process::Command::new("python")
+            .arg("software/recheck_cert.py")
+            .arg(&cert_path)
+            .current_dir(repo_root())
+            .output()
+            .expect("python runs");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "recheck_cert failed: {stdout} {}", String::from_utf8_lossy(&out.stderr));
+        assert!(stdout.starts_with("OK "), "{stdout}");
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    #[test]
+    fn resume_tests_each_survivor_once() {
+        let results = temp_results("resume");
+        let stop = AtomicBool::new(false);
+        // Uninterrupted: two twins, 4 threads, batches of 64.
+        let mut whole = config(record_target(7), "whole", &results, 4);
+        whole.twins = Some(2);
+        whole.batch = 64;
+        let a = hunt(&whole, &stop).unwrap();
+        assert_eq!(a.twins.len(), 2);
+        assert!(a.tests_minus > 50, "the twins should lie beyond the first 50 tests");
+        // Stopped after exactly 50 tests, then resumed with other threads and batch size.
+        let mut part = config(record_target(7), "part", &results, 2);
+        part.twins = Some(2);
+        part.batch = 16;
+        part.max_tests = Some(50);
+        let b1 = hunt(&part, &stop).unwrap();
+        assert_eq!(b1.tests_minus, 50);
+        assert_eq!(b1.next_index, 50);
+        assert_eq!(b1.status, "test cap");
+        part.max_tests = None;
+        part.threads = 3;
+        let b = hunt(&part, &stop).unwrap();
+        assert_eq!(b.tests_minus, a.tests_minus);
+        assert_eq!(b.tests_plus, a.tests_plus);
+        assert_eq!(b.minus_primes, a.minus_primes);
+        assert_eq!(b.next_index, a.next_index);
+        assert_eq!(b.tests_minus, b.next_index, "one -1 test per survivor position");
+        let key = |r: &HuntRecord| r.twins.iter().map(|t| (t.k.clone(), t.m, t.index)).collect::<Vec<_>>();
+        assert_eq!(key(&a), key(&b));
+        assert_eq!(b.sieve_stages, read_record(&results.join("part.json")).unwrap().sieve_stages);
+        check_json_twins(&results, "part");
+        // Same tag, other seed: refused.
+        let other = config(record_target(8), "part", &results, 2);
+        let err = hunt(&other, &stop).unwrap_err();
+        assert!(err.contains("settings"), "{err}");
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    #[test]
+    fn proven_only_with_certificate() {
+        let dir = temp_results("proven");
+        std::fs::create_dir_all(&dir).unwrap();
+        // 3·2^2 ∓ 1 = 11, 13: a twin.
+        let f = Form { k: Integer::from(3u32), m: 2 };
+        let (l, p) = (llr(&f).unwrap(), proth(&f).unwrap());
+        assert!(l.prime && p.prime);
+        let good = dir.join("good.cert");
+        prove_twin(&f, p.base, l.x, 0.0, &good).unwrap();
+        assert!(verify_certificate(&Certificate::from_text(&std::fs::read_to_string(&good).unwrap()).unwrap()));
+        // 1·2^3 ∓ 1 = 7, 9: not a twin; a made-up base and x must be refused, and no .cert is left.
+        let bad = dir.join("bad.cert");
+        let g = Form { k: Integer::from(1u32), m: 3 };
+        assert!(prove_twin(&g, 3, 3, 0.0, &bad).is_err());
+        assert!(!bad.exists());
+        // A twin whose certificate cannot be written (the folder is missing) is refused.
+        let nowhere = dir.join("missing_folder").join("x.cert");
+        assert!(prove_twin(&f, p.base, l.x, 0.0, &nowhere).is_err());
+        assert!(!nowhere.exists());
+        // A hunt's JSON: every twin proven and backed by a verifying certificate.
+        let cfg = config(record_target(3), "proven", &dir, 4);
+        hunt(&cfg, &AtomicBool::new(false)).unwrap();
+        assert_eq!(check_json_twins(&dir, "proven"), 1);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn family_hunt_table_k() {
+        let k = table_k(&repo_root().join("results").join("kt_record.json"), 3).unwrap();
+        assert_eq!(k, 462);
+        let results = temp_results("family");
+        let target = Target {
+            mode: ModeSpec::Family { k, label: "table:3".into(), c_lo: None, c_hi: None },
+            digits: 300,
+            seed: 5,
+        };
+        let cfg = config(target, "fam", &results, 4);
+        let rec = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+        assert_eq!(rec.twins.len(), 1);
+        assert!(rec.twins[0].c.is_some());
+        assert_eq!(check_json_twins(&results, "fam"), 1);
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    #[test]
+    fn auto_depth_rule() {
+        let rep = sieve_only(&record_target(1), DepthRule::Auto, 4, &mut |_| {}).unwrap();
+        let (stages, t) = (rep.stages, rep.t_test);
+        assert!(t > 0.0);
+        assert_eq!(rep.t_samples.len(), 3);
+        assert_eq!(stages[0].to_p, 1 << 16);
+        for w in stages.windows(2) {
+            assert_eq!(w[1].from_p, w[0].to_p);
+            assert_eq!(w[1].to_p, 2 * w[0].to_p);
+        }
+        let cost = |s: &StageRec| s.thread_seconds_per_removed.unwrap_or(f64::INFINITY);
+        for s in &stages[..stages.len() - 1] {
+            assert!(cost(s) <= t, "stage to {} cost {} > t {t} but the sieve went on", s.to_p, cost(s));
+        }
+        let last = stages.last().unwrap();
+        assert!(cost(last) > t || last.to_p == 1 << 40);
+        assert_eq!(rep.depth, last.to_p);
+    }
+}
