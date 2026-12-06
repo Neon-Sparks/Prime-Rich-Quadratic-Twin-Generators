@@ -176,8 +176,26 @@ mod tests {
 
     #[test]
     fn chunks_cover_exactly() {
-        let all = primes_in(2, 10_000_000);
-        let joined: Vec<u64> = PrimeChunks::new(2, 10_000_000).flatten().collect();
-        assert_eq!(joined, all);
+        let chunks: Vec<Vec<u64>> = PrimeChunks::new(2, 30_000_000).collect();
+        assert!(chunks.len() >= 2, "range must cross a chunk boundary");
+        for c in &chunks[..chunks.len() - 1] {
+            assert!(c.len() >= CHUNK_PRIMES, "non-final chunk too short: {}", c.len());
+        }
+        assert!(chunks.iter().all(|c| !c.is_empty()));
+        let joined: Vec<u64> = chunks.into_iter().flatten().collect();
+        assert_eq!(joined.len(), 1_857_859); // pi(3*10^7)
+        assert!(joined.windows(2).all(|w| w[0] < w[1]), "duplicate or out-of-order prime");
+        assert_eq!(joined[0], 2);
+        assert!(*joined.last().unwrap() < 30_000_000);
+    }
+
+    #[test]
+    fn edge_ranges() {
+        assert_eq!(primes_in(0, 2), Vec::<u64>::new());
+        assert_eq!(primes_in(2, 3), vec![2]);
+        assert_eq!(primes_in(3, 3), Vec::<u64>::new());
+        assert_eq!(primes_in(5, 4), Vec::<u64>::new());
+        assert_eq!(primes_in(0, 10), vec![2, 3, 5, 7]);
+        assert_eq!(primes_in(9, 26), vec![11, 13, 17, 19, 23]);
     }
 }
