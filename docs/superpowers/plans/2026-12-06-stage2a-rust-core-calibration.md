@@ -178,7 +178,7 @@ Since K·2^m ≡ ±1 (mod N), a square x = hi·2^m + lo with hi = q·K + s reduc
     - Recorded per run: candidates, survivors per candidate, −1 tests, −1 primes, twins found against twins predicted (from C2 and the range), tests per twin where twins were found, and time per proven twin.
     - Prediction: survivors per candidate scale with C2 at shallow depth; at deep depth the tests per twin agree within their statistical error. The table k needs less sieve time to reach the same depth.
 - [ ] Before any long run, check its watch: progress line, an update to the author after each size with a table and the graph, and keep-awake.
-- [ ] Run T13 at 300, 1,000, 2,000 and 3,000 (with the special reduction; 1,000 digits also with `--reduce generic` to show the gain), then T14, then the timing-only measurements at 5,000 and 10,000.
+- [ ] Run T13 at 300, 1,000, 2,000 and 3,000 (with the special reduction; 1,000 digits also with `--reduce generic` to show the gain), then T14, then the timing-only measurements at 5,000 and 10,000. Also measure throughput (tests per second, all threads) at 3,000 digits with 6 and with 12 threads, to settle whether hyper-threading helps.
 - [ ] Re-check every certificate with `recheck_cert.py` and log the output. Fill in the TESTS.md results, the LOG.md entry and the README table. Commit.
 
 ---
