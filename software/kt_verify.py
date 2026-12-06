@@ -20,7 +20,8 @@ Each tool runs in its own process at below-normal priority, one JSON line a valu
   python software/kt_verify.py factor [--tag T] [--results DIR]
         PARI factor of every best k (120 s limit a k, own process), primes proven with isprime:
         results/kt_factors.json, "squarefree": "proven" | "no square factor below 10^6"
-The default tag is run1 and the default folder the project's results/; outputs go to the same folder.
+The default tag is run1 and the default folder the project's results/; outputs go to the same folder. The table of
+primes below 10^9 (primes_to_1000000000.npy, used by interval) always lives in the project's results/, whatever DIR is.
 """
 import datetime
 import json
@@ -131,20 +132,23 @@ def helper(code, values, extra=()):
         raise RuntimeError("helper failed")
 
 
-def intervals(ks):
-    """Ranges of C(P), C(Q) and C2 for each k (graphics card, own process); dict keyed by str(k)."""
-    out = {}
+def iter_intervals(ks):
+    """Yield (str(k), ranges of C(P), C(Q) and C2) one k at a time (graphics card, own process)."""
     for r in helper(INTERVAL_HELPER, ks):
         k = int(r["k"])
         R = tm.constants(k, R_LIMIT)["R"]
         P, Q = r["P"], r["Q"]
         lo = P["low"] * Q["low"] * R * math.exp(-R_TAIL)
         hi = P["high"] * Q["high"] * R
-        out[r["k"]] = {"C2_low": lo, "C2_high": hi, "C2_estimate": P["estimate"] * Q["estimate"] * R,
+        yield r["k"], {"C2_low": lo, "C2_high": hi, "C2_estimate": P["estimate"] * Q["estimate"] * R,
                        "half_width_percent": 50 * (hi - lo) / ((hi + lo) / 2), "R_to_1e8": R,
                        "C_P_low": P["low"], "C_P_high": P["high"], "C_Q_low": Q["low"], "C_Q_high": Q["high"],
                        "D0_P": P["D0"], "D0_Q": Q["D0"]}
-    return out
+
+
+def intervals(ks):
+    """Ranges for each k, as a dict keyed by str(k)."""
+    return dict(iter_intervals(ks))
 
 
 # ------------------------------------------------------------------ files ----------
@@ -242,11 +246,11 @@ def cmd_interval(st, tag):
         print("nothing to verify")
         return
     t0 = time.time()
-    got = intervals(list(todo))
     fin = st.read(f"kt_finalists_{tag}.json", {})
     bad = 0
-    for k, (D, b) in todo.items():
-        r = got[k]
+    print(f"ranges are {STATUS_RANGE}", flush=True)
+    for k, r in iter_intervals(list(todo)):                      # saved after each k
+        D, b = todo[k]
         est = b["C2_1e8"]
         inside = r["C2_low"] <= est <= r["C2_high"]
         bad += not inside
@@ -259,8 +263,9 @@ def cmd_interval(st, tag):
                 e.update(C2_exact=f["C2_exact"], exact_inside=r["C2_low"] <= f["C2_exact"] <= r["C2_high"],
                          exact_status=STATUS_EXACT)
         print(f"{D:>3} digits: {r['C2_low']:.6f} < C2 < {r['C2_high']:.6f}  (best value {est:.6f}"
-              f"{'' if inside else ' OUTSIDE'}; half-width {r['half_width_percent']:.4f}%)", flush=True)
-    st.write("kt_verified.json", v)
+              f"{'' if inside else ' OUTSIDE'}; half-width {r['half_width_percent']:.4f}%; conditional on RH)",
+              flush=True)
+        st.write("kt_verified.json", v)
     print(f"DONE {len(todo)} k in {time.time() - t0:.0f} s; {bad} outside; {st.path('kt_verified.json')}")
 
 
@@ -268,12 +273,17 @@ def factor_one(k):
     """Factorisation of k with PARI in its own process (FACTOR_SECONDS limit)."""
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     t0 = time.perf_counter()
+    why = f"PARI factor did not finish in {FACTOR_SECONDS} s"
     try:
         out = subprocess.run([sys.executable, "-c", FACTOR_HELPER, HERE, str(k)], cwd=HERE, capture_output=True,
                              text=True, env=env, timeout=FACTOR_SECONDS)
+        if out.returncode != 0:
+            raise RuntimeError(f"exit code {out.returncode}")
         r = json.loads([ln for ln in out.stdout.splitlines() if ln.startswith("{")][-1])
     except subprocess.TimeoutExpired:
         r = None
+    except (IndexError, json.JSONDecodeError, RuntimeError) as exc:   # the child crashed (memory, PARI error)
+        r, why = None, f"PARI factor failed ({exc.__class__.__name__}: {exc})"
     k = int(k)
     if r is not None:
         sf = all(e == 1 for _, e in r["factors"])
@@ -290,7 +300,7 @@ def factor_one(k):
     fs = [[str(p), int(e)] for p, e in zip(f[0], f[1])]
     sf = tm.is_squarefree_upto(k, SQUARE_BOUND)
     return {"digits": len(str(k)), "factors": fs, "complete": False,
-            "note": f"PARI factor did not finish in {FACTOR_SECONDS} s; entries above 10^6 are cofactors, not proven prime",
+            "note": f"{why}; entries above 10^6 are cofactors, not proven prime",
             "squarefree": "no square factor below 10^6" if sf else "NOT squarefree",
             "seconds": round(time.perf_counter() - t0, 2)}
 

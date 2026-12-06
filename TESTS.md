@@ -118,7 +118,7 @@ Format: each test is written here before it runs. Each entry has:
   within 0.02% of the product to 10^8 (`kt_math.constants`). Also, for small discriminants, `certify.L1(D)` agrees with
   PARI's analytic `lfun` to 1e-9.
   (ii) the self-check of `software/bach_bound.py` passes: the bound reproduces the te Riele-Williams (2003) table, and
-  the ranges for discriminants with known exact L(1, chi) (the four values of the earlier work and new D = +-4k) contain them.
+  the ranges for discriminants with known exact L(1, chi) (four known constants of n^2 + n + A and new D = +-4k) contain them.
   (iii) for 10 k (1-30 digits) the proven range of C2 (te Riele-Williams formula (3-2), T = 5 * 10^8, assumes RH for
   L(s, chi_D)) contains the exact C2 of (i), and the ranges of C(P) and C(Q) contain their exact values.
   (iv) every best value (C2 to 10^8 of each size's best k) lies inside its range (`kt_verify.py interval`).
