@@ -177,11 +177,13 @@ Format: each test is written here before it runs. Each entry has:
   and 75 digits; the largest value is 27.076 at 73). Twin counts against the prediction (n < 10^5 for each winner):
   mean z = -0.04, standard deviation 0.89, 2 of 75 beyond |z| = 2 (about 3.4 expected).
   Run time 3.41 hours, longer than the predicted 2.5-3: most sizes took 2-3 minutes as planned, but 45, 50, 70 and
-  73 digits took 491, 940, 962 and 508 s. Lead found (fix before any run 2): the whole overrun is in one step of
-  each slow size, the first configuration's 11 progressions with 16 filter primes (planned 37.7 s each time; it took
-  408 s at 45 and 73 digits, 842 s at 50 and 70). In those four steps the smallest filter prime is 17 or 109; in the
-  18 sizes with the same step that ran on time it is 5 or 13. So the planner's survivor estimate fails when the filter
-  list has no small prime, by a factor of about 10 (smallest 17) to 22 (smallest 109).
+  73 digits took 491, 940, 962 and 508 s. Where the time went (fix before any run 2): the whole overrun is in one
+  step of each slow size, the first configuration's 11 progressions with 16 filter primes (planned 37.7 s each time;
+  it took 408 s at 45 and 73 digits, 842 s at 50 and 70). The survivor counts match the plan to 3 figures, so the
+  survivor estimate is not what fails; the sieve rate on the card drops. These four steps have the largest filter
+  mask tables (sum of filter primes x width x 8 bytes: 1278 MB at 45 and 73, 1393 MB at 50 and 70, against 1163 MB or
+  less in the 18 sizes with the same step that ran on time), so the likely cause is a memory cliff on the card.
+  Not yet confirmed by a timing test (from the final review, 6 Dec 2026).
 
 ## T7: Square multipliers (`kt_math.count_twins`)
 
