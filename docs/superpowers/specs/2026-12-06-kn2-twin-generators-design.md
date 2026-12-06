@@ -199,6 +199,37 @@ unrestricted n), 6m ± 1 and k·2ⁿ ± 1; PRST as an outside yardstick for k·2
 sieve survivors, tests per twin, time per twin at several sizes, proof cost, and the effect of C2 of k at different
 sieve depths.
 
+### 6.1 Selectable methods (author's request, 6 Dec 2026)
+The author wants the Rust generator to offer different techniques to choose from (drop-down lists in the window,
+matching options in the command line), including whether to use a k from the research table, and wants the program
+and benchmarks to work out which combinations are best and whether the k advantage survives — while still producing
+proofs. Design rule: **sieves only remove candidates and never declare a number prime**; only the PRP test and the
+proof decide. So every method and combination is safe for proofs; a faulty sieve can only lose pairs, and that is
+tested (every exact sieve must leave identical survivors on the same n range).
+
+Four independent choices, each a drop-down:
+1. **k source:** best k from the table for a chosen number of digits; custom k; random squarefree k of the same size
+   (the fair no-advantage baseline); comparison families 6m ± 1 and k·2ⁿ ± 1 (exponent n).
+2. **n shape:** built from known primes (n = M·c, M fixed with known factors, c small and factored) — always provable;
+   m·2ᵉ — always provable; unrestricted n — probable only, labelled so. Primes q | n can never divide P or Q, so a
+   structured n also sieves for free at the primes k does not cover (e.g. primes ≡ 3 mod 4 not dividing k).
+3. **Sieve:** wheel / CRT generation of n; segmented sieve (CPU threads); bucket sieve for large sieving primes;
+   bitset sieve on the card (CUDA); batch-GCD (product tree) for very large primes; trial division as the slow
+   reference. Methods may be combined in stages (e.g. wheel → segmented → card). Depth manual or automatic (stop when
+   removing one more candidate costs more than one PRP test, from measured costs). Roots of kn² ≡ ±1 mod p
+   (Tonelli–Shanks / Cipolla) computed once per k. Sieve of Atkin is not offered: it enumerates ordinary primes, not
+   prime values of kn² ± 1.
+4. **Test and proof:** PRP (Fermat base 3 / strong / BPSW) of both numbers with GMP (rug); then BLS/Pocklington for Q
+   (Q − 1 = kn²) and Morrison/Lucas for P (P + 1 = kn²); one certificate format for every combination; independent
+   re-check command that shares no code with the generator's tests.
+
+Why k helps: a table k has w(p) = 0 at many small primes (2, 3, 7, 11, 19, 23, 31, … and the primes ≡ 1 mod 4 where k
+is a non-residue), so it acts as a built-in wheel: the sieve has nothing to remove there. Benchmark mode runs a grid
+k source × n shape × sieve method × depth and reports survivors, pairs per hour, proofs per hour and pairs found
+against the C2 prediction — the direct measurement of whether the k advantage survives a deep sieve.
+Before planning Stage 2: short prior-work check of how established twin searches sieve and prove (e.g. NewPGen and
+tpsieve for sieving, LLR for k·2ⁿ ± 1 proofs); outside programs are yardsticks only, never results of this project.
+
 ## 7. Paper and publication
 Build script in `report/` (docx-js, as before) reading the result files. Sections: abstract; objectives; mathematical background; derivation of the
 constants; modular residue optimisation; search method; CUDA implementation; complete results 1–75; tables and
