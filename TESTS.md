@@ -245,3 +245,30 @@ Format: each test is written here before it runs. Each entry has:
 - **Result:** PASS. `cargo test -p kt-core`: modp_bruteforce, jacobi_matches_rug, normalise_moves_twos, sizing_hits_digits and
   refuses_k_not_below_2m pass, warning-free. Prediction held: record and family sizing hit 1,000, 5,000 and 10,000 digits
   exactly (exact decimal conversion), and the smaller even m was chosen where two qualify.
+
+## T10: sieve exactness (`generator/kt-core/src/sieve.rs`)
+
+- **Name:** T10, sieve exactness. Written 6 Dec 2026 before it runs.
+- **What it checks:** `RecordSieve` (odd K in [k_lo, k_hi), fixed m; per prime p removes K ≡ ±2^(−m) mod p) and
+  `FamilySieve` (c in [c_lo, c_hi), fixed k and e; per prime p ∤ 2k with s = (k·4^e)^(−1) mod p removes c ≡ ±√s and
+  c ≡ ±√(−s); nothing for p | k) remove exactly the candidates whose pair (N − 1, N + 1) has a prime factor
+  3 <= p < B. Tests: `sieve_matches_trial_division` (record mode with m = 64, 200, 1000 over the first 10^5 odd K;
+  family mode with k = 3, 78, 9030 and the 20-digit table k 28223278691360029662, e = 40 and 300, c in [1, 10^5);
+  sieve to B = 10^5; the reference removes a candidate when gcd(P·Q, product of the primes 3..B) > 1, computed with
+  rug), `threads_do_not_change_survivors` (1, 4 and 12 threads give the same survivors and removed counts),
+  `stages_equal_single_pass` (to 10^4 then 10^6 equals 10^6 at once), `checkpoint_round_trip` (save, load, equal
+  state, and both copies continue to the same survivors; a damaged file is refused), `refuses_p_not_below_n`
+  (sieving to B >= K_min·2^m − 1 is an error), and `large_prime_sqrt_inv` (`sqrt_mod` and `inv` spot checks for primes
+  near 2^33, 2^40 and 2^61, including p ≡ 1 mod 2^20 and beyond).
+- **Pass mark:** survivors equal trial division exactly in every case, and all the other tests pass
+  (`cargo test -p kt-core`).
+- **Prediction:** speed of order 10^7 primes per second per thread for p near 10^9, measured and logged (release,
+  `cargo test -p kt-core --release -- --ignored sieve_speed --nocapture`), with the speed near 10^11 also logged.
+- **Result:** PASS. `cargo test -p kt-core`: sieve_matches_trial_division (3 record m and 8 family (k, e) cases, survivors
+  and removed counts identical to the rug gcd reference), threads_do_not_change_survivors, stages_equal_single_pass,
+  checkpoint_round_trip, refuses_p_not_below_n, large_prime_sqrt_inv and mont_sqrt_small_primes (Montgomery square
+  root for every residue mod every prime 3..3000) pass, warning-free. Three hand-made faults (one record root dropped;
+  +1 family side given the −1 roots; wrong exponent in the p ≡ 3 mod 4 family root) each made the exactness test fail.
+  Prediction: held for record mode (9.2·10^6 primes/s per thread near 10^9, 8.5·10^6 near 10^11, m = 33,218), missed
+  by a factor of about 4 in family mode (2.4·10^6 near 10^9, 2.0·10^6 near 10^11; 20-digit k, e = 16,000). Prime
+  generation alone runs at 2.3-3.0·10^7 primes/s.

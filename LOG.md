@@ -44,3 +44,9 @@
   1/a of m's, while C2(k)/C2(m) is 2 or 1. A large C2 from a square factor is not a real gain.
 - Stage 2A task 1: Rust workspace `generator/` (GNU toolchain, `kt-core`, `kt-cli`) and the segmented prime generator
   `primes_in` / `PrimeChunks`; T8 passed. pi(10^10) = 455,052,511 by chunks in 19.7 s (release, one thread).
+- Stage 2A task 3 (6 Dec 2026): sieves `RecordSieve` (odd K, fixed m) and `FamilySieve` (c, fixed k and e) in
+  `generator/kt-core/src/sieve.rs`, stages, binary checkpoints with a checksum; T10 passed (survivors equal trial
+  division exactly). Speed per thread (release, one thread, 2·10^8-wide prime windows): record mode 9.2·10^6 primes/s
+  near 10^9 and 8.5·10^6 near 10^11; family mode 2.4·10^6 near 10^9 and 2.0·10^6 near 10^11 (two to four Montgomery
+  powers a prime: 4^e, a root, and for p ≡ 1 mod 4 an inverse and two square roots). Generating the primes alone
+  runs at 2.3-3.0·10^7 a second.
