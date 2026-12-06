@@ -1,0 +1,18 @@
+{
+ "2": {
+  "finalists": [
+   {
+    "k": "78",
+    "C2_1e8": 3.724650373993246,
+    "C2_exact": 3.7247248670007256,
+    "C_P": 1,
+    "C_Q": 1,
+    "h_P": 1,
+    "h_Q": 1,
+    "reg_P": 1,
+    "seconds": 1
+   }
+  ],
+  "status": "conditional: assumes GRH"
+ }
+}

@@ -36,8 +36,8 @@ Format: each test is written here before it runs. Each entry has:
   the card's exact product (`ksum`) for 5 k within 1e-9 relative of `kt_math.constants(k, limit)` with the same
   limit. The sieve rate is measured on a larger forced layout and printed.
 - **Pass mark:** `SECTION 2 PASS` (and section 1 still passes) and `SELFTEST PASS`.
-- **Prediction:** all pass; sieve rates within a factor 2 of the earlier engine, i.e. 4 x 10^11 to 1.4 x 10^12
-  pairings/s on the larger layout.
+- **Prediction:** all pass; sieve rates 4 x 10^11 to 1.4 x 10^12
+  pairings/s on the larger layout (wording edited 6 Dec 2026, numbers unchanged).
 - **Result:** PASS. Section 2 first run without the module: ModuleNotFoundError (red, as expected); with the module:
   `SECTION 1 PASS`, `SECTION 2 PASS`. Selftest (54 s): card survivors identical to numpy in all four cases (293,067;
   42,027, also equal to `emulate`; 97,514; 6,082,906 of the 10^7 block); worst first-pass score difference 5.3e-6;
