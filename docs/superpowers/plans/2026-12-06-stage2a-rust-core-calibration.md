@@ -1,8 +1,8 @@
-# Stage 2A: Rust core, proven twin search and calibration at 1,000 / 5,000 / 10,000 digits — Implementation Plan
+# Stage 2A: Rust core, proven twin search and small calibration (300 / 1,000 / 2,000 digits) — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A Rust command-line program that sieves, tests and proves twin primes of the form K·2^m ± 1 in two modes. In record mode K is any odd number. In family mode K = k·c² for a fixed k from the Stage 1 table, so the pair is kn² ± 1 with n = c·2^e. The goal includes the calibration searches at 1,000, 5,000 and 10,000 digits that give the baseline every later optimisation is measured against.
+**Goal:** A Rust command-line program that sieves, tests and proves twin primes of the form K·2^m ± 1 in two modes. In record mode K is any odd number. In family mode K = k·c² for a fixed k from the Stage 1 table, so the pair is kn² ± 1 with n = c·2^e. The goal includes small calibration searches at 300, 1,000 and 2,000 digits. They show the software is right and give the baseline every later optimisation is measured against. Author's decision (6 Dec 2026): calibrate at lower sizes first while the software is being made right; 5,000 and 10,000 digits come after the optimisation plans.
 
 **Architecture:** A Cargo workspace in `generator/` with a library crate `kt-core` (primes, modular helpers, the two sieves, Proth and LLR tests with GMP, certificates, search pipeline) and a binary crate `kt-cli` (the `kt` command). Sieving and testing use all CPU threads through rayon. Every proven pair gets a plain-text certificate, which an independent Python checker (`software/recheck_cert.py`, gmpy2) re-verifies without sharing any code. The CUDA sieve, own FFT arithmetic, the GPU tests, the window (egui), BLS proofs for general n and the comparison benchmarks are later plans (2B–2E). They are measured against this baseline.
 
@@ -120,7 +120,7 @@ It computes V_K by its own Lucas ladder.
   - a wrong a;
   - a wrong x;
   - K ≥ 2^m.
-- [ ] Watch them fail, implement, and watch them pass. Log how long one test of each kind takes with GMP at 1,000, 5,000 and 10,000 digits (`kt time`, added in Task 5, or a bench test here). Commit.
+- [ ] Watch them fail, implement, and watch them pass. Log how long one test of each kind takes with GMP at 300, 1,000, 2,000, 5,000 and 10,000 digits (`kt time`, added in Task 5, or a bench test here). Commit.
 
 ### Task 5: Hunt pipeline, automatic depth, resume and the `kt` command
 
@@ -149,27 +149,27 @@ What a hunt does:
   - `family_hunt_table_k`: family mode with table:3 (k = 462) at 300 digits finds a twin.
 - [ ] Watch them fail, implement, and watch them pass. Commit.
 
-### Task 6: Calibration at 1,000 / 5,000 / 10,000 digits, and table k against ordinary k (run by the controller)
+### Task 6: Calibration at 300 / 1,000 / 2,000 digits, and table k against ordinary k (run by the controller)
 
 **Files:** Create `software/s2_calibration.py` (tables and figures `report/figures/s2_tests_per_twin.png` and `s2_table_k.png`). Results go in `results/stage2/`; update LOG.md, TESTS.md and README.md.
 
 - [ ] Write TESTS.md entries **T13: record-mode calibration** and **T14: table k against ordinary k**, with predictions computed from `kt time` and the measured sieve speed. Do this before any run.
-  - T13: one proven twin each at 1,000 and 5,000 digits, with automatic depth.
+  - T13: proven twins with automatic depth: 10 at 300 digits, 3 at 1,000 digits and 1 at 2,000 digits.
     - Predictions: tests to the twin from (ln N/(e^γ ln B))², and wall time from that count × the measured test time ÷ threads.
-    - Pass mark: every certificate re-checks OK. Each measured test count is inside the 5%–95% range of the geometric distribution with the predicted mean.
-    - At 10,000 digits: measure, predict, and run to a twin only if the prediction is under 12 hours. Otherwise report the prediction to the author and wait.
-  - T14: family mode at 1,000 digits.
+    - Pass mark: every certificate re-checks OK. The total test count at each size is inside the 5%–95% range of the sum of geometric distributions with the predicted mean.
+    - At 5,000 and 10,000 digits: only measure the test time and sieve speed and give the predicted time per twin; no search (those sizes come after optimisation).
+  - T14: family mode at 300 digits.
     - k: the run 1 table k of 20 digits against 5 random squarefree k of 20 digits (seeded).
     - Depths: B = 10 ("none"), 10^4 ("shallow"), and auto ("deep").
     - Recorded per run: survivors per candidate, −1 tests, twins, tests per twin, and time per proven twin, to at least 10 twins per configuration.
     - Prediction: survivors per candidate scale with C2 at shallow depth; at deep depth the tests per twin agree within their statistical error. The table k needs less sieve time to reach the same depth.
 - [ ] Before any long run, check its watch: progress line, an update to the author after each size with a table and the graph, and keep-awake.
-- [ ] Run T13 at 1,000 and 5,000, then T14. Then measure at 10,000 and either run or ask.
+- [ ] Run T13 at 300, 1,000 and 2,000, then T14, then the timing-only measurements at 5,000 and 10,000.
 - [ ] Re-check every certificate with `recheck_cert.py` and log the output. Fill in the TESTS.md results, the LOG.md entry and the README table. Commit.
 
 ---
 
-Later plans, each re-measured at the same three sizes against this baseline:
+Later plans, each re-measured at the same sizes against this baseline (5,000 and 10,000-digit searches once the optimisations are in):
 - **2B:** CUDA sieve.
 - **2C:** own weighted-FFT squaring on the CPU (AVX-512) and a Gerbicz check.
 - **2D:** batched GPU tests (integer NTT).
