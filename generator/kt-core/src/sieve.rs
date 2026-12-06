@@ -427,7 +427,8 @@ impl Sieve for FamilySieve {
             if p % 4 == 3 {
                 // x = t^((3p−5)/4) = t^(−(p+1)/4) gives x² = (t/p)·s: a root of c² ≡ s when t is a residue,
                 // and of c² ≡ −s otherwise. Exactly one side has roots.
-                let x = mt.from_m(mt.pow_m(tm, (3 * p - 5) / 4));
+                // (3p − 5)/4 written as p − 1 − (p + 1)/4 so it cannot overflow for p near 2^63.
+                let x = mt.from_m(mt.pow_m(tm, p - 1 - (p + 1) / 4));
                 roots[0] = x;
                 roots[1] = p - x;
                 nr = 2;
