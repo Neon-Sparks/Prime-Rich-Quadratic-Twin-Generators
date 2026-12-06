@@ -1,0 +1,13 @@
+SECTION 1 PASS
+SECTION 2 PASS
+run test_sq: sizes 1 to 5, 0.1 min a size above 11 digits, seed 0
+  1 digits: C2 = 1.67432  k = 3   [every k, 0 s]
+  2 digits: C2 = 3.72452  k = 78   [every k, 2 s]
+  3 digits: C2 = 8.44437  k = 462   [every k, 4 s]
+  4 digits: C2 = 8.59939  k = 9030   [every k, 4 s]
+  5 digits: C2 = 9.27685  k = 85470   [every k, 4 s]
+run test_lock: sizes 1 to 1, 0.1 min a size above 11 digits, seed 0
+  1 digits: C2 = 1.67387  k = 3   [every k, 0 s]
+run test_lock: sizes 2 to 2, 0.1 min a size above 11 digits, seed 0
+  2 digits: C2 = 3.71901  k = 78   [every k, 0 s]
+SECTION 3 PASS
