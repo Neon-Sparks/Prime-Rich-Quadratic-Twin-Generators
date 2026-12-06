@@ -227,6 +227,8 @@ Why k helps: a table k has w(p) = 0 at many small primes (2, 3, 7, 11, 19, 23, 3
 is a non-residue), so it acts as a built-in wheel: the sieve has nothing to remove there. Benchmark mode runs a grid
 k source × n shape × sieve method × depth and reports survivors, pairs per hour, proofs per hour and pairs found
 against the C2 prediction — the direct measurement of whether the k advantage survives a deep sieve.
+The option set is provisional (author, 6 Dec): methods are tested and benchmarked (pre-registered in TESTS.md),
+and options that do not earn their place may be changed or dropped; defaults are set from the measurements.
 Before planning Stage 2: short prior-work check of how established twin searches sieve and prove (e.g. NewPGen and
 tpsieve for sieving, LLR for k·2ⁿ ± 1 proofs); outside programs are yardsticks only, never results of this project.
 
