@@ -1,0 +1,238 @@
+# Design: prime-rich quadratic twin generators, P(n) = kn² − 1 and Q(n) = kn² + 1
+
+Date: 6 December 2026. Project folder: `A:\quadratic-twin-generators` (git, branch main). Author: Malcolm Christopher,
+with Claude. Status: draft for the author's approval.
+
+## 1. Intent and the why
+
+Two stages. The project reuses the methods and code of the author's earlier projects, but it is a separate, unrelated
+piece of research: **its results are not compared with those projects anywhere (tables, graphs, benchmarks or
+paper)** (author, 6 Dec 2026).
+
+1. **Research.** For every number of decimal digits d of k from 1 to 75, find the squarefree k with the largest twin
+   constant C2(k) for the pair P = kn² − 1, Q = kn² + 1: every k where that is feasible, the best found in a set time
+   above. Full table, graphs, independent checks, paper.
+2. **Generator.** A fast, practical Rust program (CPU, optional CUDA) that uses the table to find, and where possible
+   prove, very large twin primes kn² ± 1, so that researchers can reproduce the work and ordinary users can enjoy
+   finding their own. Benchmarked against 6m ± 1 and k·2ⁿ ± 1.
+
+The author's aim is to combine three things: high twin density, fast generation, and cheap rigorous proofs. The family
+is promising for proofs because P + 1 = Q − 1 = kn²: if k and n are factored, both N − 1 (for Q) and N + 1 (for P) are
+fully factored.
+
+The author knows (and accepts as part of the research) that after a deep sieve the twin probability of a survivor
+hardly depends on k, so a high C2 mainly saves sieving; the project measures how much each factor matters.
+
+## 2. Goals, non-goals, anti-goals
+
+Goals
+- Best squarefree k for each d = 1..75: exhaustive for small d, selective (forced classes, CUDA) above. Every result
+  saved with its seed, method, time and candidate count; resumable after any interruption.
+- Correct mathematics, checked independently (CPU against GPU, exact values, proven intervals, direct counts).
+- A Rust generator with the modes and options of section 6, a native window and a command line, CPU-only builds that
+  work without CUDA, rigorous proof mode, export of results.
+- Benchmarks on the same PC with comparable sieve depth and test strength.
+- README.md, LOG.md, TESTS.md kept throughout; tests written into TESTS.md with pass marks and predictions before they
+  run; git commits at milestones; a PDF paper; a repository ready to publish (the author creates the GitHub repo at
+  the end).
+
+Non-goals
+- Claiming global optimality above the exhaustive range, or a predicted "maximum C2" curve (only real results are
+  plotted).
+- Beating the world twin-prime record or the gwnum/LLR programs on raw speed for k·2ⁿ ± 1.
+
+Anti-goals (failure even if it "works")
+- A k table inflated by square factors (see 3.3).
+- Probable primes presented as proven.
+- Any change to the author's earlier project folders.
+- Neon styling in panels or figures (author's standing preference).
+
+## 3. Mathematics (established facts the software rests on)
+
+### 3.1 Local counts
+For an odd prime p, let χ₁(p) = (4k/p) and χ₂(p) = (−4k/p) (Kronecker symbols; 0 when p | k).
+- For p ∤ k: P has ρ₁(p) = 1 + χ₁(p) roots mod p, Q has ρ₂(p) = 1 + χ₂(p); they never share a root, so
+  w(p) = 2 + χ₁(p) + χ₂(p).
+- For p | k: P ≡ −1 and Q ≡ +1 (mod p), so ρ₁ = ρ₂ = w = 0. **Not** 1 + χ (which would give 1): the Kronecker symbol
+  is 0 there but there is no double root. Code reused from the earlier projects must not apply 1 + χ at p | k.
+- p | k: w = 0. p ≡ 3 (mod 4), p ∤ k: w = 2 for every k. p ≡ 1 (mod 4), p ∤ k: w = 0 if k is a non-residue, 4 if a
+  residue.
+- p = 2: k even gives w = 0 (both values odd); k odd gives w = 1.
+- No k has w(p) = p, so no k is excluded by a fixed divisor. Squarefree k ≥ 2 is never a square, so P is irreducible.
+
+### 3.2 The constants
+C2(k) = ∏_p (1 − w(p)/p)/(1 − 1/p)², divided by 4 so that two random odd numbers score 1 (an odd k then carries a
+factor 1/2). The paper states the normalisation explicitly.
+Single constants C(P) = ∏_p (1 − ρ₁/p)/(1 − 1/p) and C(Q) likewise, normalised the same way, and
+C2 = C(P) · C(Q) · R with R = ∏ (1 − (1+χ₁)(1+χ₂)/((p−1−χ₁)(p−1−χ₂))) over odd p ∤ k, and at odd p | k:
+C(P) and C(Q) each have the factor p/(p − 1) and R the factor 1.
+Bateman–Horn prediction for the count: #{n < N : P, Q prime} ≈ 4·C2 Σ 1/(ln P(n) ln Q(n)) (conjecture).
+
+Consequences used by the search: each prime p ≡ 3 (mod 4) that divides k multiplies C2 by p/(p − 2) (×3 at 3, ×7/5 at
+7, ×11/9 at 11, …); an even k doubles it; at p ≡ 1 (mod 4) the best classes of k are 0 and the (p − 1)/2 non-residues. So the best
+k have the shape 2 · (product of small primes ≡ 3 mod 4) · cofactor, with the cofactor a non-residue modulo many
+primes ≡ 1 (mod 4). How many 3-mod-4 primes to put into k (each costs digits) is the new design dimension.
+
+### 3.3 Square multipliers (why squarefree only; a short proof goes in the paper)
+If k = a²m, then kn² = m(an)²: the values of k are the values of m at n ≡ 0 (mod a). Counting twin values below the
+same size X, k has about C2(k)·√(X/k) and m about C2(m)·√(X/m); at primes p | a the constant gains at most
+p/(p − w_m(p)) ≤ p, so k never gives more twins than its squarefree core m, at most as many. Its C2 can still look up
+to a times larger. Decision (author, 6 Dec 2026): the table ranks squarefree k only; the paper explains the
+equivalence and shows a few examples.
+
+### 3.4 Exact values and proven intervals
+L(1, χ) with χ₁ real (discriminant 4k, positive) and χ₂ imaginary (−4k). Exact C(P), C(Q) from class numbers and
+regulators via PARI quadclassunit on the fundamental discriminants (coredisc), correcting the Euler factors at the
+primes where 4k differs from its fundamental discriminant, and multiplying by p/(p − 1) at each odd p | k (3.1);
+up to about 36 digits as before. The exact formula is checked against the product to 10⁸ for many k before use
+(pre-registered test).
+Labelling: intervals assume RH for L(s, χ₁), L(s, χ₂) and exact values assume GRH (PARI). A Lean proof of RH for
+Dirichlet L-functions was reported on 20 Nov 2026 but is not refereed, so both are labelled **conditional** in the
+table and paper, with that report mentioned (same practice as the earlier projects; Claude's call). Proven intervals by te
+Riele–Williams formula (3-2) (valid for any non-principal character, assuming RH for L(s, χ)), reusing bach_bound.py.
+
+### 3.5 Proofs of large twin primes (for Stage 2)
+If n has known factorisation, F = n² is a fully factored part of N ∓ 1 with F > √N as soon as n² ≥ k, so k itself
+never needs to be factored (its cofactor may be a hard 70-digit number). Then:
+- Q = kn² + 1: Pocklington/Brillhart–Lehmer–Selfridge N − 1 test with F = n²: for each prime q | n a base a_q
+  with a_q^(N−1) ≡ 1 and gcd(a_q^((N−1)/q) − 1, N) = 1 (bases may differ per q; try small bases until one works).
+- P = kn² − 1: the N + 1 test (Morrison; Brillhart–Lehmer–Selfridge) with Lucas sequences, F = n², choosing D with
+  Jacobi (D/N) = −1 (and parameters per q as needed).
+Cost: one full exponentiation (or Lucas chain) plus one per distinct prime of n, the latter shortened by computing
+a^((N−1)/(q₁⋯q_r)) once and raising it; about two PRP-test equivalents per number when n has few distinct primes.
+Proof forms to compare are therefore those with few, known primes in n. Ways to get a factored n, to be benchmarked:
+n = m·2ᵉ (then N = (km²)·4ᵉ ± 1, a k·2ⁿ ± 1 shape), n = product of small primes, n a proven prime (recursive), and
+unrestricted n (probable primes only, or a proof only if n happens to factor).
+
+## 4. Approaches considered (author handed the "how" to Claude, 6 Dec)
+
+| Part | Chosen | Alternatives and why not |
+|---|---|---|
+| Stage 1 engine | Reuse the earlier projects' engine: Python driving CUDA C kernels compiled by NVRTC through CuPy; new residue tables | Standalone nvcc .cu: same machine code, much rework. Rust for Stage 1: lose tested tools |
+| Big numbers in Rust | GMP via the `rug` crate (needs MSYS2 to build on Windows) | gwnum: faster for k·2ⁿ ± 1 but licence does not suit a GPL repo (PRST used only as an outside yardstick). GPU squaring as in the primes project: possible later step if GMP is the bottleneck |
+| Generator interface | Native window (egui/eframe) plus a command line | Local web panel: consistent with earlier projects but needs a browser |
+| Stage 1 panel | Local web page (Python standard library), built from the earlier panel code | — |
+| Paper | docx-js build script reading the result files, PDF via LibreOffice, as before | — |
+
+## 5. Stage 1 design
+
+Folder layout: `software/` (Python), `software/kernels/` (CUDA C source strings), `panel/`, `tests/`, `results/`,
+`logs/`, `report/` (figures, paper build), `paper/`, `research/` (prior work, maths notes).
+
+Programs (names may change): `kt_math.py` (tables, constants, counts; CPU), `kt_gpu.py` (kernels, layouts,
+self-test), `kt_digits.py` (one size at a time: plan, run, count; checkpoints), `kt_verify.py` (exact, intervals,
+finalists, factorisation of k), `kt_record.py` / `kt_figures.py`, `check_small.py` (independent CPU search),
+`bach_bound.py` / `certify.py` (adapted copies).
+
+Search methods by size (exact thresholds set from measured speed and pre-registered in TESTS.md):
+- **Every squarefree k** for small d (target: up to 12 digits, about 5.5 × 10¹¹ squarefree k at 12): GPU scores every
+  k by Σ log factor over primes below a cutoff; the best 20,000 are refined; squarefree checked by sieving p² for
+  small p and by factoring the finalists.
+- **Sweeps** for the middle sizes: every k below a primorial-type bound that is in a best class at each listed prime,
+  for each choice of how many 3-mod-4 primes divide k.
+- **Forced progressions** for large d: k = k₀ + Lt with the forced classes (0 at the chosen 3-mod-4 primes and at 2,
+  non-residues at the 1-mod-4 primes of L), CRT pairing and the bit-sliced sieve of the earlier engine, then scoring
+  and refinement to 10⁶ / 10⁷ / 10⁸. Each size tries several "how many 3-mod-4 primes in k" configurations within its
+  time. Combinations of forced classes are enumerated per size (the version-2 order of the twin project) with
+  configurable seed.
+- Refinement as before; the 5 finalists per size are distinct k.
+
+Run control: configurable minutes per size, seed, cutoffs, CPU or CUDA. Checkpoints: results saved after every size
+and, inside a size, after every progression (combination index, best list so far), so stop, pause and resume lose at
+most one progression. Pause = finish the current progression and wait; resume = continue from the checkpoint. A lock
+file prevents two card jobs.
+
+Verification: CPU checks of every formula and layout; GPU self-test against plain Python; independent CPU search for
+small d; exact values of the finalists (≤ 36 digits); proven intervals for every best value; direct counts of twin
+values for n below a bound (BPSW, exact below 2⁶⁴); factorisation of every best k (PARI, time-limited; squarefree
+status "proven" when fully factored, otherwise "no square factor below B").
+
+Control panel (web page on 127.0.0.1): digits from/to, minutes per size, seed, CUDA/CPU, prime cutoff; start, stop,
+pause, resume; live log and progress, candidates per second, GPU use and temperature (nvidia-smi), current best k
+and C2, live table and graphs (redrawn after each size), and it follows a search started from the command line.
+
+Results table columns: d, best k, C2, C(P), C(Q), factorisation of k, squarefree status, method, time, candidates
+evaluated, seed, verification status (exact / interval / count).
+
+Figures (real results only): best C2 by d; C(P) and C(Q) and their geometric mean ("midpoint"); improvements across
+runs; counted twin values against the prediction. No comparison with the author's earlier projects.
+
+## 6. Stage 2 design (Rust)
+
+Cargo workspace in `generator/`: `core` (sieve, tests, proofs, k database), `cuda` (sieve kernels; PTX compiled by
+nvcc at build time and also committed, loaded at run time through the CUDA driver API, e.g. the `cudarc` crate, so
+users need only an NVIDIA driver), `cli`, `gui` (eframe/egui). The research table is embedded as data.
+
+Candidate generation for fixed k: P or Q divisible by p ⇔ n ≡ ±r₁ or ±r₂ (mod p) where r₁² ≡ k⁻¹, r₂² ≡ −k⁻¹ (when they
+exist), so the sieve removes up to 4 residues of n per prime. Segmented bitset sieve over n (CPU threads; CUDA
+kernel per segment), sieve depth configurable or chosen automatically from a measured cost model.
+
+Tests: Fermat/strong PRP base 3 on P, then on Q only if P passes; BPSW optional; random or sequential n; exact-size
+mode picks the n range from the target digits.
+
+Proof mode: n built with known factorisation (forms of 3.5); BLS N − 1 for Q and N + 1 (Lucas) for P; a plain-text
+certificate per pair (k, n, factorisation, bases, Lucas parameters) and an independent re-check command. Results
+marked "probable" or "proven" everywhere.
+
+Modes: exact size (pairs of a given number of digits); multiple pairs (a given number of pairs); largest possible
+(step the size up within the time and hardware available); continuous (until stopped); custom k (user's multiplier,
+checked squarefree-or-warned and non-square); automatic k (from the embedded research table, by target size);
+benchmark.
+Options: target digits; minimum and maximum digits; number of pairs; duration in seconds, minutes, hours or days, or
+unlimited; seed; random or sequential n; automatic or manual k; CPU only, CUDA, or both; CPU thread count; GPU
+device; sieve depth (or automatic); test strength (Fermat base 3 / strong PRP / BPSW-style); rigorous proof mode;
+autosave and checkpoint interval. No built-in size limit: arbitrary precision throughout.
+
+Interface: settings, chosen k and C2, target size, elapsed/remaining time, candidates and rate, sieve rejection rate,
+tests done, pairs found, largest pair, CPU/GPU use, memory estimate; copy/save/export (k, n, full numbers, digits,
+time, status: probable or proven, shown distinctly).
+
+Size targets (Claude's call): GMP first, aimed at probable pairs of a few thousand to tens of thousands of digits and
+proven pairs where the proof form allows; the practical ceiling is measured, not imposed. A GPU squaring back end is
+considered only if the benchmarks show GMP is the bottleneck, and only with the author's go-ahead.
+Distribution (Claude's call): source with build instructions, plus a prebuilt Windows program (GNU toolchain, GMP
+linked statically, LGPL-compatible with GPL-3.0; PTX bundled) in the GitHub release, so ordinary users need not
+install MSYS2.
+
+Benchmarks (`bench/`): same PC, same sieve depth rule and same test code (GMP) for kn² ± 1 (restricted and
+unrestricted n), 6m ± 1 and k·2ⁿ ± 1; PRST as an outside yardstick for k·2ⁿ ± 1. Measured: candidates per second,
+sieve survivors, tests per twin, time per twin at several sizes, proof cost, and the effect of C2 of k at different
+sieve depths.
+
+## 7. Paper and publication
+Build script in `report/` (docx-js, as before) reading the result files. Sections: abstract; objectives; mathematical background; derivation of the
+constants; modular residue optimisation; search method; CUDA implementation; complete results 1–75; tables and
+graphs; verification; twin-prime generation experiments; Rust generator performance; primality-proving experiments;
+comparison with existing methods (6m ± 1, k·2ⁿ ± 1, published twin-prime methods; not the author's earlier
+projects); limitations; conclusions; future work; references. Every statement
+labelled as established mathematics, proven result, computational observation or conjecture. Repository with
+licence (GPL-3.0, as the earlier projects), build instructions for Windows (and Linux where possible), requirements,
+reproducible commands.
+
+## 8. Order of work
+1. Folder, git, README/LOG/TESTS skeletons; installs (Rust, MSYS2 + GMP build for rug); prior-work check.
+2. Stage 1 maths module and CPU tests; adapt the GPU engine; self-test; independent small search.
+3. Run 1 (1–75 digits), checks, record, figures; possibly run 2.
+4. Stage 2 core (CPU), proofs, CLI; then CUDA sieve; then GUI.
+5. Benchmarks; generation and proof experiments.
+6. Paper, README, publication prep.
+
+## 9. Decisions made by the author
+- Squarefree k only (6 Dec 2026).
+- Every k at small lengths, selective above; benchmark against the other methods.
+- Installs allowed ("you can install anything needed").
+- New folder on A: for the project; earlier projects untouched.
+- Not related to the earlier projects and not compared with them (graphs, benchmarks, paper); their code and methods
+  may be reused (6 Dec 2026). This replaces the brief's items "comparisons with my previous twin-rich quadratic
+  research" and "benchmark against my previous twin-rich quadratic generator".
+
+## 10. Claude's calls on the review questions (author may override)
+- RH/GRH results labelled conditional (3.4).
+- Stage 2 size targets and distribution (section 6).
+- Run budget: default 2 minutes a size above the exhaustive range (about 2 to 3 hours for 1–75), set in the panel;
+  any run expected to take more than a day is asked first. The exhaustive limit (target 12 digits) is fixed after
+  timing 10 and 11 digits.
+
+## 11. Left to the builder
+Exact size thresholds per method, layouts and cutoffs (from measured speed); file names; GUI layout details; the
+cost model for sieve depth; which proof variants to keep after benchmarking.

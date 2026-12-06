@@ -1,0 +1,7 @@
+.claude/
+results/primes_to_*.npy
+node_modules/
+__pycache__/
+target/
+paper/*.tmp
+~$*
