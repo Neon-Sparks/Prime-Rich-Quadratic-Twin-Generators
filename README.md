@@ -9,6 +9,19 @@ as proven, exact or conditional on the Riemann hypothesis, and only real results
 
 See `LOG.md` for progress, `TESTS.md` for the pre-registered tests and `research/prior_work.md` for related work.
 
+## Building the generator
+
+The Rust generator lives in `generator/` (workspace `kt-core`, `kt-cli`) and needs the GNU toolchain, because later
+parts use GMP through the `rug` crate.
+
+1. Install Rust with rustup and the GNU toolchain: `rustup toolchain install stable-x86_64-pc-windows-gnu`.
+   `generator/rust-toolchain.toml` selects it.
+2. Install MSYS2 (`C:\msys64`) and, in an MSYS2 shell, the packages: `pacman -S diffutils m4 make mingw-w64-x86_64-gcc`.
+3. Put the compiler and shell tools on the PATH before building: `C:\msys64\mingw64\bin` and `C:\msys64\usr\bin`
+   (and `%USERPROFILE%\.cargo\bin` for cargo).
+4. In `generator/`: `cargo build --release`. Tests: `cargo test -p kt-core`; the slow release-only tests with
+   `cargo test -p kt-core --release -- --ignored`.
+
 ## Results
 
 Best squarefree k at each size (full table: `results/kt_record.md`).

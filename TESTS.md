@@ -212,3 +212,18 @@ Format: each test is written here before it runs. Each entry has:
   already need n even. In the others the count falls to about 1/a (0.339, 0.198, 0.168, 0.144 against 1/3, 1/5, 1/6,
   1/7). C2(k)/C2(m) is at most a in every pair (2 = a in the forced pair, 1 elsewhere): a square factor never
   gives more twins below a fixed size, which is why the search keeps to squarefree k.
+
+## T8: Rust workspace and prime generator (`generator/kt-core/src/primes.rs`)
+
+- **Name:** T8, Rust workspace and prime generator. Written 6 Dec 2026 before it runs.
+- **What it checks:** the new Cargo workspace (`generator/`, GNU toolchain) builds, and `primes_in(lo, hi)` and
+  `PrimeChunks` (segmented sieve with a cached base-prime list) return exactly the primes in [lo, hi). Tests:
+  `pi_small` (pi(10^6) = 78,498 and pi(10^7) = 664,579), `pi_1e9` (50,847,534; release-only, `#[ignore]`),
+  `window_high` (primes in [10^12, 10^12 + 10^5) equal a plain trial-division list) and `chunks_cover_exactly`
+  (concatenated chunks over [2, 10^7) equal `primes_in(2, 10^7)`).
+- **Pass mark:** all four tests pass (`cargo test -p kt-core`, and `cargo test -p kt-core --release -- --ignored`
+  for `pi_1e9`).
+- **Prediction:** pi(10^10) = 455,052,511 counted by chunks in under 60 s in release mode.
+- **Result:** PASS. `cargo test -p kt-core`: pi_small, window_high and chunks_cover_exactly pass; `cargo test -p kt-core
+  --release -- --ignored`: pi_1e9 = 50,847,534 passes. Prediction held: pi(10^10) = 455,052,511 counted by chunks in 19.7 s
+  (release, one thread; the limit was 60 s).

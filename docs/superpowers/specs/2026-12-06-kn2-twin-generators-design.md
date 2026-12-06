@@ -308,7 +308,8 @@ Author's decision (6 Dec 2026): calibrate first, then optimise, then go higher.
   same three sizes after each change, before any search above 10,000 digits.
 - Each calibration and optimisation step gets a pre-registered prediction in TESTS.md.
 - Revised by the author (6 Dec 2026): "calibrate with a lower target. Right now we are getting the software right first."
-  The first calibration (plan 2A) uses 300, 1,000 and 2,000 digits; at 5,000 and 10,000 digits it only measures test
+  The first calibration (plan 2A) uses 300, 1,000, 2,000 and 3,000 digits (3,000 added by the author: about 5 minutes
+  per twin at the top size while testing); at 5,000 and 10,000 digits it only measures test
   and sieve speed. Searches at 5,000 and 10,000 digits come after the optimisation plans.
 - Calibration also measures the table-k advantage directly: table k against ordinary squarefree k at the same size,
   at several sieve depths (none, shallow, deep), recording survivors per candidate, tests per twin and time per

@@ -42,3 +42,5 @@
 - T7 (square multipliers, `software/t7_square.py`): k = a^2 m never gives more twins below a fixed size than m. In the
   one pair where every p | a is forced (a = 2, m = 3) the counts are identical (17284); otherwise k's count is about
   1/a of m's, while C2(k)/C2(m) is 2 or 1. A large C2 from a square factor is not a real gain.
+- Stage 2A task 1: Rust workspace `generator/` (GNU toolchain, `kt-core`, `kt-cli`) and the segmented prime generator
+  `primes_in` / `PrimeChunks`; T8 passed. pi(10^10) = 455,052,511 by chunks in 19.7 s (release, one thread).
