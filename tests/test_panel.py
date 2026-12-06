@@ -71,6 +71,27 @@ def main():
             assert code == 400, code
             code, _ = call(port, "POST", "/api/start", {"action": "run", "params": {"d1": 1, "d2": 2, "minutes": 1, "tag": "a b; x"}}, hdr)
             assert code == 400, code
+            # with --results every job start is refused (400), so a test server never touches the project
+            code, data = call(port, "POST", "/api/start", {"action": "plan", "params": {"d1": 1, "d2": 2}}, hdr)
+            assert code == 400 and "results" in json.loads(data)["error"], (code, data)
+            # parameter checks and argument building, directly
+            sys.path.insert(0, str(ROOT / "panel"))
+            import server
+            for bad in ({"tag": "-x"}, {"tag": "a b"}, {"tag": "é"}, {"tag": "x" * 25}):
+                try:
+                    server.check_params("factor", bad)
+                    raise AssertionError(bad)
+                except ValueError:
+                    pass
+            for v in ("1e400", "inf", "nan"):
+                try:
+                    server.check_params("run", {"d1": 1, "d2": 2, "minutes": 1, "score_to": v})
+                    raise AssertionError(v)
+                except ValueError:
+                    pass
+            ok = server.check_params("interval", {"tag": "run2"})
+            assert server.ACTIONS["interval"][2](ok) == ["kt_verify.py", "interval", "--tag", "run2"]
+            assert server.ACTIONS["exact"][2](server.check_params("exact", {})) == ["kt_verify.py", "finalists", "36"]
             # pause with no search running is refused; the project's results folder is untouched
             code, _ = call(port, "POST", "/api/pause", {"on": True}, hdr)
             assert code == 409, code

@@ -13,6 +13,7 @@ lock results/RUNNING (holds the process id of the program using the card and the
 import datetime
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -32,6 +33,7 @@ LOW = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0) | getattr(subprocess
 QUIET = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 RESULTS = os.path.join(ROOT, "results")
+DEFAULT_RESULTS = RESULTS
 FIGDIR = os.path.join(ROOT, "report", "figures")
 
 
@@ -68,6 +70,10 @@ def _score_args(p, args):
     return args
 
 
+def _tagarg(p):
+    return ["--tag", p["tag"]] if p.get("tag") else []
+
+
 def _run_args(p):
     args = ["kt_digits.py", "run", str(p["d1"]), str(p["d2"]), str(p["minutes"])]
     if p.get("seed") not in (None, ""):
@@ -89,9 +95,9 @@ ACTIONS = {
     "cpu_checks": (False, "processor tests", lambda p: [os.path.join("..", "tests", "test_cpu.py")]),
     "check_small": (False, "check sizes 1 to 7 on the processor", lambda p: ["check_small.py", "7"]),
     "count": (True, "count twin values of every best k (n < 100,000)", lambda p: ["kt_digits.py", "count"]),
-    "exact": (False, "exact C2 from class numbers (up to 36 digits)", lambda p: ["kt_verify.py", "finalists", "36"]),
-    "interval": (True, "proven range of C2 for every best k", lambda p: ["kt_verify.py", "interval"]),
-    "factor": (False, "factorise every best k and check it is squarefree", lambda p: ["kt_verify.py", "factor"]),
+    "exact": (False, "exact C2 from class numbers (up to 36 digits)", lambda p: ["kt_verify.py", "finalists", "36"] + _tagarg(p)),
+    "interval": (True, "proven range of C2 for every best k", lambda p: ["kt_verify.py", "interval"] + _tagarg(p)),
+    "factor": (False, "factorise every best k and check it is squarefree", lambda p: ["kt_verify.py", "factor"] + _tagarg(p)),
     "record": (False, "rebuild the table and the graphs", None),      # two programs in a row, see start()
 }
 
@@ -153,6 +159,8 @@ def check_params(action, p):
         if d1 > d2:
             raise ValueError("sizes must satisfy 1 <= from <= to <= 75")
         out.update(d1=d1, d2=d2)
+    if action in ("exact", "interval", "factor"):
+        out.update(_tag(p))
     if action == "plan" and str(p.get("minutes", "")).strip():
         out["minutes"] = _minutes(p)
     if action == "run":
@@ -160,16 +168,12 @@ def check_params(action, p):
         s = str(p.get("seed", "")).strip()
         if s:
             out["seed"] = _int(p, "seed", 0, 10 ** 9)
-        tag = str(p.get("tag", "")).strip()
-        if tag:
-            if not (len(tag) <= 24 and all(c.isalnum() or c in "_-" for c in tag)) or tag.startswith("-"):
-                raise ValueError("tag: letters, digits, _ and - only (24 at most)")
-            out["tag"] = tag
+        out.update(_tag(p))
         for name, lo, hi in (("score_to", 1, 10 ** 6), ("refine_to", 10 ** 4, 10 ** 9)):
             if str(p.get(name, "")).strip():
                 try:
                     v = int(float(str(p[name]).strip()))
-                except ValueError:
+                except (ValueError, OverflowError):
                     raise ValueError(f"{name} must be a number")
                 if not lo <= v <= hi:
                     raise ValueError(f"{name} must be between {lo} and {hi}")
@@ -180,6 +184,15 @@ def check_params(action, p):
     return out
 
 
+def _tag(p):
+    tag = str(p.get("tag", "")).strip()
+    if not tag:
+        return {}
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,24}", tag, re.ASCII) or tag.startswith("-"):
+        raise ValueError("tag: letters, digits, _ and - only (24 at most, not starting with -)")
+    return {"tag": tag}
+
+
 def _minutes(p):
     try:
         m = float(str(p.get("minutes")).strip())
@@ -188,6 +201,10 @@ def _minutes(p):
     if not 0.1 <= m <= 600:
         raise ValueError("minutes must be between 0.1 and 600")
     return m
+
+
+class Failed(RuntimeError):
+    """The server could not start the job (HTTP 500)."""
 
 
 class Refused(RuntimeError):
@@ -216,6 +233,11 @@ def start(action, p):
             if pid:
                 raise Refused(f"a program (process {pid}) holds the card and the results; wait for it to finish "
                               f"or stop it")
+        if os.path.abspath(RESULTS) != os.path.abspath(DEFAULT_RESULTS):
+            raise ValueError("this panel was started with --results: jobs are not run (they would use the "
+                             "project's results folder)")
+        if action == "record" and redraw["busy"]:
+            raise Refused("the table and graphs are being redrawn in the background; try again in a moment")
         params = check_params(action, p)
         args = _record_chain() if action == "record" else ACTIONS[action][2](params)
         for f in (p_stop(), p_pause()):
@@ -226,8 +248,12 @@ def start(action, p):
         log = os.path.join(LOGS, f"panel_{stamp}_{action}.log")
         fh = open(log, "w", encoding="utf-8")
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
-        proc = subprocess.Popen([sys.executable, "-u"] + args, cwd=SOFT, stdout=fh, stderr=subprocess.STDOUT, env=env,
-                                creationflags=QUIET)
+        try:
+            proc = subprocess.Popen([sys.executable, "-u"] + args, cwd=SOFT, stdout=fh, stderr=subprocess.STDOUT,
+                                    env=env, creationflags=QUIET)
+        except OSError as e:
+            fh.close()
+            raise Failed(f"could not start the job: {e}")
         job.update(proc=proc, action=action, log=log, started=time.time(), args=args, fh=fh)
         history.insert(0, {"action": action, "args": " ".join(a for a in args if a != "-c")[:200], "log": os.path.basename(log),
                            "started": stamp, "status": "running"})
@@ -237,7 +263,11 @@ def start(action, p):
 def stop(force=False):
     with lock:
         if job_running() and force:
-            job["proc"].terminate()
+            pid = job["proc"].pid
+            if os.name == "nt":                             # the whole tree: the search has worker processes
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, creationflags=QUIET)
+            else:
+                job["proc"].terminate()
             return {"ok": True, "note": "stopped at once"}
         if not job_running() and not outside_search():
             return {"ok": True, "note": "nothing running"}
@@ -259,7 +289,7 @@ def pause(on):
         return {"ok": True, "note": "resumed"}
 
 
-redraw = {"data_time": None, "busy": False}
+redraw = {"data_time": None, "busy": False, "last": None}
 
 
 def auto_redraw():
@@ -269,7 +299,7 @@ def auto_redraw():
     except OSError:
         return
     with lock:
-        if redraw["busy"] or t == redraw["data_time"]:
+        if redraw["busy"] or t == redraw["data_time"] or (job_running() and job["action"] == "record"):
             return
         redraw.update(busy=True, data_time=t)
     results, figdir = RESULTS, FIGDIR
@@ -278,11 +308,15 @@ def auto_redraw():
         try:
             time.sleep(2)                                 # let the search finish writing the file
             env = dict(os.environ, PYTHONIOENCODING="utf-8")
+            code = 0
             for s in ("kt_record.py", "kt_figures.py"):
-                subprocess.run([sys.executable, s, "--results", results, "--figures", figdir], cwd=SOFT, env=env,
-                               capture_output=True, timeout=300, creationflags=LOW)
-        except Exception:
-            pass
+                r = subprocess.run([sys.executable, s, "--results", results, "--figures", figdir], cwd=SOFT, env=env,
+                                   capture_output=True, timeout=300, creationflags=LOW)
+                code = code or r.returncode
+            redraw["last"] = {"exit_code": code, "time": datetime.datetime.now().isoformat(timespec="seconds")}
+        except Exception as e:
+            redraw["last"] = {"exit_code": None, "error": str(e)[:200],
+                              "time": datetime.datetime.now().isoformat(timespec="seconds")}
         finally:
             redraw["busy"] = False
     threading.Thread(target=work, daemon=True).start()
@@ -370,7 +404,7 @@ def state():
             for D, v in rec.items()}
     figs = {f: os.path.getmtime(os.path.join(FIGDIR, f)) for f in FIGURES if os.path.exists(os.path.join(FIGDIR, f))}
     return {"job": cur, "log": lines, "history": history[:15], "progress": prog, "best": best, "table": table(),
-            "gpu": gpu_status(), "figures": figs, "redrawing": redraw["busy"],
+            "gpu": gpu_status(), "figures": figs, "redrawing": redraw["busy"], "last_redraw": redraw["last"],
             "actions": {k: {"card": v[0], "what": v[1]} for k, v in ACTIONS.items()}}
 
 
@@ -427,7 +461,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, {"error": "not found"})
         except Refused as e:
             return self._send(409, {"error": str(e)})
-        except (ValueError, RuntimeError, AttributeError) as e:
+        except Failed as e:
+            return self._send(500, {"error": str(e)})
+        except (ValueError, OverflowError, RuntimeError, AttributeError) as e:
             return self._send(400, {"error": str(e)})
 
 

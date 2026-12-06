@@ -183,12 +183,13 @@ async function refresh() {
   const sizes = Object.keys(t.sizes).sort((a, b) => +a - +b);
   $("#tbl tbody").innerHTML = sizes.map(d => {
     const row = t.sizes[d], bestRun = (s.best[d] || {}).run;
-    return `<tr><td>${d}</td>${runs.map(r => { const c = row[r];
+    return `<tr><td>${esc(d)}</td>${runs.map(r => { const c = row[r];
       return c ? `<td class="${r === bestRun ? "best" : ""}">${c.C2 != null ? c.C2.toFixed(5) : ""}</td><td class="k" title="${esc(c.method)}">${esc(c.k)}</td>` : "<td></td><td></td>"; }).join("")}` +
       `<td class="l note">${esc((s.best[d] || {}).verification || "")}</td></tr>`; }).join("") ||
     `<tr><td class="l note">no sizes yet</td></tr>`;
 
-  $("#redraw").textContent = s.redrawing ? "redrawing…" : "";
+  const lr = s.last_redraw;
+  $("#redraw").textContent = s.redrawing ? "redrawing…" : (lr ? `last redraw ${lr.time}, ${lr.exit_code === 0 ? "ok" : "exit code " + (lr.exit_code ?? lr.error)}` : "");
   const names = Object.keys(s.figures);
   $("#nofig").style.display = names.length ? "none" : "";
   names.forEach(n => {
