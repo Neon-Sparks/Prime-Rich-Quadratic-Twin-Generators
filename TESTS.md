@@ -227,3 +227,21 @@ Format: each test is written here before it runs. Each entry has:
 - **Result:** PASS. `cargo test -p kt-core`: pi_small, window_high and chunks_cover_exactly pass; `cargo test -p kt-core
   --release -- --ignored`: pi_1e9 = 50,847,534 passes. Prediction held: pi(10^10) = 455,052,511 counted by chunks in 19.7 s
   (release, one thread; the limit was 60 s).
+
+## T9: modular helpers and family sizing (`generator/kt-core/src/modp.rs`, `family.rs`)
+
+- **Name:** T9, modular helpers and family sizing. Written 6 Dec 2026 before it runs.
+- **What it checks:** `mulmod`, `powmod`, `inv`, `jacobi_u64` and `sqrt_mod` (u64, u128 products), and the form
+  K·2^m + 1 with K odd. Tests: `modp_bruteforce` (every a, b mod every prime p < 2000 against direct arithmetic;
+  `sqrt_mod` gives a root exactly when a is a residue; `inv` exact), `jacobi_matches_rug` (10^5 pseudo-random pairs
+  against `rug::Integer::jacobi`), `normalise_moves_twos` (k = 78, c = 3, e = 10: 78·9·4^10 gives K = 351, m = 21;
+  K = 0 is an error), `sizing_hits_digits` (`record_sizing` for K = 2^40 − 1 and `family_sizing` for the 75-digit
+  table k 123855671276278066554544823899057063002241892472342621829675578605252415870 give K·2^m + 1 with exactly
+  1,000, 5,000 and 10,000 digits, checked by exact decimal conversion) and `refuses_k_not_below_2m`
+  (`check_proth_range` is an error unless K odd, K >= 1 and K < 2^m).
+- **Pass mark:** all five tests pass (`cargo test -p kt-core`).
+- **Prediction:** all sizings hit the target digit count exactly, because K·2^m grows by a factor 4 per step of
+  m by 2 (or e by 1), which is below 10, so no digit count is skipped.
+- **Result:** PASS. `cargo test -p kt-core`: modp_bruteforce, jacobi_matches_rug, normalise_moves_twos, sizing_hits_digits and
+  refuses_k_not_below_2m pass, warning-free. Prediction held: record and family sizing hit 1,000, 5,000 and 10,000 digits
+  exactly (exact decimal conversion), and the smaller even m was chosen where two qualify.
