@@ -35,11 +35,12 @@
 //! **Checkpoint and resume.** The JSON record is the checkpoint: settings, sieve file (`sieve/<tag>.sieve`),
 //! next index, counts and twins. It is written (atomically) after the sieve, every 60 s at a batch boundary and at
 //! exit (twin target, test cap, time cap, Ctrl+C, survivors exhausted). Running the same tag again resumes from
-//! `next_index` and refuses if the settings differ (mode, k / k_bits, digits, m / e, range, seed, depth rule;
+//! `next_index` and refuses if the settings differ (mode, k / k_bits, digits, m / e, range, seed, depth rule,
+//! reduction (`--reduce special|generic`; a record without the field was made with the generic one);
 //! threads, batch and the stop conditions may change).
 
 use crate::family::{family_sizing, record_sizing, Form, Result};
-use crate::proof::{llr, proth, utc_now, verify_certificate, Certificate};
+use crate::proof::{llr_with, proth_with, utc_now, verify_certificate, Certificate, Reduce};
 use crate::sieve::{FamilySieve, RecordSieve, Sieve, StageStats};
 use rayon::prelude::*;
 use rug::Integer;
@@ -299,7 +300,7 @@ impl Plan {
         matches!(self.shape, Shape::Family { .. })
     }
 
-    pub fn settings(&self, depth: &DepthRule) -> Settings {
+    pub fn settings(&self, depth: &DepthRule, reduce: Reduce) -> Settings {
         let (mode, k, m, e) = match &self.shape {
             Shape::Record { m } => ("record", None, Some(*m), None),
             Shape::Family { k, e } => ("family", Some(k.to_string()), None, Some(*e)),
@@ -315,6 +316,7 @@ impl Plan {
             range_hi: self.hi,
             seed: self.seed,
             depth: depth.text(),
+            reduce: reduce.name().into(),
         }
     }
 
@@ -405,9 +407,9 @@ fn free_of_3_and_5(n: &Integer) -> bool {
     n.mod_u(3) != 0 && n.mod_u(5) != 0
 }
 
-/// Single-thread seconds of `count` LLR tests on the first candidates of the range whose −1 side has no factor 3
-/// or 5 (those end at once and would not measure a test).
-pub fn measure_llr(plan: &Plan, count: usize) -> Result<Vec<f64>> {
+/// Single-thread seconds of `count` LLR tests (with reduction `reduce`) on the first candidates of the range whose
+/// −1 side has no factor 3 or 5 (those end at once and would not measure a test).
+pub fn measure_llr(plan: &Plan, count: usize, reduce: Reduce) -> Result<Vec<f64>> {
     let mut out = Vec::new();
     for i in 0..plan.candidates.min(100_000) {
         let form = plan.form_of(plan.candidate(i))?;
@@ -415,7 +417,7 @@ pub fn measure_llr(plan: &Plan, count: usize) -> Result<Vec<f64>> {
             continue;
         }
         let t = Instant::now();
-        llr(&form)?;
+        llr_with(&form, reduce)?;
         out.push(t.elapsed().as_secs_f64());
         if out.len() == count {
             return Ok(out);
@@ -567,7 +569,7 @@ pub fn sieve_only(
     log: &mut dyn FnMut(&StageRec),
 ) -> Result<SieveReport> {
     let plan = plan(t)?;
-    let t_samples = if rule == DepthRule::Auto { measure_llr(&plan, 3)? } else { Vec::new() };
+    let t_samples = if rule == DepthRule::Auto { measure_llr(&plan, 3, Reduce::default())? } else { Vec::new() };
     let t_test = median(&t_samples);
     let mut sieve = plan.new_sieve()?;
     let stages = run_sieve(&plan, &mut sieve, &rule, threads, t_test, need, log)?;
@@ -601,8 +603,8 @@ impl TimeReport {
 
 /// Time 3 LLR and 3 Proth tests on numbers of `digits` digits. Without `k`: K = 2^40 − 1, 2^40 − 3, … at the
 /// record-mode m for 40-bit K. With `k`: K = k normalised, K + 2, K + 4, … at the smallest m giving `digits`
-/// digits. Only forms whose two sides have no factor 3 or 5 are timed.
-pub fn time_size(k: Option<&Integer>, digits: u64) -> Result<TimeReport> {
+/// digits. Only forms whose two sides have no factor 3 or 5 are timed. `reduce` chooses the reduction.
+pub fn time_size(k: Option<&Integer>, digits: u64, reduce: Reduce) -> Result<TimeReport> {
     let (mut kk, m, step): (Integer, u32, i32) = match k {
         None => ((Integer::from(1u32) << 40u32) - 1u32, record_sizing(digits, 40), -2),
         Some(k) => {
@@ -624,10 +626,10 @@ pub fn time_size(k: Option<&Integer>, digits: u64) -> Result<TimeReport> {
         if free_of_3_and_5(&(n.clone() - 1u32)) && free_of_3_and_5(&(n + 1u32)) {
             form.check_proth_range()?;
             let t = Instant::now();
-            llr(&form)?;
+            llr_with(&form, reduce)?;
             rep.llr.push(t.elapsed().as_secs_f64());
             let t = Instant::now();
-            proth(&form)?;
+            proth_with(&form, reduce)?;
             rep.proth.push(t.elapsed().as_secs_f64());
             rep.forms.push(form);
             if rep.forms.len() == 3 {
@@ -731,6 +733,14 @@ pub struct Settings {
     pub seed: u64,
     /// "auto" or the fixed bound B.
     pub depth: String,
+    /// Reduction of the Proth and LLR squarings: "special" or "generic". Records written before the option
+    /// existed used the generic reduction.
+    #[serde(default = "reduce_before_option")]
+    pub reduce: String,
+}
+
+fn reduce_before_option() -> String {
+    Reduce::Generic.name().into()
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -840,6 +850,8 @@ pub struct HuntConfig {
     pub results: PathBuf,
     /// Candidates per batch; None: about 10 s of wall time, threads × 10 / t_test, within [threads, 4096].
     pub batch: Option<usize>,
+    /// Reduction of the Proth and LLR squarings (stored in the settings; a resume must use the same).
+    pub reduce: Reduce,
     pub progress_secs: f64,
     pub checkpoint_secs: f64,
     pub verbose: bool,
@@ -857,6 +869,7 @@ impl HuntConfig {
             tag: tag.to_string(),
             results: results.to_path_buf(),
             batch: None,
+            reduce: Reduce::default(),
             progress_secs: 30.0,
             checkpoint_secs: 60.0,
             verbose: true,
@@ -872,13 +885,13 @@ struct Outcome {
     seconds: f64,
 }
 
-fn test_one(plan: &Plan, cand: u64) -> Result<Outcome> {
+fn test_one(plan: &Plan, cand: u64, reduce: Reduce) -> Result<Outcome> {
     let t = Instant::now();
     let form = plan.form_of(cand)?;
-    let l = llr(&form)?;
+    let l = llr_with(&form, reduce)?;
     let mut o = Outcome { minus: l.prime, x: l.x, plus: false, base: 0, seconds: 0.0 };
     if l.prime {
-        let p = proth(&form)?;
+        let p = proth_with(&form, reduce)?;
         o.plus = p.prime;
         o.base = p.base;
     }
@@ -938,7 +951,7 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
         }
     };
     let plan = plan(&cfg.target)?;
-    let settings = plan.settings(&cfg.depth);
+    let settings = plan.settings(&cfg.depth, cfg.reduce);
     let json_path = cfg.results.join(format!("{}.json", cfg.tag));
     let certs = cfg.results.join("certs");
     let (mut rec, sieve, prior_total) = if json_path.exists() {
@@ -969,7 +982,7 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
             std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
         }
         say(&format!("[{}] {}", cfg.tag, plan.describe()));
-        let t_samples = measure_llr(&plan, 3)?;
+        let t_samples = measure_llr(&plan, 3, cfg.reduce)?;
         let t_test = median(&t_samples);
         say(&format!("[{}] t_test = {t_test:.6} s (median of {:?})", cfg.tag, t_samples));
         let ts = Instant::now();
@@ -1078,7 +1091,7 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
             end = end.min(start + (mx - rec.tests_minus) as usize);
         }
         let outs: Vec<Result<Outcome>> =
-            pool.install(|| order[start..end].par_iter().map(|&c| test_one(&plan, c)).collect());
+            pool.install(|| order[start..end].par_iter().map(|&c| test_one(&plan, c, cfg.reduce)).collect());
         for (j, out) in outs.into_iter().enumerate() {
             let idx = start + j;
             let out = match out {
@@ -1246,6 +1259,22 @@ mod tests {
         let other = config(record_target(8), "part", &results, 2);
         let err = hunt(&other, &stop).unwrap_err();
         assert!(err.contains("settings"), "{err}");
+        // The reduction is a stored setting: same tag, other reduction, refused.
+        assert_eq!(b.settings.reduce, "special");
+        let mut other = config(record_target(7), "part", &results, 2);
+        other.reduce = Reduce::Generic;
+        let err = hunt(&other, &stop).unwrap_err();
+        assert!(err.contains("reduce"), "{err}");
+        // The generic reduction gives the same hunt.
+        let mut gen = config(record_target(7), "whole_generic", &results, 4);
+        gen.twins = Some(2);
+        gen.batch = Some(64);
+        gen.reduce = Reduce::Generic;
+        let g = hunt(&gen, &stop).unwrap();
+        assert_eq!(g.settings.reduce, "generic");
+        assert_eq!((g.tests_minus, g.tests_plus, g.minus_primes), (a.tests_minus, a.tests_plus, a.minus_primes));
+        assert_eq!(key(&g), key(&a));
+        check_json_twins(&results, "whole_generic");
         std::fs::remove_dir_all(&results).ok();
     }
 

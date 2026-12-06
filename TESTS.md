@@ -365,3 +365,46 @@ Format: each test is written here before it runs. Each entry has:
   after. `cargo test` 31 passed, warning-free; `python tests/test_recheck.py` PASS. `kt hunt record --digits 2000
   --twins 1` (12 threads): before, depth 2^38, 163-177 s of sieving; after, depth 2^34, 15 s of sieving, twin at
   test 9,634 (expected 12,029) after 157 s of tests.
+
+## T12b: special-form reduction (`generator/kt-core/src/proof.rs`, `kt time` / `kt test` / `kt hunt --reduce`)
+
+- **Name:** T12b, special-form reduction. Written 6 Dec 2026 before it runs.
+- **What it checks:** the reduction mod N = K·2^m ∓ 1 that uses K·2^m ≡ ±1 (x = hi·2^m + lo, hi = q·K + s, so
+  x ≡ lo + s·2^m ± q; repeated, then one conditional subtraction) gives the exact least residue in [0, N), and the
+  Proth and LLR tests built on it (LLR: u ← u² − 2 with the special reduction; Proth: a^K mod Q, then m − 1 special
+  squarings) give the same verdicts as before. Rust tests (`cargo test -p kt-core`): `special_reduction_matches_generic`
+  (seeded random x < N² and x = 0, N − 1, (N − 1)² for K ∈ {1, 3, 5, a 40-bit, a 64-bit and a 150-bit odd K}, m ∈ {2, 3,
+  5, 64, 200, 1,000, 1,500} where K < 2^m, both signs, against `x mod N`); `proth_matches_bpsw`, `llr_matches_bpsw`,
+  `llr_matches_bpsw_3_divides_k`, `small_m_matches_bpsw` and `known_twins` run on both reductions (special and
+  generic). `verify_certificate` keeps the generic path; certificates and `recheck_cert.py` do not change. The hunt
+  JSON stores `reduce` in its settings, and resuming a tag with another value is refused.
+- **Pass mark:** every test passes, warning-free; zero differences between the reductions and zero disagreements
+  with BPSW.
+- **Prediction:** same verdicts as the generic reduction everywhere. Timing (release, K = 2^40 − 1, one test each,
+  `cargo test -p kt-core --release -- --ignored timing --nocapture`): LLR at 10,000 digits 1.0-1.3 s with the
+  special reduction (4.07 s generic in T11), and a gain of about 2.5-3.5× from 3,000 digits up.
+- **Result:** PASS. `cargo test` (workspace, 32 passed, warning-free) and `python tests/test_recheck.py` (PASS line).
+  `special_reduction_matches_generic` checks 18,360 values (30 forms × both signs × 306 values) with zero
+  differences from `x mod N`; the five BPSW tests run on both reductions with zero disagreements;
+  `resume_tests_each_survivor_once` now also checks that the record stores `"reduce": "special"`, that resuming
+  the tag with `--reduce generic` is refused (`reduce: stored "special", asked "generic"`), and that a generic hunt
+  with the same seed gives the same tests, −1 primes and twins. Seen to fail first: the stub reduction (no change)
+  failed every test; the first loop condition (a pass while x >= K·2^m) never ended on the +1 side for
+  x = K·2^m = N − 1 (−1 + N = x again), caught by the x = N − 1 case, and the loop now runs only while
+  x >= K·2^m + 1. Hand-made faults each made tests fail: no addition of N after a negative +1 pass; no final
+  subtraction; −q instead of +q on the −1 side. Timings (release, K = 2^40 − 1, one test each, second of two runs;
+  the same verdicts from both reductions at every size):
+
+  | digits | m | LLR generic s | LLR special s | Proth generic s | Proth special s |
+  |---|---|---|---|---|---|
+  | 300 | 954 | 0.0006 | 0.0003 | 0.0004 | 0.0003 |
+  | 1,000 | 3,280 | 0.011 | 0.0047 | 0.0092 | 0.0045 |
+  | 2,000 | 6,602 | 0.066 | 0.026 | 0.056 | 0.025 |
+  | 3,000 | 9,924 | 0.195 | 0.073 | 0.157 | 0.070 |
+  | 5,000 | 16,568 | 0.71 | 0.24 | 0.55 | 0.24 |
+  | 10,000 | 33,176 | 4.05 | 1.15 | 3.02 | 1.15 |
+
+  Prediction held for LLR: 1.15 s at 10,000 digits (inside 1.0-1.3 s), 2.7× faster at 3,000 and 3.5× at 10,000.
+  Proth gains a little less (2.2× at 3,000, 2.6× at 10,000), because its generic path was already GMP `powm`; the
+  two tests now cost the same. Squaring alone is about 1.07 s of the 1.15 s at 10,000 digits, so the reduction
+  is now under 10% of a test.

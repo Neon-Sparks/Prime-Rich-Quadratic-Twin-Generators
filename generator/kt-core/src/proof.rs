@@ -34,7 +34,7 @@
 //! such a form.
 
 use crate::family::{Form, Result};
-use rug::Integer;
+use rug::{Assign, Integer};
 use std::cmp::Ordering;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -55,6 +55,128 @@ pub struct ProthResult {
 pub struct LlrResult {
     pub prime: bool,
     pub x: u32,
+}
+
+/// How each squaring is reduced mod N in `proth_with` / `llr_with`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Reduce {
+    /// Shifts, one division by K and additions, using K·2^m ≡ ∓1 (mod K·2^m ± 1); see [`SpecialMod`].
+    #[default]
+    Special,
+    /// GMP's general `%` (and `pow_mod` for Proth).
+    Generic,
+}
+
+impl Reduce {
+    pub fn name(self) -> &'static str {
+        match self {
+            Reduce::Special => "special",
+            Reduce::Generic => "generic",
+        }
+    }
+
+    pub fn parse(s: &str) -> Result<Reduce> {
+        match s {
+            "special" => Ok(Reduce::Special),
+            "generic" => Ok(Reduce::Generic),
+            _ => Err(format!("unknown reduction {s:?} (special or generic)")),
+        }
+    }
+}
+
+/// Reduction modulo N = K·2^m − 1 (`minus`) or N = K·2^m + 1, K odd, 1 <= K < 2^m, without a general division.
+///
+/// Write σ = −1 for N = K·2^m − 1 and σ = +1 for N = K·2^m + 1, so K·2^m = N − σ ≡ −σ (mod N). For x >= 0 put
+/// hi = ⌊x / 2^m⌋, lo = x mod 2^m and hi = q·K + s (0 <= s < K). Then x = q·K·2^m + s·2^m + lo, and
+///
+///   x' = lo + s·2^m − σ·q = x − q·N ≡ x (mod N),
+///
+/// that is lo + s·2^m + q for the −1 side and lo + s·2^m − q for the +1 side. Only a shift, a mask, one division of
+/// hi by the small K and additions are needed: linear time instead of a full division by N.
+///
+/// Termination and range. A pass is made while x >= K·2^m + 1 (hi > K, or hi = K with lo > 0); then q >= 1 and
+/// x' = x − q·N. On the −1 side x' >= 0, so x' < x. On the +1 side x' >= −q may be negative; then N is added until
+/// x' >= 0, which leaves x' in [0, N) = [0, K·2^m + 1), below x >= K·2^m + 1 = N; if no addition is needed x' < x
+/// anyway. So the non-negative integer x strictly decreases and the loop ends, with 0 <= x <= K·2^m: x <= N + 1 on
+/// the −1 side (N = K·2^m − 1) and x < N on the +1 side. A conditional subtraction of N, done twice at most, leaves
+/// the least non-negative residue in [0, N). (x = K·2^m = N − 1 on the +1 side is already reduced; a pass on it
+/// would give −1 + N = x again, which is why the loop condition excludes it.) For x < N² the first pass gives
+/// x' < N + q <= N + x/(K·2^m) on the −1 side, so two or three passes suffice; on the +1 side q <= N + 1 and at
+/// most two additions of N are made.
+///
+/// Speed: the temporaries `hi`, `q`, `t` are kept between calls, so after the first call no step allocates. For
+/// K < 2^64 the division hi / K is by one limb, which GMP does with its single-limb routine (mpn_divrem_1); for
+/// K = 1 the division is skipped. A negative x (never passed by the tests' hot loops) is reduced with GMP `%`.
+pub struct SpecialMod {
+    n: Integer,
+    k: Integer,
+    k_is_one: bool,
+    m: u32,
+    minus: bool,
+    hi: Integer,
+    q: Integer,
+    t: Integer,
+}
+
+impl SpecialMod {
+    /// Reducer for K·2^m − 1 (`minus`) or K·2^m + 1. The form must satisfy `check_proth_range`.
+    pub fn new(form: &Form, minus: bool) -> SpecialMod {
+        let n = if minus { minus_of(form) } else { plus_of(form) };
+        let bits = (n.significant_bits() + 64) as usize;
+        SpecialMod {
+            n,
+            k: form.k.clone(),
+            k_is_one: form.k == 1,
+            m: form.m,
+            minus,
+            hi: Integer::with_capacity(bits),
+            q: Integer::with_capacity(bits),
+            t: Integer::with_capacity(bits),
+        }
+    }
+
+    pub fn modulus(&self) -> &Integer {
+        &self.n
+    }
+
+    /// x ← x mod N, the least non-negative residue in [0, N).
+    pub fn reduce(&mut self, x: &mut Integer) {
+        if x.cmp0() == Ordering::Less {
+            *x %= &self.n;
+            if x.cmp0() == Ordering::Less {
+                *x += &self.n;
+            }
+            return;
+        }
+        loop {
+            self.hi.assign(&*x >> self.m);
+            match self.hi.cmp(&self.k) {
+                Ordering::Less => break,
+                // hi = K: x >= K·2^m + 1 exactly when lo > 0 (lowest set bit of x below bit m).
+                Ordering::Equal if x.find_one(0).is_none_or(|b| b >= self.m) => break,
+                _ => {}
+            }
+            x.keep_bits_mut(self.m);
+            if self.k_is_one {
+                std::mem::swap(&mut self.q, &mut self.hi); // q = hi, s = 0
+            } else {
+                (&mut self.q, &mut self.t).assign(self.hi.div_rem_ref(&self.k));
+                self.t <<= self.m;
+                *x += &self.t;
+            }
+            if self.minus {
+                *x += &self.q;
+            } else {
+                *x -= &self.q;
+                while x.cmp0() == Ordering::Less {
+                    *x += &self.n;
+                }
+            }
+        }
+        while *x >= self.n {
+            *x -= &self.n;
+        }
+    }
 }
 
 fn plus_of(form: &Form) -> Integer {
@@ -78,15 +200,33 @@ fn llr_x_ok(x: u32, p: &Integer) -> bool {
     x >= 3 && (Integer::from(x) - 2u32).jacobi(p) == 1 && (Integer::from(x) + 2u32).jacobi(p) == -1
 }
 
-/// a^((Q−1)/2) ≡ −1 (mod Q). Q odd, so (Q−1)/2 = Q >> 1.
+/// a^((Q−1)/2) ≡ −1 (mod Q) by GMP `pow_mod`. Q odd, so (Q−1)/2 = Q >> 1. Used by `Reduce::Generic` and by
+/// `verify_certificate`.
 fn proth_power(q: &Integer, a: u32) -> bool {
     let e = Integer::from(q >> 1u32);
     let r = Integer::from(a).pow_mod(&e, q).expect("positive exponent");
     r == Integer::from(q - 1u32)
 }
 
-/// Proth test of Q = K·2^m + 1. Error if K is not odd, positive and below 2^m.
+/// The same power with the special reduction: (Q−1)/2 = K·2^(m−1), so r = a^K mod Q (GMP `pow_mod`, a short
+/// exponent), then m − 1 squarings reduced by [`SpecialMod`].
+fn proth_power_special(form: &Form, a: u32) -> bool {
+    let mut red = SpecialMod::new(form, false);
+    let mut r = Integer::from(a).pow_mod(&form.k, red.modulus()).expect("positive exponent");
+    for _ in 0..form.m - 1 {
+        r.square_mut();
+        red.reduce(&mut r);
+    }
+    r == Integer::from(red.modulus() - 1u32)
+}
+
+/// Proth test of Q = K·2^m + 1 with the default (special) reduction. Error if K is not odd, positive and below 2^m.
 pub fn proth(form: &Form) -> Result<ProthResult> {
+    proth_with(form, Reduce::Special)
+}
+
+/// Proth test of Q = K·2^m + 1 with the given reduction. Error if K is not odd, positive and below 2^m.
+pub fn proth_with(form: &Form, reduce: Reduce) -> Result<ProthResult> {
     form.check_proth_range()?;
     let q = plus_of(form);
     if has_3_or_5(&q) {
@@ -98,7 +238,11 @@ pub fn proth(form: &Form) -> Result<ProthResult> {
     let a = (3..SEARCH_LIMIT)
         .find(|&a| proth_base_ok(a, &q))
         .ok_or_else(|| format!("no Proth base below {SEARCH_LIMIT} for K={} m={}", form.k, form.m))?;
-    Ok(ProthResult { prime: proth_power(&q, a), base: a })
+    let prime = match reduce {
+        Reduce::Special => proth_power_special(form, a),
+        Reduce::Generic => proth_power(&q, a),
+    };
+    Ok(ProthResult { prime, base: a })
 }
 
 /// V_K(x, 1) mod p by the Lucas ladder on (V_j, V_{j+1}): V_{2j} = V_j² − 2, V_{2j+1} = V_j·V_{j+1} − x.
@@ -131,7 +275,8 @@ fn lucas_v(k: &Integer, x: u32, p: &Integer) -> Integer {
     lo
 }
 
-/// The LLR squaring chain: u₀ = V_K(x, 1), m − 2 steps of u ← u² − 2 mod P, prime iff the end is 0.
+/// The LLR squaring chain with GMP `%`: u₀ = V_K(x, 1), m − 2 steps of u ← u² − 2 mod P, prime iff the end is 0.
+/// Used by `Reduce::Generic` and by `verify_certificate`.
 fn llr_chain(k: &Integer, m: u32, p: &Integer, x: u32) -> bool {
     let mut u = lucas_v(k, x, p);
     for _ in 0..m - 2 {
@@ -145,8 +290,29 @@ fn llr_chain(k: &Integer, m: u32, p: &Integer, x: u32) -> bool {
     u.cmp0() == Ordering::Equal
 }
 
-/// LLR test (Rödseth start value) of P = K·2^m − 1. Error if K is not odd, positive and below 2^m, or m < 2.
+/// The same chain with [`SpecialMod`] (the start value V_K(x, 1), O(log K) steps, keeps GMP `%`).
+fn llr_chain_special(form: &Form, x: u32) -> bool {
+    let mut red = SpecialMod::new(form, true);
+    let mut u = lucas_v(&form.k, x, red.modulus());
+    for _ in 0..form.m - 2 {
+        u.square_mut();
+        u -= 2u32;
+        if u.cmp0() == Ordering::Less {
+            u += red.modulus(); // only when u was 0 or 1; then u is in [0, P)
+        }
+        red.reduce(&mut u);
+    }
+    u.cmp0() == Ordering::Equal
+}
+
+/// LLR test (Rödseth start value) of P = K·2^m − 1 with the default (special) reduction. Error if K is not odd,
+/// positive and below 2^m, or m < 2.
 pub fn llr(form: &Form) -> Result<LlrResult> {
+    llr_with(form, Reduce::Special)
+}
+
+/// LLR test of P = K·2^m − 1 with the given reduction. Error if K is not odd, positive and below 2^m, or m < 2.
+pub fn llr_with(form: &Form, reduce: Reduce) -> Result<LlrResult> {
     form.check_proth_range()?;
     if form.m < 2 {
         return Err(format!("LLR needs m >= 2 (m = {})", form.m));
@@ -158,7 +324,11 @@ pub fn llr(form: &Form) -> Result<LlrResult> {
     let x = (3..SEARCH_LIMIT)
         .find(|&x| llr_x_ok(x, &p))
         .ok_or_else(|| format!("no LLR start value below {SEARCH_LIMIT} for K={} m={}", form.k, form.m))?;
-    Ok(LlrResult { prime: llr_chain(&form.k, form.m, &p, x), x })
+    let prime = match reduce {
+        Reduce::Special => llr_chain_special(form, x),
+        Reduce::Generic => llr_chain(&form.k, form.m, &p, x),
+    };
+    Ok(LlrResult { prime, x })
 }
 
 /// A proof that K·2^m − 1 (LLR) and K·2^m + 1 (Proth) are both prime. Text format `kt-cert-1`.
@@ -265,7 +435,8 @@ impl Certificate {
 }
 
 /// Re-check a certificate from its K, m, a and x: K odd, 1 <= K < 2^m, m >= 2, the digit count, the Jacobi
-/// conditions on a and x, and both tests run again. False on any mismatch.
+/// conditions on a and x, and both tests run again. False on any mismatch. It always uses the generic GMP
+/// reduction (`pow_mod`, `%`), so a fault in the special reduction cannot also pass the re-check.
 pub fn verify_certificate(c: &Certificate) -> bool {
     let form = Form { k: c.k.clone(), m: c.m };
     if form.check_proth_range().is_err() || c.m < 2 || c.digits != form.digits() {
@@ -316,18 +487,20 @@ mod tests {
         assert_eq!(iso_utc(4_107_542_400), "2100-03-01T00:00:00Z");
     }
 
-    fn check_proth(f: &Form) {
+    const BOTH: [Reduce; 2] = [Reduce::Special, Reduce::Generic];
+
+    fn check_proth(f: &Form, red: Reduce) {
         let q = plus(f);
-        let r = proth(f).unwrap();
-        assert_eq!(r.prime, bpsw(&q), "proth K={} m={}", f.k, f.m);
+        let r = proth_with(f, red).unwrap();
+        assert_eq!(r.prime, bpsw(&q), "proth {red:?} K={} m={}", f.k, f.m);
         if r.prime {
             assert!(base_ok(r.base, &q));
         }
     }
-    fn check_llr(f: &Form) {
+    fn check_llr(f: &Form, red: Reduce) {
         let p = minus(f);
-        let r = llr(f).unwrap();
-        assert_eq!(r.prime, bpsw(&p), "llr K={} m={}", f.k, f.m);
+        let r = llr_with(f, red).unwrap();
+        assert_eq!(r.prime, bpsw(&p), "llr {red:?} K={} m={}", f.k, f.m);
         if r.prime {
             assert!(x_ok(r.x, &p));
         }
@@ -335,44 +508,118 @@ mod tests {
 
     #[test]
     fn proth_matches_bpsw() {
-        for m in [12u32, 14, 16] {
-            for k in odd_ks(1 << 12) {
-                check_proth(&form(k, m));
+        for red in BOTH {
+            for m in [12u32, 14, 16] {
+                for k in odd_ks(1 << 12) {
+                    check_proth(&form(k, m), red);
+                }
             }
         }
     }
 
     #[test]
     fn llr_matches_bpsw() {
-        for m in [12u32, 14, 16] {
-            for k in odd_ks(1 << 12) {
-                check_llr(&form(k, m));
+        for red in BOTH {
+            for m in [12u32, 14, 16] {
+                for k in odd_ks(1 << 12) {
+                    check_llr(&form(k, m), red);
+                }
             }
         }
     }
 
     #[test]
     fn llr_matches_bpsw_3_divides_k() {
-        for m in [16u32, 18, 20] {
-            for k in (3..1u64 << 16).step_by(6) {
-                check_llr(&form(k, m));
+        for red in BOTH {
+            for m in [16u32, 18, 20] {
+                for k in (3..1u64 << 16).step_by(6) {
+                    check_llr(&form(k, m), red);
+                }
             }
         }
     }
 
     #[test]
     fn small_m_matches_bpsw() {
-        for m in 1u32..=11 {
-            for k in odd_ks(1 << m) {
-                let f = form(k, m);
-                check_proth(&f);
-                if m == 1 {
-                    assert!(llr(&f).is_err(), "llr must refuse m = 1");
-                } else {
-                    check_llr(&f);
+        for red in BOTH {
+            for m in 1u32..=11 {
+                for k in odd_ks(1 << m) {
+                    let f = form(k, m);
+                    check_proth(&f, red);
+                    if m == 1 {
+                        assert!(llr_with(&f, red).is_err(), "llr must refuse m = 1");
+                    } else {
+                        check_llr(&f, red);
+                    }
                 }
             }
         }
+    }
+
+    /// Seeded generator for the reduction test (SplitMix64).
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        }
+        /// Uniform-ish integer of at most `bits` bits.
+        fn bits(&mut self, bits: u32) -> Integer {
+            let mut x = Integer::new();
+            for _ in 0..bits.div_ceil(64) {
+                x <<= 64u32;
+                x += self.next();
+            }
+            x.keep_bits_mut(bits);
+            x
+        }
+    }
+
+    #[test]
+    fn special_reduction_matches_generic() {
+        let k40 = Integer::from(0xB5_1234_5677u64); // odd, 40 bits
+        let k64 = Integer::from(0xF123_4567_89AB_CDEFu64); // odd, 64 bits
+        let k150 = (Integer::from(1u32) << 149u32) + Integer::from(0x1234_5678_9ABC_DEF1u64); // odd, 150 bits
+        assert_eq!((k40.significant_bits(), k64.significant_bits(), k150.significant_bits()), (40, 64, 150));
+        let ks = [Integer::from(1u32), Integer::from(3u32), Integer::from(5u32), k40, k64, k150];
+        let mut rng = Rng(20261206);
+        let mut cases = 0;
+        for k in &ks {
+            for m in [2u32, 3, 5, 64, 200, 1000, 1500] {
+                let f = Form { k: k.clone(), m };
+                if f.check_proth_range().is_err() {
+                    continue;
+                }
+                for minus_side in [true, false] {
+                    let mut red = SpecialMod::new(&f, minus_side);
+                    let n = red.modulus().clone();
+                    assert_eq!(n, if minus_side { minus(&f) } else { plus(&f) });
+                    let n2 = Integer::from(n.square_ref());
+                    let nm1 = Integer::from(&n - 1u32);
+                    let mut xs = vec![Integer::new(), nm1.clone(), Integer::from(nm1.square_ref())];
+                    xs.extend([n.clone(), Integer::from(&n + 1u32), Integer::from(&n2 - 1u32)]);
+                    let nb = n2.significant_bits();
+                    for i in 0..300u32 {
+                        // Full-size values mostly, some shorter ones.
+                        let b = if i % 4 == 0 { 1 + (rng.next() % u64::from(nb)) as u32 } else { nb };
+                        let mut x = rng.bits(b);
+                        x %= &n2;
+                        xs.push(x);
+                    }
+                    for x in xs {
+                        let want = Integer::from(&x % &n);
+                        let mut got = x.clone();
+                        red.reduce(&mut got);
+                        assert_eq!(got, want, "K={k} m={m} minus={minus_side} x={x}");
+                        cases += 1;
+                    }
+                }
+            }
+        }
+        assert!(cases > 10_000, "{cases}");
     }
 
     fn twins_in(ks: Vec<u64>, ms: &[u32]) -> usize {
@@ -381,9 +628,13 @@ mod tests {
             for &k in &ks {
                 let f = form(k, m);
                 if bpsw(&minus(&f)) && bpsw(&plus(&f)) {
+                    for red in BOTH {
+                        let l = llr_with(&f, red).unwrap();
+                        let p = proth_with(&f, red).unwrap();
+                        assert!(l.prime && p.prime, "twin K={k} m={m} not reported prime ({red:?})");
+                    }
                     let l = llr(&f).unwrap();
                     let p = proth(&f).unwrap();
-                    assert!(l.prime && p.prime, "twin K={k} m={m} not reported prime");
                     let c = Certificate::new(&f, p.base, l.x, 0.0);
                     assert!(verify_certificate(&c), "certificate of K={k} m={m} does not verify");
                     n += 1;
@@ -499,25 +750,32 @@ mod tests {
         assert!(!verify_certificate(&c));
     }
 
-    /// GMP timing of one test of each kind (release): cargo test -p kt-core --release -- --ignored timing --nocapture
+    /// Timing of one test of each kind with each reduction (release):
+    /// cargo test -p kt-core --release -- --ignored timing --nocapture
     #[test]
     #[ignore]
     fn timing_gmp() {
         // K = 2^40 − 1 is divisible by 3; with m even neither K·2^m ± 1 is, so both tests run in full.
         let k = (Integer::from(1u32) << 40u32) - 1u32;
-        println!("digits      m   LLR s   Proth s");
+        println!("digits      m   LLR generic  LLR special  Proth generic  Proth special   (seconds)");
         for d in [300u64, 1000, 2000, 3000, 5000, 10000] {
             let m = crate::family::record_sizing(d, 40);
             let f = Form { k: k.clone(), m };
             assert_eq!(f.digits(), d);
-            let t = Instant::now();
-            let l = llr(&f).unwrap();
-            let tl = t.elapsed().as_secs_f64();
-            let t = Instant::now();
-            let p = proth(&f).unwrap();
-            let tp = t.elapsed().as_secs_f64();
-            assert!(l.x >= 3 && p.base >= 3);
-            println!("{d:6} {m:6} {tl:7.4} {tp:9.4}");
+            let mut t = [0.0f64; 4];
+            let mut out = Vec::new();
+            for (i, red) in BOTH.iter().rev().enumerate() {
+                let s = Instant::now();
+                let l = llr_with(&f, *red).unwrap();
+                t[i] = s.elapsed().as_secs_f64();
+                let s = Instant::now();
+                let p = proth_with(&f, *red).unwrap();
+                t[2 + i] = s.elapsed().as_secs_f64();
+                assert!(l.x >= 3 && p.base >= 3);
+                out.push((l, p));
+            }
+            assert_eq!(out[0], out[1], "verdicts differ at {d} digits");
+            println!("{d:6} {m:6} {:12.4} {:12.4} {:14.4} {:14.4}", t[0], t[1], t[2], t[3]);
         }
     }
 }

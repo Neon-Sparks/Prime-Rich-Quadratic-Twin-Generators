@@ -74,3 +74,11 @@
   expected); the twin came after 9,634 tests and 157 s of testing (172.8 s in all; expected about 15 + 172 s against
   163 + 138 s before). Default batch now about 10 s of wall time; family ranges also check the largest odd c for
   K < 2^m; `results/stage2/sieve/` is git-ignored.
+- Stage 2A task 5b (6 Dec 2026): special-form reduction (`SpecialMod` in `generator/kt-core/src/proof.rs`): with
+  K·2^m ≡ ±1 mod N = K·2^m ∓ 1, x = hi·2^m + lo, hi = q·K + s reduces to lo + s·2^m ± q (repeated while
+  x > K·2^m, then a conditional subtraction), with no per-step allocation. Default for `kt time`, `kt test` and
+  `kt hunt` (`--reduce generic` keeps GMP's `%` / `powm`; the hunt JSON stores `reduce` and a resume with another
+  value is refused). `verify_certificate` and `recheck_cert.py` keep the generic arithmetic. T12b passed. One test
+  (release, K = 2^40 − 1), LLR generic / special and Proth generic / special: 300 digits 0.6 / 0.3 and 0.4 / 0.3 ms;
+  1,000: 11 / 4.7 and 9.2 / 4.5 ms; 2,000: 66 / 26 and 56 / 25 ms; 3,000: 0.195 / 0.073 and 0.157 / 0.070 s;
+  5,000: 0.71 / 0.24 and 0.55 / 0.24 s; 10,000: 4.05 / 1.15 and 3.02 / 1.15 s (LLR 3.5× faster, Proth 2.6×).

@@ -2,7 +2,7 @@
 
 use clap::{Args, Parser, Subcommand};
 use kt_core::family::Form;
-use kt_core::proof::{llr, proth};
+use kt_core::proof::{llr_with, proth_with, Reduce};
 use kt_core::search::{self, DepthRule, HuntConfig, ModeSpec, Need, Target};
 use rug::Integer;
 use std::path::PathBuf;
@@ -30,6 +30,9 @@ enum Cmd {
         /// Multiplier K (default 2^40 - 1 at the record-mode m).
         #[arg(long)]
         k: Option<String>,
+        /// Reduction of the squarings: special (K*2^m = -/+1 mod N) or generic (GMP).
+        #[arg(long, value_parser = parse_reduce, default_value = "special")]
+        reduce: Reduce,
     },
     /// Prove or disprove one pair K*2^M -/+ 1.
     Test {
@@ -40,6 +43,9 @@ enum Cmd {
         /// On a twin, write the certificate here (it is re-read and re-checked).
         #[arg(long)]
         cert: Option<PathBuf>,
+        /// Reduction of the squarings: special (K*2^m = -/+1 mod N) or generic (GMP).
+        #[arg(long, value_parser = parse_reduce, default_value = "special")]
+        reduce: Reduce,
     },
     /// Run only the sieve and print its stages.
     Sieve {
@@ -144,6 +150,10 @@ struct HuntOpts {
     /// Candidates per batch (default: about 10 s of wall time, threads x 10 / t_test, within [threads, 4096]).
     #[arg(long)]
     batch: Option<usize>,
+    /// Reduction of the squarings: special (K*2^m = -/+1 mod N) or generic (GMP). Stored in the record; a resumed
+    /// tag must use the same.
+    #[arg(long, value_parser = parse_reduce, default_value = "special")]
+    reduce: Reduce,
 }
 
 #[derive(Subcommand)]
@@ -188,6 +198,10 @@ fn parse_depth(s: &str) -> Result<DepthRule, String> {
     }
 }
 
+fn parse_reduce(s: &str) -> Result<Reduce, String> {
+    Reduce::parse(s.trim())
+}
+
 fn parse_int(s: &str) -> Result<Integer, String> {
     s.trim().parse::<Integer>().map_err(|e| format!("bad number {s}: {e}"))
 }
@@ -216,22 +230,29 @@ fn family_target(a: &FamilyArgs) -> Result<Target, String> {
     })
 }
 
-fn cmd_time(digits: u64, k: Option<String>) -> Result<(), String> {
+fn cmd_time(digits: u64, k: Option<String>, reduce: Reduce) -> Result<(), String> {
     let k = k.map(|s| parse_int(&s)).transpose()?;
-    let rep = search::time_size(k.as_ref(), digits)?;
+    let rep = search::time_size(k.as_ref(), digits, reduce)?;
     let f = &rep.forms[0];
-    println!("{} digits: K = {} (and {} more K), m = {}", f.digits(), f.k, rep.forms.len() - 1, f.m);
+    println!(
+        "{} digits: K = {} (and {} more K), m = {}, {} reduction",
+        f.digits(),
+        f.k,
+        rep.forms.len() - 1,
+        f.m,
+        reduce.name()
+    );
     println!("LLR   median {:.6} s  ({:?})", rep.llr_median(), rep.llr);
     println!("Proth median {:.6} s  ({:?})", rep.proth_median(), rep.proth);
     Ok(())
 }
 
-fn cmd_test(k: &str, m: u32, cert: Option<PathBuf>) -> Result<(), String> {
+fn cmd_test(k: &str, m: u32, cert: Option<PathBuf>, reduce: Reduce) -> Result<(), String> {
     let form = Form::normalise(parse_int(k)?, m)?;
     form.check_proth_range()?;
     let t = std::time::Instant::now();
-    let l = llr(&form)?;
-    let p = proth(&form)?;
+    let l = llr_with(&form, reduce)?;
+    let p = proth_with(&form, reduce)?;
     let secs = t.elapsed().as_secs_f64();
     println!("K = {}, m = {} ({} digits)", form.k, form.m, form.digits());
     println!("K*2^m-1: {} (LLR, x = {})", if l.prime { "prime" } else { "composite" }, l.x);
@@ -284,6 +305,7 @@ fn cmd_hunt(t: Target, o: &HuntOpts, default_tag: String) -> Result<(), String> 
     cfg.max_seconds = o.minutes.map(|m| m * 60.0);
     cfg.max_tests = o.max_tests;
     cfg.batch = o.batch;
+    cfg.reduce = o.reduce;
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     // Ctrl+C: finish the current batch, write the checkpoint, exit.
@@ -311,8 +333,8 @@ fn cmd_hunt(t: Target, o: &HuntOpts, default_tag: String) -> Result<(), String> 
 
 fn run() -> Result<(), String> {
     match Cli::parse().cmd {
-        Cmd::Time { digits, k } => cmd_time(digits, k),
-        Cmd::Test { k, m, cert } => cmd_test(&k, m, cert),
+        Cmd::Time { digits, k, reduce } => cmd_time(digits, k, reduce),
+        Cmd::Test { k, m, cert, reduce } => cmd_test(&k, m, cert, reduce),
         Cmd::Sieve { mode: SieveMode::Record { a, o } } => cmd_sieve(record_target(&a), &o),
         Cmd::Sieve { mode: SieveMode::Family { a, o } } => cmd_sieve(family_target(&a)?, &o),
         Cmd::Hunt { mode: HuntMode::Record { a, o } } => {
