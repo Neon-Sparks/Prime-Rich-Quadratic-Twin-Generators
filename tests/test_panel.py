@@ -1,0 +1,84 @@
+"""T8: control panel. Plain asserts; run as a script:  python tests/test_panel.py
+Starts panel/server.py on a spare port with a scratch results folder (never the project's results/)."""
+import http.client
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+def call(port, method, path, body=None, headers=None):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+    h = dict(headers or {})
+    if body is not None:
+        h.setdefault("Content-Type", "application/json")
+    c.request(method, path, json.dumps(body) if body is not None else None, h)
+    r = c.getresponse()
+    data = r.read()
+    c.close()
+    return r.status, data
+
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        port = free_port()
+        proc = subprocess.Popen([sys.executable, str(ROOT / "panel" / "server.py"), "--no-browser", "--port", str(port),
+                                 "--results", tmp], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(50):
+                try:
+                    call(port, "GET", "/api/state")
+                    break
+                except OSError:
+                    time.sleep(0.2)
+            # test_state_ok
+            code, data = call(port, "GET", "/api/state")
+            assert code == 200, code
+            st = json.loads(data)
+            assert st["job"]["running"] is False and "table" in st and "actions" in st
+            # test_bad_host
+            code, _ = call(port, "GET", "/api/state", headers={"Host": "evil.example:%d" % port})
+            assert code == 403, code
+            # a POST without the panel header is refused
+            code, _ = call(port, "POST", "/api/start", {"action": "plan", "params": {"d1": 1, "d2": 2}})
+            assert code == 403, code
+            # test_lock_refuses: RUNNING holds a live pid that is not the server's job (this test's own)
+            Path(tmp, "RUNNING").write_text(str(os.getpid()))
+            hdr = {"X-KT-Panel": "1"}
+            code, data = call(port, "POST", "/api/start", {"action": "run", "params": {"d1": 1, "d2": 2, "minutes": 1}}, hdr)
+            assert code == 409, (code, data)
+            assert json.loads(data)["error"], data
+            code, _ = call(port, "POST", "/api/start", {"action": "selftest", "params": {}}, hdr)
+            assert code == 409, code
+            assert json.loads(call(port, "GET", "/api/state")[1])["job"]["outside"] == os.getpid()
+            # a dead pid does not block: bad numbers are a plain 400 (nothing is started)
+            Path(tmp, "RUNNING").unlink()
+            code, _ = call(port, "POST", "/api/start", {"action": "run", "params": {"d1": 5, "d2": 2, "minutes": 1}}, hdr)
+            assert code == 400, code
+            code, _ = call(port, "POST", "/api/start", {"action": "run", "params": {"d1": 1, "d2": 2, "minutes": 1, "tag": "a b; x"}}, hdr)
+            assert code == 400, code
+            # pause with no search running is refused; the project's results folder is untouched
+            code, _ = call(port, "POST", "/api/pause", {"on": True}, hdr)
+            assert code == 409, code
+            print("test_panel: all tests passed")
+        finally:
+            proc.terminate()
+            proc.wait(timeout=10)
+
+
+if __name__ == "__main__":
+    main()
