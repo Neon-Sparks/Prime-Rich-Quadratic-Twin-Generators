@@ -49,8 +49,8 @@ def score(k, plo, phi, tables):
 
 
 def best_for_size(D):
-    """Returns (best k, its log C2 to 10^5, second best k, its score, number of squarefree k)."""
-    lo, hi = (1 if D == 1 else 10 ** (D - 1)), 10 ** D
+    """Returns (best k, its log C2 to 10^5, list of all k within 1e-9 of it (best first), number of squarefree k >= 2)."""
+    lo, hi = (2 if D == 1 else 10 ** (D - 1)), 10 ** D
     tables = {}
     top_k = np.zeros(0, np.int64)
     top_s = np.zeros(0)
@@ -71,8 +71,8 @@ def best_for_size(D):
     top_s = top_s + score(top_k, STAGE1, STAGE2, tables)
     order = np.argsort(-top_s, kind="stable")
     top_k, top_s = top_k[order], top_s[order]
-    second = (int(top_k[1]), float(top_s[1])) if len(top_k) > 1 else (None, None)
-    return int(top_k[0]), float(top_s[0]), second[0], second[1], count
+    tied = [int(x) for x, y in zip(top_k, top_s) if top_s[0] - y < TIE]      # all k within TIE of the top score
+    return int(top_k[0]), float(top_s[0]), tied, count
 
 
 def gpu_best(path, tag, D):
@@ -92,13 +92,13 @@ def main(argv=None):
         a.results = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "results")
     bad = []
     for D in range(1, a.sizes + 1):
-        k, s, k2, s2, n = best_for_size(D)
+        k, s, tied, n = best_for_size(D)
         g = gpu_best(a.results, a.tag, D)
         c2 = math.exp(s)
         if g == k:
             verdict = "agree"
-        elif k2 is not None and abs(s - s2) < TIE and g in (k, k2):
-            verdict = f"tie (k = {k} and {k2} equal within {TIE:g}; card chose {g}), counted as agree"
+        elif g in tied:
+            verdict = f"tie (k = {tied} equal within {TIE:g}; card chose {g}), counted as agree"
         else:
             verdict = f"DISAGREE (card k = {g})"
             bad.append((D, k, g))

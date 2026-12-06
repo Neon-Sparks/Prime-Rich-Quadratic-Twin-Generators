@@ -106,5 +106,5 @@ Format: each test is written here before it runs. Each entry has:
   check ranks at 10^5, so a very close pair could swap; the 1e-9 tie rule covers only exact ties).
 - **Result (preliminary, test_t5, scratch folder; not the formal T4):** `ALL 7 AGREE`. Best k by size: 3, 78, 462,
   9030, 85470, 995610, 2905518 (C2 to 10^5: 1.6739, 3.7190, 8.4452, 8.6110, 9.2618, 10.1652, 11.1410), identical to
-  the card's "every k" winners. Squarefree counts 6, 55, 547, 5475, 54711, 547132, 5471365. check_small took 2 min 54 s
+  the card's "every k" winners. Squarefree counts (k >= 2) 5, 55, 547, 5475, 54711, 547132, 5471365. check_small took 2 min 54 s
   for 1-7 digits. The formal T4 result comes from run 1 in Task 9.
