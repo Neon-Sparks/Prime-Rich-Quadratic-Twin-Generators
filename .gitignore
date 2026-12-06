@@ -6,3 +6,6 @@ target/
 paper/*.tmp
 ~$*
 .superpowers/
+results/STOP
+results/PAUSE
+results/RUNNING
