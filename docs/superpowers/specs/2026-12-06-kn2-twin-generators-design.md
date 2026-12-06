@@ -229,6 +229,23 @@ k source × n shape × sieve method × depth and reports survivors, pairs per ho
 against the C2 prediction — the direct measurement of whether the k advantage survives a deep sieve.
 The option set is provisional (author, 6 Dec): methods are tested and benchmarked (pre-registered in TESTS.md),
 and options that do not earn their place may be changed or dropped; defaults are set from the measurements.
+
+Refinements (outside suggestion, accepted 6 Dec 2026, with Claude's notes):
+- **Complementary factors of n:** M is built from the primes where k still has w(p) > 0 (primes ≡ 3 mod 4 not
+  dividing k; primes ≡ 1 mod 4 where k is a residue, w = 4), smallest and highest-gain first. Note: q | n removes the
+  same candidates a sieve at q would remove, so per surviving candidate the twin chance is the same as for a sieved
+  unrestricted n; the gain is saved sieve work and a factored n for proofs, not more pairs per test. The benchmark
+  measures this rather than assuming it.
+- **Proof eligibility:** a factored n makes a proof possible, not certain. The certificate step checks every
+  condition itself: factored part F = n² (times any proven factors of k) above the theorem's bound (F > √N for
+  Pocklington/Morrison; BLS bounds when smaller), and a witness for every prime q | F (base a for Q; Lucas parameters
+  with (D/N) = −1 for P), trying further bases when one fails. If any condition is not met the pair stays
+  "probable" — never silently "proven". n must also be large enough (n ≳ √k) for F = n² to clear the bound.
+- **Fair, end-to-end benchmarks:** every measurement includes sieve preparation (roots, prime lists, card set-up),
+  sieving, PRP tests, proofs and certificate writing, with memory use, CPU and GPU use recorded; time per proven pair
+  is the headline figure, time per probable pair second.
+- **Survivor equality:** sieve methods are compared on exactly the same k, n range and sieving-prime set (same
+  cutoff); only exact sieves take part in the equality test.
 Before planning Stage 2: short prior-work check of how established twin searches sieve and prove (e.g. NewPGen and
 tpsieve for sieving, LLR for k·2ⁿ ± 1 proofs); outside programs are yardsticks only, never results of this project.
 
