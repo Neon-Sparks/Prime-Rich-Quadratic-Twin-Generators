@@ -246,6 +246,19 @@ Refinements (outside suggestion, accepted 6 Dec 2026, with Claude's notes):
   is the headline figure, time per probable pair second.
 - **Survivor equality:** sieve methods are compared on exactly the same k, n range and sieving-prime set (same
   cutoff); only exact sieves take part in the equality test.
+
+Arithmetic back ends for very large sizes (outside suggestion, 6 Dec 2026; Claude's notes):
+- GMP stays the default. An optional FFT back end for the expensive PRP and proof steps — a library such as gwnum
+  (used by LLR; its licence must be checked against GPL-3.0 before linking) or an own GPU FFT squaring — is added only
+  if the Stage 2 benchmarks show GMP's arithmetic is the bottleneck, and with the author's go-ahead (as in section 6).
+- kn² ± 1 with a general n is not a special form, so a fast special-form reduction does not apply; only generic
+  modular reduction does. But the n shape m·2ᵉ gives P, Q = K·2^(2e) ± 1 with K = k·m²: a twin pair of the k·2ⁿ ± 1
+  kind, where the Proth (Q) and LLR/Lucas (P) tests are fast when K is small. So "n = m·2ᵉ with a small table k" is
+  the shape to benchmark first at large sizes.
+- Scale check: proving one 300,000-digit pair is realistic; finding one is not, on one PC. Near 10^300000, ln N ≈ 690,000;
+  after a sieve to 10^12 a survivor is prime with probability about e^γ·ln(10^12)/ln N ≈ 7·10⁻⁵, so of the order of
+  10⁸ tests per twin pair (a few minutes each even with fast FFT arithmetic). Realistic targets on this PC are set
+  from the measured costs.
 Before planning Stage 2: short prior-work check of how established twin searches sieve and prove (e.g. NewPGen and
 tpsieve for sieving, LLR for k·2ⁿ ± 1 proofs); outside programs are yardsticks only, never results of this project.
 
