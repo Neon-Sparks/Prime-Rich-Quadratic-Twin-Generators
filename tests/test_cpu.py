@@ -1,5 +1,6 @@
 """CPU tests for the kn^2 -/+ 1 family. Plain asserts; run as a script:  python tests/test_cpu.py
-Section 1: family maths (software/kt_math.py)."""
+Section 1: family maths (software/kt_math.py).
+Section 2: layouts of the GPU engine (software/kt_gpu.py, processor parts only; the card is not touched)."""
 import math
 import sys
 from pathlib import Path
@@ -147,6 +148,75 @@ def section1():
     for fn in SECTION1_TESTS:
         fn()
     print("SECTION 1 PASS")
+
+
+# ------------------------------------------------------------------ section 2: layouts (kt_gpu, processor only) ----------
+def small_layouts():
+    """Three small layouts: a sweep (nothing forced); 2, 3, 7 forced as p^2 classes; 2, 3 forced with an outer group."""
+    import kt_gpu as kg
+    return [kg.Layout([5, 13, 17], [29], [37, 41], label="sweep"),
+            kg.Layout([5, 13], [17], [29, 37], forced=[kg.forced_zero(2), kg.forced_zero(3), kg.forced_zero(7)],
+                      seed=1, label="forced"),
+            kg.Layout([5], [17], [29, 37], forced=[kg.forced_zero(2), kg.forced_zero(3)], g1_outer=[13],
+                      choice={2: 2, 3: 6}, label="forced + outer")]
+
+
+def test_layouts_emulate_equals_brute():
+    for lay in small_layouts():
+        b = lay.brute()
+        assert len(b) > 0 and lay.emulate() == b, lay.label
+        assert len(b) == len(set(b))
+
+
+def test_square_guard():
+    import kt_gpu as kg
+    sweep, forced, outer = small_layouts()
+    assert all(k % 9 for k in forced.brute()) and all(k % 9 for k in outer.brute())
+    assert all(k % 4 for k in forced.brute()) and all(k % 4 for k in outer.brute())
+    assert all(k % 49 for k in forced.brute())
+    assert all(k % 7 == 0 and k % 3 == 0 and k % 2 == 0 for k in forced.brute())
+    assert 2 in sweep.guard and 3 in sweep.guard and 5 in sweep.guard and 251 in sweep.guard and 257 not in sweep.guard
+    assert 2 not in forced.guard and 3 not in forced.guard and 7 not in forced.guard and 5 in forced.guard
+    squareful = [k for k in sweep.brute() if k % 4 == 0 or k % 9 == 0 or k % 25 == 0]
+    assert squareful
+    for k in squareful:
+        assert sweep.score_py(k) == kg.IMPOSSIBLE
+    squarefree25 = [k for k in sweep.brute() if k % 5 == 0 and k % 25 and k % 4 and k % 9]
+    assert squarefree25 and all(sweep.score_py(k) > kg.IMPOSSIBLE / 2 for k in squarefree25[:20])
+    try:                                                      # a choice outside the allowed residues is refused
+        kg.Layout([5], [17], [29], forced=[kg.forced_zero(3)], choice={3: 0})
+        raise RuntimeError("choice 0 mod 9 accepted")
+    except AssertionError:
+        pass
+
+
+def test_score_py_matches_constants():
+    import kt_gpu as kg
+    rng = np.random.default_rng(5)
+    n = 0
+    for lay in small_layouts():
+        everything = [f[0] for f in lay.forced] + lay.g1 + lay.g1_outer + lay.g2 + lay.qs + lay.sp
+        assert len(set(everything)) == len(everything)
+        assert set(everything) == set(small_primes(max(everything) + 1)), "every prime below the top is used once"
+        vals = lay.brute()
+        for k in rng.choice(vals, size=7, replace=False):
+            k = int(k)
+            if any(k % (p * p) == 0 for p in small_primes(252) if p in lay.guard):
+                want = kg.IMPOSSIBLE
+            else:
+                want = sum(float(log_factor_table(p)[k % p]) for p in everything)
+            assert close(lay.score_py(k), want, 1e-12) or abs(lay.score_py(k) - want) < 1e-12, (lay.label, k)
+            n += 1
+    assert n >= 20
+
+
+SECTION2_TESTS = (test_layouts_emulate_equals_brute, test_square_guard, test_score_py_matches_constants)
+
+
+def section2():
+    for fn in SECTION2_TESTS:
+        fn()
+    print("SECTION 2 PASS")
 
 
 if __name__ == "__main__":
