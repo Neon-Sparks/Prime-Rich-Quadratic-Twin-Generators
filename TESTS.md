@@ -108,3 +108,38 @@ Format: each test is written here before it runs. Each entry has:
   9030, 85470, 995610, 2905518 (C2 to 10^5: 1.6739, 3.7190, 8.4452, 8.6110, 9.2618, 10.1652, 11.1410), identical to
   the card's "every k" winners. Squarefree counts (k >= 2) 5, 55, 547, 5475, 54711, 547132, 5471365. check_small took 2 min 54 s
   for 1-7 digits. The formal T4 result comes from run 1 in Task 9.
+
+## T5: Exact values, proven ranges and factorisation (`software/certify.py`, `software/bach_bound.py`, `software/kt_verify.py`, `tests/test_verify.py`)
+
+- **Name:** T5, verification tools.
+- **What it checks:**
+  (i) `test_exact_matches_product`: for 50 squarefree k of 1-30 digits (odd and even, some with 3 | k and some with
+  7 | k), the exact C2 = C(P) C(Q) R from two class numbers (PARI `quadclassunit`, which assumes GRH; R to 10^8) is
+  within 0.02% of the product to 10^8 (`kt_math.constants`). Also, for small discriminants, `certify.L1(D)` agrees with
+  PARI's analytic `lfun` to 1e-9.
+  (ii) the self-check of `software/bach_bound.py` passes: the bound reproduces the te Riele-Williams (2003) table, and
+  the ranges for discriminants with known exact L(1, chi) (the four values of the earlier work and new D = +-4k) contain them.
+  (iii) for 10 k (1-30 digits) the proven range of C2 (te Riele-Williams formula (3-2), T = 5 * 10^8, assumes RH for
+  L(s, chi_D)) contains the exact C2 of (i), and the ranges of C(P) and C(Q) contain their exact values.
+  (iv) every best value (C2 to 10^8 of each size's best k) lies inside its range (`kt_verify.py interval`).
+- **Pass mark:** `T5 (i) PASS`, `T5 (ii) PASS`, `T5 (iii) PASS` printed by `python tests/test_verify.py`; for (iv)
+  `kt_verify.py interval` reports `0 outside`.
+- **Prediction:** all pass. (i) largest relative difference about 1e-5 (the product to 10^8 misses a tail of size about
+  1/(sqrt(10^8) log 10^8)), far below 2e-4. (ii) PASS. (iii) all 10 inside; the half-width of the C2 range grows from
+  about 0.01% (1 digit) to about 0.15% (30 digits), since the bound on each log L is 6e-5 at m = 12 and 7e-4 at
+  m = 4e30. (iv) checked now on the test_t5 bests (1-7 digits, scratch folder): 0 outside; due again on run 1 in
+  Task 9, where the prediction is also 0 outside (half-widths up to about 0.4% at 75 digits).
+- **Result:** PASS (i)-(iii); (iv) checked on the test_t5 bests, due again on run 1 (Task 9). Before the code existed,
+  `python tests/test_verify.py` stopped with `ModuleNotFoundError: No module named 'certify'` (red, as expected). Then
+  (12 min 49 s in all): `certify.L1` agrees with PARI's analytic `lfun` to 1e-9 for 20 discriminants (including
+  D = -12, where D0 = -3 and w = 6). (i) 50 k (1-30 digits, 22 odd, 25 with 3 | k, 14 with 7 | k): largest relative
+  difference exact/product to 10^8 7.75e-05 (prediction about 1e-5: right order, a few times larger), all below 2e-4;
+  `T5 (i) PASS`. (ii) `SELF-CHECK PASS` (table to 4 decimals; 4 constants of n^2 + n + A and 8 values L(1, chi_D),
+  D = +-4k, inside); `T5 (ii) PASS`. (iii) 10 k from 1 to 27 digits: every range contains the exact C2, C(P) and C(Q);
+  C2 half-widths 0.011% (1 digit) to 0.133% (27 digits), as predicted; `T5 (iii) PASS`. The three commands on a copy
+  of test_t5: `COMMANDS PASS`.
+  (iv) on test_t5 (scratch folder): `interval` 0 outside, half-widths 0.0105% (1 digit) to 0.0396% (7 digits), 62 s;
+  `finalists 7`: 35 k, at every size the winner and the whole order of the 5 finalists are the same with exact values,
+  largest difference product/exact 0.0035%, 242 s; every best k is also inside with its exact value; `factor`: all 7
+  best k fully factored, squarefree proven (3, 2*3*13, 2*3*7*11, 2*3*5*7*43, 2*3*5*7*11*37, 2*3*5*7*11*431,
+  2*3*7*11*19*331).
