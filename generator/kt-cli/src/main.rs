@@ -3,7 +3,7 @@
 use clap::{Args, Parser, Subcommand};
 use kt_core::family::Form;
 use kt_core::proof::{llr, proth};
-use kt_core::search::{self, DepthRule, HuntConfig, ModeSpec, Target};
+use kt_core::search::{self, DepthRule, HuntConfig, ModeSpec, Need, Target};
 use rug::Integer;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -92,6 +92,12 @@ struct SieveOpts {
     to: DepthRule,
     #[arg(long)]
     threads: Option<usize>,
+    /// Under auto: the twins the hunt will want (a removed pair is worth a test only if it would be tested).
+    #[arg(long)]
+    twins: Option<u64>,
+    /// Under auto, with no --twins: the hunt's time budget in minutes.
+    #[arg(long)]
+    minutes: Option<f64>,
 }
 
 #[derive(Subcommand)]
@@ -118,10 +124,12 @@ struct HuntOpts {
     /// Worker threads (default: all logical CPUs).
     #[arg(long)]
     threads: Option<usize>,
-    /// Stop when this many proven twins are recorded (all sessions of the tag).
-    #[arg(long, default_value_t = 1)]
-    twins: u64,
-    /// Stop after this many minutes of this session.
+    /// Stop when this many proven twins are recorded (all sessions of the tag). Default 1, or no twin target
+    /// when --minutes or --max-tests is given.
+    #[arg(long)]
+    twins: Option<u64>,
+    /// Stop after this many minutes of this session, counted from its start: the timing and sieve time of a new
+    /// tag are included.
     #[arg(long)]
     minutes: Option<f64>,
     /// Stop after exactly this many -1 tests in total.
@@ -133,9 +141,9 @@ struct HuntOpts {
     /// Results folder (default: results/stage2 in the repo).
     #[arg(long)]
     results: Option<PathBuf>,
-    /// Candidates per batch.
-    #[arg(long, default_value_t = 256)]
-    batch: usize,
+    /// Candidates per batch (default: about 10 s of wall time, threads x 10 / t_test, within [threads, 4096]).
+    #[arg(long)]
+    batch: Option<usize>,
 }
 
 #[derive(Subcommand)]
@@ -246,7 +254,12 @@ fn cmd_sieve(t: Target, o: &SieveOpts) -> Result<(), String> {
     let threads = threads_or_all(o.threads);
     let plan = search::plan(&t)?;
     println!("{}", plan.describe());
-    let rep = search::sieve_only(&t, o.to, threads, &mut |s| println!("{}", s.line()))?;
+    let need = match (o.twins, o.minutes) {
+        (Some(n), _) => Need::Twins(n),
+        (None, Some(x)) => Need::Seconds(x * 60.0),
+        (None, None) => Need::All,
+    };
+    let rep = search::sieve_only(&t, o.to, threads, need, &mut |s| println!("{}", s.line()))?;
     if !rep.t_samples.is_empty() {
         println!("t_test = {:.6} s (median of {:?})", rep.t_test, rep.t_samples);
     }
@@ -263,7 +276,11 @@ fn cmd_hunt(t: Target, o: &HuntOpts, default_tag: String) -> Result<(), String> 
     let mut cfg = HuntConfig::new(t, &tag, &results);
     cfg.depth = o.depth;
     cfg.threads = threads_or_all(o.threads);
-    cfg.twins = Some(o.twins);
+    cfg.twins = match o.twins {
+        Some(n) => Some(n),
+        None if o.minutes.is_some() || o.max_tests.is_some() => None,
+        None => Some(1),
+    };
     cfg.max_seconds = o.minutes.map(|m| m * 60.0);
     cfg.max_tests = o.max_tests;
     cfg.batch = o.batch;

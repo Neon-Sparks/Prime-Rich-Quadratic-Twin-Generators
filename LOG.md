@@ -68,3 +68,9 @@
   expected 9,630 tests a twin, t = 0.067 s); the first twin came at test 298 (6 s of tests). The rule assumes every
   survivor is tested; a hunt for one or two twins in a 20-twin range tests only a few percent of them, so the sieve
   is deeper than that hunt needs.
+- Stage 2A task 5 fix round (6 Dec 2026): automatic depth now values a removed pair at t·f, f = min(1, N_needed /
+  survivors), N_needed = twins wanted × E(B) (or the tests that fit a time cap). For one twin at 2,000 digits the depth
+  fell from 2^38 (163-177 s of sieving, 192,581 survivors) to 2^34 (15 s, 240,424 survivors, 12,029 tests a twin
+  expected); the twin came after 9,634 tests and 157 s of testing (172.8 s in all; expected about 15 + 172 s against
+  163 + 138 s before). Default batch now about 10 s of wall time; family ranges also check the largest odd c for
+  K < 2^m; `results/stage2/sieve/` is git-ignored.

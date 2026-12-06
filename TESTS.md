@@ -357,3 +357,11 @@ Format: each test is written here before it runs. Each entry has:
   without `verify_certificate` (proven test). Prediction held: `kt hunt record --digits 300 --twins 10` (12 threads)
   chose depth 2^27 with t = 0.53 ms, expected 427 tests a twin, and found 10 proven twins in 5,950 −1 tests
   (0.82 s); every certificate re-checks OK with `recheck_cert.py`.
+  Fix round (6 Dec 2026, after review): the stop rule now compares the cost with t·f, f = min(1, N_needed/S)
+  (N_needed = twins wanted × E(B), or X·threads/t for a time cap X with no twin target, else f = 1).
+  `auto_depth_rule` now checks f at every stage and that one twin sieves no deeper than 20 twins or than f = 1, and a
+  short time budget no deeper than f = 1; new `family_range_checks_largest_odd_c` (k = 1, 5 digits: c in [1, 131) holds
+  c = 129 with K = 129² >= 2^14 and is refused, though the first and last c pass) failed before the fix and passes
+  after. `cargo test` 31 passed, warning-free; `python tests/test_recheck.py` PASS. `kt hunt record --digits 2000
+  --twins 1` (12 threads): before, depth 2^38, 163-177 s of sieving; after, depth 2^34, 15 s of sieving, twin at
+  test 9,634 (expected 12,029) after 157 s of tests.

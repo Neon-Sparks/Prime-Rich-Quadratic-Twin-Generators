@@ -12,3 +12,4 @@ results/RUNNING
 results/checkpoint_*.json
 results/progress.json
 results/*.tmp
+results/stage2/sieve/

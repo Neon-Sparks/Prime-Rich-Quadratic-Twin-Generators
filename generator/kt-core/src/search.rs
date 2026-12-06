@@ -15,12 +15,15 @@
 //! (the first ones whose −1 side has no factor 3 or 5, which would end the test at once). Then sieve in stages to
 //! B = 2^16, 2^17, 2^18, … After each stage compute cost = (stage wall seconds × threads) / pairs removed, the
 //! thread-seconds the sieve spent per removed pair (∞ if none was removed), and stop after the first stage whose
-//! cost exceeds t. Also stop before a stage whose bound would exceed 2^40 (the cap of this plan) or reach
+//! cost exceeds t·f, where f = min(1, N_needed / S), S = survivors after the stage and N_needed = the tests the
+//! hunt still expects to run: (twins wanted) × E(B) with E(B) = (ln N/(e^γ ln B))² at the stage's B; with no twin
+//! target but a time cap of X s, X·threads/t; with neither, f = 1. A removed pair is worth t only if it would
+//! have been tested, which for a short hunt in a 20-twin range is a fraction f of the survivors. Also stop before a stage whose bound would exceed 2^40 (the cap of this plan) or reach
 //! N_min − 1 (the guard: no sieving prime may equal a candidate). `DepthRule::Fixed(B)` sieves straight to B in one
 //! stage (no stage if B <= 3).
 //!
 //! **Tests.** The survivors are shuffled by a Fisher–Yates permutation driven by SplitMix64 from the seed, and
-//! tested in batches on a rayon pool: LLR on K·2^m − 1, then Proth on K·2^m + 1 only if the −1 side is prime.
+//! tested in batches (default about 10 s of wall time: threads × 10 / t, within [threads, 4096]) on a rayon pool: LLR on K·2^m − 1, then Proth on K·2^m + 1 only if the −1 side is prime.
 //! The results of a batch are applied in order, one position at a time; a hunt that reaches its twin target or
 //! test cap stops exactly at that position (later results of the batch are discarded and re-done on resume), so
 //! the counts do not depend on threads or batch size, and `next_index` always equals the −1 tests done.
@@ -55,8 +58,18 @@ pub const TWINS_IN_RANGE: f64 = 20.0;
 pub const AUTO_START: u64 = 1 << 16;
 pub const AUTO_CAP: u64 = 1 << 40;
 pub const AUTO_RULE: &str = "stages to B = 2^16, 2^17, ...; after each stage cost = stage wall seconds x threads / \
-pairs removed; stop after the first stage with cost > t_test (median single-thread seconds of 3 LLR tests at \
-this size), or before a stage above 2^40 or reaching N_min - 1";
+pairs removed and f = min(1, N_needed / S) with S = survivors after the stage; stop after the first stage with \
+cost > t_test x f (t_test = median single-thread seconds of 3 LLR tests at this size), or before a stage above \
+2^40 or reaching N_min - 1. N_needed = expected tests still to run: twins wanted x E(B), E(B) = \
+(ln N / (e^gamma ln B))^2; with no twin target but a time cap of X s, X x threads / t_test; with neither, f = 1";
+
+fn need_text(n: Need) -> String {
+    match n {
+        Need::All => "no twin target or time cap, f = 1".into(),
+        Need::Twins(t) => format!("twin target {t}, N_needed = {t} x E(B)"),
+        Need::Seconds(x) => format!("time cap {x} s, N_needed = {x} x threads / t_test"),
+    }
+}
 
 /// Expected −1 tests per twin after a sieve to B: (ln N / (e^γ ln B))².
 pub fn expected_tests_per_twin(ln_n: f64, b: u64) -> f64 {
@@ -237,7 +250,20 @@ pub fn plan(t: &Target) -> Result<Plan> {
     };
     let first = p.form_of(p.candidate(0))?;
     let last = p.form_of(p.candidate(p.candidates - 1))?;
-    for f in [&first, &last] {
+    // K < 2^m for every candidate. Record mode: K grows with the candidate, so the last one decides. Family mode:
+    // with v = 2-adic valuation of c, K < 2^m  <=>  k·c² < 2^(2e + 2·v2(k) + 4v); the bound is lowest for odd c,
+    // where k·c² is largest at the largest odd c, and every even c <= (largest odd c) + 1 passes when that one
+    // does (its k·c² is at most 4 times larger while the bound is at least 16 times larger). K itself is not
+    // monotone in c after normalising, so the largest odd c is checked as well as the first and last.
+    let mut checks = vec![first.clone(), last.clone()];
+    if p.is_family() {
+        let top = p.hi - 1;
+        let odd = if top % 2 == 1 { top } else { top - 1 };
+        if odd >= p.lo {
+            checks.push(p.form_of(odd)?);
+        }
+    }
+    for f in &checks {
         f.check_proth_range()?;
         if f.m < 2 {
             return Err("m must be at least 2 for LLR".into());
@@ -411,11 +437,20 @@ pub struct StageRec {
     pub threads: usize,
     /// seconds × threads / removed; None when nothing was removed.
     pub thread_seconds_per_removed: Option<f64>,
+    /// Survivors after the stage.
+    #[serde(default)]
+    pub survivors: u64,
+    /// Automatic depth: f = min(1, N_needed / survivors), the share of survivors expected to be tested; the stage
+    /// stops the sieve when its cost exceeds t·f. None for a fixed depth.
+    #[serde(default)]
+    pub value_factor: Option<f64>,
 }
 
 impl StageRec {
-    fn of(s: &StageStats, threads: usize) -> StageRec {
+    fn of(s: &StageStats, threads: usize, survivors: u64) -> StageRec {
         StageRec {
+            survivors,
+            value_factor: None,
             from_p: s.from_p,
             to_p: s.to_p,
             removed: s.removed,
@@ -429,24 +464,63 @@ impl StageRec {
             Some(c) => format!("{c:.3e} thread-s per removed pair"),
             None => "nothing removed".into(),
         };
-        format!("sieve {} .. {}: removed {} in {:.3} s ({cost})", self.from_p, self.to_p, self.removed, self.seconds)
+        let f = match self.value_factor {
+            Some(f) => format!(", f = {f:.3e}"),
+            None => String::new(),
+        };
+        format!(
+            "sieve {} .. {}: removed {} in {:.3} s ({cost}), {} survivors{f}",
+            self.from_p, self.to_p, self.removed, self.seconds, self.survivors
+        )
     }
 }
 
-/// Sieve by `rule` (see the module notes); `t` is the measured test time used by `Auto`.
+/// How many survivors the hunt expects to test; sets the value of a removed pair under automatic depth.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Need {
+    /// Every survivor may be tested (f = 1).
+    All,
+    /// This many more twins wanted: N_needed = twins × E(B).
+    Twins(u64),
+    /// A time budget of this many wall seconds: N_needed = seconds × threads / t.
+    Seconds(f64),
+}
+
+impl Need {
+    /// f = min(1, N_needed / survivors) after a stage to `b`.
+    fn factor(&self, ln_n: f64, b: u64, survivors: u64, threads: usize, t: f64) -> f64 {
+        let needed = match *self {
+            Need::All => return 1.0,
+            Need::Twins(r) => r as f64 * expected_tests_per_twin(ln_n, b),
+            Need::Seconds(x) => x * threads as f64 / t,
+        };
+        if survivors == 0 {
+            1.0
+        } else {
+            (needed / survivors as f64).min(1.0)
+        }
+    }
+}
+
+/// Sieve a fresh sieve by `rule` (see the module notes); `t` is the measured test time used by `Auto`.
 fn run_sieve(
     plan: &Plan,
     sieve: &mut AnySieve,
     rule: &DepthRule,
     threads: usize,
     t: f64,
+    need: Need,
     log: &mut dyn FnMut(&StageRec),
 ) -> Result<Vec<StageRec>> {
     let mut stages = Vec::new();
+    // A fresh sieve holds every candidate; survivors after a stage = candidates − everything removed so far.
+    let mut left = plan.candidates;
     match *rule {
         DepthRule::Fixed(b) => {
             if b > sieve.depth() {
-                let s = StageRec::of(&sieve.sieve_to(b, threads)?, threads);
+                let st = sieve.sieve_to(b, threads)?;
+                left -= st.removed;
+                let s = StageRec::of(&st, threads, left);
                 log(&s);
                 stages.push(s);
             }
@@ -454,11 +528,15 @@ fn run_sieve(
         DepthRule::Auto => {
             let mut b = AUTO_START;
             while b <= AUTO_CAP && plan.n_min_minus_1 > b {
-                let s = StageRec::of(&sieve.sieve_to(b, threads)?, threads);
+                let st = sieve.sieve_to(b, threads)?;
+                left -= st.removed;
+                let mut s = StageRec::of(&st, threads, left);
+                let f = need.factor(plan.ln_n, b, left, threads, t);
+                s.value_factor = Some(f);
                 log(&s);
                 let cost = s.thread_seconds_per_removed.unwrap_or(f64::INFINITY);
                 stages.push(s);
-                if cost > t {
+                if cost > t * f {
                     break;
                 }
                 b *= 2;
@@ -476,15 +554,23 @@ pub struct SieveReport {
     pub depth: u64,
     pub survivors: u64,
     pub expected_tests_per_twin: f64,
+    /// ln N at the middle of the range.
+    pub ln_n: f64,
 }
 
 /// Size, time (for `Auto`) and sieve, without testing. Used by `kt sieve`.
-pub fn sieve_only(t: &Target, rule: DepthRule, threads: usize, log: &mut dyn FnMut(&StageRec)) -> Result<SieveReport> {
+pub fn sieve_only(
+    t: &Target,
+    rule: DepthRule,
+    threads: usize,
+    need: Need,
+    log: &mut dyn FnMut(&StageRec),
+) -> Result<SieveReport> {
     let plan = plan(t)?;
     let t_samples = if rule == DepthRule::Auto { measure_llr(&plan, 3)? } else { Vec::new() };
     let t_test = median(&t_samples);
     let mut sieve = plan.new_sieve()?;
-    let stages = run_sieve(&plan, &mut sieve, &rule, threads, t_test, log)?;
+    let stages = run_sieve(&plan, &mut sieve, &rule, threads, t_test, need, log)?;
     let depth = sieve.depth();
     Ok(SieveReport {
         t_samples,
@@ -493,6 +579,7 @@ pub fn sieve_only(t: &Target, rule: DepthRule, threads: usize, log: &mut dyn FnM
         depth,
         survivors: sieve.survivors().len() as u64,
         expected_tests_per_twin: expected_tests_per_twin(plan.ln_n, depth),
+        ln_n: plan.ln_n,
     })
 }
 
@@ -678,6 +765,9 @@ pub struct Session {
     pub tests_minus: u64,
     pub seconds: f64,
     pub stop: String,
+    /// Candidates per batch in this session.
+    #[serde(default)]
+    pub batch: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -748,7 +838,8 @@ pub struct HuntConfig {
     pub max_tests: Option<u64>,
     pub tag: String,
     pub results: PathBuf,
-    pub batch: usize,
+    /// Candidates per batch; None: about 10 s of wall time, threads × 10 / t_test, within [threads, 4096].
+    pub batch: Option<usize>,
     pub progress_secs: f64,
     pub checkpoint_secs: f64,
     pub verbose: bool,
@@ -765,7 +856,7 @@ impl HuntConfig {
             max_tests: None,
             tag: tag.to_string(),
             results: results.to_path_buf(),
-            batch: 256,
+            batch: None,
             progress_secs: 30.0,
             checkpoint_secs: 60.0,
             verbose: true,
@@ -802,15 +893,28 @@ fn check_tag(tag: &str) -> Result<()> {
     Ok(())
 }
 
+/// Default batch: about 10 s of wall time on `threads` workers, at least one candidate per worker, at most 4096.
+pub fn auto_batch(threads: usize, t_test: f64) -> usize {
+    let b = if t_test > 0.0 { threads as f64 * 10.0 / t_test } else { 4096.0 };
+    (b.min(4096.0) as usize).max(threads).max(1)
+}
+
 fn progress_line(rec: &HuntRecord, session_tests: u64, secs: f64) -> String {
     let rate = if secs > 0.0 { session_tests as f64 / secs } else { 0.0 };
-    let left = if rate > 0.0 {
-        format!("~{:.1} s", rec.expected_tests_per_twin / rate)
-    } else {
-        "unknown".into()
+    let eta = |twins: f64| {
+        if rate > 0.0 {
+            format!("~{:.1} s", twins * rec.expected_tests_per_twin / rate)
+        } else {
+            "unknown".into()
+        }
     };
+    let mut left = format!("expected time to next twin {}", eta(1.0));
+    if let Some(t) = rec.twins_target {
+        let rem = t.saturating_sub(rec.twins.len() as u64);
+        left.push_str(&format!(", to the target of {t} twins {}", eta(rem as f64)));
+    }
     format!(
-        "[{}] tests {} (-1) / {} (+1), {:.1} tests/s, -1 primes {}, twins {}, expected time to next twin {left}",
+        "[{}] tests {} (-1) / {} (+1), {:.1} tests/s, -1 primes {}, twins {}, {left}",
         rec.tag,
         rec.tests_minus,
         rec.tests_plus,
@@ -825,7 +929,7 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
     let t0 = Instant::now();
     let started_utc = utc_now();
     check_tag(&cfg.tag)?;
-    if cfg.threads == 0 || cfg.batch == 0 {
+    if cfg.threads == 0 || cfg.batch == Some(0) {
         return Err("threads and batch must be at least 1".into());
     }
     let say = |s: &str| {
@@ -870,8 +974,14 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
         say(&format!("[{}] t_test = {t_test:.6} s (median of {:?})", cfg.tag, t_samples));
         let ts = Instant::now();
         let mut sieve = plan.new_sieve()?;
+        // A fresh record has no twins yet: the whole twin target is still to be found.
+        let need = match (cfg.twins, cfg.max_seconds) {
+            (Some(t), _) => Need::Twins(t),
+            (None, Some(x)) => Need::Seconds(x),
+            (None, None) => Need::All,
+        };
         let tag = cfg.tag.clone();
-        let stages = run_sieve(&plan, &mut sieve, &cfg.depth, cfg.threads, t_test, &mut |s| {
+        let stages = run_sieve(&plan, &mut sieve, &cfg.depth, cfg.threads, t_test, need, &mut |s| {
             if cfg.verbose {
                 println!("[{tag}] {}", s.line());
             }
@@ -886,7 +996,7 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
             settings: settings.clone(),
             k_label: plan.k_label.clone(),
             depth_rule: match cfg.depth {
-                DepthRule::Auto => AUTO_RULE.into(),
+                DepthRule::Auto => format!("{AUTO_RULE}; this run: {}", need_text(need)),
                 DepthRule::Fixed(b) => format!("fixed: sieve straight to B = {b}"),
             },
             threads: cfg.threads,
@@ -929,6 +1039,7 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
     }
     permute(&mut order, rec.settings.seed);
 
+    let batch = cfg.batch.unwrap_or_else(|| auto_batch(cfg.threads, rec.t_test));
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(cfg.threads)
         .build()
@@ -962,7 +1073,7 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
             break "interrupted";
         }
         let start = rec.next_index as usize;
-        let mut end = (start + cfg.batch).min(order.len());
+        let mut end = (start + batch).min(order.len());
         if let Some(mx) = cfg.max_tests {
             end = end.min(start + (mx - rec.tests_minus) as usize);
         }
@@ -1023,6 +1134,7 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
         started_utc,
         threads: cfg.threads,
         tests_minus: rec.tests_minus - tests0,
+        batch,
         seconds: t0.elapsed().as_secs_f64(),
         stop: reason.into(),
     });
@@ -1105,14 +1217,14 @@ mod tests {
         // Uninterrupted: two twins, 4 threads, batches of 64.
         let mut whole = config(record_target(7), "whole", &results, 4);
         whole.twins = Some(2);
-        whole.batch = 64;
+        whole.batch = Some(64);
         let a = hunt(&whole, &stop).unwrap();
         assert_eq!(a.twins.len(), 2);
         assert!(a.tests_minus > 50, "the twins should lie beyond the first 50 tests");
         // Stopped after exactly 50 tests, then resumed with other threads and batch size.
         let mut part = config(record_target(7), "part", &results, 2);
         part.twins = Some(2);
-        part.batch = 16;
+        part.batch = Some(16);
         part.max_tests = Some(50);
         let b1 = hunt(&part, &stop).unwrap();
         assert_eq!(b1.tests_minus, 50);
@@ -1182,23 +1294,67 @@ mod tests {
         std::fs::remove_dir_all(&results).ok();
     }
 
-    #[test]
-    fn auto_depth_rule() {
-        let rep = sieve_only(&record_target(1), DepthRule::Auto, 4, &mut |_| {}).unwrap();
-        let (stages, t) = (rep.stages, rep.t_test);
+    /// Checks the stop rule on one report: stages from 2^16 doubling; every stage but the last has cost <= t·f,
+    /// the last has cost > t·f or reached 2^40; f = min(1, N_needed / S) as recorded.
+    fn check_auto(rep: &SieveReport, need: Need) {
+        let (stages, t) = (&rep.stages, rep.t_test);
         assert!(t > 0.0);
         assert_eq!(rep.t_samples.len(), 3);
         assert_eq!(stages[0].to_p, 1 << 16);
         for w in stages.windows(2) {
             assert_eq!(w[1].from_p, w[0].to_p);
             assert_eq!(w[1].to_p, 2 * w[0].to_p);
+            assert_eq!(w[1].survivors, w[0].survivors - w[1].removed);
+        }
+        for s in stages {
+            let f = s.value_factor.expect("auto stages record f");
+            let want = match need {
+                Need::All => 1.0,
+                Need::Twins(r) => (r as f64 * expected_tests_per_twin(rep.ln_n, s.to_p) / s.survivors as f64).min(1.0),
+                Need::Seconds(x) => (x * 4.0 / t / s.survivors as f64).min(1.0),
+            };
+            assert!((f - want).abs() <= 1e-9 * want.max(1e-300), "f {f} want {want}");
         }
         let cost = |s: &StageRec| s.thread_seconds_per_removed.unwrap_or(f64::INFINITY);
         for s in &stages[..stages.len() - 1] {
-            assert!(cost(s) <= t, "stage to {} cost {} > t {t} but the sieve went on", s.to_p, cost(s));
+            let lim = t * s.value_factor.unwrap();
+            assert!(cost(s) <= lim, "stage to {} cost {} > t·f {lim} but the sieve went on", s.to_p, cost(s));
         }
         let last = stages.last().unwrap();
-        assert!(cost(last) > t || last.to_p == 1 << 40);
+        assert!(cost(last) > t * last.value_factor.unwrap() || last.to_p == 1 << 40);
         assert_eq!(rep.depth, last.to_p);
+    }
+
+    #[test]
+    fn auto_depth_rule() {
+        let run = |need: Need| {
+            let rep = sieve_only(&record_target(1), DepthRule::Auto, 4, need, &mut |_| {}).unwrap();
+            check_auto(&rep, need);
+            rep
+        };
+        let all = run(Need::All);
+        let one = run(Need::Twins(1));
+        let many = run(Need::Twins(20));
+        let quick = run(Need::Seconds(0.05));
+        // A removed pair is worth less when fewer survivors will be tested: one twin sieves no deeper than 20
+        // twins or than testing everything; a short time budget no deeper than testing everything.
+        assert!(one.stages.last().unwrap().value_factor.unwrap() < 1.0);
+        assert!(one.depth <= many.depth, "1 twin {} > 20 twins {}", one.depth, many.depth);
+        assert!(one.depth <= all.depth);
+        assert!(quick.depth <= all.depth);
+    }
+
+    #[test]
+    fn family_range_checks_largest_odd_c() {
+        // k = 1, 5 digits: e = 7 (4^7 + 1 = 16385). c = 2^7 + 1 = 129 (odd) gives K = 129² >= 2^14 = 2^m, while the
+        // last c = 130 = 2·65 gives K = 65² < 2^16. The range [1, 131) must be refused.
+        let t = |hi: u64| Target {
+            mode: ModeSpec::Family { k: Integer::from(1u32), label: "1".into(), c_lo: Some(1), c_hi: Some(hi) },
+            digits: 5,
+            seed: 0,
+        };
+        assert!(plan(&t(128)).is_ok());
+        let err = plan(&t(131)).unwrap_err();
+        assert!(err.contains("below 2^"), "{err}");
     }
 }
