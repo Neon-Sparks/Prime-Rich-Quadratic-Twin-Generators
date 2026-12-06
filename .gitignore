@@ -9,6 +9,6 @@ paper/*.tmp
 results/STOP
 results/PAUSE
 results/RUNNING
-results/checkpoint.json
+results/checkpoint_*.json
 results/progress.json
 results/*.tmp

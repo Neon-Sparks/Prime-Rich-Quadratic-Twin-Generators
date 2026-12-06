@@ -16,3 +16,8 @@
   j of primes = 3 mod 4 forced into k: the best j by a processor estimate and its neighbours; j is 0 or 1 at 12-16
   digits and grows to 17 at 75). The work of a size is fixed in pairings, so a stopped and resumed run gives the same record.
   The best 1-digit k is 3 (C2 1.674), not 6: 6 is a residue mod 5.
+- Task 4 review fixes: a size now uses its whole budget (filters relaxed in stages, then more configurations; 13
+  digits at 2 min: 120 s of planned work, before about 2 s), every configuration reaches the whole size (L*M >= 10^D),
+  each record says in words what was searched ("coverage"; from 12 digits only even k), the lock is atomic and also
+  held by `count`, one checkpoint per tag. Measured cost model: 2.5e8 survivors scored a second, 0.03 s a progression
+  plus 0.01 s a card batch. Sizes take 10-20% longer than planned plus a few seconds of refinement.

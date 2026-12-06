@@ -4,6 +4,7 @@ Section 2: layouts of the GPU engine (software/kt_gpu.py, processor parts only; 
 Section 3: the size driver (software/kt_digits.py: configurations, combination order, a small --cpu run, atomic save;
            processor only, in a scratch results folder)."""
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -249,6 +250,21 @@ def test_plan_covers_sizes():      # for D in 1..75 every config has L*M >= 10**
             assert c["M"] == math.prod(c["groups"])
             assert 1 <= len(c["filters"]) <= 22 and max(c["filters"]) < 65536
             assert c["progressions"] >= 1
+            if D >= 12:
+                assert c["L"] * c["M"] >= 10 ** D, (D, c["label"])     # the whole size is reachable
+        if D > kd.EVERY_K_MAX:                             # the budget is planned in full (or nothing is left to add)
+            cfgs, steps = kd.schedule(D, 2.0)
+            planned = sum(s["n"] * s["t"] for s in steps)
+            assert 0.9 * 120 <= planned <= 120.0 + 1e-6, (D, planned)
+            for s in steps:
+                c = cfgs[s["ci"]]
+                g1, outer = s["split"]
+                assert sorted(g1 + outer) == sorted(c["g1"] + c["outer"]) and g1
+                n2 = math.prod((q + 1) // 2 for q in c["g2"])
+                batch = math.prod((q + 1) // 2 for q in g1) * n2
+                assert batch * s["est_surv"] / c["pairings"] <= kd.RUN_CAP / 2 * 1.0001, (D, s)
+                assert set(s["filters"]) <= set(c["after"]) and s["filters"]
+            assert kd.describe_step(D, cfgs[steps[0]["ci"]], steps[0])
 
 
 def test_combinations():           # per-size combination order: no repeats, deterministic for a given seed
@@ -298,7 +314,7 @@ def test_results_squarefree():     # every k in a small CPU run (kt_cpu, D = 1..
             assert len(str(k)) == D == b["digits"] and k >= 2
             assert b["C2_1e6"] > 0
         assert [b["C2_1e6"] for b in rec["best"]] == sorted((b["C2_1e6"] for b in rec["best"]), reverse=True)
-        assert rec["method"] == "every k" and rec["complete"]
+        assert rec["method"] == "every k" and rec["coverage"].startswith("every squarefree k")
     assert sorted(int(b["k"]) for b in store["1"]["best"]) == [2, 3, 5, 6, 7]
     want = sorted([2, 3, 5, 6, 7], key=lambda k: -constants(k, 10 ** 6)["C2"])   # 1 digit: the order by the product
     assert [int(b["k"]) for b in store["1"]["best"]] == want
@@ -340,7 +356,40 @@ def test_atomic_save():            # save() while another thread reads 200 times
     assert not bad and i > 0, (bad[:3], i)
 
 
-SECTION3_TESTS = (test_plan_covers_sizes, test_combinations, test_results_squarefree, test_atomic_save)
+def test_lock_and_writers():         # RUNNING: atomic, refuses a live other process, takes over a dead one
+    import subprocess
+    kd = _scratch_driver()
+    live = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        with open(kd.LOCK_FILE, "w") as f:
+            f.write(str(live.pid))
+        for fn in (lambda: kd.run(1, 1, 0.1, tag="test_lock", cpu=True), lambda: kd.count(10)):
+            try:
+                fn()
+                raise AssertionError("ran while another process held the lock")
+            except RuntimeError as e:
+                assert "holds the card" in str(e)
+        assert open(kd.LOCK_FILE).read() == str(live.pid)            # the other process's lock is untouched
+    finally:
+        live.kill()
+        live.wait()
+    dead = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead.wait()
+    with open(kd.LOCK_FILE, "w") as f:
+        f.write(str(dead.pid))
+    kd.run(1, 1, 0.1, tag="test_lock", cpu=True, refine_to=10 ** 5)  # takes over the stale lock, then releases it
+    assert not os.path.exists(kd.LOCK_FILE)
+    d = kd.load()                                     # a writer changes only its own keys: another tag survives
+    d["runs"]["test_other"] = {"1": {"best": []}}
+    kd.save(d)
+    kd.run(2, 2, 0.1, tag="test_lock", cpu=True, refine_to=10 ** 5)
+    d = kd.load()
+    assert "test_other" in d["runs"] and set(d["runs"]["test_lock"]) == {"1", "2"}
+    assert not os.path.exists(kd.checkpoint_path("test_lock"))
+
+
+SECTION3_TESTS = (test_plan_covers_sizes, test_combinations, test_results_squarefree, test_atomic_save,
+                  test_lock_and_writers)
 
 
 def section3():

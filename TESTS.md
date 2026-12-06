@@ -80,3 +80,14 @@ Format: each test is written here before it runs. Each entry has:
   Timing of every k (`run 10 11 --tag test_everyk`): 10 digits 46 s (scoring about 18 s, refinement of the best
   20,000 about 28 s), 11 digits 199 s (scoring 182 s at 4.95e8 k/s). 12 digits would take about 30 min of scoring,
   more than 10 min, so EVERY_K_MAX = 11 (as predicted). 1-7 digits against check_small: Task 5 (T4).
+- **Result after the review fixes (fix round 1):** the driver now plans the whole MINUTES of a size (stage 0 strict
+  filters, then filter relaxation, then extra configurations), lays every configuration out with L*M >= 10^D (whole
+  size reachable), writes a "coverage" field, takes the RUNNING lock atomically (also for `count`), keeps one checkpoint
+  per tag (with a hash of the plan) and writes only its own keys. Section 3 gained checks for these (planned seconds
+  between 90% and 100% of the budget for 12-75 digits; L*M >= 10^D; batch survivors below half the buffer;
+  `test_lock_and_writers`: refuses a live other process for run and count, takes over a dead one, keeps another tag's
+  data). `SECTION 1 PASS`, `SECTION 2 PASS`, `SECTION 3 PASS`. `tests/test_resume.py` now writes only to a scratch
+  folder: `RESUME PASS` (20 digits 128 progressions, 21 digits 66 progressions, records identical apart from measured
+  seconds). Timed sizes at 2 min (scratch folder): 13 digits 134 s (steps 120 s, planned 120 s; relaxation to stage 2,
+  then configurations 2*3*7, 2*3*7*11, 2*3*7*11*19 added; best 3336301378410, C2 16.18552); 21 digits 142 s (steps
+  137 s, planned 119 s). The test data was removed from the committed results file.

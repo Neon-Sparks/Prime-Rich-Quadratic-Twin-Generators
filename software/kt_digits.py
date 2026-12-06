@@ -7,32 +7,43 @@
               modulus p^2), some primes = 1 mod 4 forced to non-residues, and the t found by the card's pairing and
               sieve over groups and filters of primes = 1 mod 4. Each combination of forced classes is one progression.
 
+Only even k from 12 digits on: 2 is always forced. An odd k has the factor 1/2 at p = 2 in C2 (and in C(P), C(Q)), so
+it would have to beat the even k by a factor 2 at the other primes; every winner of the every-k sizes from 2 to 11
+digits is even (only the 1-digit winner, 3, is odd). The record's "coverage" field says exactly what was searched.
+
 Configurations (`config`): each size tries several values of j (the number of primes = 3 mod 4 forced into k): the
-best j by a processor-only estimate and its two neighbours. The work of a size is fixed in pairings (minutes x RATE,
-split between the configurations; a whole number of complete progressions each), so a run is reproducible: the same
-seed gives the same record, also when stopped and resumed (an interrupted progression is redone from its start).
+best j by a processor-only estimate and its two neighbours, laid out so that L*M >= 10^D where possible (the whole
+D-digit range is reachable). The work of a size is fixed in seconds of planned card time (`schedule`): stage 0 runs the
+configurations with strict filters (best class at every filter prime); if the size's MINUTES are not used up, later
+stages relax the filters (dropping the highest filter primes, so k outside the best class there are seen too), and
+when no filter can be relaxed further, more configurations (j further out) are added, until the budget is used. Every
+stage is a whole number of complete progressions with planned (not measured) times, so a run is reproducible: the
+same seed gives the same record, also when stopped and resumed (an interrupted progression is redone from its start).
 
 Refinement: the k of the pool (best first-pass scores) get C2, C(P), C(Q) over the primes to 10^6, the best 10^7, the
 best squarefree 10^8 (`refine_to`), computed for each k on its own with the card's ksum kernel (any size of k;
 `point_logs`), or with kt_math.constants on the processor for --cpu. A k is admitted only if it has no square factor
 p^2 with p < 10^6 (kt_math.is_squarefree_upto; exact below 10^12).
 
-  python software/kt_digits.py plan [D1 D2] [MINUTES]          the configurations of each size (processor only)
+  python software/kt_digits.py plan [D1 D2] [MINUTES]          the configurations and stages of each size (processor)
   python software/kt_digits.py run D1 D2 MINUTES [--seed S] [--tag T] [--score-to N] [--refine-to N] [--cpu]
         sizes D1..D2; MINUTES of card time a size above EVERY_K_MAX. Results go to results/kt_digits.json under
         "runs"/T (default tag run1; tags starting with "test" are test runs). Sizes already in the run are skipped;
-        rerunning the same command resumes a stopped run from results/checkpoint.json.
+        rerunning the same command resumes a stopped run from results/checkpoint_T.json.
   python software/kt_digits.py count [N]                        direct count of twin values of the best k, n < N
 Control files in results/: STOP (save and exit), PAUSE (finish the progression, save, wait while it exists),
-RUNNING (process id of the search holding the card), progress.json (live state), runs_ledger.txt (one line per event).
+RUNNING (process id of the program holding the card and the results file), progress.json (live state),
+runs_ledger.txt (one line per event).
 """
 import copy
 import datetime
 import functools
+import hashlib
 import json
 import math
 import os
 import random
+import re
 import sys
 import time
 from multiprocessing import Pool
@@ -46,11 +57,17 @@ import kt_math as tm
 EVERY_K_MAX = 11                    # every k on the card up to this size (T3 timing: 12 digits would take ~30 min)
 CPU_MAX = 8                         # --cpu: every k with NumPy, practical to about 8 digits
 RATE = 4.5e11                       # pairings a second (T2: 4.8-5.4 x 10^11, lower end used)
-OVERHEAD_S = 0.3                    # seconds a progression costs besides its pairings (layout, scoring, pool)
+SCORE_RATE = 2.5e8                  # survivors scored and kept a second (measured at 13 digits)
+OVERHEAD_S, BATCH_S = 0.03, 0.01    # seconds a progression and a card batch cost besides pairings and scoring
 PAIRS_MAX, PAIRS_MIN = 2.5e12, 1.0e11   # pairings a progression (about 5 s of card time at most)
-SURVIVOR_TARGET = 3e7               # survivors a progression after the filters
+SURVIVOR_TARGET = 3e7               # survivors a progression after the filters (stage 0)
+RELAX = 8                           # each later stage allows 8 times more survivors (fewer filter primes)
+SURV_MAX = 1.0e9                    # survivors a progression at most
+RUN_CAP = 1 << 26                   # survivor buffer of Search.run (a batch must stay below half of it)
+MAX_ROUNDS, MIN_STEP_S = 40, 2.0    # stages after stage 0; a stage needs at least this much budget left
+STAGE_RULES = "stages-1"            # changes when the planning rules change (checkpoints of older rules restart)
 N2_TARGET = (2e5, 4e6)              # length of the list U2 (the bit-vector side)
-N_CONFIGS = 3                       # configurations a size: best j and its neighbours
+N_CONFIGS = 3                       # configurations a size at first: best j and its neighbours
 BLOCK = 2 ** 31                     # every k: k a block (one checkpoint a block)
 KEEP_EVERY, POOL, KEEP_CPU = 20000, 1000, 2000
 SCHEDULE_GPU = (20000, 400, 40)     # refinement: k to 10^6, best of them to 10^7, best squarefree to 10^8
@@ -63,10 +80,9 @@ SCORE_TO = 3000
 
 def set_results_dir(path):
     """Point every results and control file at `path` (the tests use a scratch folder)."""
-    global RESULTS, OUT, CHECKPOINT, PROGRESS, LEDGER, STOP_FILE, PAUSE_FILE, LOCK_FILE
+    global RESULTS, OUT, PROGRESS, LEDGER, STOP_FILE, PAUSE_FILE, LOCK_FILE
     RESULTS = str(path)
     OUT = os.path.join(RESULTS, "kt_digits.json")
-    CHECKPOINT = os.path.join(RESULTS, "checkpoint.json")
     PROGRESS = os.path.join(RESULTS, "progress.json")
     LEDGER = os.path.join(RESULTS, "runs_ledger.txt")
     STOP_FILE = os.path.join(RESULTS, "STOP")
@@ -74,8 +90,12 @@ def set_results_dir(path):
     LOCK_FILE = os.path.join(RESULTS, "RUNNING")
 
 
+def checkpoint_path(tag):
+    return os.path.join(RESULTS, "checkpoint_" + re.sub(r"[^A-Za-z0-9_.-]", "_", tag) + ".json")
+
+
 set_results_dir(_paths.RESULTS)
-after_progression = None            # test hook: called as after_progression(D, cfg_index, progression_index)
+after_progression = None            # test hook: called as after_progression(D, step_index, progression_index)
 
 
 # ------------------------------------------------------------------ files ----------
@@ -115,6 +135,16 @@ def save(d):
     _write_json(OUT, d)
 
 
+def update_results(fn):
+    """Reload the results file, apply fn(d) to it (fn changes only its own keys), save. Writers hold the lock."""
+    d = load()
+    d.setdefault("runs", {})
+    d.setdefault("run_settings", {})
+    fn(d)
+    save(d)
+    return d
+
+
 def ledger(line):
     os.makedirs(RESULTS, exist_ok=True)
     stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -152,21 +182,38 @@ def _pid_alive(pid):
 
 
 def _lock():
-    if os.path.exists(LOCK_FILE):
-        try:
-            with open(LOCK_FILE) as f:
-                pid = int(f.read().strip() or 0)
-        except (OSError, ValueError):
-            pid = 0
-        if pid and pid != os.getpid() and _pid_alive(pid):
-            raise RuntimeError(f"another search holds the card (process {pid}, {LOCK_FILE})")
+    """Create RUNNING with our process id, atomically (O_EXCL). A lock left by a dead process (or by this one) is
+    taken over; a live other process makes this raise."""
     os.makedirs(RESULTS, exist_ok=True)
-    with open(LOCK_FILE, "w") as f:
-        f.write(str(os.getpid()))
+    for _try in range(3):
+        try:
+            fd = os.open(LOCK_FILE, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                with open(LOCK_FILE) as f:
+                    pid = int(f.read().strip() or 0)
+            except (OSError, ValueError):
+                pid = 0
+            if pid and pid != os.getpid() and _pid_alive(pid):
+                raise RuntimeError(f"another program holds the card and the results (process {pid}, {LOCK_FILE})")
+            try:
+                os.remove(LOCK_FILE)                     # stale: its process has ended
+            except FileNotFoundError:
+                pass
+            continue
+        os.write(fd, str(os.getpid()).encode())
+        os.close(fd)
+        return
+    raise RuntimeError(f"could not take the lock {LOCK_FILE}")
 
 
 def _unlock():
-    if os.path.exists(LOCK_FILE):
+    try:
+        with open(LOCK_FILE) as f:
+            mine = f.read().strip() == str(os.getpid())
+    except OSError:
+        return
+    if mine:
         os.remove(LOCK_FILE)
 
 
@@ -216,11 +263,11 @@ def split_groups(groups):
     return sorted(g2), sorted(inner), outer
 
 
-def pick_masks(after, est):
-    """Filter primes from `after` until the expected survivors fall below the target (at least one, at most 22)."""
+def pick_masks(after, est, target=SURVIVOR_TARGET):
+    """Filter primes from `after` until the expected survivors fall below `target` (at least one, at most 22)."""
     masks = []
     for q in after:
-        if len(masks) >= 22 or (est < SURVIVOR_TARGET and masks):
+        if len(masks) >= 22 or (est < target and masks):
             break
         masks.append(q)
         est *= frac(q)
@@ -250,10 +297,49 @@ def _estimate(known, n_prog, pairs, survive_frac, share):
     return s, n_eff
 
 
+def t_prog(c, est_surv):
+    """Planned seconds of one progression of configuration c with est_surv expected survivors (fixed constants, so
+    the plan does not depend on the machine's speed of the moment)."""
+    g1, outer = split_for(c, est_surv)
+    n_in = math.prod((q + 1) // 2 for q in g1)
+    n2 = math.prod((q + 1) // 2 for q in c["g2"])
+    batch = max(1, min(n_in, (1 << 30) // ((n2 + 63) // 64), 1 << 20))       # as in kt_gpu.Search.run
+    batches = math.prod((q + 1) // 2 for q in outer) * -(-n_in // batch)
+    return c["pairings"] / RATE + est_surv / SCORE_RATE + OVERHEAD_S + BATCH_S * batches
+
+
+def split_for(c, est_surv):
+    """Inner and outer g1 for a step: the inner list (one batch of the card) small enough that a batch's expected
+    survivors stay below half the survivor buffer (the k searched do not depend on this split)."""
+    n2 = math.prod((q + 1) // 2 for q in c["g2"])
+    allowed = RUN_CAP / 2 / (n2 * max(est_surv / c["pairings"], 1e-30))
+    g1_all = sorted(c["g1"] + c["outer"], reverse=True)
+    inner, n_in = [], 1
+    for q in g1_all:
+        if n_in >= 2000 and len(inner) < len(g1_all) - 1:
+            break
+        if n_in * ((q + 1) // 2) <= allowed:
+            inner.append(q)
+            n_in *= (q + 1) // 2
+    if not inner:
+        inner = [min(g1_all)]
+    return sorted(inner), sorted(q for q in g1_all if q not in inner)
+
+
+def filters_at(c, level):
+    """Filter primes of configuration c at relaxation stage `level`: survivors allowed SURVIVOR_TARGET * RELAX^level,
+    at most SURV_MAX a progression and half the survivor buffer in a batch of the smallest inner list."""
+    n2 = math.prod((q + 1) // 2 for q in c["g2"])
+    min_batch = (min(c["g1"] + c["outer"]) + 1) // 2 * n2
+    max_surv = min(SURV_MAX, RUN_CAP / 2 * c["pairings"] / min_batch)
+    target = min(SURVIVOR_TARGET * RELAX ** level, max_surv)
+    return pick_masks(c["after"], float(c["pairings"]), target)
+
+
 def _layout(D, j, target, share_s):
     """The layout for size D with the first j primes = 3 mod 4 forced: 1-mod-4 primes forced (non-residues), groups
-    and filters chosen so that L*M is close to 10^D (most of its k have D digits) and a progression has at most
-    `target` pairings. None if no layout fits."""
+    and filters chosen so that L*M >= 10^D where possible (the whole size reachable) and close to it (most of its k
+    have D digits), and a progression has at most `target` pairings. None if no layout fits."""
     forced3 = P3[:j]
     lg3 = math.log10(4) + 2 * sum(math.log10(p) for p in forced3)
     if lg3 > D - 1:
@@ -275,52 +361,57 @@ def _layout(D, j, target, share_s):
             tried += 1
             if tried > 3:                              # smaller g only means more forced primes
                 break
-            for r in [None] + list(range(f)):          # r: a forced 1-mod-4 prime left out (it becomes a filter)
-                lg = lg_n - (_LQ[r] if r is not None else 0.0)
+            opts = [()] + [(r,) for r in range(f)]     # left out: forced 1-mod-4 primes that become filters,
+            for r1 in range(f):                        # one or two, to bring L*M just above 10^D
+                want = lg_n - _LQ[r1] - D              # log10 of the second one, at most
+                r2 = int(np.searchsorted(_LQ[:f], want, side="right")) - 1
+                if r1 < r2:
+                    opts.append((r1, r2))
+            for r in opts:
+                lg = lg_n - sum(_LQ[i] for i in r)
                 if lg < D - 1 + math.log10(2):
                     continue
                 share = 0.9 * 10 ** (D - lg) if lg >= D else 1 - 10 ** (D - 1 - lg)
-                key = (min(round(share, 1), 0.8), round(min(lp, lt), 1), lg >= D, -f, r is None)
+                key = (lg >= D, min(round(share, 1), 0.8), round(min(lp, lt), 1), -f, -len(r))
                 if best is None or key > best[0]:
                     best = (key, n, g, r, lg, share)
     if best is None:
         return None
     _, n, g, r, lg, share = best
     f = n - g
-    forced1 = [P1[i] for i in range(f) if i != r]
+    forced1 = [P1[i] for i in range(f) if i not in r]
     groups = P1[f:n]
-    left_out = P1[r] if r is not None else None
+    left_out = [P1[i] for i in r]
     g2, g1, outer = split_groups(groups)
     if not g1 or math.prod(g1 + outer) >= 2 ** 62 or math.prod(g2) >= 2 ** 40:
         return None
     pairs = math.prod((q + 1) // 2 for q in groups)
-    after = ([left_out] if left_out else []) + P1[n:]
-    masks, est_surv = pick_masks(after, float(pairs))
+    after = (left_out + P1[n:])[:40]
     combos = math.prod(p - 1 for p in forced3) * math.prod((q - 1) // 2 for q in forced1)
     L = 4 * math.prod(p * p for p in forced3) * math.prod(forced1)
     M = math.prod(groups)
-    t_prog = pairs / RATE + OVERHEAD_S
-    n_prog = int(min(combos, max(1, math.floor(share_s / t_prog))))
+    c = dict(kind=None, D=D, j=j, label="2*" + "*".join(str(p) for p in forced3) if forced3 else "2",
+             forced3=forced3, forced1=forced1, left_out=left_out, groups=groups, g1=g1, outer=outer, g2=g2,
+             after=after, L=L, M=M, log10_LM=round(lg, 3), share=round(share, 3), pairings=pairs,
+             combos=combos)
+    masks, est_surv = filters_at(c, 0)
+    n_prog = int(min(combos, max(1, math.floor(share_s / t_prog(c, est_surv)))))
     known = {2, *forced3, *forced1, *groups, *masks}
     est, n_eff = _estimate(known, n_prog, pairs, est_surv / pairs, share)
-    return dict(kind="sweep" if n_prog >= combos else "forced", D=D, j=j,
-                label="2*" + "*".join(str(p) for p in forced3) if forced3 else "2",
-                forced3=forced3, forced1=forced1, left_out=left_out, groups=groups, g1=g1, outer=outer, g2=g2,
-                filters=masks, L=L, M=M, log10_LM=round(lg, 3), share=round(share, 3), pairings=pairs,
-                est_survivors=est_surv, combos=combos, progressions=n_prog, est_log_score=est, est_n=n_eff)
+    c.update(kind="sweep" if n_prog >= combos else "forced", filters=masks, est_survivors=est_surv,
+             progressions=n_prog, est_log_score=est, est_n=n_eff)
+    return c
 
 
 def every_k_config(D):
     lo, hi = max(2, 10 ** (D - 1)), 10 ** D
-    return dict(kind="every k", D=D, j=None, label="every k", forced3=[], forced1=[], left_out=None, groups=[], g1=[],
+    return dict(kind="every k", D=D, j=None, label="every k", forced3=[], forced1=[], left_out=[], groups=[], g1=[],
                 outer=[], g2=[], filters=[], L=1, M=hi - lo, lo=lo, count=hi - lo, combos=1,
                 progressions=(hi - lo + BLOCK - 1) // BLOCK)
 
 
-@functools.lru_cache(maxsize=None)
-def _config(D, minutes):
-    if D <= EVERY_K_MAX:
-        return [every_k_config(D)]
+def _candidates(D, minutes):
+    """All feasible layouts of size D (by j), the best j by the estimate, the pairings target."""
     share_s = minutes * 60 / N_CONFIGS
     target = min(PAIRS_MAX, max(PAIRS_MIN, RATE * share_s / 4))
     cands = {}
@@ -331,18 +422,96 @@ def _config(D, minutes):
         if c:
             cands[j] = c
     assert cands, f"no layout for {D} digits"
-    jb = max(cands, key=lambda j: cands[j]["est_log_score"])
+    return cands, max(cands, key=lambda j: cands[j]["est_log_score"])
+
+
+@functools.lru_cache(maxsize=None)
+def _schedule(D, minutes):
+    """(configurations, steps) of size D. A step = (configuration, relaxation level, filters, first combination j0,
+    progressions n, planned seconds a progression). Stage 0: the best j and its neighbours with strict filters, the
+    budget split between them. Then rounds while budget is left: each configuration's next stage (filters relaxed one
+    level; or, for a configuration with combinations left and filters fully relaxed, more combinations), the
+    remaining budget split between them; when nothing can be relaxed, one more configuration (j further from the
+    best) is added."""
+    if D <= EVERY_K_MAX:
+        c = every_k_config(D)
+        return [c], [dict(ci=0, level=0, filters=[], est_surv=0.0, j0=0, n=c["progressions"], t=0.0, split=None)]
+    budget = minutes * 60
+    cands, jb = _candidates(D, minutes)
     chosen = [j for j in (jb - 1, jb, jb + 1) if j in cands]
-    share_s = minutes * 60 / len(chosen)
-    out = [_layout(D, j, target, share_s) for j in chosen]
-    for c in out:
+    share_s = budget / len(chosen)
+    cfgs = []
+    steps = []
+    done, level, last_f = [], [], []
+    for j in chosen:
+        c = _layout(D, j, min(PAIRS_MAX, max(PAIRS_MIN, RATE * minutes * 60 / N_CONFIGS / 4)), share_s)
+        cfgs.append(c)
+        t = t_prog(c, c["est_survivors"])
+        steps.append(dict(ci=len(cfgs) - 1, level=0, filters=c["filters"], est_surv=c["est_survivors"], j0=0,
+                          n=c["progressions"], t=t, split=split_for(c, c["est_survivors"])))
+        done.append(c["progressions"])
+        level.append(0)
+        last_f.append(c["filters"])
+    spent = sum(s["n"] * s["t"] for s in steps)
+    outward = sorted((j for j in cands if j not in chosen), key=lambda j: (abs(j - jb), j))
+    for _round in range(MAX_ROUNDS):
+        left = budget - spent
+        if left < MIN_STEP_S:
+            break
+        items = []
+        for ci, c in enumerate(cfgs):
+            f, est = filters_at(c, level[ci] + 1)
+            if f != last_f[ci]:
+                items.append((ci, level[ci] + 1, f, est))
+            elif done[ci] < c["combos"]:
+                items.append((ci, level[ci], last_f[ci], filters_at(c, level[ci])[1]))
+        if not items:
+            if not outward:
+                break
+            j = outward.pop(0)
+            c = cands[j]
+            cfgs.append(c)
+            done.append(0)
+            level.append(0)
+            last_f.append(None)
+            items = [(len(cfgs) - 1, 0, c["filters"], c["est_survivors"])]
+        added = False
+        for ci, lv, f, est in items:
+            c = cfgs[ci]
+            t = t_prog(c, est)
+            n = int(min(c["combos"], math.floor(left / len(items) / t)))
+            if n < 1:
+                continue
+            steps.append(dict(ci=ci, level=lv, filters=f, est_surv=est, j0=done[ci] % c["combos"], n=n, t=t,
+                              split=split_for(c, est)))
+            spent += n * t
+            done[ci] += n
+            level[ci], last_f[ci] = lv, f
+            added = True
+        if not added:
+            break
+    for ci, c in enumerate(cfgs):
+        c["progressions"] = sum(s["n"] for s in steps if s["ci"] == ci)
+        c["kind"] = "sweep" if c["progressions"] >= c["combos"] else "forced"
         c["best_estimate"] = c["j"] == jb
-    return out
+        c["added"] = c["j"] not in chosen
+    return cfgs, steps
+
+
+def schedule(D, minutes=2.0):
+    """(configurations, steps) of size D; see _schedule."""
+    return copy.deepcopy(_schedule(int(D), float(minutes)))
 
 
 def config(D, minutes=2.0):
-    """The configurations of size D (a list of dicts); see the module notes."""
-    return copy.deepcopy(_config(int(D), float(minutes)))
+    """The configurations of size D (a list of dicts, stage-0 filters); see the module notes."""
+    return schedule(D, minutes)[0]
+
+
+def plan_hash(D, minutes):
+    cfgs, steps = _schedule(int(D), float(minutes))
+    blob = json.dumps([STAGE_RULES, cfgs, steps], sort_keys=True, default=str)
+    return hashlib.sha1(blob.encode()).hexdigest()[:16]
 
 
 def forced_list(cfg):
@@ -372,20 +541,41 @@ def combo_choice(D, cfg, j, seed=0):
     return ch, total
 
 
+def describe_step(D, c, s):
+    """Plain words for what one step searches."""
+    lo, hi = 10 ** (D - 1), 10 ** D
+    top = min(hi, c["L"] * c["M"])
+    rng = "the whole size" if top >= hi else f"k < 10^{math.log10(top):.2f} only"
+    out = (f"[{c['label']}, stage {s['level']}] even k" + (f" with {', '.join(map(str, c['forced3']))} dividing k once"
+                                                                 if c["forced3"] else " (no prime = 3 mod 4 forced)")
+           + "" + (f", a non-residue mod {', '.join(map(str, c['forced1']))}" if c["forced1"] else "")
+           + f", in a best class (0 or non-residue) at {', '.join(map(str, c['groups']))}"
+           + f" and at the filter primes {', '.join(map(str, s['filters']))}"
+           + (f" (filters relaxed: primes above {s['filters'][-1]} free)" if s["level"] else "")
+           + f"; {rng}; combinations {s['j0']}..{s['j0'] + s['n'] - 1} of {c['combos']}")
+    return out
+
+
 def plan(D1=1, D2=75, minutes=2.0):
     for D in range(D1, D2 + 1):
-        for c in config(D, minutes):
-            if c["kind"] == "every k":
-                print(f"{D:>3}: every k ({c['count']:.2e} values, {c['progressions']} blocks)")
-                continue
-            star = "*" if c["best_estimate"] else " "
+        cfgs, steps = schedule(D, minutes)
+        if cfgs[0]["kind"] == "every k":
+            c = cfgs[0]
+            print(f"{D:>3}: every k ({c['count']:.2e} values, {c['progressions']} blocks)")
+            continue
+        for c in cfgs:
+            star = "*" if c["best_estimate"] else ("+" if c["added"] else " ")
             print(f"{D:>3}{star} {c['kind']:<6} forced {c['label']}"
                   + (f" + {len(c['forced1'])} non-residue primes to {c['forced1'][-1]}" if c["forced1"] else "")
-                  + (f" (left out {c['left_out']})" if c["left_out"] else "")
+                  + (f" (left out {', '.join(map(str, c['left_out']))})" if c["left_out"] else "")
                   + f"; groups {c['g2']} | {c['g1']} | outer {c['outer']}; {len(c['filters'])} filters to "
                   f"{c['filters'][-1]}; L*M = 10^{c['log10_LM']:.2f}, share {c['share']:.2f}; {c['pairings']:.2e} "
                   f"pairings x {c['progressions']} of {c['combos']:.3g} combinations; est. first-pass C2 "
                   f"{math.exp(c['est_log_score']):.2f}")
+        planned = sum(s["n"] * s["t"] for s in steps)
+        lv = max(s["level"] for s in steps)
+        print(f"     {len(steps)} steps, filter relaxation up to stage {lv}, planned {planned:.0f} s of "
+              f"{minutes * 60:.0f} s")
 
 
 # ------------------------------------------------------------------ refinement ----------
@@ -530,32 +720,35 @@ def merge_pool(pool, items, size):
 
 
 # ------------------------------------------------------------------ one size ----------
-def _settings_key(st):
-    return {k: st[k] for k in ("minutes", "seed", "score_to", "refine_to", "cpu", "every_k_max")}
+def _settings_key(st, D):
+    key = {k: st[k] for k in ("minutes", "seed", "score_to", "refine_to", "cpu", "every_k_max")}
+    key["plan"] = plan_hash(D, st["minutes"])
+    return key
 
 
 def _save_checkpoint(tag, D, st, state, t_seg):
     state = dict(state)
     state["seconds"] = state["seconds"] + (time.perf_counter() - t_seg)
     state["pool"] = [[str(k), s, ci] for k, s, ci in state["pool"]]
-    _write_json(CHECKPOINT, {"tag": tag, "D": D, "settings": _settings_key(st), "state": state}, indent=None)
+    _write_json(checkpoint_path(tag), {"tag": tag, "D": D, "settings": _settings_key(st, D), "complete": False,
+                                       "state": state}, indent=None)
 
 
 def _load_checkpoint(tag, D, st):
-    ck = _read_json(CHECKPOINT)
+    ck = _read_json(checkpoint_path(tag))
     if not ck or ck.get("tag") != tag or ck.get("D") != D:
         return None
-    if ck.get("settings") != _settings_key(st):
-        print(f"{D} digits: the checkpoint has other settings; starting the size again", flush=True)
+    if ck.get("settings") != _settings_key(st, D):
+        print(f"{D} digits: the checkpoint has other settings or another plan; starting the size again", flush=True)
         return None
     state = ck["state"]
     state["pool"] = [[int(k), float(s), int(ci)] for k, s, ci in state["pool"]]
     return state
 
 
-def _clear_checkpoint():
-    if os.path.exists(CHECKPOINT):
-        os.remove(CHECKPOINT)
+def _clear_checkpoint(tag):
+    if os.path.exists(checkpoint_path(tag)):
+        os.remove(checkpoint_path(tag))
 
 
 def _wait_if_paused(tag, D, method):
@@ -610,32 +803,37 @@ def _every_k_gpu(D, st, tag, state, t_seg):
     return True
 
 
-def build(cfg, choice, seed, score_to):
+def build(cfg, step, choice, seed, score_to):
     kg.SCORE_P = score_to
-    return kg.Search(cfg["g1"], cfg["g2"], cfg["filters"], forced=forced_list(cfg), g1_outer=cfg["outer"], seed=seed,
+    g1, outer = step["split"]
+    return kg.Search(g1, cfg["g2"], step["filters"], forced=forced_list(cfg), g1_outer=outer, seed=seed,
                      label=f"{cfg['D']} digits, {cfg['label']}", choice=choice)
 
 
-def _progressions(D, cfgs, st, tag, state, t_seg):
+def _progressions(D, cfgs, steps, st, tag, state, t_seg):
     lo, hi = 10 ** (D - 1), 10 ** D
-    state.setdefault("cfg", 0)
+    state.setdefault("step", 0)
     state.setdefault("prog", 0)
     state.setdefault("done_by_cfg", [0] * len(cfgs))
     state.setdefault("survivors", 0)
+    state.setdefault("step_seconds", [0.0] * len(steps))
     t_start = time.perf_counter()
     done_start = state["candidates"]
-    while state["cfg"] < len(cfgs):
-        ci = state["cfg"]
+    while state["step"] < len(steps):
+        si = state["step"]
+        stp = steps[si]
+        ci = stp["ci"]
         cfg = cfgs[ci]
-        while state["prog"] < cfg["progressions"]:
+        while state["prog"] < stp["n"]:
             if stop_requested():
                 _save_checkpoint(tag, D, st, state, t_seg)
                 return False
-            j = state["prog"]
-            choice, _ = combo_choice(D, cfg, j, st["seed"])
-            s = build(cfg, choice, st["seed"], st["score_to"])
+            i = state["prog"]
+            t_p = time.perf_counter()
+            choice, _ = combo_choice(D, cfg, (stp["j0"] + i) % cfg["combos"], st["seed"])
+            s = build(cfg, stp, choice, st["seed"], st["score_to"])
             base = dict(tag=tag, size=D, method=cfg["kind"], config=cfg["label"], status="running",
-                        progression=f"{j + 1}/{cfg['progressions']} of configuration {ci + 1}/{len(cfgs)}")
+                        progression=f"{i + 1}/{stp['n']} of step {si + 1}/{len(steps)} (stage {stp['level']})")
             done0 = state["candidates"]
             bk, bc = _best_progress(state["pool"])
 
@@ -643,17 +841,17 @@ def _progressions(D, cfgs, st, tag, state, t_seg):
                 progress(**base, pairings_done=done0 + info["pairings_done"], rate=info["rate"], best_k=bk,
                          best_C2=bc)
 
-            u1, u2, wr, sc = s.run(keep_top=POOL, progress=False, cap=1 << 25, stop=stop_requested,
+            u1, u2, wr, sc = s.run(keep_top=POOL, progress=False, cap=RUN_CAP, stop=stop_requested,
                                    on_progress=on_progress)
             if not s.complete:                         # stopped inside: the progression is redone on resume
                 _save_checkpoint(tag, D, st, state, t_seg)
                 return False
             items = []
             ok = np.nonzero(sc > kg.IMPOSSIBLE / 2)[0]
-            for i in ok[np.lexsort((u2[ok], u1[ok], -sc[ok]))]:
-                k = s.value(u1[i], u2[i], wr[i])
+            for x in ok[np.lexsort((u2[ok], u1[ok], -sc[ok]))]:
+                k = s.value(u1[x], u2[x], wr[x])
                 if lo <= k < hi:
-                    items.append([k, float(sc[i]), ci])
+                    items.append([k, float(sc[x]), ci])
                     if len(items) >= POOL:
                         break
             state["pool"] = merge_pool(state["pool"], items, POOL)
@@ -662,15 +860,16 @@ def _progressions(D, cfgs, st, tag, state, t_seg):
             state["progressions"] += 1
             state["done_by_cfg"][ci] += 1
             state["prog"] += 1
+            state["step_seconds"][si] += time.perf_counter() - t_p
             _save_checkpoint(tag, D, st, state, t_seg)
             secs = time.perf_counter() - t_start
             bk, bc = _best_progress(state["pool"])
             progress(**base, pairings_done=state["candidates"],
                      rate=(state["candidates"] - done_start) / secs if secs else 0.0, best_k=bk, best_C2=bc)
             if after_progression:
-                after_progression(D, ci, j)
+                after_progression(D, si, i)
             _wait_if_paused(tag, D, cfg["kind"])
-        state["cfg"] += 1
+        state["step"] += 1
         state["prog"] = 0
     return True
 
@@ -683,7 +882,8 @@ def run_size(D, st, tag):
         print(f"{D} digits: resuming after {state['progressions']} progressions", flush=True)
     else:
         state = dict(pool=[], candidates=0, progressions=0, seconds=0.0)
-    cfgs = config(D, st["minutes"])
+    cfgs, steps = schedule(D, st["minutes"])
+    lo, hi = max(2, 10 ** (D - 1)), 10 ** D
     method = "every k" if cfgs[0]["kind"] == "every k" else (
         "sweep" if all(c["kind"] == "sweep" for c in cfgs) else "forced")
     if st["cpu"]:
@@ -692,14 +892,19 @@ def run_size(D, st, tag):
         import kt_cpu
         res = kt_cpu.score_all(D, st["score_to"], keep=KEEP_CPU)
         state["pool"] = [[k, s, 0] for k, s in res]
-        state["candidates"] = 10 ** D - max(2, 10 ** (D - 1))
+        state["candidates"] = hi - lo
         state["progressions"] = 1
-        method, cfgs = "every k", [every_k_config(D)]
+        method, cfgs, steps = "every k", [every_k_config(D)], []
+        coverage = f"every squarefree k from {lo} to {hi - 1} (processor)"
     elif method == "every k":
         if not _every_k_gpu(D, st, tag, state, t_seg):
             return None
-    elif not _progressions(D, cfgs, st, tag, state, t_seg):
-        return None
+        coverage = f"every k from {lo} to {hi - 1} (k with p^2 | k for a prime p <= {kg.SQUARE_GUARD} skipped)"
+    else:
+        if not _progressions(D, cfgs, steps, st, tag, state, t_seg):
+            return None
+        coverage = ("even k only (2 forced: odd k carry 1/2 at p = 2); other primes below the score limit free unless "
+                    "named: " + "; ".join(describe_step(D, cfgs[s["ci"]], s) for s in steps))
     progress(tag=tag, size=D, method=method, status="refining")
     best = refine([k for k, _, _ in state["pool"]], st["refine_to"], cpu=st["cpu"])
     cfg_of = {k: ci for k, _, ci in state["pool"]}
@@ -717,13 +922,19 @@ def run_size(D, st, tag):
                                   "combos", "progressions")}
         if c["kind"] != "every k":
             keep.update(log10_LM=c["log10_LM"], share=c["share"], pairings=c["pairings"],
-                        progressions_done=state["done_by_cfg"][i], best_estimate=c["best_estimate"])
+                        progressions_done=state["done_by_cfg"][i], best_estimate=c["best_estimate"], added=c["added"])
         summary.append(keep)
     seconds = state["seconds"] + (time.perf_counter() - t_seg)
-    rec = {"method": method, "configs": summary, "best": best, "candidates": state["candidates"],
+    rec = {"method": method, "coverage": coverage, "configs": summary,
+           "steps": [dict(config=cfgs[s["ci"]]["label"], stage=s["level"], filters=s["filters"], first=s["j0"],
+                          progressions=s["n"], planned_seconds=round(s["n"] * s["t"], 1),
+                          seconds=round(state.get("step_seconds", [0.0] * len(steps))[i], 1))
+                     for i, s in enumerate(steps)],
+           "best": best, "candidates": state["candidates"],
            "candidates_are": "k scored" if method == "every k" else "pairings", "progressions": state["progressions"],
-           "seconds": round(seconds, 1), "seed": st["seed"], "complete": True, "score_to": st["score_to"],
-           "refine_to": stages_for(st["refine_to"])[-1]}
+           "seconds": round(seconds, 1), "budget_seconds": None if method == "every k" else st["minutes"] * 60,
+           "planned_seconds": None if method == "every k" else round(sum(s["n"] * s["t"] for s in steps), 1),
+           "seed": st["seed"], "score_to": st["score_to"], "refine_to": stages_for(st["refine_to"])[-1]}
     if method != "every k":
         rec["survivors"] = state["survivors"]
     return rec
@@ -734,11 +945,10 @@ def run(D1, D2, minutes, seed=0, tag="run1", score_to=SCORE_TO, refine_to=10 ** 
     """Sizes D1..D2 into runs/tag of kt_digits.json. True when finished, False when stopped (STOP file)."""
     if cpu and D2 > CPU_MAX:
         raise ValueError(f"--cpu is for 1 to {CPU_MAX} digits")
-    os.makedirs(RESULTS, exist_ok=True)
-    if os.path.exists(STOP_FILE):
-        os.remove(STOP_FILE)                           # a stale Stop from an earlier run
-    _lock()
+    _lock()                                            # first the lock, then clear a stale Stop
     try:
+        if os.path.exists(STOP_FILE):
+            os.remove(STOP_FILE)
         return _run(D1, D2, minutes, seed, tag, score_to, refine_to, cpu)
     finally:
         _unlock()
@@ -747,26 +957,25 @@ def run(D1, D2, minutes, seed=0, tag="run1", score_to=SCORE_TO, refine_to=10 ** 
 def _run(D1, D2, minutes, seed, tag, score_to, refine_to, cpu):
     st = dict(minutes=float(minutes), seed=int(seed), score_to=int(score_to), refine_to=int(refine_to), cpu=bool(cpu),
               every_k_max=EVERY_K_MAX)
-    d = load()
-    store = d.setdefault("runs", {}).setdefault(tag, {})
-    d.setdefault("run_settings", {})[tag] = dict(st, sizes=[D1, D2])
-    save(d)
+
+    def settings(d):
+        d["runs"].setdefault(tag, {})
+        d["run_settings"][tag] = dict(st, sizes=[D1, D2])
+
+    update_results(settings)
     ledger(f"run {tag}  sizes {D1}-{D2}  minutes={minutes}  seed {seed}  score_to {score_to}  refine_to {refine_to}"
            + ("  cpu" if cpu else ""))
     print(f"run {tag}: sizes {D1} to {D2}, {minutes} min a size above {EVERY_K_MAX} digits, seed {seed}", flush=True)
     for D in range(D1, D2 + 1):
         if stop_requested():
             break
-        if str(D) in store:
+        if str(D) in load()["runs"].get(tag, {}):
             continue
         rec = run_size(D, st, tag)
         if rec is None:
             break
-        d = load()
-        d.setdefault("runs", {}).setdefault(tag, {})[str(D)] = rec
-        save(d)
-        store = d["runs"][tag]
-        _clear_checkpoint()
+        update_results(lambda d, D=D, rec=rec: d["runs"].setdefault(tag, {}).__setitem__(str(D), rec))
+        _clear_checkpoint(tag)
         b = rec["best"][0] if rec["best"] else None
         line = (f"{D:>3} digits: " + (f"C2 = {b['C2_' + lab(rec['refine_to'])]:.5f}  k = {b['k']}" if b
                                       else "nothing found") + f"   [{rec['method']}, {rec['seconds']:.0f} s]")
@@ -784,22 +993,33 @@ def _run(D1, D2, minutes, seed, tag, score_to, refine_to, cpu):
 
 # ------------------------------------------------------------------ direct count ----------
 def count(n_max=100_000):
-    """Twin values of the best k of every size of every run (test runs left out), n < n_max, against 4 C2 sum."""
-    d = load()
-    recs = [r for tag, store in d.get("runs", {}).items() if not tag.startswith("test")
-            for r in store.values() if r.get("best")]
-    jobs = sorted({(int(r["best"][0]["k"]), n_max) for r in recs})
-    with Pool(max(1, (os.cpu_count() or 2) - 1)) as pool:
-        res = {k: (c, s) for k, c, s in pool.imap_unordered(tm.count_job, jobs)}
-    for r in recs:
-        b = r["best"][0]
-        c, s = res[int(b["k"])]
-        key = next(x for x in ("C2_1e8", "C2_1e7", "C2_1e6") if x in b)
-        exp = 4 * b[key] * s
-        b.update(twins_n_below=n_max, twins_found=c, twins_expected=round(exp, 1),
-                 C2_from_count=c / (4 * s), count_z=(c - exp) / math.sqrt(exp))
-    save(d)
-    print(f"counted {len(jobs)} k")
+    """Twin values of the best k of every size of every run (test runs left out), n < n_max, against 4 C2 sum.
+    Holds the RUNNING lock (refuses while a search holds it) and writes only the count fields."""
+    _lock()
+    try:
+        d = load()
+        recs = [(tag, D, r["best"][0]["k"]) for tag, store in d.get("runs", {}).items() if not tag.startswith("test")
+                for D, r in store.items() if r.get("best")]
+        jobs = sorted({(int(k), n_max) for _, _, k in recs})
+        with Pool(max(1, (os.cpu_count() or 2) - 1)) as pool:
+            res = {k: (c, s) for k, c, s in pool.imap_unordered(tm.count_job, jobs)} if jobs else {}
+
+        def apply(d):
+            for tag, D, k in recs:
+                r = d["runs"].get(tag, {}).get(D)
+                if not r or not r.get("best") or r["best"][0]["k"] != k:
+                    continue
+                b = r["best"][0]
+                c, s = res[int(k)]
+                key = next(x for x in ("C2_1e8", "C2_1e7", "C2_1e6") if x in b)
+                exp = 4 * b[key] * s
+                b.update(twins_n_below=n_max, twins_found=c, twins_expected=round(exp, 1),
+                         C2_from_count=c / (4 * s), count_z=(c - exp) / math.sqrt(exp))
+
+        update_results(apply)
+        print(f"counted {len(jobs)} k")
+    finally:
+        _unlock()
 
 
 def _opt(a, name, conv, default):

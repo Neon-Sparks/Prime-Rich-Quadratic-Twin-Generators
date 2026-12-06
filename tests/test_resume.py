@@ -3,9 +3,10 @@
 2. test_resume_same_result: 20-21 digits, 0.3 min a size, seed 5, run once without a break (tag test_full) and once
    stopped by the STOP file after the first progression of 21 digits and then run again with the same command
    (tag test_resume). The records must be the same (best k, C2 values, pairings, progressions).
-Writes to results/kt_digits.json under the test tags (tags starting with "test" are ignored by later tools)."""
+Writes only to a scratch results folder (kt_digits.set_results_dir)."""
 import math
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -30,15 +31,14 @@ def test_point_refinement():
 
 
 def _strip(rec):
-    return {k: v for k, v in rec.items() if k != "seconds"}
+    """The record without its measured times (seconds of the size and of each step)."""
+    out = {k: v for k, v in rec.items() if k != "seconds"}
+    out["steps"] = [{k: v for k, v in s.items() if k != "seconds"} for s in rec["steps"]]
+    return out
 
 
 def test_resume_same_result():
-    d = kd.load()
-    for tag in ("test_full", "test_resume"):
-        d.get("runs", {}).pop(tag, None)
-    kd.save(d)
-    kd._clear_checkpoint()
+    kd.set_results_dir(tempfile.mkdtemp(prefix="kt_resume_"))
     t0 = time.perf_counter()
     assert kd.run(20, 21, 0.3, seed=5, tag="test_full") is True
     t_full = time.perf_counter() - t0
@@ -52,7 +52,7 @@ def test_resume_same_result():
     kd.after_progression = hook
     t0 = time.perf_counter()
     assert kd.run(20, 21, 0.3, seed=5, tag="test_resume") is False
-    ck = kd._read_json(kd.CHECKPOINT)
+    ck = kd._read_json(kd.checkpoint_path("test_resume"))
     assert ck["tag"] == "test_resume" and ck["D"] == 21 and ck["state"]["progressions"] == 1, ck["state"]["progressions"]
     assert "21" not in kd.load()["runs"]["test_resume"]
     kd.after_progression = None
