@@ -149,6 +149,19 @@ What a hunt does:
   - `family_hunt_table_k`: family mode with table:3 (k = 462) at 300 digits finds a twin.
 - [ ] Watch them fail, implement, and watch them pass. Commit.
 
+### Task 5b: Special-form reduction (author's request to speed things up, 6 Dec 2026)
+
+**Files:** Modify `generator/kt-core/src/proof.rs` (and the `kt time` output).
+
+Since K·2^m ≡ ±1 (mod N), a square x = hi·2^m + lo with hi = q·K + s reduces as x ≡ lo + s·2^m ± q (+q for N = K·2^m − 1, −q for N = K·2^m + 1), and the step is repeated until x < N. This needs only shifts, one division by the small K, and additions: linear time instead of a full GMP division. A controller prototype measured 3.5× faster tests at 10,000 digits and 2.7× at 3,000 (squaring plus reduction 34.5 µs against 120.5 µs at 10,000 digits).
+
+- [ ] Write TESTS.md entry **T12b: special-form reduction** before the runs. Prediction: the same verdicts as the generic reduction, and LLR at 10,000 digits in 1.0–1.3 s.
+- [ ] Tests:
+  - `special_reduction_matches_generic`: random x < N² for many K (including K = 1, 3 and 40-bit and 64-bit K) and m, both signs.
+  - The existing BPSW brute-force tests (`proth_matches_bpsw`, `llr_matches_bpsw`, `llr_matches_bpsw_3_divides_k`, `known_twins`) run with the special reduction.
+- [ ] The special reduction becomes the default, and `--reduce generic` is kept as an option so the calibration can measure both. Certificates do not change, and verification stays independent.
+- [ ] Log the new test times at all six sizes. Commit.
+
 ### Task 6: Calibration at 300 / 1,000 / 2,000 / 3,000 digits, and table k against ordinary k (run by the controller)
 
 **Files:** Create `software/s2_calibration.py` (tables and figures `report/figures/s2_tests_per_twin.png` and `s2_table_k.png`). Results go in `results/stage2/`; update LOG.md, TESTS.md and README.md.
@@ -165,7 +178,7 @@ What a hunt does:
     - Recorded per run: candidates, survivors per candidate, −1 tests, −1 primes, twins found against twins predicted (from C2 and the range), tests per twin where twins were found, and time per proven twin.
     - Prediction: survivors per candidate scale with C2 at shallow depth; at deep depth the tests per twin agree within their statistical error. The table k needs less sieve time to reach the same depth.
 - [ ] Before any long run, check its watch: progress line, an update to the author after each size with a table and the graph, and keep-awake.
-- [ ] Run T13 at 300, 1,000, 2,000 and 3,000, then T14, then the timing-only measurements at 5,000 and 10,000.
+- [ ] Run T13 at 300, 1,000, 2,000 and 3,000 (with the special reduction; 1,000 digits also with `--reduce generic` to show the gain), then T14, then the timing-only measurements at 5,000 and 10,000.
 - [ ] Re-check every certificate with `recheck_cert.py` and log the output. Fill in the TESTS.md results, the LOG.md entry and the README table. Commit.
 
 ---
