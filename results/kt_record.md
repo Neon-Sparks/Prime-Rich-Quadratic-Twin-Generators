@@ -1,6 +1,6 @@
 # Best squarefree k at each number of digits, for P = k n^2 - 1 and Q = k n^2 + 1
 
-C2 = product over odd primes below 10^8 of (1 - w/p)/(1 - 1/p)^2, w = number of n mod p with p | P(n) Q(n) (two random odd numbers = 1). C(P), C(Q): the single constants. Best over all runs (run1); test runs are left out.
+C2 = (1/4) x product over all primes p below 10^8 (p = 2 included) of (1 - w/p)/(1 - 1/p)^2, w = number of n mod p with p | P(n) Q(n) (normalised so that two random odd numbers = 1). C(P), C(Q): the single constants. Best over all runs (run1); test runs are left out.
 
 Method: 'every k' = every k of that size was scored (complete); 'sweep' and 'forced' = the best found by search in the time given. Seconds and candidates are those of the run named.
 
