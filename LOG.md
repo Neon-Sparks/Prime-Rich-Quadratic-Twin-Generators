@@ -447,3 +447,15 @@ Minor points left open by the review: the NaN case above; in the plain `vfft` or
 confirmed with GMP (twins always are); a small `--batch`, or `--reduce vfft` on a family hunt, leaves lanes or
 threads idle; the test `extreme_digits` at m = 33,178 would pass even if every lane failed its guard; the doc of
 `Settings::reduce` omits `vfft`, and `--spot-check` is ignored without a warning in the checked order.
+
+**Merged into main (7 Dec 2026).** Branch `v2` (own transform, checked chains, the review fixes and the records
+above) was merged into `main` by fast-forward, on the author's word. On the merged tree: clippy clean, 109 tests of
+kt-core and 6 of kt-cli pass, and the `vsq`, `vfft`, `checked`, `gerbicz` and `pseudoprime` tests pass again with 4
+lanes (`KT_SIMD=avx2`). The six Python test files pass too: `tests/test_verify.py` and `tests/test_resume.py` could
+not run earlier in the day because CuPy was missing from the Python 3.11 install; it is installed now at the
+version `requirements.txt` names (cupy-cuda12x 14.2.0). In `test_verify.py` the last part (the three commands of
+`kt_verify.py` on a copy of a small run) was skipped, as it is whenever `T5_RESULTS` is not set.
+
+**Next.** T34 (re-calibration at 3,000 and 5,000 digits with the new defaults), then the 10,000-digit hunt (T35)
+and paper V2. Whether the GPU sieve (T23-T26) comes before T35 is to be settled from T34's measured rate: with tests
+2.2 times cheaper, a deep sieve pays less than the roadmap assumed.
