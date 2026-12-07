@@ -1425,3 +1425,55 @@ Format: each test is written here before it runs. Each entry has:
   is available if, in the 12-thread hunts, its −1 tests/s is at least 1.3 times fft's at 10,000 digits and not
   below fft's at 5,000 digits, and the pass mark holds. Otherwise it stays an option and the result is recorded as
   it is.
+
+## T31: checked chains on the −1 side (Gerbicz check, `--chain checked`, V2 Phase 1)
+
+- **Name:** T31. Written 7 Dec 2026, while the T33 timing hunts were running and before any code of the checked
+  chain existed. Plan: `docs/superpowers/plans/2026-12-07-v2-phase1-cheap-gains.md`, Task 3, changed as said under
+  "Change against the plan".
+- **Why:** a fast hunt checks each squaring's round-off error and re-tests 1 in 100 of the −1 composites with
+  Special. A wrong residue that no check flags (a fault in memory or in the processor, or an error in our own
+  code that leaves the round-off small) would make a prime look composite, and a twin would be lost without a
+  trace. With `vfft` the spot checks have also become dear: one Special test costs about as much as six `vfft`
+  tests, so 1 in 100 costs about 6% of the time for 1% of the cover.
+- **Change:** a new order of work for `vfft` hunts, `--chain checked`. The −1 side is first given a Fermat test to
+  base 3 in the vertical chain: x₀ = 3^K mod N (GMP), then m squarings; N is a probable prime iff the end is 9. A
+  chain of pure squarings can carry the Gerbicz check: with n = m = r + t·L (t blocks of L squarings after a head
+  of r), d₀ = x_r and d_i = d_{i−1}·x_{r+iL} mod N (one GMP product per block and number), the identity
+  d_t ≡ x_r·d_{t−1}^(2^L) (mod N) must hold; its right side takes L more squarings, done in the same lanes. The
+  head (r squarings) is done with GMP; t is chosen near the cheapest value so that r is small. A number whose check
+  fails, or whose chain fails a round-off or size check, is tested again with GMP (counted). Then: Fermat composite
+  → done (a prime always passes, so this is a proof that N is composite). Probable prime (about 1 in 600 at 10,000
+  digits) → the LLR test with `fft`; LLR composite → LLR again with Special: composite again → a base-3
+  pseudoprime (counted, the hunt goes on), prime → the hunt stops with an error. LLR prime → the +1 side with
+  Special, as in a `vfft` hunt today; a twin gets its certificate, written and re-checked with GMP as now. No
+  spot checks in this order. The order is a stored setting of the tag (`chain`); records written before it existed
+  resume with the plain order.
+- **Change against the plan:** the plan put the checked chain on the rustfft path (`--reduce fft`). The fast path
+  is now `vfft` (T33), so the checked chain is built there and `fft` hunts keep their spot checks. The plan did the
+  identity's L squarings with GMP; here they run in the vector lanes (a fault there makes the identity fail, which
+  is safe), and the head is kept short by the choice of t. The +1 side stays with Special, so the plan's checked
+  Proth chain is not built.
+- **Pass mark (correctness):** (i) on the 878 forms of `fft_verdicts_match_special` and the known twins, the
+  checked Fermat test equals GMP's 3^(N+1) ≡ 9 (mod N) on every form, every LLR prime is a probable prime, with 0
+  check failures and 0 fallbacks; (ii) 1,000 silent faults (one coefficient changed by a whole number at a random
+  step, lane and place, in the chain or in the identity's squarings, with no round-off flag): the check fails for
+  that number in 1,000 of 1,000, the other numbers of the group pass, and the verdict given is still GMP's; (iii)
+  a 300-digit hunt with the checked order gives the same twins and −1 primes as with Special for 1, 2 and 4
+  threads, with `chain` recorded, checks counted and 0 spot checks; a record without `chain` resumes with the plain
+  order, and a tag is not resumed with the other order; (iv) in the timing hunts: 0 check failures, 0 fallbacks,
+  0 disagreements; (v) all of (i) to (iii) also with `KT_SIMD=avx2`.
+- **Timing runs** (after the pass mark holds; kt build to be named): one thread, `kt bench --side fermat --reduce
+  vfft` against `--side minus` on the T27 lists at 5,000 and 10,000 digits (3 rounds); 12 threads with the T28
+  power counters, each `kt hunt record --depth 2^30 --seed 2 --reduce vfft`: 10,000 digits for 10 minutes with
+  `--chain checked` (tag `t31_10000`) and with `--chain plain` (spot checks 1 in 100; tag `t31_10000_plain`), and
+  5,000 digits for 5 minutes each (`t31_5000`, `t31_5000_plain`), in one session.
+- **Prediction** (from the T33 one-thread bench, 0.201 s per number in full groups at 10,000 digits, a GMP product
+  with reduction at about 30 µs and a Special test at about 1.2 s; estimates): the check costs 2-4% of a test (one
+  thread, 10,000 digits: 0.205-0.210 s per number); the spot checks it replaces cost 5-7% in a plain hunt; so the
+  checked hunt gives 1-5% more −1 tests/s than the plain one at 10,000 digits, and about the same (−2% to +4%) at
+  5,000 digits.
+- **Adoption rule (fixed now):** `checked` becomes the order of new `vfft` tags if the pass mark holds and its −1
+  tests/s in the 12-thread hunts is at least 0.97 of the plain order's at 10,000 digits and at 5,000 digits (it
+  may cost up to 3%, because it checks every test instead of 1 in 100). Otherwise it stays an option
+  (`--chain checked`) and the result is recorded as it is.
