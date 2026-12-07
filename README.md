@@ -14,6 +14,8 @@ This project asks two questions about twin primes of the form kn² ± 1:
    10,000 digits). Every twin comes with a certificate that an independent Python checker re-verifies.
 
 - **Paper:** [`paper/paper.md`](paper/paper.md), with a plain-language summary in [`paper/summary.md`](paper/summary.md).
+  Version 1 (5,000-digit release) is also available as [PDF](paper/paper_v1.pdf) and [Word](paper/paper_v1.docx),
+  made with `python software/paper_export.py 1`. A version 2 will follow with the 10,000-digit results.
 - **Records:** `TESTS.md` (every test was written down with its prediction before it ran, then its result),
   `LOG.md` (dated findings), `report/PAPER_TRACKER.md` (results and where the evidence is).
 - **Related work:** `research/prior_work.md` and `research/stage2_*.md`.
