@@ -156,3 +156,13 @@
   carry (slower). Tracked: `resume_tests_each_survivor_once` failed once (`sieve_stages` differed) in one full run
   and passed alone and in the next three full runs; it uses the special reduction only. Log:
   `logs/s2c_time_step.log`.
+
+## 7 Dec 2026: intermittent resume-test failure explained (serde_json float parsing)
+
+`resume_tests_each_survivor_once` failed twice at random on the stage2c branch (once with `sieve_stages` differing after
+write and read-back). Cause: serde_json parses f64 exactly only with its `float_roundtrip` feature; without it, 219,876
+of 2,000,000 timing-like values read back 1 ulp off in a scratch test (0 with the feature). Hunt records hold measured
+seconds, so a record could differ from itself after a write and a read. Fixed by enabling the feature in
+`generator/kt-core/Cargo.toml`, with the regression test `record_floats_round_trip_exactly` (failed 1 ulp low before,
+passes after). Full suite: 58 passed, 8 ignored. An earlier failure of the same test (lock file) is a different symptom
+and stays unexplained.

@@ -36,7 +36,10 @@ Every stage adds its results here, with where the evidence lives. Keep it curren
 | 2A | Table k against 5 random k: 4.6-57x more twins per range; equal time per twin after a deep sieve | TESTS.md T14, `report/figures/s2_table_k.png` |
 | 2A | Independent BPSW checks of the tests at 300-3,000 digits: no disagreement | `results/stage2/checks/` |
 | 2A | Largest proven twin so far: 592482643137·2^9924 ± 1 (3,000 digits) | `results/stage2/certs/cal_rec_3000_592482643137_9924.cert` |
-| 2C | (in progress) own FFT squaring | plan `docs/superpowers/plans/2026-12-07-stage2c-fast-squaring.md` |
+| 2C | Own FFT squaring (rustfft, balanced digits, round-off check, GMP fallback): 1.55x faster than GMP per square at 10,000 digits, 2.7x at 70,000, slower at 1,000 (break-even near 3,000) | TESTS.md T15, `generator/kt-core/src/fftsq.rs` |
+| 2C | FFT inside the proof tests: same verdicts as GMP on 878 numbers (8.9M squarings, 0 fallbacks, largest error 0.125); whole test 1.41x faster at 10,000 digits, slower below about 2,500 (auto picks the faster) | TESTS.md T16, `logs/s2c_time_rustfft.log` |
+| 2C | Negative results: `-C target-cpu=native` no gain; AVX-512 butterflies only 1.0-1.5x over AVX2 on this CPU (one 512-bit FMA unit) | `research/stage2_novel_ideas.md` |
+| 2C | (in progress) Task 3: speed up the work around the transform (about 18 of 25 µs per 10k step) | plan `docs/superpowers/plans/2026-12-07-stage2c-fast-squaring.md` |
 
 ## Estimates (to be replaced by measurements)
 
@@ -45,7 +48,7 @@ Every stage adds its results here, with where the evidence lives. Keep it curren
 | Setup | Estimate | Status |
 |---|---|---|
 | GMP + special reduction, sieve to 2^40 | 14 h | measured parts (test time, sieve speed, throughput) |
-| + own FFT squaring with rustfft | about 7 h | spike timing only |
+| + own FFT squaring with rustfft | about 10 h | scaled from the measured 1.41x per test (T16); not a full search |
 | + own AVX-512 FFT | about 4-6 h | estimate |
 | + GPU sieve to about 2^50 | about 3-4 h | estimate |
 | + batched GPU tests | under 1 h | estimate, unverified |

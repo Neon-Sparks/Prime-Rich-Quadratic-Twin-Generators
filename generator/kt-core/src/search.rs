@@ -1465,6 +1465,18 @@ mod tests {
     }
 
     #[test]
+    fn record_floats_round_trip_exactly() {
+        // Records hold measured seconds; a resume compares them with what it reads back. serde_json parses
+        // f64 exactly only with its `float_roundtrip` feature (without it this value reads back 1 ulp low).
+        let x = 14.413343094678721f64;
+        let s = StageRec { from_p: 3, to_p: 5, removed: 1, seconds: x, threads: 1, thread_seconds_per_removed: Some(x),
+            survivors: 7, value_factor: Some(x) };
+        let back: StageRec = serde_json::from_str(&serde_json::to_string_pretty(&s).unwrap()).unwrap();
+        assert_eq!(back.seconds.to_bits(), x.to_bits());
+        assert_eq!(back, s);
+    }
+
+    #[test]
     fn proven_only_with_certificate() {
         let dir = temp_results("proven");
         std::fs::create_dir_all(&dir).unwrap();
