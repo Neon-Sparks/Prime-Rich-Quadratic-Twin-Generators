@@ -1444,10 +1444,12 @@ Format: each test is written here before it runs. Each entry has:
   head (r squarings) is done with GMP; t is chosen near the cheapest value so that r is small. A number whose check
   fails, or whose chain fails a round-off or size check, is tested again with GMP (counted). Then: Fermat composite
   → done (a prime always passes, so this is a proof that N is composite). Probable prime (about 1 in 600 at 10,000
-  digits) → the LLR test with `fft`; LLR composite → LLR again with Special: composite again → a base-3
-  pseudoprime (counted, the hunt goes on), prime → the hunt stops with an error. LLR prime → the +1 side with
-  Special, as in a `vfft` hunt today; a twin gets its certificate, written and re-checked with GMP as now. No
-  spot checks in this order. The order is a stored setting of the tag (`chain`); records written before it existed
+  digits) → the LLR test with Special; LLR composite → a base-3 pseudoprime (counted, the hunt goes on). LLR prime
+  → the +1 side with Special, as in a `vfft` hunt today; a twin gets its certificate, written and re-checked with
+  GMP as now. So every "prime" comes from GMP arithmetic and every "composite" from a checked chain. No spot checks
+  in this order. (*Amended 7 Dec 2026, minutes after the first text and before any code:* the first text ran the
+  LLR test of a probable prime with `fft` and repeated a composite with Special; Special at once is simpler and
+  costs under 1% more.) The order is a stored setting of the tag (`chain`); records written before it existed
   resume with the plain order.
 - **Change against the plan:** the plan put the checked chain on the rustfft path (`--reduce fft`). The fast path
   is now `vfft` (T33), so the checked chain is built there and `fft` hunts keep their spot checks. The plan did the
