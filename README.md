@@ -1,7 +1,8 @@
 # Prime-rich quadratic twin generators: P(n) = kn² − 1 and Q(n) = kn² + 1
 
 **Status: first release (7 Dec 2026), twin primes proven up to 5,000 digits.** A GPU sieve and 10,000-digit twins
-come next; the paper and this repository will be updated then.
+come next; the paper and this repository will be updated then. The plan for version 2 is in
+[`docs/superpowers/plans/2026-12-07-v2-roadmap.md`](docs/superpowers/plans/2026-12-07-v2-roadmap.md).
 
 This project asks two questions about twin primes of the form kn² ± 1:
 

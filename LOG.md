@@ -246,3 +246,22 @@ The final 5,000-digit hunt passed: 1037982114183·2^16568 ± 1, 1039605699423·2
 1038364958103·2^16568 ± 1, each proven and re-checked, in 71.2 minutes (23.7 per twin; predicted about 62 for three).
 Fewer tests than expected were needed, but throughput was 3.9 effective threads instead of T18's 4.77: thread scaling
 of the FFT chain falls with size, the main open speed question. Results added to the paper, README, TESTS and tracker.
+
+## 7 Dec 2026: paper V1 as PDF and Word; outside review checked; V2 roadmap
+
+Paper V1 exported to `paper/paper_v1.pdf` and `paper/paper_v1.docx` (`software/paper_export.py`).
+A reader's review of paper V1 (made with ChatGPT) was checked against the paper and the records. Its figures match
+the paper. Seven of its points are fair and go into paper V2: "exact" values need a stated bound for the cut
+product R; "every k scored" is a ranking by a cut product, not a proof of the maximum; "lower bounds" in Figure 1
+should be the interval's lower end; "no twin can be silently lost" overstates a sampled check; T14 rests on one
+size; the 10,000-digit times are predictions; several references are Wikipedia pages. Its PARI point (`bnfcertify`)
+is feasible only for small sizes. Its comparison with the author's earlier work is not used.
+
+The plan was then reviewed for untried ideas (`docs/superpowers/plans/2026-12-07-v2-roadmap.md`). New for V2:
+Gerbicz-checked squaring chains on both sides (a Fermat test on the -1 side, LLR kept as the proof), so every
+"composite" is a checked computation; a timing against PRST and PFGW on our own candidates; a look at clock and
+power under load (counter 162 when lightly loaded today against 130-156 in the T20 hunts; 6 threads gave only 3.7
+times the one-thread rate at 3,000 digits); a finer table of transform lengths (5,000 and 10,000 digits each miss
+a shorter length by 3%); wrap-around squaring with a short exact low product; and an own squaring-only transform,
+chosen by a spike. Checked and rejected again: K built only from 2, 3 and 5 (a half-length transform, but the sieve
+cannot go deep; about break-even). Nothing was run; tests T27-T35 are to be pre-registered when each phase starts.
