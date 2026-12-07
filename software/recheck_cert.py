@@ -52,8 +52,9 @@ def parse(text):
             raise Bad(f"{key} line does not read {prefix!r}")
 
     def integer(s, what):
-        if not s.isdigit():
-            raise Bad(f"{what} is not a non-negative integer: {s!r}")
+        # ASCII digits only: str.isdigit also accepts other digits ("²", "１"), which mpz then refuses.
+        if not (s.isascii() and s.isdigit()):
+            raise Bad(f"{what} is not a non-negative integer: {ascii(s)}")
         return mpz(s)
 
     return {

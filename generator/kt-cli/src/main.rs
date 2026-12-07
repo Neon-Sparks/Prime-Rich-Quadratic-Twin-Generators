@@ -99,7 +99,7 @@ struct SieveOpts {
     #[arg(long)]
     threads: Option<usize>,
     /// Under auto: the twins the hunt will want (a removed pair is worth a test only if it would be tested).
-    #[arg(long)]
+    #[arg(long, value_parser = parse_twins)]
     twins: Option<u64>,
     /// Under auto, with no --twins: the hunt's time budget in minutes.
     #[arg(long)]
@@ -131,8 +131,8 @@ struct HuntOpts {
     #[arg(long)]
     threads: Option<usize>,
     /// Stop when this many proven twins are recorded (all sessions of the tag). Default 1, or no twin target
-    /// when --minutes or --max-tests is given.
-    #[arg(long)]
+    /// when --minutes or --max-tests is given. Must be at least 1.
+    #[arg(long, value_parser = parse_twins)]
     twins: Option<u64>,
     /// Stop after this many minutes of this session, counted from its start: the timing and sieve time of a new
     /// tag are included.
@@ -188,6 +188,14 @@ fn parse_u64(s: &str) -> Result<u64, String> {
         return Err(format!("{s} is not a whole number in range"));
     }
     Ok(f as u64)
+}
+
+/// --twins: a twin target of at least 1. Zero would stop a hunt before its first test, so it is refused.
+fn parse_twins(s: &str) -> Result<u64, String> {
+    match parse_u64(s)? {
+        0 => Err("--twins must be at least 1; for a run with no twin target use --max-tests or --minutes".into()),
+        n => Ok(n),
+    }
 }
 
 fn parse_depth(s: &str) -> Result<DepthRule, String> {
@@ -353,5 +361,26 @@ fn main() {
     if let Err(e) = run() {
         eprintln!("kt: error: {e}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn twins_zero_is_refused() {
+        assert_eq!(parse_twins("3"), Ok(3));
+        let e = parse_twins("0").unwrap_err();
+        assert!(e.contains("--max-tests") && e.contains("--minutes"), "{e}");
+        for sub in ["hunt", "sieve"] {
+            let mut args = vec!["kt", sub, "record", "--digits", "300", "--twins", "0"];
+            if sub == "sieve" {
+                args.extend(["--to", "auto"]);
+            }
+            let err = Cli::try_parse_from(args).err().expect("--twins 0 is refused").to_string();
+            assert!(err.contains("--twins must be at least 1"), "{err}");
+        }
+        assert!(Cli::try_parse_from(["kt", "hunt", "record", "--digits", "300", "--twins", "2"]).is_ok());
     }
 }

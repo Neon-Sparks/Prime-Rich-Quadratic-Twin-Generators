@@ -904,6 +904,33 @@ mod tests {
         }
     }
 
+    /// Record mode at calibration size: every BPSW twin K·2^954 ∓ 1 found by the independent numpy sieve plus
+    /// BPSW in results/stage2/checks/twinrate_m954.json (k0 = 592400000001, count = 8,000,000 odd K, 36 twins,
+    /// copied here by hand) must survive kt's RecordSieve to 2^26, the depth of cal_rec_300. The full block
+    /// (1 MB of bits) is used. `cargo test -p kt-core --release -- --ignored record_sieve_keeps_bpsw_twins_m954`.
+    #[test]
+    #[ignore]
+    fn record_sieve_keeps_bpsw_twins_m954() {
+        const M: u32 = 954;
+        const K0: u64 = 592_400_000_001;
+        const COUNT: u64 = 8_000_000;
+        const TWINS: [u64; 36] = [
+            592400117103, 592400407347, 592400940297, 592400987643, 592401025773, 592401068175,
+            592401813867, 592402263117, 592402870257, 592403184915, 592404079173, 592404396495,
+            592406324955, 592407278895, 592407826257, 592408013253, 592408105725, 592408654875,
+            592410381117, 592410388455, 592410582855, 592410616473, 592410805695, 592410888615,
+            592411639713, 592411895457, 592412723805, 592413062733, 592413506043, 592413789957,
+            592414108617, 592414136997, 592414932165, 592414964643, 592415291163, 592415736243,
+        ];
+        let mut s = RecordSieve::new(M, K0, K0 + 2 * COUNT).unwrap();
+        s.sieve_to(1 << 26, 4).unwrap();
+        assert_eq!(s.depth(), 1 << 26);
+        let surv = s.survivors();
+        assert!(surv.len() < COUNT as usize / 10, "the sieve removed little: {} survivors", surv.len());
+        let lost: Vec<u64> = TWINS.iter().copied().filter(|k| surv.binary_search(k).is_err()).collect();
+        assert!(lost.is_empty(), "twins removed by the sieve: {lost:?}");
+    }
+
     /// Speed per thread near 10^9 and 10^11 (release only):
     /// `cargo test -p kt-core --release -- --ignored sieve_speed --nocapture`.
     #[test]

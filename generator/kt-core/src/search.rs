@@ -906,6 +906,56 @@ fn check_tag(tag: &str) -> Result<()> {
     Ok(())
 }
 
+/// Exclusive lock on one tag: `<results>/<tag>.lock`, made with `create_new` so a second run of the same tag is
+/// refused, and removed when the hunt returns (normal stop, Ctrl+C stop or error). A killed process leaves it behind.
+struct TagLock(PathBuf);
+
+impl TagLock {
+    fn take(results: &Path, tag: &str) -> Result<TagLock> {
+        std::fs::create_dir_all(results).map_err(|e| format!("{}: {e}", results.display()))?;
+        let path = results.join(format!("{tag}.lock"));
+        // Windows: a lock just removed by the previous run of this tag can stay "delete pending" for a moment
+        // (virus scanner, indexer), which gives PermissionDenied: retry for about 2 s.
+        let mut tries = 0;
+        let opened = loop {
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && tries < 40 => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                r => break r,
+            }
+        };
+        match opened {
+            Ok(mut f) => {
+                use std::io::Write;
+                let _ = writeln!(f, "kt hunt, process {}, started {}", std::process::id(), utc_now());
+                Ok(TagLock(path))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(format!(
+                "lock file {} exists: another run of tag {tag} may be going. If no other run is going, delete that                  file and start again",
+                path.display()
+            )),
+            Err(e) => Err(format!("{}: {e}", path.display())),
+        }
+    }
+}
+
+impl Drop for TagLock {
+    fn drop(&mut self) {
+        // Retry for about 2 s if Windows refuses for a moment; a lock that still cannot be removed is reported.
+        for _ in 0..40 {
+            match std::fs::remove_file(&self.0) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    std::thread::sleep(std::time::Duration::from_millis(50))
+                }
+                _ => return,
+            }
+        }
+        eprintln!("kt: could not remove the lock file {}; delete it by hand", self.0.display());
+    }
+}
+
 /// Default batch: about 10 s of wall time on `threads` workers, at least one candidate per worker, at most 4096.
 pub fn auto_batch(threads: usize, t_test: f64) -> usize {
     let b = if t_test > 0.0 { threads as f64 * 10.0 / t_test } else { 4096.0 };
@@ -945,6 +995,7 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
     if cfg.threads == 0 || cfg.batch == Some(0) {
         return Err("threads and batch must be at least 1".into());
     }
+    let _lock = TagLock::take(&cfg.results, &cfg.tag)?;
     let say = |s: &str| {
         if cfg.verbose {
             println!("{s}");
@@ -1303,6 +1354,36 @@ mod tests {
         hunt(&cfg, &AtomicBool::new(false)).unwrap();
         assert_eq!(check_json_twins(&dir, "proven"), 1);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn tag_lock_refuses_second_run() {
+        let results = temp_results("lock");
+        std::fs::create_dir_all(&results).unwrap();
+        let lock = results.join("locked.lock");
+        // A lock left by another run: refused with a message that names the file; the file is kept.
+        std::fs::write(&lock, "other run").unwrap();
+        let cfg = config(record_target(1), "locked", &results, 2);
+        let err = hunt(&cfg, &AtomicBool::new(false)).unwrap_err();
+        assert!(err.contains(&lock.display().to_string()) && err.contains("delete"), "{err}");
+        assert!(!results.join("locked.json").exists());
+        assert_eq!(std::fs::read_to_string(&lock).unwrap(), "other run");
+        // Lock deleted: the run goes ahead, holds the lock, and removes it on a Ctrl+C stop.
+        std::fs::remove_file(&lock).unwrap();
+        let rec = hunt(&cfg, &AtomicBool::new(true)).unwrap();
+        assert_eq!(rec.status, "interrupted");
+        assert!(!lock.exists());
+        // While a run holds the lock, a second take of the same tag is refused; another tag is not.
+        let held = TagLock::take(&results, "locked").unwrap();
+        assert!(TagLock::take(&results, "locked").is_err());
+        assert!(TagLock::take(&results, "other").is_ok());
+        drop(held);
+        assert!(!lock.exists());
+        // A normal stop removes it too.
+        let rec = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+        assert_eq!(rec.status, "twins target reached");
+        assert!(!lock.exists());
+        std::fs::remove_dir_all(&results).ok();
     }
 
     #[test]

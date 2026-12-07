@@ -97,8 +97,8 @@
   - **Speed.**
     - Throughput: 72.5 tests/s on 12 threads, against 14.0 on 1 and 66.3 on 6. The 6 cores are the limit;
       hyper-threading adds 9%.
-    - Predicted time per twin: 6.3 min at 3,000 digits, 50 min at 5,000 and 13 h at 10,000, with the current GMP
-      squaring.
+    - Predicted time per twin: 6.3 min at 3,000 digits, 50 min at 5,000 and 14 h at 10,000, with the current GMP
+      squaring and the sieve capped at 2^40 (the limit of `--depth auto`).
   - **T14, family mode at 300 digits, c up to 10^6.**
     - The table k found 171 twins, against 3, 4, 37, 34 and 15 for five random squarefree k. All six counts are
       within |z| < 1.8 of their predictions.

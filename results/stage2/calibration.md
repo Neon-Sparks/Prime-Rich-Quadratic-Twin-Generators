@@ -38,16 +38,16 @@ All five runs together: 1,351 −1 primes against 1,343 expected; 18 twins again
 
 ## Predicted time per twin (whole machine, special reduction)
 
-Sieve rate and the effective thread count are the measured 3,000-digit values; the depth is the power of 2 that gives the least wall time per twin.
+Sieve rate and the effective thread count are the measured 3,000-digit values; the depth is the power of 2 that gives the least wall time per twin, searched up to 2^40, the deepest sieve `--depth auto` reaches (AUTO_CAP in search.rs).
 
 | digits | twins wanted | best depth | tests per twin | time per twin |
 |---|---|---|---|---|
 | 3,000 | 1 | 2^35 | 25,541 | 6.3 min |
 | 3,000 | 20 | 2^39 | 20,570 | 5.0 min |
 | 5,000 | 1 | 2^38 | 60,203 | 50.4 min |
-| 5,000 | 20 | 2^43 | 47,016 | 41.0 min |
-| 10,000 | 1 | 2^42 | 197,166 | 13.1 h |
-| 10,000 | 20 | 2^47 | 157,447 | 10.9 h |
+| 5,000 | 20 | 2^40 | 54,333 | 43.7 min |
+| 10,000 | 1 | 2^40 | 217,375 | 14.0 h |
+| 10,000 | 20 | 2^40 | 217,375 | 13.8 h |
 
 ## T14: table k against random k (family mode, 300 digits, c in [1, 1,000,001))
 

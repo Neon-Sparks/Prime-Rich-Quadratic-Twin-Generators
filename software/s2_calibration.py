@@ -112,11 +112,15 @@ def pi_approx(b):
     return b / math.log(b)
 
 
+# Deepest sieve `kt hunt --depth auto` reaches: AUTO_CAP = 2^40 in generator/kt-core/src/search.rs.
+AUTO_CAP_BITS = 40
+
+
 def predict(digits, t_test, eff_threads, rate, twins):
-    """Best depth (power of 2) and wall seconds per twin when hunting `twins` twins in one range."""
+    """Best depth (power of 2, at most 2^40 = AUTO_CAP) and wall seconds per twin when hunting `twins` twins."""
     m_ln = (digits - 1) * math.log(10)          # ln N at the pair size
     best = None
-    for k in range(24, 49):
+    for k in range(24, AUTO_CAP_BITS + 1):
         b = 2.0 ** k
         e = (m_ln / (math.exp(GAMMA) * math.log(b))) ** 2
         tests = twins * (e + math.sqrt(e))      # -1 tests, plus +1 tests on -1 primes
@@ -204,7 +208,8 @@ def write_md(t13, thr, tim, preds, t14, checks):
         L.append(f"| {r['digits']:,} | {r['m']:,} | {s[0]:.4f} | {s[1]:.4f} | {g[0]:.4f} | {g[1]:.4f} | {g[0] / s[0]:.1f}× |")
     L += ["", "## Predicted time per twin (whole machine, special reduction)", "",
           "Sieve rate and the effective thread count are the measured 3,000-digit values; the depth is the power of 2 "
-          "that gives the least wall time per twin.", "",
+          f"that gives the least wall time per twin, searched up to 2^{AUTO_CAP_BITS}, the deepest sieve "
+          "`--depth auto` reaches (AUTO_CAP in search.rs).", "",
           "| digits | twins wanted | best depth | tests per twin | time per twin |", "|---|---|---|---|---|"]
     for d, tw_, k, e, w in preds:
         L.append(f"| {d:,} | {tw_} | 2^{k} | {e:,.0f} | {fmt_s(w)} |")

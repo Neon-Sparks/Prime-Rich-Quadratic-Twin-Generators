@@ -42,8 +42,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// (LLR) of small integers qualify, so the smallest one is tiny; reaching the bound returns an error.
 const SEARCH_LIMIT: u32 = 1_000_000;
 
-/// Outcome of the Proth test on K·2^m + 1. `base` is the a used (0 when the number was found composite
-/// without a test: divisible by 3 or a perfect square).
+/// Outcome of the Proth test on K·2^m + 1 = Q. `base` is the a used: the smallest integer a >= 3 with
+/// (a/Q) = −1. It is often 3 or 5 but can be larger (7 to 43 in the Stage 2 certificates). For a twin with
+/// m >= 2 and Q > 5, 3 | K, so Q ≡ 1 (mod 12), (3/Q) = 1 and a >= 5. `base` is 0 when Q was found composite
+/// without a test: divisible by 3 or 5, or a perfect square.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProthResult {
     pub prime: bool,
@@ -140,7 +142,12 @@ impl SpecialMod {
     }
 
     /// x ← x mod N, the least non-negative residue in [0, N).
+    ///
+    /// Precondition: x < N² (every caller reduces a product of two residues). A larger x is still reduced
+    /// correctly, but on the +1 side the loop may then add N many times (O(x / N²) steps). Debug builds check the
+    /// bit length, which x < N² implies. A negative x is reduced with GMP `%`.
     pub fn reduce(&mut self, x: &mut Integer) {
+        debug_assert!(x.significant_bits() <= 2 * self.n.significant_bits(), "SpecialMod::reduce needs x < N^2");
         if x.cmp0() == Ordering::Less {
             *x %= &self.n;
             if x.cmp0() == Ordering::Less {

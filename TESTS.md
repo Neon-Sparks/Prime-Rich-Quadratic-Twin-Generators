@@ -415,7 +415,8 @@ Format: each test is written here before it runs. Each entry has:
 - **What it checks:** the whole program at small sizes. `kt hunt record --digits D --twins T --minutes 30 --seed 1
   --tag cal_rec_D` (12 threads, K of 40 bits) with D, T = 300, 10; 1,000, 3; 2,000, 1; 3,000, 1. Also 1,000 digits
   with `--reduce generic` (tag `cal_rec_1000_generic`) to show the gain, and at 3,000 digits the test throughput with
-  6 and with 12 threads (`--depth 2^34 --max-tests 600 --twins 0`-style runs, tags `cal_thr6`, `cal_thr12`).
+  6 and with 12 threads (`--depth 2^34 --max-tests 600 --twins 0`-style runs, tags `cal_thr6`, `cal_thr12`)
+  (as run: `--depth 2^26 --max-tests` at 250 tests per thread, without `--twins`; `--twins 0` is now refused).
   At 5,000 and 10,000 digits only `kt time` and the sieve speed are measured, and a time per twin is predicted.
   Every certificate is re-checked with `python software/recheck_cert.py`.
 - **Pass mark:** every certificate re-checks OK; every pair in the JSON is "proven"; at each size the total −1 test
@@ -444,6 +445,9 @@ Format: each test is written here before it runs. Each entry has:
       - m = 6,602, 1.8·10^7 odd K: all 421 −1 primes; 2 twins against 2.25.
       - m = 9,924, 20,000 odd K: 4 −1 primes, 9 +1 primes and 20 composites.
     - All 10 twins of the 300-digit run are BPSW twins.
+    - kt's own record sieve keeps them too: run over the same m = 954 block to 2^26 (the depth of cal_rec_300), it
+      keeps all 36 BPSW twins (`cargo test -p kt-core --release -- --ignored record_sieve_keeps_bpsw_twins_m954`,
+      added 7 Dec 2026 after the final review; it fails when one sieve root is deliberately set wrong).
     - So the program neither misses twins nor invents them.
     - The pass mark was too tight for runs of 1 to 10 twins. Even with perfect software, all four sizes land inside
       it only 0.9^4 ≈ 66% of the time. Later calibrations judge pooled counts instead.
@@ -463,10 +467,9 @@ Format: each test is written here before it runs. Each entry has:
   - **5,000 and 10,000 digits** (one thread, median of 3):
     - LLR takes 0.246 s and 1.178 s with the special reduction, 0.714 s and 4.069 s generic.
     - The record sieve runs at about 6.8·10^7 primes per second on the whole machine.
-    - The model then gives, per twin: 50 min at 5,000 digits (depth 2^38) and 13.1 h at 10,000 (depth 2^42) for one
-      twin; 41 min and 10.9 h when 20 twins are wanted from one range.
-
-## T14: table k against ordinary k (family mode, 300 digits, fixed budget)
+    - The model then gives, per twin: 50 min at 5,000 digits (depth 2^38) and 14.0 h at 10,000 (depth 2^40) for one
+      twin; 44 min and 13.8 h when 20 twins are wanted from one range. Depths are capped at 2^40, the deepest sieve
+      `--depth auto` reaches.
 
 ## T14: table k against ordinary k (family mode, 300 digits, fixed budget)
 

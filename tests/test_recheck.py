@@ -136,6 +136,12 @@ def test_bad(tmp):
                 break
             K += 2
         reasons[f"Q composite, m = {m}"] = expect_fail(tmp, f"proth{m}", cert_text(K, m, smallest_a(q), smallest_x(p)), "Proth")
+    # Digits other than ASCII 0-9 (str.isdigit accepts them): a FAIL line, not a traceback.
+    K, m, a, x = good_pairs()[0]
+    good = cert_text(K, m, a, x)
+    wide = str(K).translate({ord(c): 0xFF10 + int(c) for c in "0123456789"})  # fullwidth digits
+    reasons["K in fullwidth digits"] = expect_fail(tmp, "uni_k", good.replace(f"K = {K}", f"K = {wide}"), "K is not")
+    reasons["m with a superscript digit"] = expect_fail(tmp, "uni_m", good.replace(f"m = {m}", f"m = {m}²"), "m is not")
     # A good and a bad file together: one OK line, one FAIL line, non-zero exit.
     K, m, a, x = good_pairs()[0]
     g = tmp / "mix_good.txt"

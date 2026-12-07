@@ -20,7 +20,9 @@ parts use GMP through the `rug` crate.
 3. Put the compiler and shell tools on the PATH before building: `C:\msys64\mingw64\bin` and `C:\msys64\usr\bin`
    (and `%USERPROFILE%\.cargo\bin` for cargo).
 4. In `generator/`: `cargo build --release`. Tests: `cargo test -p kt-core`; the slow release-only tests with
-   `cargo test -p kt-core --release -- --ignored`.
+   `cargo test -p kt-core --release -- --ignored`. Run the tests from the repo, with `python` and gmpy2 on the PATH:
+   `tiny_hunt_finds_twin` re-checks its certificate with `software/recheck_cert.py`, and `family_hunt_table_k`
+   reads the table k from `results/kt_record.json`.
 
 ## Results
 
@@ -121,7 +123,9 @@ and 12 threads, GMP arithmetic with the special-form reduction.
 | 2,000 | 2^33 | 11.5 s | 12,767 | 1 twin in 76 s | 76 s |
 | 3,000 | 2^35 | 35 s | 25,544 | 1 twin in 24 min (unlucky: 3.7× the expected tests) | 6.3 min |
 | 5,000 | (2^38) | - | 60,203 | not run | 50 min (predicted) |
-| 10,000 | (2^42) | - | 197,166 | not run | 13.1 h (predicted) |
+| 10,000 | (2^40) | - | 217,375 | not run | 14.0 h (predicted) |
+
+Predicted depths are capped at 2^40, the deepest sieve `--depth auto` reaches.
 
 One test takes 1.18 s at 10,000 digits, against 4.07 s with GMP's generic reduction. Full tables, the table k against
 random k comparison and the independent checks are in `results/stage2/calibration.md`. Faster squaring (own AVX-512
