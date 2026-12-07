@@ -1,0 +1,17 @@
+=== idle 2026-12-07T09:35:28
+=== t12 2026-12-07T09:36:29: kt hunt record --digits 10000 --depth 2^30 --minutes 10 --seed 2 --reduce fft --threads 12 --tag t28_t12 (affinity mask 0x0)
+    exit code 0 after 617 s
+[t28_t12] stopped: time cap; total 616.02 s; record results\stage2\t28_t12.json
+t28_t12: 0 twins, 4522 -1 tests, 4 +1 tests, 4 -1 primes, depth 1073741824, 616.02 s
+fft: 0 fallbacks, largest error 0.0781, 46 spot checks, 0 disagreements, 4 +1 checks, 0 disagreements
+=== t6mask 2026-12-07T09:47:45: kt hunt record --digits 10000 --depth 2^30 --minutes 10 --seed 2 --reduce fft --threads 6 --tag t28_t6mask (affinity mask 0x555)
+    exit code 0 after 610 s
+[t28_t6mask] stopped: time cap; total 609.82 s; record results\stage2\t28_t6mask.json
+t28_t6mask: 0 twins, 4250 -1 tests, 3 +1 tests, 3 -1 primes, depth 1073741824, 609.82 s
+fft: 0 fallbacks, largest error 0.0781, 43 spot checks, 0 disagreements, 3 +1 checks, 0 disagreements
+=== t6free 2026-12-07T09:58:56: kt hunt record --digits 10000 --depth 2^30 --minutes 10 --seed 2 --reduce fft --threads 6 --tag t28_t6free (affinity mask 0x0)
+    exit code 0 after 613 s
+[t28_t6free] stopped: time cap; total 613.05 s; record results\stage2\t28_t6free.json
+t28_t6free: 0 twins, 3810 -1 tests, 3 +1 tests, 3 -1 primes, depth 1073741824, 613.05 s
+fft: 0 fallbacks, largest error 0.0781, 39 spot checks, 0 disagreements, 3 +1 checks, 0 disagreements
+=== done 2026-12-07T10:09:09

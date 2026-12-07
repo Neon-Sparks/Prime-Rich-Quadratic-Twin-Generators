@@ -47,6 +47,11 @@ Every stage adds its results here, with where the evidence lives. Keep it curren
 | 2C+ | Vector level on the whole PC (`KT_SIMD`): AVX-512 lowers the all-core clock (performance counter 4-8 points lower); on 12 threads AVX2 is 2-3% slower at 3,000 digits but 3-4% faster at 10,000, while on one thread AVX-512 is 8-17% faster; plain code 21-28% slower on 12 threads. AVX-512 kept as default (pre-registered rule); size rule tested in T21 | TESTS.md T20, `logs/c2_t20.log`, `results/stage2/c2_simd_*.json` |
 | Release | Final 5,000-digit hunt: 3 proven twins (1037982114183, 1039605699423, 1038364958103 ·2^16568 ± 1) in 71.2 min, 23.7 min per twin, depth 2^39, all certificates re-checked, 0 fallbacks or disagreements; 3.9 effective threads at 5k | TESTS.md T22, `results/stage2/final_5000.json`, `logs/final_5000.log` |
 | Release | Paper and plain summary | `paper/paper.md`, `paper/summary.md` |
+| V2 Phase 0 | Yardstick: PRST 14.0 and PFGW 4.1.9 (gwnum 31.6) on the same 20 sieved candidates at 5,000, 10,000 and 20,000 digits and on the three 5,000-digit twins: all verdicts agree. One thread at 10,000 digits: kt 0.485 s per test, PFGW 0.185 s (2.6x faster), PRST Proth 0.203 s, PRST default −1 test 0.432 s. Whole PC at 10,000 digits, −1 side: kt 8.79, PRST 8.98, PFGW 18.80 tests/s (2.14x). Decision by the pre-registered rule: own transform before the GPU sieve | TESTS.md T27, `results/stage2/t27_yardstick.json`, `logs/t27_summary.log` |
+| V2 Phase 0 | Power: the PC holds the processor to 65 W after the first half-minute (81-84 W before); clock under 12 threads 2.74 GHz against 4.26 GHz lightly loaded, which is why 6 cores give about 4 one-thread equivalents. 12 threads 8.24 tests/s and 8.0 J per test at 10,000 digits; 6 pinned 7.90; 6 free 7.00 | TESTS.md T28, `results/stage2/t28_summary.json`, `logs/t28_*.csv` |
+| V2 Phase 0 | Step breakdown at 10,000 digits: 14.24 µs, of which the two transforms 7.77 (55%; 50% at 5,000 digits, 60% at 20,000) | TESTS.md T29, `logs/t29_step_breakdown.log` |
+| V2 Phase 0 | Sizing: with m = 33,176 most 40-bit K give 9,999 digits (exactly 10,000 only for K ≥ 1,068,719,790,627); the exact rule is m = 33,178 | LOG.md 7 Dec (V2 Phase 0), Phase 1 plan Task 1 |
+| V2 Phase 0 | Prior work re-checked in full text (arXiv:2308.01152, arXiv:2606.29250): no overlap. Paper V2 points P11 (Stage 2 count as a named working assumption) and P12 (GRH ceiling for C2, optional T38) | `research/prior_work.md`, roadmap §6 |
 
 ## Estimates (to be replaced by measurements)
 
@@ -57,7 +62,7 @@ Every stage adds its results here, with where the evidence lives. Keep it curren
 | GMP + special reduction, sieve to 2^40 | 14 h | measured parts (test time, sieve speed, throughput) |
 | + own FFT squaring with rustfft | about 10 h | scaled from the measured 1.41x per test (T16); not a full search |
 | + fast step pipeline and Montgomery reduction (plan 2C done) | 5.6 h | model of T13 with measured parts (T18): test time, sieve rate, 4.77 effective threads |
-| + own AVX-512 transform or vertical SIMD | not pursued yet | AVX-512 has AVX2's peak on this CPU (measured) |
+| + own AVX-512 transform or vertical SIMD | next (T32 spike, then T33) | T27: gwnum does a squaring in 5.6 µs against kt's 14.6 µs at 10,000 digits, so up to about 2.1x on the whole PC is there to be gained; no estimate of what an own transform reaches until T32 is measured |
 | + GPU sieve to about 2^50 | about 4 h | estimate: 1.35x at 10k from `research/stage2_novel_ideas.md` |
 | + batched GPU tests | under 1 h | estimate, unverified |
 
@@ -66,4 +71,5 @@ Every stage adds its results here, with where the evidence lives. Keep it curren
 - Only measured results are reported as results; estimates are labelled.
 - Statements are marked proven, exact or conditional (on GRH or RH).
 - No comparison with the author's earlier projects.
-- Outside programs (PRST, LLR) are yardsticks only.
+- Outside programs (PRST, PFGW, LLR) are yardsticks only: their timings and verdicts are reported as a comparison
+  (T27); no result of the project comes from them.

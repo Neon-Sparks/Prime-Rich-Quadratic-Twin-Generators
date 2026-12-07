@@ -1,0 +1,23 @@
+[t28_t6free] record mode: K odd in [724043092004, 726043092004) (1000000000 odd K of 40 bits), m = 33176, pairs of 9999-9999 digits
+[t28_t6free] t_test = 0.470214 s (median of [0.4667077, 0.4702138, 0.5283858])
+[t28_t6free] sieve 3 .. 1073741824: removed 998074161 in 66.745 s (4.012e-7 thread-s per removed pair), 1925839 survivors
+[t28_t6free] depth 1073741824: 1925839 survivors of 1000000000, expected 386432 tests per twin
+[t28_t6free] tests 254 (-1) / 0 (+1), 6.7 tests/s, -1 primes 0, twins 0, expected time to next twin ~57502.4 s
+[t28_t6free] tests 508 (-1) / 0 (+1), 7.1 tests/s, -1 primes 0, twins 0, expected time to next twin ~54672.0 s
+[t28_t6free] tests 762 (-1) / 1 (+1), 7.1 tests/s, -1 primes 1, twins 0, expected time to next twin ~54560.5 s
+[t28_t6free] tests 1016 (-1) / 2 (+1), 7.2 tests/s, -1 primes 2, twins 0, expected time to next twin ~53885.2 s
+[t28_t6free] tests 1270 (-1) / 3 (+1), 7.1 tests/s, -1 primes 3, twins 0, expected time to next twin ~54739.7 s
+[t28_t6free] tests 1524 (-1) / 3 (+1), 7.1 tests/s, -1 primes 3, twins 0, expected time to next twin ~54307.0 s
+[t28_t6free] tests 1778 (-1) / 3 (+1), 7.1 tests/s, -1 primes 3, twins 0, expected time to next twin ~54271.1 s
+[t28_t6free] tests 2032 (-1) / 3 (+1), 7.1 tests/s, -1 primes 3, twins 0, expected time to next twin ~54303.4 s
+[t28_t6free] tests 2286 (-1) / 3 (+1), 7.0 tests/s, -1 primes 3, twins 0, expected time to next twin ~54965.3 s
+[t28_t6free] tests 2540 (-1) / 3 (+1), 7.1 tests/s, -1 primes 3, twins 0, expected time to next twin ~54788.1 s
+[t28_t6free] tests 2794 (-1) / 3 (+1), 7.0 tests/s, -1 primes 3, twins 0, expected time to next twin ~55248.5 s
+[t28_t6free] tests 3048 (-1) / 3 (+1), 6.9 tests/s, -1 primes 3, twins 0, expected time to next twin ~55610.8 s
+[t28_t6free] tests 3302 (-1) / 3 (+1), 7.0 tests/s, -1 primes 3, twins 0, expected time to next twin ~55295.6 s
+[t28_t6free] tests 3556 (-1) / 3 (+1), 7.0 tests/s, -1 primes 3, twins 0, expected time to next twin ~55345.2 s
+[t28_t6free] tests 3810 (-1) / 3 (+1), 7.0 tests/s, -1 primes 3, twins 0, expected time to next twin ~55209.5 s
+[t28_t6free] tests 3810 (-1) / 3 (+1), 7.0 tests/s, -1 primes 3, twins 0, expected time to next twin ~55210.1 s
+[t28_t6free] stopped: time cap; total 613.05 s; record results\stage2\t28_t6free.json
+t28_t6free: 0 twins, 3810 -1 tests, 3 +1 tests, 3 -1 primes, depth 1073741824, 613.05 s
+fft: 0 fallbacks, largest error 0.0781, 39 spot checks, 0 disagreements, 3 +1 checks, 0 disagreements

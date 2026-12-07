@@ -1,0 +1,17 @@
+idle (60 s): counter 164.4, package 27.9 W, utility 16.7%
+
+| setting | threads | −1 tests/s | counter (GHz) | package W | J per test | fallbacks | disagreements |
+|---|---|---|---|---|---|---|---|
+| t12 | 12 | 8.24 | 106 (2.74) | 66.1 | 8.0 | 0 | 0 |
+| t6mask | 6 | 7.90 | 114 (2.94) | 65.7 | 8.3 | 0 | 0 |
+| t6free | 6 | 7.00 | 120 (3.11) | 66.0 | 9.4 | 0 | 0 |
+
+Counter / package watts over the test phase
+| setting | sieve | 0-30 s | 30-60 s | minute 2 | minute 3 | minute 4 | minute 5 | minute 6 | minute 7 | minute 8 | minute 9 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| t12 | 166 / 38 | 118 / 81 | 109 / 67 | 103 / 64 | 105 / 65 | 105 / 65 | 105 / 66 | 105 / 66 | 105 / 65 | 105 / 66 | 103 / 65 |
+| t6mask | 165 / 40 | 119 / 83 | 112 / 65 | 111 / 65 | 117 / 64 | 112 / 65 | 110 / 65 | 116 / 65 | 117 / 64 | 112 / 65 | 111 / 65 |
+| t6free | 167 / 33 | 137 / 84 | 125 / 65 | 115 / 64 | 119 / 64 | 119 / 66 | 115 / 64 | 120 / 65 | 120 / 65 | 120 / 65 | 119 / 65 |
+t12: status time cap, 4522 tests in 548.7 s, lowest '% Performance Limit' 100, limit flags max 0, zone max 27.9 °C, 0 failed samples
+t6mask: status time cap, 4250 tests in 537.9 s, lowest '% Performance Limit' 100, limit flags max 0, zone max 27.9 °C, 0 failed samples
+t6free: status time cap, 3810 tests in 544.3 s, lowest '% Performance Limit' 100, limit flags max 0, zone max 27.9 °C, 0 failed samples

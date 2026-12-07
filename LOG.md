@@ -265,3 +265,53 @@ times the one-thread rate at 3,000 digits); a finer table of transform lengths (
 a shorter length by 3%); wrap-around squaring with a short exact low product; and an own squaring-only transform,
 chosen by a spike. Checked and rejected again: K built only from 2, 3 and 5 (a half-length transform, but the sieve
 cannot go deep; about break-even). Nothing was run; tests T27-T35 are to be pre-registered when each phase starts.
+
+## 7 Dec 2026: V2 Phase 0, T27: the yardstick (PASS), and what was found on the way
+
+Work is on branch `v2`. T27-T29 and T32 were pre-registered; `kt bench` (time a list of "K m" pairs) was added for
+the comparison.
+
+**T27.** PRST 14.0 and PFGW 4.1.9 (gwnum 31.6) were timed against `kt` on the same 20 sieved candidates at 5,000,
+10,000 and 20,000 digits and on the three T22 twins. All verdicts agree and kt had no FFT fallbacks. On one thread
+PFGW's test is 2.6-3.0 times faster than kt's (0.185 s against 0.485 s at 10,000 digits: 5.6 µs against 14.6 µs
+per squaring), more than the 1.3-2.2 predicted; PRST's Proth and Fermat tests are 2.3-2.9 times faster, its
+default −1 test only 1.1-1.3 times. On the whole PC at 10,000 digits the best rates are kt 8.79, PRST 8.98 and PFGW
+18.80 −1 tests per second: a factor 2.14, above the 1.5 of the decision rule fixed beforehand, so **the own
+transform (Phase 3) comes before the GPU sieve (Phase 2)**. No program gets more than about 4.3 one-thread
+equivalents from the 6 cores, which T28 looks at. Only our own program's results count; the two others are
+yardsticks.
+
+**Sizing.** `record_sizing(10000, 40)` gives m = 33,176, and with that m only K ≥ 1,068,719,790,627 give exactly
+10,000 digits; smaller 40-bit K give 9,999. So the earlier "10,000-digit" timing hunts ran mostly on 9,999-digit
+numbers (the timings are unaffected in any way that matters; the label was loose). The exact rule for every 40-bit
+K is m = 33,178 (5,000 digits: 16,568 as used; 20,000: 66,398). An `--exact-digits` option is the first task of the
+Phase 1 plan, so that every twin of the 10,000-digit hunt has the stated number of digits.
+
+**Prior work, checked again.** Two arXiv papers that an earlier search had listed as "relation unclear" were read
+in full text (arXiv:2308.01152 and arXiv:2606.29250): neither treats the pair kn² ± 1, a best k, or large twins;
+`research/prior_work.md` says what each contains. The first one raised a point about our own paper: Bateman–Horn
+is stated for fixed polynomials, and our Stage 2 counts use a coefficient 2^m far larger than the K range, where
+even the uniform version assumed in that paper guarantees nothing useful. Paper V2 is to state the Stage 2 count as
+a named working assumption supported by T13, T18 and T22 (roadmap P11). A second new point: a ceiling for C2(k)
+conditional on GRH, to say how much room is left above the best k found (roadmap P12, optional T38).
+
+**T28: the PC is held to 65 W (PASS for correctness).** Three 10-minute hunts at 10,000 digits with the clock and
+package power sampled each second. In every setting the processor draws 81-84 W for the first half-minute of the
+tests, then steps down to 64-66 W and stays there, and the clock steps down with it: a long-term power limit, not
+heat. With 12 threads the clock is 2.74 GHz against 4.26 GHz lightly loaded (predicted 5-20% lower; it is 27-36%
+lower), and 6 cores × 106/164 = 3.9 is the "about 4 one-thread equivalents" seen since T13. So on this PC the rate
+is set by joules per test: 8.0 J with 12 threads (8.24 tests/s), 8.3 J with 6 pinned threads (7.90), 9.4 J with 6
+free threads (7.00). 12 threads stay the default by the fixed rule. Raising the limit in the BIOS, with cooling to
+match, is the author's decision: the first half-minute, at 81-84 W, ran 12-14% faster. Two consequences for the
+work: a gain should be judged by work per joule on the whole PC, not by one-thread time alone, and the graphics
+card, with its own power budget, is worth more than its raw speed suggests.
+
+**T29: where a step goes.** At 10,000 digits a step is 14.24 µs: the two transforms 7.77 (55%), carry 2.69,
+spectrum 1.35, load 0.89, round 0.84, reduce 0.65. The transform's share grows with size (50% at 5,000 digits, 60%
+at 20,000). gwnum's whole squaring (5.6 µs, from T27) is less than our two transforms alone, and less than our
+other passes together (6.5 µs). So the own transform must do both things: a shorter, faster transform and fewer
+passes over the data around it.
+
+**Order of work.** The Phase 1 plan is written (`docs/superpowers/plans/2026-12-07-v2-phase1-cheap-gains.md`). The
+transform-layout spike T32 is brought ahead of T30 (finer transform lengths), because T30 only matters for the
+lengths the transform after the spike will use.

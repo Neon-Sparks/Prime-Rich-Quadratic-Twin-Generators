@@ -1219,6 +1219,47 @@ Format: each test is written here before it runs. Each entry has:
 - **Prediction** (roadmap): the clock under load is 5-20% below the lightly loaded 4.2 GHz (counter 130-154 against
   162); 12 threads within ±10% of 6 masked threads. Added now: package power settles at 60-70 W after at most 60 s
   in all three settings (a 65 W long-term limit held by the board).
+- **Result** (7 Dec 2026, 09:35-10:09, `logs/t28_run.log`, `logs/t28_summary.log`, `logs/t28_<setting>.csv` and
+  `.log`, `results/stage2/t28_<setting>.json`, `results/stage2/t28_summary.json`; kt build 6ed27c4): **PASS**
+  (correctness): all three hunts ended normally at the time cap with 0 FFT fallbacks, 0 spot-check and 0 +1 re-check
+  disagreements (largest error 0.0781). No sample failed.
+
+  | setting | threads | −1 tests/s | counter (GHz) | package W | J per test |
+  |---|---|---|---|---|---|
+  | idle, 60 s before the runs | | | 164.4 (4.26) | 27.9 | |
+  | t12 | 12 | 8.24 | 106 (2.74) | 66.1 | 8.0 |
+  | t6mask | 6, one per core | 7.90 | 114 (2.94) | 65.7 | 8.3 |
+  | t6free | 6, not pinned | 7.00 | 120 (3.11) | 66.0 | 9.4 |
+
+  Counter / package watts over the test phase:
+
+  | setting | sieve | 0-30 s | 30-60 s | minute 2 | minute 3 | minutes 4-9 |
+  |---|---|---|---|---|---|---|
+  | t12 | 166 / 38 | 118 / 81 | 109 / 67 | 103 / 64 | 105 / 65 | 103-105 / 65-66 |
+  | t6mask | 165 / 40 | 119 / 83 | 112 / 65 | 111 / 65 | 117 / 64 | 110-117 / 64-65 |
+  | t6free | 167 / 33 | 137 / 84 | 125 / 65 | 115 / 64 | 119 / 64 | 115-120 / 64-66 |
+
+  - **A power limit, not heat.** In every setting the package draws 81-84 W for the first 30 s of the tests and
+    then steps down to 64-66 W and stays there; the clock steps down with it (t12: counter 118 → 103-105). A step,
+    flat afterwards, is a long-term power limit of 65 W. `% Performance Limit` stayed at 100 and the limit flags at 0
+    throughout, so Windows does not report it; the ACPI zone read 27.9 °C in every sample (not the processor's
+    temperature, as expected).
+  - **Why 6 cores give about 4 one-thread equivalents.** With 12 threads the clock is 2.74 GHz against 4.26 GHz
+    lightly loaded: 6 cores × 106/164 = 3.9, which is what T27 and the hunts show (8.24 tests/s here against 2.06
+    for one copy alone in T27: 4.0). The limit on the whole PC is the 65 W budget, so on this PC joules per test
+    decide the rate (65 W ÷ 8.0 J = 8.1 tests/s).
+  - **Threads.** 12 threads are the fastest and the cheapest per test; 6 pinned threads are 4.1% slower, 6 free
+    threads 15% slower (Windows moves them between the two halves of a core).
+  - Against the predictions: clock under load 5-20% below the lightly loaded value (counter 130-154): **missed**,
+    it is 27-36% below (counter 106-120). 12 threads within ±10% of 6 masked threads: **met** (+4.3%). Package
+    power settles at 60-70 W within 60 s: **met** (64-66 W from the second half-minute on).
+  - **Decision rule:** 12 threads lead by 4.3%, more than the 3% tie margin: **12 threads stay the default.**
+  - **For the author** (the author's decision, nothing changed): the board holds the processor to 65 W after the
+    first half-minute. In that half-minute, at 81-84 W, the clock was 12-14% higher (t12: 118 against 105). Raising
+    the long-term limit in the BIOS, with cooling that can carry it, should give at least that much on every hunt;
+    how much more a higher limit gives was not measured. Also: the "idle" minute before the runs showed 16.7%
+    processor use and 27.9 W, so the PC was not fully idle (desktop programs open); under a fixed power budget
+    background programs take from the same 65 W.
 
 ## T29: where a step goes now, at 5,000, 10,000 and 20,000 digits (V2 roadmap, Phase 0)
 
@@ -1229,6 +1270,23 @@ Format: each test is written here before it runs. Each entry has:
   round, carry, reduce, −2 fix), K = 2^40 − 1, best of 3 rounds, scalar and vector passes.
 - **Prediction:** at 10,000 digits with AVX-512 passes the stage sum is 13.5-14.2 µs (T19: 13.76) with forward +
   inverse 7.2-8.0 µs; forward + inverse is 50-60% of the step at all three sizes.
+- **Result** (7 Dec 2026, `logs/t29_step_breakdown.log`; kt build 6ed27c4 with the two sizes added), µs per LLR
+  step with AVX-512 passes (the log also has the scalar and AVX2 rows and 1,000, 3,000 and 30,000 digits):
+
+  | digits | length, bits | load | forward | spectrum | inverse | round | carry | reduce | −2 fix | sum | forward + inverse |
+  |---|---|---|---|---|---|---|---|---|---|---|---|
+  | 5,000 | 1,024, 21 | 0.44 | 1.64 | 0.69 | 1.64 | 0.46 | 1.32 | 0.35 | 0.03 | 6.59 | 3.28 (49.8%) |
+  | 10,000 | 2,048, 21 | 0.89 | 3.88 | 1.35 | 3.89 | 0.84 | 2.69 | 0.65 | 0.03 | 14.24 | 7.77 (54.6%) |
+  | 20,000 | 4,096, 21 | 1.75 | 9.25 | 2.50 | 9.12 | 1.57 | 5.05 | 1.19 | 0.03 | 30.46 | 18.37 (60.3%) |
+
+  - Against the prediction: sum at 10,000 digits 13.5-14.2 µs: **missed by a hair** (14.24; the untimed step is
+    13.98); forward + inverse 7.2-8.0 µs: **met** (7.77); 50-60% of the step at all three sizes: **met at 10,000,
+    missed narrowly at the other two** (49.8% and 60.3%). The share of the transform grows with size.
+  - What it says with T27: gwnum does the whole squaring at 10,000 digits in 5.6 µs (PFGW's test ÷ m), less than
+    kt's two transforms alone (7.77 µs). The parts around the transform (load, spectrum, round, carry, reduce:
+    6.5 µs) are also more than gwnum's whole step, so an own transform has to merge those passes as well as
+    shorten the transform; a faster transform alone cannot close the gap. The transforms are the same at all three
+    vector levels (rustfft picks its own), so every gain so far came from the passes around them.
 
 ## T32: spike, transform layouts for an own squaring transform (V2 roadmap, Phase 3)
 

@@ -1,0 +1,18 @@
+[t28_t12] record mode: K odd in [724043092004, 726043092004) (1000000000 odd K of 40 bits), m = 33176, pairs of 9999-9999 digits
+[t28_t12] t_test = 0.502468 s (median of [0.5024684, 0.4697552, 0.5149677])
+[t28_t12] sieve 3 .. 1073741824: removed 998074161 in 65.350 s (7.857e-7 thread-s per removed pair), 1925839 survivors
+[t28_t12] depth 1073741824: 1925839 survivors of 1000000000, expected 386432 tests per twin
+[t28_t12] tests 238 (-1) / 0 (+1), 7.5 tests/s, -1 primes 0, twins 0, expected time to next twin ~51337.1 s
+[t28_t12] tests 714 (-1) / 1 (+1), 8.1 tests/s, -1 primes 1, twins 0, expected time to next twin ~47734.6 s
+[t28_t12] tests 1190 (-1) / 2 (+1), 8.2 tests/s, -1 primes 2, twins 0, expected time to next twin ~47297.2 s
+[t28_t12] tests 1666 (-1) / 3 (+1), 8.2 tests/s, -1 primes 3, twins 0, expected time to next twin ~46846.6 s
+[t28_t12] tests 2142 (-1) / 3 (+1), 8.3 tests/s, -1 primes 3, twins 0, expected time to next twin ~46819.5 s
+[t28_t12] tests 2618 (-1) / 3 (+1), 8.2 tests/s, -1 primes 3, twins 0, expected time to next twin ~46919.9 s
+[t28_t12] tests 3094 (-1) / 3 (+1), 8.2 tests/s, -1 primes 3, twins 0, expected time to next twin ~46861.3 s
+[t28_t12] tests 3570 (-1) / 3 (+1), 8.2 tests/s, -1 primes 3, twins 0, expected time to next twin ~46891.8 s
+[t28_t12] tests 4046 (-1) / 3 (+1), 8.2 tests/s, -1 primes 3, twins 0, expected time to next twin ~46866.8 s
+[t28_t12] tests 4522 (-1) / 4 (+1), 8.2 tests/s, -1 primes 4, twins 0, expected time to next twin ~46886.2 s
+[t28_t12] tests 4522 (-1) / 4 (+1), 8.2 tests/s, -1 primes 4, twins 0, expected time to next twin ~46886.5 s
+[t28_t12] stopped: time cap; total 616.02 s; record results\stage2\t28_t12.json
+t28_t12: 0 twins, 4522 -1 tests, 4 +1 tests, 4 -1 primes, depth 1073741824, 616.02 s
+fft: 0 fallbacks, largest error 0.0781, 46 spot checks, 0 disagreements, 4 +1 checks, 0 disagreements
