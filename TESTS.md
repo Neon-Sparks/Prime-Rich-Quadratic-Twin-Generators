@@ -796,6 +796,29 @@ Format: each test is written here before it runs. Each entry has:
     reduction (a division chain). Neither uses unsafe code. Unsafe code is only in `fftsq/simd.rs`; the crate
     denies it everywhere else (`#![deny(unsafe_code)]`).
 
+## T18: re-calibration with fast squaring (`kt hunt record --reduce auto`, whole program)
+
+- **Name:** T18, re-calibration after plan 2C (Tasks 1-3b). Written 7 Dec 2026 before any T18 run.
+- **What it checks:** the whole program with the FFT chain (Montgomery reduction) chosen by `--reduce auto`.
+  - Hunts: `kt hunt record --digits D --twins T --minutes 30 --seed 2 --reduce auto --tag c2_rec_D` (12 threads, K of
+    40 bits, automatic depth) with D, T = 1,000, 3; 2,000, 2; 3,000, 2.
+  - Throughput at 3,000 digits, as in T13: `--depth 2^26 --max-tests 250·threads --reduce auto`, 6 and 12 threads,
+    tags `c2_thr6`, `c2_thr12`.
+  - `kt time` at 5,000 and 10,000 digits (special and fft), and a predicted time per twin at both.
+  - Every certificate re-checked with `python software/recheck_cert.py` (`xargs -n 100`).
+- **Pass mark:** every certificate re-checks OK and every pair in the JSON is "proven"; zero spot-check disagreements
+  and zero FFT fallbacks in every record; every hunt resolves auto to fft (the crossover is about 700 digits);
+  pooled over the three hunts, −1 primes found against expected and twins found against expected (given the −1
+  primes) each within |z| < 3. Per-size test counts are reported with their percentile but are not a pass mark
+  (T13 showed that at one or two twins per size they scatter widely by chance).
+- **Prediction:** (one-thread fft test times 3.93 ms at 1,000, about 13.5 ms at 2,000 and 31.5 ms at 3,000 digits
+  from T19; sieve rate 6.8·10^7 primes/s and 4.5-5.1 effective threads from T13):
+  - depths about 2^30, 2^33 and 2^35; tests per twin about 3,900, 12,800 and 25,500;
+  - time per twin about 3-4 s, 35-45 s and 2.8-3.2 minutes (T13 special: 5-10 s, 40-60 s, 3-5 minutes predicted);
+  - throughput at 3,000 digits 140-175 −1 tests/s with 12 threads (T13 special: 72.5), and 12 threads give
+    0-15% more than 6;
+  - at 10,000 digits, depth capped at 2^40: about 5.3-6 h per twin (T13 special: 14.0 h); at 5,000: about 20-23 minutes.
+
 ## T19: division-free reduction, Montgomery with R = 2^m (`proof.rs` `MontMod`, `FftChain`)
 
 - **Name:** T19, Montgomery reduction with R = 2^m in the FFT chain. Written 7 Dec 2026 before any run.
