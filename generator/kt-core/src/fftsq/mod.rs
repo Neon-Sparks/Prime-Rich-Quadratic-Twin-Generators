@@ -153,7 +153,8 @@ pub const Y_LIMIT: f64 = (1u64 << 49) as f64;
 
 const ROUND_MAGIC: f64 = 6755399441055744.0; // 1.5 · 2^52
 
-/// Zero limbs an input carries above ⌈bits / 64⌉ (see `FftSquarer::input_limbs`).
+/// Zero limbs an input carries above ⌈bits / 64⌉ (see `FftSquarer::input_limbs`). Must stay at least 4:
+/// `proof::MontMod::redc_to` requires nl + 4 limbs in the residue (this buffer).
 const INPUT_SPARE: usize = 10;
 
 /// A complex FFT of fixed length. `inverse` is unscaled, like rustfft's.

@@ -656,6 +656,10 @@ impl MontMod {
     fn redc_to(&self, t: &[u64], z: &mut [u64]) {
         let nl = self.n.len();
         debug_assert!(t.len() >= 2 * nl + 2 && t[2 * nl..].iter().all(|&l| l == 0), "redc needs t < N^2");
+        // `finish` reads z up to limb w + 3 <= nl + 2, hence z.len() >= nl + 4. The chain's residue has
+        // `FftSquarer::input_limbs()` = nl + INPUT_SPARE limbs (INPUT_SPARE = 10 in fftsq/mod.rs): lowering
+        // INPUT_SPARE below 4 would break this bound, which is checked here only in debug builds. The squarer's
+        // output (t) has at least 2·nl + 2 limbs by construction (`FftSquarer::with_layout`).
         debug_assert!(z.len() >= nl + 4 && z[nl + 2..].iter().all(|&l| l == 0));
         let w = (self.m / 64) as usize;
         let sh = self.m % 64;
@@ -1771,6 +1775,28 @@ mod tests {
                         assert!(got[nl..].iter().all(|&l| l == 0), "K={k} m={m} plus={plus_side}: limbs above N");
                         let got = Integer::from_digits(&got, rug::integer::Order::Lsf);
                         assert_eq!(got, want, "redc K={k} m={m} plus={plus_side} T={t}");
+                    }
+                    if !plus_side {
+                        // Review fix (T19): sub_c against GMP (u − 2^(m+1)) mod N, including its wrap branch
+                        // (u < c), on 0, 1, c − 1, c, c + 1, N − 1 and random u in [0, N).
+                        let c = (Integer::from(1u32) << (m + 1)) % &n;
+                        let mut us = vec![Integer::new(), Integer::from(1u32), Integer::from(&c - 1u32)];
+                        us.extend([c.clone(), Integer::from(&c + 1u32), nm1.clone()]);
+                        us.extend((0..50).map(|_| rng.bits(n.significant_bits()) % &n));
+                        let mut wrapped = 0;
+                        for u in us {
+                            if u.cmp0() == Ordering::Less || u >= n {
+                                continue; // c − 1 or c + 1 outside [0, N) when N is tiny
+                            }
+                            wrapped += u32::from(u < c);
+                            let want = (Integer::from(&u - &c) % &n + &n) % &n;
+                            let mut got = limbs_of(&u, nl + 2);
+                            mm.sub_c(&mut got);
+                            assert!(got[nl..].iter().all(|&l| l == 0), "sub_c K={k} m={m}: limbs above N");
+                            let got = Integer::from_digits(&got, rug::integer::Order::Lsf);
+                            assert_eq!(got, want, "sub_c K={k} m={m} u={u}");
+                        }
+                        assert!(wrapped >= 2, "sub_c K={k} m={m}: wrap branch not reached");
                     }
                     for _ in 0..20 {
                         let x = rng.bits(nb / 2) % &n;

@@ -875,6 +875,11 @@ Format: each test is written here before it runs. Each entry has:
   - `LimbMod` (with `DivK::divrem4`, `addmul_1` and the test `limb_reduction_matches_special`) was left unused and is
     removed; `DivK` stays (MontMod divides the at most three top limbs of V by K with it; `divk_matches_u128`
     keeps its one-limb checks). K ≥ 2^64 keeps the `Integer` path (`fft_wide_k_matches_special` passes).
+  - Review fix (7 Dec 2026, after the result above): `mont_redc_matches_gmp` also checks `MontMod::sub_c` on the
+    −1 side of every case against GMP (u − 2^(m+1)) mod N, for u = 0, 1, c − 1, c, c + 1, N − 1 and 50 random u,
+    asserting the wrap branch (u < c, about 2/K of real steps, so the chain tests practically never reach it) is
+    taken at least twice per case. Passes; with the wrap branch broken on purpose (N not added) it fails at
+    K = 1, m = 2. Also comments tying `redc_to`'s nl + 4 limb bound to `INPUT_SPARE`. No timings changed.
   - **Timing** (`kt time`, one thread, K = 2^40 − 1, median of 3 tests, round 2 of two; `logs/s2c_time_mont.log`).
     Ratio = special / fft:
 
