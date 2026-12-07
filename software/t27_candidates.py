@@ -5,7 +5,9 @@ digits) for which neither K*2^m - 1 nor K*2^m + 1 has a prime factor below 10^6,
 results/stage2/t27/twins_5000.txt. The lists are checked again with gmpy2 (exact digit count, no small factor).
 
     python software/t27_candidates.py
+    python software/t27_candidates.py --count 24 --out results/stage2/t27b     # T27b: three full groups of 8
 """
+import argparse
 import os
 
 import gmpy2
@@ -57,6 +59,12 @@ def check(k, m, digits, primorial):
 
 
 def main():
+    global OUT, COUNT
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--count", type=int, default=COUNT, help="candidates per size")
+    ap.add_argument("--out", default=OUT, help="folder for the lists")
+    a = ap.parse_args()
+    OUT, COUNT = os.path.abspath(a.out), a.count
     os.makedirs(OUT, exist_ok=True)
     primes = primes_below(BOUND)
     primorial = gmpy2.primorial(BOUND)
@@ -68,7 +76,7 @@ def main():
             check(k, m, digits, primorial)
         path = os.path.join(OUT, f"cands_{digits}.txt")
         with open(path, "w", newline="\n") as f:
-            f.write(f"# T27: first {COUNT} odd K >= {first_k(digits, m)} with no factor below 10^6 on either side, "
+            f.write(f"# first {COUNT} odd K >= {first_k(digits, m)} with no factor below 10^6 on either side, "
                     f"m = {m}\n")
             f.writelines(f"{k} {m}\n" for k in ks)
         print(f"{digits} digits, m = {m}: K from {ks[0]} to {ks[-1]} ({len(ks)} written)")

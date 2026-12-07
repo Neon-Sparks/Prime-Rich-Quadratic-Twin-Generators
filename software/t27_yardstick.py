@@ -7,6 +7,12 @@ run with a scratch folder as their working folder (--work); nothing is written w
 
     python software/t27_yardstick.py --work SCRATCH_FOLDER      # all runs, writes results/stage2/t27_yardstick.json
     python software/t27_yardstick.py --summary                  # tables from the record
+
+T27b (the same runs after the own transform, see TESTS.md): kt runs with `--reduce vfft`, on the -1 side the checked
+Fermat test (`--side fermat`, what a hunt gives every candidate), with one extra one-copy row for its LLR test:
+
+    python software/t27_yardstick.py --work SCRATCH_FOLDER --name T27b --kt-reduce vfft \
+        --cands results/stage2/t27b --record results/stage2/t27b_yardstick.json
 """
 import argparse
 import json
@@ -26,6 +32,8 @@ RECORD = os.path.join(ROOT, "results", "stage2", "t27_yardstick.json")
 SIZES = (5000, 10000, 20000)
 PLAN = ((1, 3), (6, 2), (12, 2))  # (copies, rounds)
 PROGRAMS = ("kt", "prst", "pfgw")
+NAME = "T27"
+KT_REDUCE = "fft"  # T27b: "vfft"
 
 
 def read_pairs(path):
@@ -45,11 +53,13 @@ def expr(k, m, side):
 
 def command(prog, side, pairs, folder, proofs):
     """Write the input file of one copy into `folder` and return the command line."""
-    if prog == "kt":
+    if prog in ("kt", "kt_llr"):
         path = os.path.join(folder, "in.txt")
         with open(path, "w", newline="\n") as f:
             f.writelines(f"{k} {m}\n" for k, m in pairs)
-        return [KT, "bench", "--file", path, "--side", side, "--reduce", "fft"]
+        # With vfft the -1 test of "kt" is the checked Fermat test; proofs and "kt_llr" run the LLR test.
+        fermat = KT_REDUCE == "vfft" and side == "minus" and prog == "kt" and not proofs
+        return [KT, "bench", "--file", path, "--side", "fermat" if fermat else side, "--reduce", KT_REDUCE]
     path = os.path.join(folder, "in.txt")
     with open(path, "w", newline="\n") as f:
         f.writelines(expr(k, m, side) + "\n" for k, m in pairs)
@@ -65,16 +75,19 @@ def verdicts(prog, side, pairs, folder, out):
     """(verdict per candidate, extra facts) from the output of one copy. Verdicts: prime, prp or composite."""
     want = [expr(k, m, side) for k, m in pairs]
     found, extra = {}, {}
-    if prog == "kt":
+    if prog in ("kt", "kt_llr"):
         for line in out.splitlines():
             p = line.split()
             if len(p) == 5 and p[2] in ("-1", "+1") and p[3] in ("prime", "composite"):
                 found[f"{p[0]}*2^{p[1]}{p[2]}"] = p[3]
             elif line.startswith("bench:"):
                 extra["kt_inner_s_per_test"] = float(line.split(",")[-1].split()[0])
-            elif line.startswith("fft:"):
+            elif line.startswith(("fft:", "vfft:")) and "fallbacks" in line:
                 extra["kt_fallbacks"] = int(re.search(r"(\d+) fallbacks", line).group(1))
                 extra["kt_max_error"] = float(line.split()[-1])
+            elif line.startswith("checked:"):
+                extra["kt_gerbicz_checks"] = int(re.search(r"(\d+) Gerbicz checks", line).group(1))
+                extra["kt_gerbicz_failed"] = int(re.search(r"(\d+) failed", line).group(1))
     elif prog in ("prst", "prst_fermat"):
         with open(os.path.join(folder, "result.txt")) as f:
             for line in f:
@@ -133,14 +146,17 @@ def run(prog, side, pairs, copies, work, proofs=False):
         t.join()
     wall = time.perf_counter() - t0
     v0, extra = verdicts(prog, side, pairs, folders[0], outs[0])
-    fallbacks = 0
+    fallbacks = failed = 0
     for i in range(copies):
         vi, ei = verdicts(prog, side, pairs, folders[i], outs[i])
         if vi != v0:
             raise RuntimeError(f"{prog} {side}: copy {i} disagrees with copy 0")
         fallbacks += ei.get("kt_fallbacks", 0)
-    if prog == "kt":
+        failed += ei.get("kt_gerbicz_failed", 0)
+    if prog in ("kt", "kt_llr"):
         extra["kt_fallbacks"] = fallbacks
+        if "kt_gerbicz_failed" in extra:
+            extra["kt_gerbicz_failed"] = failed
     return dict(prog=prog, side=side, copies=copies, tests=len(pairs), wall=round(wall, 4),
                 copy_secs=[round(s, 4) for s in secs], s_per_test=round(statistics.mean(secs) / len(pairs), 6),
                 rate=round(copies * len(pairs) / wall, 4), verdicts=v0, **extra)
@@ -159,7 +175,8 @@ def measure(work, sizes):
         if not os.path.isfile(os.environ.get(var, "")):
             sys.exit(f"set {var} to the program file")
     os.makedirs(work, exist_ok=True)
-    rec = {"test": "T27", "started": time.strftime("%Y-%m-%d %H:%M:%S"), "runs": [], "twins": []}
+    rec = {"test": NAME, "kt_reduce": KT_REDUCE, "started": time.strftime("%Y-%m-%d %H:%M:%S"), "runs": [],
+           "twins": []}
     for digits in sizes:
         pairs = read_pairs(os.path.join(CANDS, f"cands_{digits}.txt"))
         for copies, rounds in PLAN:
@@ -178,6 +195,11 @@ def measure(work, sizes):
             r.update(digits=digits, round=rnd)
             rec["runs"].append(r)
             say(f"{digits:6} prst_fermat minus copies  1 round {rnd}: {r['s_per_test']:.5f} s/test")
+            if KT_REDUCE == "vfft":  # the extra row of T27b: kt's LLR test in the lanes, one copy
+                r = run("kt_llr", "minus", pairs, 1, work)
+                r.update(digits=digits, round=rnd)
+                rec["runs"].append(r)
+                say(f"{digits:6} kt_llr      minus copies  1 round {rnd}: {r['s_per_test']:.5f} s/test")
         with open(RECORD, "w") as f:
             json.dump(rec, f, indent=1)
     pairs = read_pairs(os.path.join(CANDS, "twins_5000.txt"))
@@ -206,13 +228,14 @@ def summary():
 
     sizes = sorted({r["digits"] for r in runs})
     say("\nOne copy, seconds per test (median of the rounds); in brackets kt's time divided by the program's")
-    say("| digits | side | kt | PRST | PFGW | PRST -fermat |")
-    say("|---|---|---|---|---|---|")
+    extra_rows = ("prst_fermat", "kt_llr") if rec.get("kt_reduce") == "vfft" else ("prst_fermat",)
+    say("| digits | side | kt | PRST | PFGW | PRST -fermat |" + (" kt LLR |" if len(extra_rows) == 2 else ""))
+    say("|---|---|---|---|---|---|" + ("---|" if len(extra_rows) == 2 else ""))
     for d in sizes:
         for side in ("minus", "plus"):
             kt = med(d, "kt", side, 1, "s_per_test")
             cells = [f"{kt:.4f}"]
-            for prog in ("prst", "pfgw", "prst_fermat"):
+            for prog in ("prst", "pfgw") + extra_rows:
                 v = med(d, prog, side, 1, "s_per_test")
                 cells.append(f"{v:.4f} ({kt / v:.2f}×)" if v else "")
             say(f"| {d:,} | {'−1' if side == 'minus' else '+1'} | " + " | ".join(cells) + " |")
@@ -245,12 +268,16 @@ def summary():
         say(f"twins {r['prog']} {r['side']}: {r['verdicts']}")
     fb = sum(r.get("kt_fallbacks", 0) for r in runs + rec.get("twins", []))
     say(f"kt FFT fallbacks in all runs: {fb}")
+    if rec.get("kt_reduce") == "vfft":
+        failed = sum(r.get("kt_gerbicz_failed", 0) for r in runs)
+        say(f"kt failed Gerbicz checks in all runs: {failed}")
+        fb += failed
     best = {p: max(med(10000, p, "minus", c, "rate") or 0 for c in (6, 12)) for p in PROGRAMS}
     if best["kt"]:
         top = max(best["prst"], best["pfgw"])
-        say(f"\nDecision rule: best -1 whole-PC rate at 10,000 digits: kt {best['kt']:.2f}, PRST {best['prst']:.2f}, "
-            f"PFGW {best['pfgw']:.2f} tests/s; best gwnum / kt = {top / best['kt']:.2f} "
-            f"({'above' if top / best['kt'] > 1.5 else 'not above'} 1.5)")
+        rule = f" ({'above' if top / best['kt'] > 1.5 else 'not above'} 1.5)" if rec.get("test", "T27") == "T27" else ""
+        say(f"\n{'Decision rule: best' if rule else 'Best'} -1 whole-PC rate at 10,000 digits: kt {best['kt']:.2f}, "
+            f"PRST {best['prst']:.2f}, PFGW {best['pfgw']:.2f} tests/s; best gwnum / kt = {top / best['kt']:.2f}{rule}")
     say(f"Pass mark: {'PASS' if bad == 0 and fb == 0 else 'FAIL'}")
 
 
@@ -259,7 +286,12 @@ if __name__ == "__main__":
     ap.add_argument("--work", help="scratch folder for the programs' working files (emptied and removed)")
     ap.add_argument("--sizes", default=",".join(map(str, SIZES)))
     ap.add_argument("--summary", action="store_true")
+    ap.add_argument("--name", default=NAME, help="name of the test in the record")
+    ap.add_argument("--kt-reduce", default=KT_REDUCE, choices=("fft", "vfft"))
+    ap.add_argument("--cands", default=CANDS, help="folder with cands_<digits>.txt and twins_5000.txt")
+    ap.add_argument("--record", default=RECORD, help="the record file (JSON)")
     a = ap.parse_args()
+    NAME, KT_REDUCE, CANDS, RECORD = a.name, a.kt_reduce, os.path.abspath(a.cands), os.path.abspath(a.record)
     if a.summary:
         summary()
     elif a.work:

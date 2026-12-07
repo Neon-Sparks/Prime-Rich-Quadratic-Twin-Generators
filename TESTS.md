@@ -1599,3 +1599,78 @@ Format: each test is written here before it runs. Each entry has:
     `--chain plain` keeps the old order, existing tags keep theirs, and a `vfft` hunt that the chain does not take
     (it runs as `fft`) stays plain. The gain is cover, not speed: every squaring of every −1 test is now checked,
     where 1 test in 100 was re-done before, at the same tests per second.
+
+## T27b: yardstick again, `kt` with the own transform against PRST and PFGW (V2 roadmap, Phase 4)
+
+- **Name:** T27b. Written 7 Dec 2026 before any T27b run. T27 timed `kt` before the own transform (T33) and the
+  checked chains (T31); since then kt's whole-PC rate is known only from hunts, and the two other programs' only
+  from T27's fixed lists. This test times all three the same way on the same day.
+- **Disclosure:** `kt bench --reduce vfft` was run once on 7 of T27's 10,000-digit candidates, on each of its three
+  sides, to see that the command works (0.23 s per number in a part group of 7). T33 and T31 timed kt alone on
+  T27's lists.
+- **Method:** T27's, unchanged (`software/t27_yardstick.py`): one process per copy, one thread per process, wall
+  time of the process ÷ number of candidates; 1 copy (3 rounds), 6 and 12 copies started together (2 rounds each);
+  whole-PC rate = copies × candidates ÷ wall time until the last copy ends; within a round the programs take
+  turns; sizes 5,000, 10,000 and 20,000 digits; PRST 14.0 and PFGW 4.1.9, run from where they are (`KT_PRST`,
+  `KT_PFGW`). PC otherwise idle.
+- **Changes from T27:**
+  1. kt runs with `--reduce vfft`. Its −1 test is the checked Fermat test to base 3 (`--side fermat`), the test a
+     hunt now gives every candidate; its +1 test is the Proth test in the lanes (`--side plus`). One extra row,
+     one copy only: kt's LLR test in the lanes (`--side minus`).
+  2. Lists of 24 candidates, not 20: the first 24 by T27's rule (the first 20 are T27's), written by
+     `python software/t27_candidates.py --count 24 --out results/stage2/t27b`. kt tests 8 numbers at once and a
+     part group costs as much as a full one; 24 makes three full groups, as in a hunt. All three programs test
+     the same 24.
+  3. Record `results/stage2/t27b_yardstick.json`, log `logs/t27b_yardstick.log`.
+- **What is and is not like for like.** −1 side: kt's checked Fermat test and PFGW's `-f0` are probable-prime
+  tests of one squaring per bit (a hunt adds a proof only for the rare probable prime); PRST's default is a proof
+  (it names the test it uses). +1 side: all three run a test of the Proth kind. On the three T22 twins kt runs its
+  LLR and Proth tests; a list of 3 is a part group, so kt's time per number there is high and is not a result.
+- **Pass mark:** all three programs give the same verdict on every candidate and side (kt's "probable prime"
+  counts as prime), the three twins are prime on both sides in every program, and kt has zero fallbacks and zero
+  failed Gerbicz checks. The timings are a measurement with no pass mark.
+- **Prediction** (from T31's 0.2051 s per number and 18.63 tests/s, T33, and T27's figures for the other two):
+  - one copy at 10,000 digits: kt 0.205-0.230 s per test on the −1 side and 0.200-0.225 s on the +1 side; PFGW
+    (0.185 s in T27) stays 1.10-1.25 times faster per test on one thread;
+  - whole PC at 10,000 digits, −1 side, best of 6 and 12 copies: kt 17.5-19.5 tests/s, between 0.90 and 1.05 of
+    PFGW's rate (18.8 in T27) and 1.9-2.2 times PRST's default (8.98);
+  - whole PC at 5,000 digits, −1 side: kt 80-90 tests/s, between 0.87 and 1.00 of PFGW's (90.6);
+  - 20,000 digits: one copy kt 1.13-1.25 s per test (PFGW 0.765: 1.5-1.65 times faster); whole PC kt 3.0-3.6
+    tests/s, between 0.62 and 0.75 of PFGW's (4.84). kt's transform length is not tuned at this size (T33, note f).
+
+## T34: re-calibration with the own transform and the checked order (`kt hunt record`, whole program)
+
+- **Name:** T34 (V2 roadmap, Phase 4). Written 7 Dec 2026 before any T34 run. The whole program as a new hunt now
+  runs it: `--reduce auto` (the own transform, `vfft`), `--chain auto` (the checked order) and `--exact-digits`,
+  the settings the 10,000-digit hunt (T35) will use. T18 was the same test for the rustfft chain.
+- **Runs** (12 threads, K of 40 bits, automatic depth, kt as built from commit d6d04e3, code unchanged since b9fc08c; script `logs/t34.sh`, log
+  `logs/t34.log`):
+  - hunts `kt hunt record --digits D --exact-digits --twins 3 --minutes CAP --seed 7 --tag t34_D` with D = 1,000,
+    2,000 and 3,000 (CAP 30) and D = 5,000 (CAP 150);
+  - throughput at 3,000 digits as in T13 and T18: `--depth 2^26 --max-tests 250·threads --seed 7`, 6 and 12
+    threads, tags `t34_thr6`, `t34_thr12`;
+  - every certificate re-checked with `python software/recheck_cert.py`;
+  - tables by `python software/t34_calibration.py` into `results/stage2/calibration_t34.md`.
+- **Pass mark:** every twin is "proven", has exactly D digits on both sides, and its certificate re-checks OK;
+  every record shows `vfft` and `checked`; no failed Gerbicz check is left unresolved (a failed check or a
+  fallback sends the number to GMP; both are counted and reported, and are not themselves a failure); pooled over
+  the four hunts, −1 primes found against expected and twins found against expected (given the −1 primes) each
+  within |z| < 3. Test counts per size are reported with their percentile but are not a pass mark (T13).
+- **Prediction** (one-thread seconds per number in full groups from T33 and T31: 2.25 ms at 1,000 digits, 18.0 ms
+  at 3,000, 47.9 ms at 5,000, and about 7.8 ms at 2,000 by interpolation; sieve rate 6.8·10^7 primes/s (T13);
+  3.5-4.8 effective threads, the range seen for the vector chain so far being 3.8-4.1 at 5,000-10,000 digits):
+  - depths 2^30, 2^33, 2^35 and 2^38; tests per twin about 3,900, 12,800, 25,500 and 60,200;
+  - expected time per twin 2-3 s, 23-29 s, 1.8-2.1 min and 12-13 min (T18: 9.9 s, 35 s and 2.1 min with a lucky
+    run at 3,000 digits; T22: 23.7 min at 5,000). The number of tests to the third twin scatters between about
+    0.27 and 2.1 times its expected value (90%), so the 5,000-digit hunt should take 12-80 minutes;
+  - throughput at 3,000 digits: 215-260 −1 tests/s with 12 threads (T18: 128.6), 12 threads 0-15% above 6;
+  - at 5,000 digits 82-88 −1 tests/s inside the hunt (T31: 85.4 at a fixed depth).
+- **Use for T35 and for the order of the work.** From T34's measured parts (test time and effective threads,
+  sieve rate) and T31's rate at 10,000 digits, `t34_calibration.py` gives the expected time per twin of a 3-twin
+  hunt at 10,000 digits (a) with the CPU sieve at its best depth up to 2^40 and (b) with a sieve 15 and 60 times
+  faster (1·10^9 and 4·10^9 primes/s, the estimated range for the graphics card,
+  `research/stage2_novel_ideas.md` §4a) at its best depth. **Rule, fixed now:** the GPU sieve (Phase 2) is built
+  before T35 only if (a) ÷ (b) is at least 1.5 at the top of that range; otherwise T35 runs first with the CPU
+  sieve and the GPU sieve follows it, judged by its own plan's mark (1.25). With the figures known today the
+  model gives 3.3 h per twin for (a) and 2.45-2.66 h for (b), a ratio of 1.24-1.35, so the expected outcome is
+  T35 first. (The same model says a CPU sieve to 2^42 would give 3.15 h: the cap of 2^40 costs about 5%.)
