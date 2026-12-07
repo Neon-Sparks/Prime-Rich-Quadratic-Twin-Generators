@@ -177,3 +177,14 @@ seconds, so a record could differ from itself after a write and a read. Fixed by
 `generator/kt-core/Cargo.toml`, with the regression test `record_floats_round_trip_exactly` (failed 1 ulp low before,
 passes after). Full suite: 58 passed, 8 ignored. An earlier failure of the same test (lock file) is a different symptom
 and stays unexplained.
+
+## 7 Dec 2026: T18, re-calibration after plan 2C (PASS)
+
+With `--reduce auto` (resolving to the FFT chain with Montgomery reduction) the whole program found and proved 7 twins
+at 1,000-3,000 digits; all 7 certificates re-check; 0 FFT fallbacks; 0 spot-check disagreements; pooled −1 primes and
+twins match the model (z = +0.03 and −0.67). Whole-PC throughput at 3,000 digits rose from 72.5 to 128.6 −1 tests/s
+(1.77×), short of the predicted 140-175: the FFT chain scales over threads less well (4.77 effective threads against
+5.18 for GMP) and a test inside the hunt takes 37 ms against 31.5 ms in `kt time`. Possible causes to measure next:
+the AVX-512 clock reduction with all cores loaded, and shared L2/L3 between hyper-threads. One test is 2.66× faster
+than GMP at 10,000 digits; the predicted time per twin there falls from 13.8 h to 5.6 h (depth capped at 2^40, so a
+deeper GPU sieve is the next lever). Tables `results/stage2/calibration_2c.md`, figure `report/figures/s2c_speedup.png`.

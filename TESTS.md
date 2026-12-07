@@ -818,6 +818,29 @@ Format: each test is written here before it runs. Each entry has:
   - throughput at 3,000 digits 140-175 −1 tests/s with 12 threads (T13 special: 72.5), and 12 threads give
     0-15% more than 6;
   - at 10,000 digits, depth capped at 2^40: about 5.3-6 h per twin (T13 special: 14.0 h); at 5,000: about 20-23 minutes.
+- **Result:** PASS on every pass mark. Tables: `results/stage2/calibration_2c.md` (`python software/s2c_calibration.py`);
+  figure `report/figures/s2c_speedup.png`; runs `logs/c2_t18.sh`, `logs/c2_t18.log`.
+  - All 7 twin certificates re-check OK (`logs/c2_recheck.log`) and every pair is "proven". Every hunt resolved auto to
+    fft; 0 FFT fallbacks and 0 spot-check disagreements in all five records (652 spot checks in the three hunts);
+    largest accepted round-off error 0.125.
+  - Pooled −1 primes 714 against 713.1 expected (z = +0.03); twins 7 against 9.02 expected from the −1 primes
+    (z = −0.67).
+  - Hunts (12 threads): 1,000 digits, depth 2^31, 3 twins in 25,247 −1 tests (97.0% point), 29.7 s, 9.9 s per twin;
+    2,000 digits, 2^33, 2 twins in 15,664 (34.7%), 70.7 s, 35.4 s per twin; 3,000 digits, 2^35, 2 twins in 24,703
+    (25.2%), 253.7 s, 2.1 min per twin.
+  - Throughput at 3,000 digits: 117.1 −1 tests/s with 6 threads, 128.6 with 12 (T13 special: 66.3 and 72.5), so 12
+    threads give 9.8% more than 6. One-thread test time inside the hunt 36.7-37.1 ms (`kt time`: 31.5 ms); effective
+    threads 4.77 (special 5.18).
+  - `kt time`: 5,000 digits 0.244 s → 0.105 s (2.31×); 10,000 digits 1.177 s → 0.443 s (2.66×). Predicted time per
+    twin (20 twins, depth capped at 2^40): 2.5 min at 3,000, 20.6 min at 5,000 and 5.6 h at 10,000 digits (special:
+    4.9 min, 43.3 min, 13.8 h).
+  - **Against the predictions:** depths 2^31 / 2^33 / 2^35 (predicted 2^30, 2^33, 2^35: 1,000 digits one step deeper);
+    time per twin 9.9 s at 1,000 digits (predicted 3-4 s: missed, the run needed 2.3 times the expected tests, its 97%
+    point), 35.4 s at 2,000 (predicted 35-45 s: met), 2.1 min at 3,000 (predicted 2.8-3.2 min: faster than predicted,
+    a lucky 25% point); throughput 128.6 tests/s with 12 threads (predicted 140-175: **missed**; the scaling over threads
+    is lower for the FFT chain, 4.77 effective threads against 5.18 for GMP, and the in-hunt test time is 17% above
+    `kt time`'s); 12 against 6 threads +9.8% (predicted 0-15%: met); 10,000 digits 5.6 h (predicted 5.3-6 h: met);
+    5,000 digits 20.6 min (predicted 20-23 min: met).
 
 ## T19: division-free reduction, Montgomery with R = 2^m (`proof.rs` `MontMod`, `FftChain`)
 

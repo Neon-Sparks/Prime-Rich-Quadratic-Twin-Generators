@@ -39,7 +39,11 @@ Every stage adds its results here, with where the evidence lives. Keep it curren
 | 2C | Own FFT squaring (rustfft, balanced digits, round-off check, GMP fallback): 1.55x faster than GMP per square at 10,000 digits, 2.7x at 70,000, slower at 1,000 (break-even near 3,000) | TESTS.md T15, `generator/kt-core/src/fftsq.rs` |
 | 2C | FFT inside the proof tests: same verdicts as GMP on 878 numbers (8.9M squarings, 0 fallbacks, largest error 0.125); whole test 1.41x faster at 10,000 digits, slower below about 2,500 (auto picks the faster) | TESTS.md T16, `logs/s2c_time_rustfft.log` |
 | 2C | Negative results: `-C target-cpu=native` no gain; AVX-512 butterflies only 1.0-1.5x over AVX2 on this CPU (one 512-bit FMA unit) | `research/stage2_novel_ideas.md` |
-| 2C | (in progress) Task 3: speed up the work around the transform (about 18 of 25 µs per 10k step) | plan `docs/superpowers/plans/2026-12-07-stage2c-fast-squaring.md` |
+| 2C | Fast step pipeline: residue kept as limbs, SIMD passes (AVX-512/AVX2, bit-identical to plain code), per-thread squarer cache; 10k step 24.8 → 15.1 µs, test 2.29x faster than GMP | TESTS.md T17, `logs/s2c_time_step.log` |
+| 2C | Division-free Montgomery reduction with R = 2^m (REDC = H + K·L on the −1 side, H − K·L + N on the +1 side): reduce 2.26 → 0.63 µs; test 2.63-2.66x faster than GMP at 10k, faster from about 700 digits | TESTS.md T19, `logs/s2c_time_mont.log` |
+| 2C | Re-calibration (whole program, `--reduce auto`): 7 twins proven at 1k-3k digits, all certificates re-checked, 0 fallbacks, 0 spot-check disagreements, pooled counts match the model; 128.6 tests/s at 3k (GMP 72.5; predicted 140-175, missed: 4.77 effective threads against 5.18) | TESTS.md T18, `results/stage2/calibration_2c.md`, `report/figures/s2c_speedup.png` |
+| 2C | Negative results: fusing the reduction into the carry pass 24% slower; segmented carry slower | TESTS.md T17, T19 |
+| 2C | Bug found and fixed: serde_json without `float_roundtrip` read 11% of timing values back 1 ulp off (records) | LOG.md 7 Dec, test `record_floats_round_trip_exactly` |
 
 ## Estimates (to be replaced by measurements)
 
@@ -49,8 +53,9 @@ Every stage adds its results here, with where the evidence lives. Keep it curren
 |---|---|---|
 | GMP + special reduction, sieve to 2^40 | 14 h | measured parts (test time, sieve speed, throughput) |
 | + own FFT squaring with rustfft | about 10 h | scaled from the measured 1.41x per test (T16); not a full search |
-| + own AVX-512 FFT | about 4-6 h | estimate |
-| + GPU sieve to about 2^50 | about 3-4 h | estimate |
+| + fast step pipeline and Montgomery reduction (plan 2C done) | 5.6 h | model of T13 with measured parts (T18): test time, sieve rate, 4.77 effective threads |
+| + own AVX-512 transform or vertical SIMD | not pursued yet | AVX-512 has AVX2's peak on this CPU (measured) |
+| + GPU sieve to about 2^50 | about 4 h | estimate: 1.35x at 10k from `research/stage2_novel_ideas.md` |
 | + batched GPU tests | under 1 h | estimate, unverified |
 
 ## Rules for the paper and GitHub

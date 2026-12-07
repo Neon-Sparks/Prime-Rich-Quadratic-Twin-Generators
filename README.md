@@ -128,8 +128,8 @@ and 12 threads, GMP arithmetic with the special-form reduction.
 Predicted depths are capped at 2^40, the deepest sieve `--depth auto` reaches.
 
 One test takes 1.18 s at 10,000 digits, against 4.07 s with GMP's generic reduction. Full tables, the table k against
-random k comparison and the independent checks are in `results/stage2/calibration.md`. Faster squaring (own AVX-512
-FFT on the CPU, batched GPU tests) comes next.
+random k comparison and the independent checks are in `results/stage2/calibration.md`. Faster squaring on the CPU is
+described below (Stage 2C); a GPU sieve and batched GPU tests come next.
 
 ### Squaring options (Stage 2C)
 
@@ -137,7 +137,8 @@ FFT on the CPU, batched GPU tests) comes next.
 
 - `special`: GMP squaring, then the reduction that uses K·2^m ≡ ±1.
 - `generic`: GMP squaring and GMP's general reduction.
-- `fft`: our own floating-point FFT squaring, then the special reduction done on the raw limbs. A square whose
+- `fft`: our own floating-point FFT squaring, with a division-free Montgomery reduction (R = 2^m) on the raw limbs
+  for K < 2^64 (the residue is carried as x·2^m mod N; the special reduction for larger K). A square whose
   round-off error is above 0.25 is thrown away and done again with GMP (counted as a fallback). The passes around
   the transform use AVX-512 or AVX2 when the CPU has them (chosen at run time; same results as the plain code).
 - `auto` (default): times both `special` and `fft` at the size and uses the faster. A hunt resolves it once for a
@@ -148,16 +149,21 @@ With `fft`, `kt hunt` re-tests about 1 in N of the −1 composites with `special
 `0` turns it off). A disagreement stops the hunt with an error naming K and m. The record counts `fft_fallbacks`,
 `max_fft_error`, `spot_checks` and `spot_disagreements`.
 
-One LLR test, one thread (`kt time`, `logs/s2c_time_step.log`):
+One LLR test, one thread (`kt time`; `logs/s2c_time_mont.log`, 5,000 and 10,000 digits from `logs/c2_t18.log`):
 
 | digits | special | fft | fft speed-up |
 |---|---|---|---|
-| 300 | 0.35 ms | 0.51 ms | 0.67× |
-| 700 | 2.0 ms | 2.2 ms | 0.92× |
-| 1,000 | 4.8 ms | 4.5 ms | 1.08× |
-| 2,000 | 25.8 ms | 16.9 ms | 1.53× |
-| 3,000 | 71 ms | 36 ms | 1.97× |
-| 5,000 | 243 ms | 122 ms | 2.00× |
-| 10,000 | 1.17 s | 0.51 s | 2.29× |
+| 300 | 0.35 ms | 0.42 ms | 0.80× |
+| 700 | 2.0 ms | 1.8 ms | 1.13× |
+| 1,000 | 4.8 ms | 3.9 ms | 1.26× |
+| 3,000 | 70 ms | 32 ms | 2.22× |
+| 5,000 | 244 ms | 105 ms | 2.31× |
+| 10,000 | 1.18 s | 0.44 s | 2.66× |
 
-Below about 850 digits `fft` is slower and `auto` picks `special`.
+Below about 700 digits `fft` is slower and `auto` picks `special`.
+
+Re-calibration with `--reduce auto` (T18, 12 threads; `results/stage2/calibration_2c.md`,
+`report/figures/s2c_speedup.png`): 7 twins proven at 1,000-3,000 digits, every certificate re-checked, no FFT fallback
+and no spot-check disagreement. At 3,000 digits the whole PC runs 128.6 −1 tests/s (72.5 with `special`). Predicted
+time per twin with the sieve capped at 2^40: 2.5 min at 3,000 digits, 21 min at 5,000 and 5.6 h at 10,000 (13.8 h
+with `special`).
