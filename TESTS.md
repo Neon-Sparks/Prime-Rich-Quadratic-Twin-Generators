@@ -1393,3 +1393,35 @@ Format: each test is written here before it runs. Each entry has:
   `exact_digits_is_a_resume_setting`); whole suite 68 + 4 tests pass. A 50-test hunt from the command line
   (`--digits 300 --exact-digits`) wrote `"pair_digits": [300, 300]`, m = 956, and a second run of the same tag
   without the flag was refused naming `exact_digits`; that record was deleted.
+
+## T33: own transform, 8 candidates side by side in digit form (`--reduce vfft`, V2 roadmap, Phase 3)
+
+- **Name:** T33. Written 7 Dec 2026, after the T32 spike and before any code of the new path existed. Plan:
+  `docs/superpowers/plans/2026-12-07-v2-phase3-own-transform.md`.
+- **Change:** a new reduction `vfft`. A thread tests 8 candidates of the same m at once (4 with AVX2). Their
+  residues are kept as balanced 21-bit digits in vector lanes for the whole test; one step is: right-angle
+  negacyclic transform of length 1,536 at 10,000 digits (2,048 with rustfft today), pointwise square, inverse,
+  rounding; the 92 wrapped coefficients are restored by a short exact product; a Montgomery step with R = 2^s
+  (s the digit boundary at or below m) is done on the digits as a three-term sum; two vector carry chains; one
+  small scalar division per lane. Start, end and fallback use GMP. The +1 side, the spot checks and every other
+  reduction are unchanged.
+- **Pass mark (correctness):** (i) every verdict of `vfft` equals the Special reduction's on the 878 forms of
+  `fft_verdicts_match_special` and on the known twins, with zero fallbacks; (ii) step by step, the residues equal
+  GMP's for random and extreme residues at 300 to 10,000 digits on both sides; (iii) a fault injected into one lane
+  is caught, only that lane falls back, and its verdict is still right; (iv) a 300-digit hunt gives the same
+  twins, −1 primes and test count as with Special for 1, 2 and 4 threads and for group sizes around the lane
+  count; (v) in the timing hunts below: 0 fallbacks, 0 spot-check and 0 +1 re-check disagreements; (vi) all of (i)
+  to (iv) also with `KT_SIMD=avx2` (4 lanes).
+- **Timing runs** (after the pass mark holds; kt build to be named in the result): `kt bench --reduce vfft` on the
+  T27 lists at 5,000 and 10,000 digits (one thread, 3 rounds); 12-thread hunts as T28's `t12`
+  (`kt hunt record --digits 10000 --depth 2^30 --minutes 10 --seed 2 --reduce vfft --tag t33_10000`, and
+  `--digits 5000 --minutes 5 --tag t33_5000` with a `--reduce fft` run of the same settings for the 5,000-digit
+  baseline), with the T28 power counters; the step breakdown of the new chain.
+- **Prediction** (from the T32 spike and the T29 parts; estimates): one thread at 10,000 digits 0.20-0.27 s per
+  test (6.0-8.0 µs per squaring; fft today 0.485 s, PFGW 0.185 s); 12-thread hunt at 10,000 digits 14-19 −1 tests/s
+  (fft today 8.24; PFGW's best in T27 18.8), 3.5-4.7 J per test (8.0 today); one thread at 5,000 digits
+  0.045-0.065 s (0.114 today).
+- **Adoption rule (fixed now):** `vfft` becomes the reduction that `--reduce auto` picks for record hunts where it
+  is available if, in the 12-thread hunts, its −1 tests/s is at least 1.3 times fft's at 10,000 digits and not
+  below fft's at 5,000 digits, and the pass mark holds. Otherwise it stays an option and the result is recorded as
+  it is.
