@@ -1,0 +1,15 @@
+[t33_5000] record mode: K odd in [724043092004, 726043092004) (1000000000 odd K of 40 bits), m = 16568, pairs of 5000-5000 digits
+[t33_5000] t_test = 0.046989 s (median of [0.0471184875, 0.0468796875, 0.0469893625])
+[t33_5000] sieve 3 .. 1073741824: removed 998076692 in 60.069 s (7.222e-7 thread-s per removed pair), 1923308 survivors
+[t33_5000] depth 1073741824: 1923308 survivors of 1000000000, expected 96605 tests per twin
+[t33_5000] tests 5184 (-1) / 9 (+1), 87.5 tests/s, -1 primes 9, twins 0, expected time to next twin ~1104.6 s
+[t33_5000] tests 7776 (-1) / 17 (+1), 86.7 tests/s, -1 primes 17, twins 0, expected time to next twin ~1113.8 s
+[t33_5000] tests 10368 (-1) / 25 (+1), 86.2 tests/s, -1 primes 25, twins 0, expected time to next twin ~1121.1 s
+[t33_5000] tests 12960 (-1) / 32 (+1), 86.0 tests/s, -1 primes 32, twins 0, expected time to next twin ~1123.3 s
+[t33_5000] tests 15552 (-1) / 41 (+1), 85.8 tests/s, -1 primes 41, twins 0, expected time to next twin ~1125.6 s
+[t33_5000] tests 18144 (-1) / 46 (+1), 85.8 tests/s, -1 primes 46, twins 0, expected time to next twin ~1126.1 s
+[t33_5000] tests 20736 (-1) / 56 (+1), 85.6 tests/s, -1 primes 56, twins 0, expected time to next twin ~1128.6 s
+[t33_5000] tests 20736 (-1) / 56 (+1), 85.6 tests/s, -1 primes 56, twins 0, expected time to next twin ~1128.6 s
+[t33_5000] stopped: time cap; total 303.96 s; record results/stage2/t33_5000.json
+t33_5000: 0 twins, 20736 -1 tests, 56 +1 tests, 56 -1 primes, depth 1073741824, 303.96 s
+vfft: 0 fallbacks, largest error 0.0626, 207 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements

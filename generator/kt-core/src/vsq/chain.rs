@@ -874,6 +874,79 @@ mod tests {
         }
     }
 
+    /// Where a step goes (T33): µs per number on one thread, median of 3 rounds, at 5,000, 10,000 and 20,000
+    /// digits. The parts are timed on a fixed residue, each as the difference to the part before: the transform
+    /// with the pointwise square, the inverse and the rounding; the wrapped coefficients (or the zero-tail check);
+    /// the Montgomery sum with the two carry chains; and the rest of a whole step (checks, the scalar end per lane).
+    /// `cargo test -p kt-core --release vsq_step_breakdown -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn vsq_step_breakdown() {
+        fn median3(mut f: impl FnMut() -> f64) -> f64 {
+            let mut r = [f(), f(), f()];
+            r.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            r[1]
+        }
+        println!("digits    len   b wrap    simd |  square    wrap   carry    rest |   whole");
+        for (digits, m) in [(5000u32, 16568u32), (10000, 33178), (20000, 66398)] {
+            for (level, w) in levels() {
+                let mut rng = Rng(1);
+                let fs = forms(&mut rng, w, m, 40);
+                let mut ch = VChain::new(&fs, true, level).unwrap();
+                for (lane, f) in fs.iter().enumerate() {
+                    ch.set(lane, &random_below(&mut rng, &modulus(f, true)));
+                }
+                let steps = 150_000_000 / m as usize;
+                for _ in 0..steps / 10 {
+                    ch.square_sub2();
+                }
+                let (g, len, b) = (ch.g, ch.layout.len, ch.layout.digit_bits);
+                let per = |t: std::time::Instant| t.elapsed().as_secs_f64() / steps as f64 / w as f64 * 1e6;
+                let mut scratch = AVec::new(ch.x.len());
+                let mut sink = 0.0;
+                let mut part = |upto: u32, ch: &mut VChain| {
+                    let t = std::time::Instant::now();
+                    for _ in 0..steps {
+                        let e = negacyclic_square(level, &ch.plan, &ch.x, g.nd, &mut ch.c);
+                        sink += e[0];
+                        if upto >= 1 {
+                            let side = if g.wrap > 0 {
+                                kernel::wrap_recover(level, &ch.x, g.nd, len, &mut ch.c)
+                            } else {
+                                kernel::tail_max(level, &ch.c, 2 * g.nd - 1, 2 * len)
+                            };
+                            sink += side[0];
+                        }
+                        if upto >= 2 {
+                            let co = kernel::reduce_carry(level, &ch.c, g.q0, g.taps, &ch.kf, b, &mut scratch);
+                            sink += co.low[0] as f64;
+                        }
+                    }
+                    per(t)
+                };
+                let square = median3(|| part(0, &mut ch));
+                let wrap = median3(|| part(1, &mut ch));
+                let carry = median3(|| part(2, &mut ch));
+                let whole = median3(|| {
+                    let t = std::time::Instant::now();
+                    for _ in 0..steps {
+                        ch.square_sub2();
+                    }
+                    per(t)
+                });
+                assert!((0..w).all(|lane| !ch.failed(lane)) && sink.is_finite());
+                println!(
+                    "{digits:>6} {len:>6} {b:>3} {:>4} {:>7} | {square:>7.3} {:>7.3} {:>7.3} {:>7.3} | {whole:>7.3}",
+                    g.wrap,
+                    format!("{level:?}"),
+                    wrap - square,
+                    carry - wrap,
+                    whole - carry
+                );
+            }
+        }
+    }
+
     /// The table: lengths rise, digits are at most 22 bits, and `vlayout_for` picks the first row that holds the
     /// number with at most MAX_WRAP wrapped coefficients.
     #[test]

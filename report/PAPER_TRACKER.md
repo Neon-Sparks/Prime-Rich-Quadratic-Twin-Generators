@@ -53,6 +53,7 @@ Every stage adds its results here, with where the evidence lives. Keep it curren
 | V2 Phase 3 | Spike of own transform layouts (transform stages only): at 10,000 digits on 6 threads 8.21 µs per squaring (8 numbers side by side, length 1,536 with wrap-around) against rustfft's 15.84 at length 2,048: 1.93x, rule says go; 2.13x on 12 threads. All outputs equal the exact product | TESTS.md T32, `logs/t32_spike.log`, `generator/kt-spike` |
 | V2 Phase 0 | Sizing: with m = 33,176 most 40-bit K give 9,999 digits (exactly 10,000 only for K ≥ 1,068,719,790,627); the exact rule is m = 33,178 | LOG.md 7 Dec (V2 Phase 0), Phase 1 plan Task 1 |
 | V2 Phase 0 | Prior work re-checked in full text (arXiv:2308.01152, arXiv:2606.29250): no overlap. Paper V2 points P11 (Stage 2 count as a named working assumption) and P12 (GRH ceiling for C2, optional T38) | `research/prior_work.md`, roadmap §6 |
+| V2 Phase 3 | Own transform, 8 candidates side by side in digit form (`--reduce vfft`): verdicts equal GMP's on 878 forms and the known twins; one thread at 10,000 digits 0.201 s per number (fft 0.446; step 5.89 µs against 14.24); 12-thread hunt 18.20 −1 tests/s against 8.24 (2.21x) at the same 66 W, 3.63 J per test against 8.0; at 5,000 digits 85.6 against 37.6 (2.28x); 20,000 digits one thread 1.78x. 0 fallbacks, 0 disagreements. Now what `--reduce auto` picks for record hunts | TESTS.md T33, `logs/t33_*.log`, `results/stage2/t33_summary.json` |
 
 ## Estimates (to be replaced by measurements)
 
@@ -63,7 +64,7 @@ Every stage adds its results here, with where the evidence lives. Keep it curren
 | GMP + special reduction, sieve to 2^40 | 14 h | measured parts (test time, sieve speed, throughput) |
 | + own FFT squaring with rustfft | about 10 h | scaled from the measured 1.41x per test (T16); not a full search |
 | + fast step pipeline and Montgomery reduction (plan 2C done) | 5.6 h | model of T13 with measured parts (T18): test time, sieve rate, 4.77 effective threads |
-| + own transform, vertical layout (T33) | about 1.6x on the whole PC from the transform alone | estimate from the T32 spike (transform stages 32.5 → 15.3 µs per thread on 12 threads, of a 43.9 µs step); rounding, carry and wrap-around recovery not yet built or measured. gwnum's whole-PC rate (T27) is 2.1x the present one |
+| + own transform, vertical layout (T33): **measured, see the results table** (2.21x at 10,000 digits) | about 1.6x on the whole PC from the transform alone | estimate from the T32 spike (transform stages 32.5 → 15.3 µs per thread on 12 threads, of a 43.9 µs step); rounding, carry and wrap-around recovery not yet built or measured. gwnum's whole-PC rate (T27) is 2.1x the present one |
 | + GPU sieve to about 2^50 | about 4 h | estimate: 1.35x at 10k from `research/stage2_novel_ideas.md` |
 | + batched GPU tests | under 1 h | estimate, unverified |
 

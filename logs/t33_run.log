@@ -1,0 +1,17 @@
+=== idle 2026-12-07T12:10:26
+=== 10000 2026-12-07T12:11:26: kt hunt record --digits 10000 --depth 2^30 --minutes 10 --seed 2 --reduce vfft --threads 12 --tag t33_10000
+    exit code 0 after 620 s
+[t33_10000] stopped: time cap; total 620.06 s; record results/stage2/t33_10000.json
+t33_10000: 0 twins, 10080 -1 tests, 14 +1 tests, 14 -1 primes, depth 1073741824, 620.06 s
+vfft: 0 fallbacks, largest error 0.0957, 100 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+=== 5000 2026-12-07T12:22:47: kt hunt record --digits 5000 --depth 2^30 --minutes 5 --seed 2 --reduce vfft --threads 12 --tag t33_5000
+    exit code 0 after 305 s
+[t33_5000] stopped: time cap; total 303.96 s; record results/stage2/t33_5000.json
+t33_5000: 0 twins, 20736 -1 tests, 56 +1 tests, 56 -1 primes, depth 1073741824, 303.96 s
+vfft: 0 fallbacks, largest error 0.0626, 207 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+=== 5000_fft 2026-12-07T12:28:51: kt hunt record --digits 5000 --depth 2^30 --minutes 5 --seed 2 --reduce fft --threads 12 --tag t33_5000_fft
+    exit code 0 after 329 s
+[t33_5000_fft] stopped: time cap; total 327.94 s; record results/stage2/t33_5000_fft.json
+t33_5000_fft: 0 twins, 10044 -1 tests, 24 +1 tests, 24 -1 primes, depth 1073741824, 327.94 s
+fft: 0 fallbacks, largest error 0.0469, 101 spot checks, 0 disagreements, 24 +1 checks, 0 disagreements
+=== done 2026-12-07T12:34:20

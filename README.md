@@ -174,7 +174,7 @@ described below (Stage 2C); a GPU sieve and batched GPU tests come next.
 
 ### Squaring options (Stage 2C)
 
-`kt time`, `kt test`, `kt sieve` and `kt hunt` take `--reduce special|generic|fft|auto` (`kt sieve` uses it only to
+`kt time`, `kt test`, `kt sieve` and `kt hunt` take `--reduce special|generic|fft|vfft|auto` (`kt sieve` uses it only to
 time a test for `--to auto`, resolving `auto` as a new hunt would, so its depth matches the hunt's):
 
 - `special`: GMP squaring, then the reduction that uses K·2^m ≡ ±1.
@@ -186,17 +186,29 @@ time a test for `--to auto`, resolving `auto` as a new hunt would, so its depth 
   the transform use AVX-512 or AVX2 when the CPU has them (chosen at run time; same results as the plain code).
   The environment variable `KT_SIMD` (`auto`, the default, or `avx512`, `avx2`, `scalar`) picks the level for the
   whole run; a level the CPU lacks is an error. `kt time` prints the level, and each hunt session records it (`simd`).
-- `auto` (default): times both `special` and `fft` at the size and uses the faster. A hunt resolves it once for a
-  new tag and stores the choice in the record (`reduce_resolved`); a resume must use the same method, and `auto`
+- `vfft`: our own transform, written for this problem (`generator/kt-core/src/vsq/`). Each thread tests 8
+  candidates of the same m at once (4 with AVX2; it needs AVX-512, or AVX2 with FMA): digit j of all 8 numbers sits
+  in one vector, so every pass over the data works on 8 numbers. The residues stay in digit form for the whole test
+  (balanced 21-bit digits at 10,000 digits); a step is a right-angle transform at a length that may be shorter than
+  the square (1,536 at 10,000 digits, against 2,048 for `fft`; the few coefficients that wrap around are restored by
+  a short exact product), the squaring, and a Montgomery step with two carry chains done on the digits. A number
+  whose step fails a check (round-off error above 0.25, a size guard) is tested again with `special`, the others in
+  its group go on. A hunt keeps the test order, so its record is the same as with any other reduction; the +1 side
+  of a −1 prime is tested with `special`. K·2^e must fit in 61 bits (e is what m leaves over a whole number of
+  digits; any K up to 40 bits fits); other numbers are tested as with `fft`. `kt time` and `kt bench` print seconds
+  per number of a full group.
+- `auto` (default): a new record hunt uses `vfft` where the CPU and the size allow it (T33); otherwise, and for
+  single tests (`kt time`, `kt test`, `kt bench`) and family hunts, it times both `special` and `fft` at the size
+  and uses the faster. A hunt resolves it once for a new tag and stores the choice in the record (`reduce_resolved`); a resume must use the same method, and `auto`
   keeps the stored one without timing again. The timing runs on one thread; the FFT chain gains less from extra
   threads than `special` (T18: 4.77 against 5.18 effective threads on 6 cores / 12 threads), so near the
   ~700-digit crossover a many-thread hunt may run faster with `--reduce special` than with what `auto` picked.
 
-With `fft`, `kt hunt` re-tests about 1 in N of the −1 composites with `special` (`--spot-check N`, default 100;
-`0` turns it off), and every +1 composite that follows a prime −1 side (always; these are rare, and each could be a
-lost twin). A disagreement stops the hunt with an error naming K and m. The record counts `fft_fallbacks`,
+With `fft` or `vfft`, `kt hunt` re-tests about 1 in N of the −1 composites with `special` (`--spot-check N`, default 100;
+`0` turns it off), and with `fft` every +1 composite that follows a prime −1 side (always; these are rare, and each
+could be a lost twin). A disagreement stops the hunt with an error naming K and m. The record counts `fft_fallbacks`,
 `max_fft_error`, `spot_checks`, `spot_disagreements`, `plus_checks` and `plus_disagreements`. `kt test` without
-`--cert` re-checks an `fft` twin with GMP (the certificate checked in memory) before printing "twin primes".
+`--cert` re-checks an `fft` or `vfft` twin with GMP (the certificate checked in memory) before printing "twin primes".
 
 One LLR test, one thread (`kt time`; `logs/s2c_time_mont.log`, 5,000 and 10,000 digits from `logs/c2_t18.log`):
 
@@ -210,6 +222,18 @@ One LLR test, one thread (`kt time`; `logs/s2c_time_mont.log`, 5,000 and 10,000 
 | 10,000 | 1.18 s | 0.44 s | 2.66× |
 
 Below about 700 digits `fft` is slower and `auto` picks `special`.
+
+`vfft` against `fft` (T33, 7 Dec 2026; `logs/t33_bench.log`, `results/stage2/t33_summary.json`). One thread: seconds
+per number in full groups of 8. Whole PC: −1 tests per second of a 12-thread hunt at the PC's 65 W power limit.
+
+| digits | one thread, fft | one thread, vfft | 12-thread hunt, fft | 12-thread hunt, vfft | joules per test, fft → vfft |
+|---|---|---|---|---|---|
+| 5,000 | 0.106 s | 0.047 s | 37.6 /s | 85.6 /s | 1.79 → 0.79 |
+| 10,000 | 0.446 s | 0.201 s | 8.24 /s | 18.2 /s | 8.0 → 3.63 |
+| 20,000 | 2.01 s | 1.13 s | | | |
+
+For scale: PFGW 4.1.9 (gwnum) on the same PC tests one 10,000-digit number in 0.185 s on one thread and reached
+18.8 tests per second on the whole PC (T27, on fixed lists).
 
 Re-calibration with `--reduce auto` (T18, 12 threads; `results/stage2/calibration_2c.md`,
 `report/figures/s2c_speedup.png`): 7 twins proven at 1,000-3,000 digits, every certificate re-checked, no FFT fallback

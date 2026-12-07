@@ -1425,6 +1425,83 @@ Format: each test is written here before it runs. Each entry has:
   is available if, in the 12-thread hunts, its −1 tests/s is at least 1.3 times fft's at 10,000 digits and not
   below fft's at 5,000 digits, and the pass mark holds. Otherwise it stays an option and the result is recorded as
   it is.
+- **Result** (7 Dec 2026, 12:05-12:34 UTC; `logs/t33_bench.log`, `logs/t33_step_breakdown.log`, `logs/t33_run.log`,
+  `logs/t33_summary.log`, `logs/t33_<run>.csv` and `.log`, `results/stage2/t33_<run>.json`,
+  `results/stage2/t33_summary.json`; scripts `logs/t33_bench.sh`, `logs/t33.ps1`, `software/t33_summary.py`; kt
+  build 6b6ba0b): **PASS**, and the adoption rule is met.
+  - **Pass mark.** (i) `vfft_verdicts_match_special`: all 878 forms, both sides, in batches of 19: every verdict,
+    x and a equal to Special's, 0 fallbacks in 8,888,996 squarings; `vfft_known_twins`: the three 5,000-digit
+    twins proven, their certificates verify. (ii) `step_matches_gmp`, `extreme_digits`, `no_wrap_and_full_wrap`,
+    `long_chains_match_gmp`, `edge_m_and_k`: every lane equal to GMP after every step at m = 300 to 33,178
+    (10,000 digits), both sides, random and extreme residues. (iii) `injected_fault_fails_one_lane`,
+    `vfft_fault_falls_back`, `vfft_all_lanes_fail`: the faulty lane fails and falls back, the others go on, all
+    verdicts right. (iv) `vfft_hunt_matches_special`: same twins, −1 primes and test counts as Special for test
+    caps 1, 7, 8, 9, 200 and 1, 2, 4 threads, and for a whole hunt to two twins; `vfft_resume_and_stop`,
+    `vfft_spot_check_and_faults`. (v) the three timing hunts ended normally at the time cap with 0 fallbacks and 0
+    spot-check disagreements (100, 207 and 101 spot checks; the fft run also 24 +1 re-checks, 0 disagreements; a
+    vfft hunt tests the +1 side with Special at once, so it makes no +1 re-checks). (vi) the transform, chain,
+    batch and hunt tests also pass with `KT_SIMD=avx2` (4 lanes).
+  - **One thread** (`kt bench`, T27 lists of 20 numbers, median of 3 rounds; fft: one round the same day). A list
+    of 20 is two full groups of 8 and a group of 4, which takes as long as a full one; "full groups" is the list's
+    time ÷ 3 groups ÷ 8.
+
+    | digits | side | fft, s per test | vfft over the list | vfft in full groups | fft ÷ vfft (full groups) |
+    |---|---|---|---|---|---|
+    | 5,000 | −1 | 0.1055 | 0.0560 | 0.0467 | 2.26 |
+    | 5,000 | +1 | | 0.0554 | 0.0462 | |
+    | 10,000 | −1 | 0.4457 | 0.2412 | 0.2010 | 2.22 |
+    | 10,000 | +1 | | 0.2396 | 0.1997 | |
+    | 20,000 (not pre-registered) | −1 | 2.0057 | 1.3545 | 1.1287 | 1.78 |
+    | 20,000 (not pre-registered) | +1 | | 1.3593 | 1.1328 | |
+
+    0 fallbacks; largest error 0.050, 0.076 and 0.101. For comparison, T27's one-copy times at 10,000 digits:
+    PFGW 0.185 s, PRST's Fermat test 0.216 s.
+  - **Whole PC, 12 threads** (hunts as T28's `t12`: depth 2^30, seed 2; the pairs at "10,000 digits" have 9,999
+    digits, m = 33,176, as in T28, whose `t12` run of the same morning is the fft baseline at that size):
+
+    | digits | reduce | −1 tests/s | package W | J per test | counter (GHz) | tests | fallbacks | largest error |
+    |---|---|---|---|---|---|---|---|---|
+    | 10,000 | fft (T28 `t12`) | 8.24 | 66.1 | 8.0 | 106 (2.74) | 4,522 | 0 | 0.0781 |
+    | 10,000 | vfft | **18.20** | 66.0 | **3.63** | 105 (2.71) | 10,080 | 0 | 0.0957 |
+    | 5,000 | fft | 37.62 | 67.4 | 1.79 | 106 (2.75) | 10,044 | 0 | 0.0469 |
+    | 5,000 | vfft | **85.60** | 67.4 | **0.79** | 105 (2.72) | 20,736 | 0 | 0.0626 |
+
+    vfft ÷ fft: **2.21** at 10,000 digits, **2.28** at 5,000 digits. Power as in T28: 84-88 W in the first half
+    minute of the tests, then 64-66 W; the clock is the same for both reductions, so the gain is work per joule.
+    The rates include the spot checks (1 in 100 composites tested again with Special), which now cost a vfft hunt
+    about 6% (T31 replaces them). PFGW's best whole-PC rate in T27 was 18.8 −1 tests/s at 10,000 digits (6
+    processes on fixed lists, another way of measuring; kt's fft measured 8.79 that way against 8.24 in a hunt).
+  - **Where a step goes** (`vsq_step_breakdown`, µs per number, one thread, AVX-512; AVX2 in the log):
+
+    | digits | length | digit bits | wrapped | transform, square, inverse, rounding | wrapped coefficients | Montgomery sum and carries | rest | whole step |
+    |---|---|---|---|---|---|---|---|---|
+    | 5,000 | 768 | 21 | 45 | 2.36 | 0.03 | 0.23 | 0.07 | 2.69 |
+    | 10,000 | 1,536 | 21 | 91 | 5.23 | 0.09 | 0.51 | 0.06 | 5.89 |
+    | 20,000 | 4,096 | 21 | 0 | 15.48 | 0.11 | 1.24 | 0.02 | 16.86 |
+
+    Against 14.24 µs for the fft step (T29) at 10,000 digits: loading, the two transforms, the square and the
+    rounding went from 10.85 to 5.23 µs, and carry and reduction from 3.37 to 0.66 µs. The transform part is now
+    89-92% of a step. With AVX2 (4 lanes) a step is 6.73 µs at 10,000 digits.
+  - **Against the predictions.** One thread at 10,000 digits 0.20-0.27 s: **met** (0.201 in full groups, 0.241
+    over the 20-number list). 6.0-8.0 µs per squaring: 6.06 µs for the whole test ÷ m, and 5.89 µs for the step
+    alone, **just under the range**. 12 threads 14-19 −1 tests/s: **met** (18.20). 3.5-4.7 J per test: **met**
+    (3.63). One thread at 5,000 digits 0.045-0.065 s: **met** (0.047).
+  - **Adoption rule:** 2.21 ≥ 1.3 at 10,000 digits, 85.60 ≥ 37.62 at 5,000 digits, pass mark holds: **vfft is what
+    `--reduce auto` picks for a new record hunt** where the CPU has AVX2 with FMA or AVX-512 and the chain takes
+    the size (`resolve_for_hunt`, test `auto_picks_vfft_for_record_hunts`). `kt time`, `kt test` and `kt bench`
+    test single numbers under `auto` and keep the old choice between special and fft; family hunts too (not
+    measured here).
+  - **Not in the pre-registration, found on the way.** (a) Over the 4.4 million squarings of pass mark (i) at
+    m = 9,924 (length 512, 22-bit digits) the largest round-off error was 0.125, against 0.094 over the 1,000
+    squarings that set the layout table: long runs reach about a third above the table's measurement. The
+    threshold is 0.25 and a miss is a fallback, never a wrong verdict; the table is kept, and the hunts had no
+    fallback. (b) The text above says 92 wrapped coefficients at 10,000 digits; it is 91. (c) The test time a hunt measures for its sieve depth is now per number of a full group, and a
+    batch is a whole number of groups per thread. (d) One number per group costs as much as 8, so `vfft` is for
+    hunts and lists, not for single tests. (e) Seconds per number in full groups at smaller sizes (`kt time`,
+    special / fft / vfft): 300 digits 0.39 / 0.52 / 0.27 ms; 700: 2.19 / 2.08 / 1.21 ms; 1,000: 5.89 / 4.02 /
+    2.19 ms; 3,000: 71.2 / 30.8 / 17.6 ms. (f) At 20,000 digits the gain is smaller (1.78): length 3,072 would
+    need 183 wrapped coefficients, above the limit of 128, so 4,096 is used; raising that limit is a later tuning
+    step.
 
 ## T31: checked chains on the −1 side (Gerbicz check, `--chain checked`, V2 Phase 1)
 

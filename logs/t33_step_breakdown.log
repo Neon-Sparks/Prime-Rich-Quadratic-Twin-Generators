@@ -1,0 +1,10 @@
+running 1 test
+digits    len   b wrap    simd |  square    wrap   carry    rest |   whole
+  5000    768  21   45    Avx2 |   2.533   0.088   0.360   0.088 |   3.069
+  5000    768  21   45  Avx512 |   2.361   0.026   0.232   0.068 |   2.687
+ 10000   1536  21   91    Avx2 |   5.712   0.111   0.824   0.079 |   6.725
+ 10000   1536  21   91  Avx512 |   5.230   0.086   0.507   0.062 |   5.885
+ 20000   4096  21    0    Avx2 |  15.603   0.331   1.801  -0.074 |  17.661
+ 20000   4096  21    0  Avx512 |  15.484   0.111   1.241   0.021 |  16.857
+test vsq::chain::tests::vsq_step_breakdown ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 107 filtered out; finished in 12.63s

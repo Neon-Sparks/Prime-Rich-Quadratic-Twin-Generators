@@ -1,0 +1,13 @@
+[t33_5000_fft] record mode: K odd in [724043092004, 726043092004) (1000000000 odd K of 40 bits), m = 16568, pairs of 5000-5000 digits
+[t33_5000_fft] t_test = 0.108208 s (median of [0.1083703, 0.1082085, 0.1079768])
+[t33_5000_fft] sieve 3 .. 1073741824: removed 998076692 in 60.123 s (7.229e-7 thread-s per removed pair), 1923308 survivors
+[t33_5000_fft] depth 1073741824: 1923308 survivors of 1000000000, expected 96605 tests per twin
+[t33_5000_fft] tests 2232 (-1) / 1 (+1), 38.7 tests/s, -1 primes 1, twins 0, expected time to next twin ~2498.4 s
+[t33_5000_fft] tests 3348 (-1) / 7 (+1), 38.1 tests/s, -1 primes 7, twins 0, expected time to next twin ~2537.2 s
+[t33_5000_fft] tests 5580 (-1) / 10 (+1), 37.9 tests/s, -1 primes 10, twins 0, expected time to next twin ~2549.3 s
+[t33_5000_fft] tests 7812 (-1) / 17 (+1), 37.7 tests/s, -1 primes 17, twins 0, expected time to next twin ~2562.3 s
+[t33_5000_fft] tests 10044 (-1) / 24 (+1), 37.6 tests/s, -1 primes 24, twins 0, expected time to next twin ~2567.8 s
+[t33_5000_fft] tests 10044 (-1) / 24 (+1), 37.6 tests/s, -1 primes 24, twins 0, expected time to next twin ~2567.9 s
+[t33_5000_fft] stopped: time cap; total 327.94 s; record results/stage2/t33_5000_fft.json
+t33_5000_fft: 0 twins, 10044 -1 tests, 24 +1 tests, 24 -1 primes, depth 1073741824, 327.94 s
+fft: 0 fallbacks, largest error 0.0469, 101 spot checks, 0 disagreements, 24 +1 checks, 0 disagreements

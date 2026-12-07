@@ -182,8 +182,9 @@ struct HuntOpts {
     batch: Option<usize>,
     /// Squaring and reduction: special (GMP squaring, K*2^m = -/+1 mod N), generic (GMP), fft (own FFT squaring,
     /// then Montgomery reduction for K < 2^64, special reduction for larger K), vfft (each thread tests 8
-    /// candidates at once in digit form with AVX-512, 4 with AVX2; the +1 side with special) or auto (default: the
-    /// faster of special and fft on one thread, chosen once for a new tag). Stored in the
+    /// candidates at once in digit form with AVX-512, 4 with AVX2; the +1 side with special) or auto (default,
+    /// chosen once for a new tag: vfft for a record hunt where the CPU and the size allow it, else the faster of
+    /// special and fft on one thread). Stored in the
     /// record; a resumed tag must use the same method (auto keeps the stored one without timing again).
     #[arg(long, value_parser = parse_reduce, default_value = "auto")]
     reduce: Reduce,

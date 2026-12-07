@@ -39,7 +39,8 @@
 //! resolved reduction; threads, batch, spot checks and the stop conditions may change).
 //!
 //! **Reduction.** `--reduce special|generic|fft|vfft|auto`. `auto` is resolved once, for a new tag, by
-//! [`resolve_auto`] on the first candidate (Special or Fft) and stored as `reduce_resolved` next to the `reduce`
+//! [`resolve_for_hunt`] (Vfft for a record hunt where the CPU and the size allow it, else Special or Fft by
+//! [`resolve_auto`] on the first candidate) and stored as `reduce_resolved` next to the `reduce`
 //! asked for; the tests then use the resolved method. A resume compares `reduce_resolved`: `--reduce auto` keeps
 //! the stored method (no new timing, so a resume never changes it), an explicit method must equal it. A record
 //! written before `reduce_resolved` existed resolves to its `reduce` (and one without `reduce` to generic).
@@ -441,6 +442,18 @@ fn free_of_3_and_5(n: &Integer) -> bool {
     n.mod_u(3) != 0 && n.mod_u(5) != 0
 }
 
+/// What `--reduce auto` means for a new hunt (and for `kt sieve`, so that its depth matches): Vfft for a record
+/// hunt whose size and K the vertical chain takes on this CPU (T33: 2.2 times the −1 tests per second of Fft on
+/// the whole PC at 5,000 and 10,000 digits, and the fastest per number from 300 digits up); otherwise, and for a
+/// family hunt, [`resolve_auto`] on the first candidate (Special or Fft).
+pub fn resolve_for_hunt(plan: &Plan) -> Result<Reduce> {
+    let first = plan.form_of(plan.candidate(0))?;
+    if !plan.is_family() && crate::proof::vfft_available(&first) {
+        return Ok(Reduce::Vfft);
+    }
+    Ok(resolve_auto(&first))
+}
+
 /// Numbers a worker tests at once with a resolved `reduce`: the lanes of the vertical chain for Vfft, else 1.
 pub fn group_of(reduce: Reduce) -> usize {
     if reduce == Reduce::Vfft {
@@ -656,7 +669,7 @@ pub fn sieve_only(
     let plan = plan(t)?;
     let reduce = match (rule, reduce) {
         (DepthRule::Fixed(_), _) => None,
-        (DepthRule::Auto, Reduce::Auto) => Some(resolve_auto(&plan.form_of(plan.candidate(0))?)),
+        (DepthRule::Auto, Reduce::Auto) => Some(resolve_for_hunt(&plan)?),
         (DepthRule::Auto, r) => Some(r),
     };
     let t_samples = match reduce {
@@ -1283,7 +1296,7 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
         say(&format!("[{}] {}", cfg.tag, plan.describe()));
         let resolved = match cfg.reduce {
             Reduce::Auto => {
-                let r = resolve_auto(&plan.form_of(plan.candidate(0))?);
+                let r = resolve_for_hunt(&plan)?;
                 say(&format!("[{}] reduce auto resolved to {}", cfg.tag, r.name()));
                 r
             }
@@ -1847,8 +1860,7 @@ mod tests {
     #[test]
     fn sieve_auto_depth_uses_resolved_reduce() {
         let t = record_target(1);
-        let first = plan(&t).unwrap().form_of(plan(&t).unwrap().candidate(0)).unwrap();
-        let want = resolve_auto(&first);
+        let want = resolve_for_hunt(&plan(&t).unwrap()).unwrap();
         let rep = sieve_only(&t, DepthRule::Auto, 4, Need::Twins(1), Reduce::Auto, &mut |_| {}).unwrap();
         assert_eq!(rep.reduce, Some(want));
         check_auto(&rep, Need::Twins(1));
@@ -1858,6 +1870,28 @@ mod tests {
         // A fixed depth times nothing.
         let rep = sieve_only(&t, DepthRule::Fixed(1 << 16), 4, Need::All, Reduce::Auto, &mut |_| {}).unwrap();
         assert_eq!((rep.reduce, rep.t_samples.len()), (None, 0));
+    }
+
+    /// T33, adoption rule: for a record hunt `auto` is vfft where the chain takes the size on this CPU; a family
+    /// hunt, and a CPU without AVX2, keep the timed choice between special and fft.
+    #[test]
+    fn auto_picks_vfft_for_record_hunts() {
+        let p = plan(&record_target(1)).unwrap();
+        let first = p.form_of(p.candidate(0)).unwrap();
+        let want = if crate::proof::vfft_available(&first) { Reduce::Vfft } else { resolve_auto(&first) };
+        assert_eq!(resolve_for_hunt(&p).unwrap(), want);
+        assert_eq!(want == Reduce::Vfft, vfft_lanes().is_some());
+        let k = table_k(&repo_root().join("results").join("kt_record.json"), 3).unwrap();
+        let family = Target { mode: ModeSpec::Family { k, label: "table:3".into(), c_lo: None, c_hi: None }, digits: 300, seed: 5 };
+        assert_ne!(resolve_for_hunt(&plan(&family).unwrap()).unwrap(), Reduce::Vfft);
+        let results = temp_results("autovfft");
+        let mut cfg = config(record_target(1), "a", &results, 2);
+        cfg.reduce = Reduce::Auto;
+        cfg.twins = None;
+        cfg.max_tests = Some(10);
+        let rec = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+        assert_eq!((rec.settings.reduce.as_str(), rec.settings.reduce_resolved.as_str()), ("auto", want.name()));
+        std::fs::remove_dir_all(&results).ok();
     }
 
     /// T16: a tiny hunt with reduce auto stores "auto" and the method it resolved to; the tests themselves refuse
@@ -1870,7 +1904,7 @@ mod tests {
         let rec = hunt(&cfg, &AtomicBool::new(false)).unwrap();
         assert_eq!(rec.settings.reduce, "auto");
         let resolved = rec.settings.reduce_resolved.as_str();
-        assert!(["special", "fft"].contains(&resolved), "{resolved}");
+        assert!(["special", "fft", "vfft"].contains(&resolved), "{resolved}");
         let back = read_record(&results.join("auto.json")).unwrap();
         assert_eq!(back.settings, rec.settings);
         let text = std::fs::read_to_string(results.join("auto.json")).unwrap();

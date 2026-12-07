@@ -1,0 +1,15 @@
+idle (60 s): counter 165.4, package 15.7 W, utility 5.1%
+
+| run | reduce | digits | −1 tests/s | counter (GHz) | package W | J per test | fallbacks | largest error | spot checks | disagreements |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 10000 | vfft | 9999-9999 | 18.20 | 105 (2.71) | 66.0 | 3.63 | 0 | 0.0957 | 100 | 0 |
+| 5000 | vfft | 5000-5000 | 85.60 | 105 (2.72) | 67.4 | 0.79 | 0 | 0.0626 | 207 | 0 |
+| 5000_fft | fft | 5000-5000 | 37.62 | 106 (2.75) | 67.4 | 1.79 | 0 | 0.0469 | 101 | 0 |
+
+Counter / package watts over the test phase
+10000: sieve 167 / 31; 0-30 s: 110 / 85; 30-60 s: 106 / 65; minute 2: 106 / 65; minute 3: 103 / 66; minute 4: 104 / 65; minute 5: 106 / 65; minute 6: 103 / 65; minute 7: 103 / 65; minute 8: 104 / 65; minute 9: 105 / 66
+5000: sieve 168 / 30; 0-30 s: 112 / 84; 30-60 s: 104 / 65; minute 2: 104 / 65; minute 3: 104 / 65; minute 4: 104 / 65
+5000_fft: sieve 168 / 30; 0-30 s: 113 / 88; 30-60 s: 105 / 64; minute 2: 106 / 65; minute 3: 106 / 66; minute 4: 104 / 65
+10000: status time cap, 10080 tests in 553.7 s (14 -1 primes, 0 twins), batch 672, t_test 0.2027 s, 0 +1 checks, lowest '% Performance Limit' 100, limit flags max 0, 0 failed samples
+5000: status time cap, 20736 tests in 242.2 s (56 -1 primes, 0 twins), batch 2592, t_test 0.047 s, 0 +1 checks, lowest '% Performance Limit' 100, limit flags max 0, 0 failed samples
+5000_fft: status time cap, 10044 tests in 267.0 s (24 -1 primes, 0 twins), batch 1116, t_test 0.1082 s, 24 +1 checks, lowest '% Performance Limit' 100, limit flags max 0, 0 failed samples

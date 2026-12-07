@@ -327,3 +327,28 @@ measured; rounding, carry, reduction and the wrap-around recovery are outside th
 **Order of work.** The Phase 1 plan is written (`docs/superpowers/plans/2026-12-07-v2-phase1-cheap-gains.md`). The
 transform-layout spike T32 is brought ahead of T30 (finer transform lengths), because T30 only matters for the
 lengths the transform after the spike will use.
+
+**T33: the own transform is in, and the whole PC tests 2.2 times as fast (PASS, adopted).** The new reduction
+`vfft` tests 8 candidates at once per thread: digit j of all 8 numbers sits in one AVX-512 vector (4 numbers with
+AVX2), the residues stay in digit form from start to end, the transform is our own right-angle transform at length
+1,536 instead of 2,048 at 10,000 digits (the 91 coefficients that wrap around are restored by a short exact
+product), and the Montgomery step and the carries run on the digits in the same lanes. Every verdict equals the
+GMP path's on the 878 reference forms and the known twins; hunts give the same record as before for any thread
+count and group size; a fault in one lane sends only that number back to GMP. Measured: one thread at 10,000
+digits 0.201 s per number against 0.446 s (5.89 µs a step against 14.24); 12 threads in a hunt 18.20 −1 tests/s
+against 8.24, at the same 66 W, so 3.63 J per test against 8.0; at 5,000 digits 85.6 against 37.6 tests/s. All
+five predictions were met, the step time just under its range. By the rule fixed beforehand, `--reduce auto` now
+picks `vfft` for new record hunts. PFGW's best whole-PC rate on this PC was 18.8 (T27, measured on fixed lists):
+we are about level with it now, and our figure still carries about 6% of spot checks.
+
+Three things learned. (1) The transform with its square and rounding is now 89-92% of a step; the passes around
+it, which were a quarter of the old step, are 0.66 µs. Further gains must come from the transform itself (its
+length, its passes over memory) or from doing fewer tests. (2) Over millions of squarings the largest round-off
+error is about a third above what the 1,000-squaring table measurement shows (0.125 against 0.094 at length 512
+with 22-bit digits); still half the threshold, and a miss only costs a GMP re-test. (3) At 20,000 digits the gain
+is 1.78, not 2.2: length 3,072 would need 183 wrapped coefficients and the limit is 128, so 4,096 is used. Raising
+the limit is a tuning step for later.
+
+**Next: T31, every −1 test checked.** With tests this fast the 1-in-100 spot checks cost about 6% for 1% of the
+cover. T31 (pre-registered) replaces them by a Fermat test with the Gerbicz check in the same lanes, which covers
+every squaring of every test for an estimated 2-4%.
