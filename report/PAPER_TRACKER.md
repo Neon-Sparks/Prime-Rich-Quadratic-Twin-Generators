@@ -54,7 +54,8 @@ Every stage adds its results here, with where the evidence lives. Keep it curren
 | V2 Phase 0 | Sizing: with m = 33,176 most 40-bit K give 9,999 digits (exactly 10,000 only for K ≥ 1,068,719,790,627); the exact rule is m = 33,178 | LOG.md 7 Dec (V2 Phase 0), Phase 1 plan Task 1 |
 | V2 Phase 0 | Prior work re-checked in full text (arXiv:2308.01152, arXiv:2606.29250): no overlap. Paper V2 points P11 (Stage 2 count as a named working assumption) and P12 (GRH ceiling for C2, optional T38) | `research/prior_work.md`, roadmap §6 |
 | V2 Phase 3 | Own transform, 8 candidates side by side in digit form (`--reduce vfft`): verdicts equal GMP's on 878 forms and the known twins; one thread at 10,000 digits 0.201 s per number (fft 0.446; step 5.89 µs against 14.24); 12-thread hunt 18.20 −1 tests/s against 8.24 (2.21x) at the same 66 W, 3.63 J per test against 8.0; at 5,000 digits 85.6 against 37.6 (2.28x); 20,000 digits one thread 1.78x. 0 fallbacks, 0 disagreements. Now what `--reduce auto` picks for record hunts | TESTS.md T33, `logs/t33_*.log`, `results/stage2/t33_summary.json` |
-| V2 Phase 1 | Checked chains (`--chain checked`, the order of new `vfft` hunts): Fermat test to base 3 with the Gerbicz check on every −1 test, LLR and Proth with GMP for probable primes. 1,000 of 1,000 injected silent faults caught; the check costs 2.2% of a test at 10,000 digits (one thread); 12-thread hunts 18.63 −1 tests/s checked against 18.58 plain with spot checks (85.36 against 85.23 at 5,000 digits); 32,544 checks, 0 failed. Paper §4.9 can now be written around the checked chains (point P4); §6.4 still waits for T35 | TESTS.md T31, `logs/t31_*.log`, `results/stage2/t31_summary.json` |
+| V2 Phase 1 | Checked chains (`--chain checked`, the order of new `vfft` hunts): Fermat test to base 3 with the Gerbicz check on every −1 test, LLR and Proth with GMP for probable primes. 1,000 of 1,000 injected silent faults caught; the check costs 2.2% of a test at 10,000 digits (one thread); 12-thread hunts 18.63 −1 tests/s checked against 18.58 plain with spot checks (85.36 against 85.23 at 5,000 digits); 32,544 checks, 0 failed. Two predictions missed and are to be reported as such: the checked order is level with the plain one, not 1-5% faster, and the spot checks cost a plain hunt about 3%, not 5-7% (under 12 threads a GMP test costs about 2.9 `vfft` tests, not 6 as on one thread). Paper §4.9 can now be written around the checked chains (point P4); §6.4 still waits for T35 | TESTS.md T31, `logs/t31_*.log`, `results/stage2/t31_summary.json` |
+| V2 review | Independent review of the whole `v2` branch (one fresh reviewer, suites re-run): no critical finding, three fixes, each with a test that failed first. For §4.9: (1) a residue wiped to zero satisfies the Gerbicz identity as 0 = 0, and a prime then came out composite; a zero product now counts as a failed check (a true chain never holds zero, since 3 is prime to N). (2) Base-3 Fermat pseudoprimes of the form K·2^m − 1 exist at small sizes (703 = 11·2^6 − 1 = 19·37); the LLR test decides, and the hunt counts them (none at 5,000 or 10,000 digits so far: 73 probable primes, all LLR primes). (3) A `vfft` tag cannot be continued on a CPU without AVX2 and FMA; it is refused with the record untouched. Left uncovered, to be said in the paper: two matching faults in the chain and in the identity; `fft` hunts (family mode) keep 1-in-100 spot checks | LOG.md 7 Dec (independent review), tests `gerbicz_catches_a_zeroed_residue`, `fermat_pseudoprimes_are_not_llr_primes`, `checked_hunt_counts_a_pseudoprime_and_goes_on`, `vfft_tag_without_lanes_is_refused_untouched` |
 
 ## Estimates (to be replaced by measurements)
 
@@ -66,8 +67,33 @@ Every stage adds its results here, with where the evidence lives. Keep it curren
 | + own FFT squaring with rustfft | about 10 h | scaled from the measured 1.41x per test (T16); not a full search |
 | + fast step pipeline and Montgomery reduction (plan 2C done) | 5.6 h | model of T13 with measured parts (T18): test time, sieve rate, 4.77 effective threads |
 | + own transform, vertical layout (T33): **measured, see the results table** (2.21x at 10,000 digits) | about 1.6x on the whole PC from the transform alone | estimate from the T32 spike (transform stages 32.5 → 15.3 µs per thread on 12 threads, of a 43.9 µs step); rounding, carry and wrap-around recovery not yet built or measured. gwnum's whole-PC rate (T27) is 2.1x the present one |
-| + GPU sieve to about 2^50 | about 4 h | estimate: 1.35x at 10k from `research/stage2_novel_ideas.md` |
+| own transform and checked chains as measured (T33, T31: 18.6 −1 tests/s) | about 2.5-4 h | estimate, not a search: the 5.6 h model's test part scaled by the measured rates (8.24 → 18.6 tests/s) gives 2.5 h; the sieve part does not scale and the best sieve depth moves, hence the range. T34 fixes the rate, T35 measures it |
+| + GPU sieve to about 2^50 | 1.35x on the row above | estimate from `research/stage2_novel_ideas.md`, made before the own transform; with tests 2.2x cheaper a deep sieve pays less, so to be re-estimated (T23-T26) |
 | + batched GPU tests | under 1 h | estimate, unverified |
+
+## Paper V2: what is in hand and what is still missing (7 Dec 2026)
+
+The points P1-P13 are in the roadmap, `docs/superpowers/plans/2026-12-07-v2-roadmap.md`, §6. Paper V1 is
+`paper/paper.md` (exports `paper/paper_v1.docx`, `paper/paper_v1.pdf`); the plain summary is `paper/summary.md`.
+
+| Paper part | What it needs | Status |
+|---|---|---|
+| §1, one sentence on where the twin prime question stands (P13) | open and cite the Polymath8b research paper | not done; notes in `research/prior_work.md` |
+| §2, which form of Bateman–Horn the predictions rest on (P11) | text; the Stage 2 count as a named working assumption | wording drafted in the roadmap; notes in `research/prior_work.md`, LOG.md 7 Dec |
+| §2.4 "exact" (P1), §3.1 "every k scored" (P2), Figure 1 "lower bounds" (P3) | text; P1 also needs a bound for the product beyond 10^8 | not done |
+| §2 or §3, a ceiling for C2 under GRH (P12) | optional T38, to be pre-registered; the two sources opened first | not run |
+| §4, own transform | T32, T33 | measured |
+| §4.9, checked chains (P4) | T31, the review row above | measured; text to write, with the missed predictions and what stays uncovered |
+| §4, power limit and threads | T28, T29 | measured (the PC holds 65 W; the limit stays, by the author's decision) |
+| §5.3, table k against random k (P5) | say it rests on one size; optional T36 | not run |
+| §6 results and §6.4 (P6) | T34 re-calibration, T35 10,000-digit hunt (3 twins, `--exact-digits`, a time cap fixed beforehand) | not run |
+| comparison with PRST and PFGW (P8) | T27 is measured, but before the own transform: the yardsticks' whole-PC rates come from 12 copies on fixed lists, kt's new rate (18.6) from hunts. For the paper either state both with their method, or time kt with `vfft` the T27 way on the same day | to do with T34 |
+| GPU sieve | Phase 2, T23-T26 | not started |
+| references (P7) | open and cite the primary papers | not done |
+| class groups with `bnfcertify` (P9) | optional T37 | not run |
+| figures | the speed ladder (`paper_speed_ladder.png`) and the cost estimate (`stage2_cost_estimate.png`) predate T33 and T31; new figure for the checked chains if wanted | to redo after T35 |
+| author name, AI-assistance statement, DOI (P10) | the author's decisions | open |
+| export | `paper_export.py 2` | after the text |
 
 ## Rules for the paper and GitHub
 

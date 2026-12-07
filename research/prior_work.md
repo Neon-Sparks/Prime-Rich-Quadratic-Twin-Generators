@@ -48,6 +48,41 @@ so the "relation" column is a judgement from that level of detail.
   one small numerical experiment on ordinary twin primes (residue classes modulo k!, k ≤ 10, primes to 10⁹).
   Relation: no overlap (nothing on the pair kn² ± 1, on a best k, or on finding large twins).
 
+### Bounded gaps between primes (context only)
+
+Read on 7 Dec 2026 at the author's request, to see whether anything there helps to find twins.
+
+- Tao, "Polymath8b: Bounded intervals with many primes, after Maynard", blog post of 19 Nov 2013.
+  https://terrytao.wordpress.com/2013/11/19/polymath8b-bounded-intervals-with-many-primes-after-maynard/
+  How far it was read: about a third of the page word for word (the post itself and part of the comments), more
+  only as an automatic summary, and the last part of the comments not at all.
+  Covers: Maynard's method for bounded gaps. H_m is the least length such that infinitely many intervals of that
+  length hold m + 1 primes; at that date H_1 ≤ 600 was proven outright and H_1 ≤ 12 under the Elliott–Halberstam
+  hypothesis. The "sieve" is a proof tool (weights on all numbers), and all the computing is the optimisation of
+  those weights and the search for narrow admissible tuples.
+  Relation: nothing on finding or proving actual primes, on candidate forms, or on constants such as C2(k). It
+  shows that close prime pairs exist without saying where one is. It needs about 50 linked forms to guarantee two
+  primes, so it does not prove that our two forms give infinitely many twins. One shared idea: a set of forms is
+  "admissible" if no prime divides one of them every time, which is the condition of our paper's §2.1.
+- D.H.J. Polymath, "The 'bounded gaps between primes' Polymath project: a retrospective". arXiv:1409.8361 (v1,
+  30 Sep 2014, 19 pages). https://arxiv.org/abs/1409.8361
+  How far it was read: about half word for word (arXiv HTML), the rest as an automatic summary.
+  Covers: an account of how the online collaboration was run, with sections by the participants. No new
+  mathematics. It records the project's final result: infinitely many pairs of primes at most 246 apart.
+  Relation: context only. For paper V2 see the roadmap, §6, P13: one sentence on where the twin prime question
+  stands, citing the Polymath8b research paper itself after opening it (not the blog or this retrospective).
+
+### Read and found unrelated
+
+- Chidambaram, Mináč, Nguyen, Tân, "Fekete polynomials of principal Dirichlet characters". arXiv:2307.14896 (v2,
+  11 Dec 2023). https://arxiv.org/abs/2307.14896
+  Read on 7 Dec 2026 at the author's request. How far: the abstract page and the arXiv HTML word for word up to
+  the start of Appendix A; the rest of the appendix and the reference list were not seen.
+  Covers: the polynomials F_n(x) = sum of x^a over a < n prime to n: their cyclotomic factors, the non-cyclotomic
+  part for n = pq, 3p and 5p, irreducibility and Galois groups (checked by computer for n < 10^4).
+  Relation: none. The only x² + 1 in it is the cyclotomic factor Φ_4; there are no prime-pair constants, no choice
+  of a multiplier, and no sieving or primality tests (its tests are for irreducible polynomials).
+
 ### Quadratic twin and prime-value results
 
 - Twin primes in quadratic arithmetic progressions. arXiv:1710.07827. https://arxiv.org/pdf/1710.07827

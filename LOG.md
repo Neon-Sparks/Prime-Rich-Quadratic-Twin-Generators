@@ -381,6 +381,69 @@ composite (shown by a test; it needs a fault of that exact shape). A true chain 
 product now counts as a failed check. Two more fixes: a `vfft` tag met on a CPU without AVX2 and FMA is refused
 at once with the record untouched (it failed late with a misleading message before), and base-3 pseudoprimes now
 have tests (703 = 11·2^6 − 1 and every odd K < 2^12 at m = 6, 12, 14, 16; a checked hunt counts one and goes on).
-Left for later, all minor: a NaN could slip past the round-off maximum (hardware fault only; the checked order
-catches the result), the plain order's count of −1 primes is not confirmed with GMP (twins always are), and small
+Left for later, all minor: a NaN could slip past the round-off maximum (hardware fault only; the reviewer
+expects the checked order to catch the result, which is not tested), the plain order's count of −1 primes is not confirmed with GMP (twins always are), and small
 batches or family hunts with `vfft` leave lanes idle.
+
+**Decisions made while building V2 Phases 1 and 3 (7 Dec 2026), kept for the paper.** The two plans were built in
+one session; where a plan was silent or wrong a decision was made and noted. Each line gives the decision and what
+it costs if it is wrong.
+
+Phase 1 (cheap gains, T30a and T31):
+1. Twelve old clippy lints in files the task did not touch went into their own commit. Cost: none (style).
+2. Finer rustfft lengths (T30) were not built, because the own transform replaced that path; T30 has no result
+   block. Cost: a 1.15-1.2x gain stays unused wherever `fft` remains (family hunts, single tests, CPUs without
+   AVX2).
+3. The checked chain (T31) is built on `vfft`, not on the rustfft chain, and there is no checked Proth chain; the
+   identity's squarings run in the lanes. Cost: `fft` hunts keep 1-in-100 spot checks only.
+4. The LLR test of a Fermat probable prime runs with GMP (pre-registered amendment). Cost: under 1% of the time.
+5. The order is a stored setting (`chain`); records from before the option continue in the plain order. Cost: none.
+6. A number whose check fails is tested again whole with GMP; there is no roll-back to the last good block. Cost:
+   one GMP test per failure.
+7. `kt bench --side fermat` was added, and a checked hunt measures its test time on the checked test. Cost: none.
+8. The injected silent faults hit only coefficients the transform puts out. Cost: faults inside the wrap-around
+   recovery are not injected (the identity still covers them).
+9. The adoption rule was applied in code (`Chain::for_new_tag`). Cost: `--chain plain` undoes it per tag.
+10. A `vfft` hunt on a size or K the chain does not take (family mode, large K) stays plain, and `--chain checked`
+    is refused there. Cost: none known.
+11. Three T33 hunt tests now ask for the plain order. Cost: none.
+12. `kt sieve --to auto` still times the plain test (2.2% apart from the checked one). Cost: a sieve depth chosen
+    marginally early.
+
+Phase 3 (own transform, T32 and T33):
+13. K·2^e may take up to 4 digits and is limited to 61 bits. Cost: one more multiply-add per row.
+14. The residue is kept with |x| < N. Cost: none (every step compared with GMP in tests).
+15. The low chain's carry out is added with the quotient at the end of the step. Cost: none.
+16. The length table runs to 49,152 with digits capped at 22 bits; guard tests were added beyond the plan.
+17. Batch tests take any m and K and group by m themselves; a form the chain does not take runs the one-number path
+    and is not counted as a fallback.
+18. Numbers with a factor 3 or 5 (and perfect squares on the +1 side) take no lane. Cost: none.
+19. The verdict test allows a largest round-off error below 0.2 (0.125 was seen over 4.4 million squarings at
+    m = 9,924, against 0.094 in the table measurement; the fallback threshold is 0.25). Cost: more fallbacks in very
+    long hunts, never a wrong verdict.
+20. The +1 side of a −1 prime is tested with GMP at once. Cost: a few per cent of the +1 time.
+21. Batches are rounded to whole groups per thread. Cost: a `--batch` given by hand comes out slightly larger.
+22. The test time is measured per number of a full group. Cost: none known.
+23. The stop test uses a test-only fault that raises the stop request at a fixed position. Cost: none.
+24. A `vfft` hunt on a size the chain does not take still runs, at `fft` speed. Cost: `fft` speed under the name
+    `vfft` (the record shows what ran).
+25. The pre-registration was followed where the plan's brief differed. Cost: T33 has no run-to-run spread (T31's
+    plain run later gave 18.58 against T33's 18.20 −1 tests/s at 10,000 digits).
+26. `--reduce auto` picks `vfft` only for record hunts and `kt sieve`. Cost: family hunts miss the gain until they
+    are measured.
+
+Review:
+27. The 0.1 margin rule of the length table stands for long hunts (an error over 0.25 is a counted fallback, and
+    the checked order covers silent errors). Cost: more fallbacks, visible in the record.
+28. The reviewer did not re-run the timings; they stand as measured (scripts and logs are in `logs/`). Cost: a
+    README figure could be off.
+29. The Python summary scripts and the logs were outside the review. Cost: a wrong table figure, not a wrong
+    verdict.
+30. Matching faults in both the chain and the identity are not caught. Cost: a lost −1 prime, needing two matching
+    faults.
+31. The internals of `kt-spike` were not reviewed. Cost: none for `kt`.
+
+Minor points left open by the review: the NaN case above; in the plain `vfft` order the count of −1 primes is not
+confirmed with GMP (twins always are); a small `--batch`, or `--reduce vfft` on a family hunt, leaves lanes or
+threads idle; the test `extreme_digits` at m = 33,178 would pass even if every lane failed its guard; the doc of
+`Settings::reduce` omits `vfft`, and `--spot-check` is ignored without a warning in the checked order.
