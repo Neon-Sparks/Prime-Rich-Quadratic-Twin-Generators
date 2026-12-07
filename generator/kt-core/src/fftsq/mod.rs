@@ -235,6 +235,44 @@ pub fn simd_detected() -> Simd {
     *LEVEL.get_or_init(simd::detect)
 }
 
+/// Parses a `KT_SIMD` value: `auto` (or unset / empty) is the detected level; `avx512`, `avx2` and `scalar` (case
+/// ignored) pick that level, and an error is returned if the CPU lacks it or the value is unknown.
+pub fn parse_simd_request(req: Option<&str>) -> Result<Simd, String> {
+    let r = req.map(|s| s.trim().to_ascii_lowercase()).unwrap_or_default();
+    let level = match r.as_str() {
+        "" | "auto" => return Ok(simd_detected()),
+        "scalar" => Simd::Scalar,
+        "avx2" => Simd::Avx2,
+        "avx512" => Simd::Avx512,
+        _ => {
+            return Err(format!(
+                "KT_SIMD={}: unknown value (use auto, avx512, avx2 or scalar)",
+                req.unwrap_or_default()
+            ))
+        }
+    };
+    if level != Simd::Scalar && !simd::available().contains(&level) {
+        return Err(format!("KT_SIMD={}: {level:?} is not available on this CPU", req.unwrap_or_default()));
+    }
+    Ok(level)
+}
+
+/// The level this process uses for the passes: `KT_SIMD` if set (see [`parse_simd_request`]), else the detected
+/// level. Read once. Panics on a bad `KT_SIMD`; `kt` calls [`check_simd_env`] first to report it cleanly.
+pub fn simd_chosen() -> Simd {
+    static LEVEL: std::sync::OnceLock<Simd> = std::sync::OnceLock::new();
+    *LEVEL.get_or_init(|| check_simd_env().unwrap_or_else(|e| panic!("{e}")))
+}
+
+/// Reads and checks the `KT_SIMD` environment variable (unset: the detected level).
+pub fn check_simd_env() -> Result<Simd, String> {
+    match std::env::var("KT_SIMD") {
+        Ok(v) => parse_simd_request(Some(&v)),
+        Err(std::env::VarError::NotPresent) => parse_simd_request(None),
+        Err(e) => Err(format!("KT_SIMD: {e}")),
+    }
+}
+
 #[cfg(test)]
 thread_local! {
     /// Test-only override of the level on the calling thread (None: the detected level).
@@ -259,13 +297,13 @@ pub(crate) fn simd_available() -> Vec<Simd> {
     simd::available()
 }
 
-/// The level the passes use now: the detected one, or the test-only override.
+/// The level the passes use now: the process's chosen level ([`simd_chosen`]), or the test-only override.
 pub fn simd_in_use() -> Simd {
     #[cfg(test)]
     if let Some(l) = FORCE.with(|f| f.get()) {
         return l;
     }
-    simd_detected()
+    simd_chosen()
 }
 
 thread_local! {
@@ -726,6 +764,33 @@ mod tests {
     use super::*;
     use rug::Assign;
     use std::time::Instant;
+
+    /// T20: `KT_SIMD` values map to levels; auto and unset give the detected level; unknown values and levels the
+    /// CPU lacks are errors.
+    #[test]
+    fn simd_request_parsing() {
+        let det = simd_detected();
+        assert_eq!(parse_simd_request(None), Ok(det));
+        assert_eq!(parse_simd_request(Some("auto")), Ok(det));
+        assert_eq!(parse_simd_request(Some(" Auto ")), Ok(det));
+        assert_eq!(parse_simd_request(Some("")), Ok(det));
+        assert_eq!(parse_simd_request(Some("scalar")), Ok(Simd::Scalar));
+        assert_eq!(parse_simd_request(Some("SCALAR")), Ok(Simd::Scalar));
+        let avail = simd_available();
+        for (name, level) in [("avx2", Simd::Avx2), ("AVX2", Simd::Avx2), ("avx512", Simd::Avx512)] {
+            let got = parse_simd_request(Some(name));
+            if avail.contains(&level) {
+                assert_eq!(got, Ok(level), "{name}");
+            } else {
+                let e = got.expect_err(name);
+                assert!(e.contains("not available"), "{e}");
+            }
+        }
+        for bad in ["sse", "avx", "avx-512", "512", "fast"] {
+            let e = parse_simd_request(Some(bad)).expect_err(bad);
+            assert!(e.contains("KT_SIMD") && e.contains(bad), "{e}");
+        }
+    }
 
     /// SplitMix64: a small seeded generator, so the tests need no extra rug feature.
     struct Rng(u64);

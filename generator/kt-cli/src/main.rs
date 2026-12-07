@@ -267,6 +267,7 @@ fn cmd_time(digits: u64, k: Option<String>, reduce: Reduce) -> Result<(), String
     println!("LLR   median {:.6} s  ({:?})", rep.llr_median(), rep.llr);
     println!("Proth median {:.6} s  ({:?})", rep.proth_median(), rep.proth);
     if rep.reduce == Reduce::Fft {
+        println!("vector level of the FFT passes: {:?} (KT_SIMD)", kt_core::fftsq::simd_chosen());
         let s = &rep.stats;
         println!("FFT squarings {}, fallbacks {}, largest error {:.4}", s.fft_squarings, s.fft_fallbacks, s.max_error);
     }
@@ -402,7 +403,10 @@ fn cmd_hunt(t: Target, o: &HuntOpts, default_tag: String) -> Result<(), String> 
 }
 
 fn run() -> Result<(), String> {
-    match Cli::parse().cmd {
+    let cli = Cli::parse();
+    // T20: a bad KT_SIMD is reported here, before any work (the level is read once per process).
+    kt_core::fftsq::check_simd_env()?;
+    match cli.cmd {
         Cmd::Time { digits, k, reduce } => cmd_time(digits, k, reduce),
         Cmd::Test { k, m, cert, reduce } => cmd_test(&k, m, cert, reduce),
         Cmd::Sieve { mode: SieveMode::Record { a, o } } => cmd_sieve(record_target(&a), &o),

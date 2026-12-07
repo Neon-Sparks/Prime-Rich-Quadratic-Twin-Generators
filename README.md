@@ -144,6 +144,8 @@ time a test for `--to auto`, resolving `auto` as a new hunt would, so its depth 
   round-off error is above 0.25, or that fails the size guard, the carry check or the check that the unused outputs
   are zero, is thrown away and done again with GMP (counted as a fallback). The passes around
   the transform use AVX-512 or AVX2 when the CPU has them (chosen at run time; same results as the plain code).
+  The environment variable `KT_SIMD` (`auto`, the default, or `avx512`, `avx2`, `scalar`) picks the level for the
+  whole run; a level the CPU lacks is an error. `kt time` prints the level, and each hunt session records it (`simd`).
 - `auto` (default): times both `special` and `fft` at the size and uses the faster. A hunt resolves it once for a
   new tag and stores the choice in the record (`reduce_resolved`); a resume must use the same method, and `auto`
   keeps the stored one without timing again. The timing runs on one thread; the FFT chain gains less from extra

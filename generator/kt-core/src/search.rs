@@ -831,6 +831,10 @@ pub struct Session {
     /// Spot-check interval N of this session (0: none, or not an Fft hunt).
     #[serde(default)]
     pub spot_check: u64,
+    /// Vector level of the FFT passes in this session (`KT_SIMD`, T20): "avx512", "avx2" or "scalar"; empty when
+    /// not an Fft hunt (or in records written before T20).
+    #[serde(default)]
+    pub simd: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1246,6 +1250,11 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
     rec.twins_target = cfg.twins;
     let reduce = Reduce::parse(&rec.settings.reduce_resolved)?;
     let spot = if reduce == Reduce::Fft { cfg.spot_check } else { 0 };
+    let simd = if reduce == Reduce::Fft {
+        format!("{:?}", crate::fftsq::simd_chosen()).to_ascii_lowercase()
+    } else {
+        String::new()
+    };
     #[cfg(test)]
     let fault = cfg.fault;
     #[cfg(not(test))]
@@ -1283,6 +1292,7 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
             seconds: t0.elapsed().as_secs_f64(),
             stop: format!("error: {e}"),
             spot_check: spot,
+            simd: simd.clone(),
         });
         match save(rec, &format!("error: {e}")) {
             Ok(()) => e,
@@ -1405,6 +1415,7 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
         seconds: t0.elapsed().as_secs_f64(),
         stop: reason.into(),
         spot_check: spot,
+        simd,
     });
     save(&mut rec, reason)?;
     say(&progress_line(&rec, rec.tests_minus - tests0, tl0.elapsed().as_secs_f64()));

@@ -23,8 +23,7 @@ pub(super) fn detect() -> Simd {
     Simd::Scalar
 }
 
-/// The vector levels this CPU can run (for the tests: each is checked against the scalar passes).
-#[cfg(test)]
+/// The vector levels this CPU can run (`KT_SIMD` checks against it; the tests check each against the scalar passes).
 pub(crate) fn available() -> Vec<Simd> {
     let mut v = Vec::new();
     #[cfg(target_arch = "x86_64")]
