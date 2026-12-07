@@ -35,11 +35,18 @@ so the "relation" column is a judgement from that level of detail.
   Appeared in results for pairs of quadratics. Abstract read on arXiv, 7 Dec 2026 (v3 of 5 Aug 2026; Luca, Maynard,
   Noubissie, Ouaknine, Worrell): it is about the Skolem Problem for linear recurrences and builds a Universal
   Skolem Set of lower density at least 1/8, of density 1 under Martin's uniform Bateman–Horn conjecture.
-  Relation: none (Bateman–Horn is used as a hypothesis; nothing on kn² ± 1, a best k or twin primes).
+  Full text (arXiv HTML) searched the same day: twin primes appear only as a special case of Bateman–Horn; the
+  word "quadratic" does not occur. Relation: no overlap (nothing on kn² ± 1 or a best k). One point is useful to
+  us: because the coefficients of its two linear forms grow with the range, it says the usual (fixed-polynomial)
+  conjecture is not enough and assumes Martin's uniform version ("Hypothesis UH", coefficients up to a fixed power
+  of the range). Our own predictions also apply Bateman–Horn with large coefficients: see the roadmap, §6, P11.
 - Procounting measures and the Bateman–Horn conjecture. arXiv:2606.29250. https://arxiv.org/pdf/2606.29250
   Appeared in results. Abstract read on arXiv, 7 Dec 2026 (v2 of 29 Sep 2026; Demangos, Longhi, Saettone; 50
   pages): a profinite version of the Bateman–Horn conjecture over rings of S-integers, with a new "procounting
-  measure". Relation: none (theory only; nothing on kn² ± 1, a best k or twin primes).
+  measure". Full text (arXiv HTML) searched the same day: it works three classical cases as examples (primes in
+  arithmetic progressions, ordinary twin primes x, x + 2, and Landau's x² + 1, with the usual local factors) and has
+  one small numerical experiment on ordinary twin primes (residue classes modulo k!, k ≤ 10, primes to 10⁹).
+  Relation: no overlap (nothing on the pair kn² ± 1, on a best k, or on finding large twins).
 
 ### Quadratic twin and prime-value results
 
