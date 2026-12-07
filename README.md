@@ -260,8 +260,24 @@ per number in full groups of 8. Whole PC: −1 tests per second of a 12-thread h
 | 10,000 | 0.446 s | 0.201 s | 8.24 /s | 18.2 /s | 8.0 → 3.63 |
 | 20,000 | 2.01 s | 1.13 s | | | |
 
-For scale: PFGW 4.1.9 (gwnum) on the same PC tests one 10,000-digit number in 0.185 s on one thread and reached
-18.8 tests per second on the whole PC (T27, on fixed lists).
+Against two established programs on the same PC, same candidates, same evening (T27b, 7 Dec 2026; one process
+per thread on lists of 24 sieved candidates; `results/stage2/t27b_yardstick.json`). −1 side; kt runs its checked
+Fermat test, PFGW 4.1.9 (gwnum) its Fermat test, PRST 14.0 its default test, which is a proof. One thread:
+seconds per test; whole PC: tests per second.
+
+| digits | kt, one thread | PFGW, one thread | PRST, one thread | kt, whole PC | PFGW, whole PC | PRST, whole PC |
+|---|---|---|---|---|---|---|
+| 5,000 | 0.049 s | 0.039 s | 0.097 s | 84.0 | 97.0 | 39.4 |
+| 10,000 | 0.207 s | 0.178 s | 0.412 s | 18.9 | 20.9 | 9.2 |
+| 20,000 | 1.16 s | 0.75 s | 1.64 s | 2.95 | 5.18 | 2.35 |
+
+All three give the same verdict on every candidate. On the +1 side PRST and kt are level at 5,000 and 10,000
+digits. At 20,000 digits kt's transform length is not tuned yet. The other two programs test one number at a
+time; they do not sieve for twins, pair the two sides or write certificates.
+
+Re-calibration of the whole program with these defaults (T34, 7 Dec 2026; `results/stage2/calibration_t34.md`):
+three proven twins each at 1,000, 2,000, 3,000 and 5,000 digits in 3.3 s, 35 s, 56 s and 14.3 minutes per twin,
+every certificate re-checked, 269,470 Gerbicz checks with none failed; 227 −1 tests/s at 3,000 digits.
 
 Re-calibration with `--reduce auto` (T18, 12 threads; `results/stage2/calibration_2c.md`,
 `report/figures/s2c_speedup.png`): 7 twins proven at 1,000-3,000 digits, every certificate re-checked, no FFT fallback

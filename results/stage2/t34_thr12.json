@@ -1,0 +1,83 @@
+{
+  "format": "kt-hunt-1",
+  "tag": "t34_thr12",
+  "settings": {
+    "mode": "record",
+    "k": null,
+    "k_bits": 40,
+    "digits": 3000,
+    "m": 9924,
+    "e": null,
+    "range_lo": 1038111973518,
+    "range_hi": 1038834523608,
+    "seed": 7,
+    "depth": "67108864",
+    "reduce": "auto",
+    "reduce_resolved": "vfft",
+    "exact_digits": false,
+    "chain": "checked"
+  },
+  "k_label": null,
+  "depth_rule": "fixed: sieve straight to B = 67108864",
+  "threads": 12,
+  "twins_target": null,
+  "pair_digits": [
+    3000,
+    3000
+  ],
+  "candidates": 361275045,
+  "sieve_file": "sieve/t34_thr12.sieve",
+  "sieve_stages": [
+    {
+      "from_p": 3,
+      "to_p": 67108864,
+      "removed": 360348907,
+      "seconds": 14.6226469,
+      "threads": 12,
+      "thread_seconds_per_removed": 4.869496185262468e-7,
+      "survivors": 926138,
+      "value_factor": null
+    }
+  ],
+  "depth": 67108864,
+  "sieve_seconds": 14.7977089,
+  "t_test": 0.018094125,
+  "t_test_samples": [
+    0.0182544,
+    0.018094125,
+    0.0180337875
+  ],
+  "survivors": 926138,
+  "expected_tests_per_twin": 46296.739088796814,
+  "next_index": 3000,
+  "tests_minus": 3000,
+  "tests_plus": 16,
+  "minus_primes": 16,
+  "twins": [],
+  "rejected": [],
+  "test_seconds": 13.1920166,
+  "total_seconds": 28.4461464,
+  "status": "test cap",
+  "sessions": [
+    {
+      "started_utc": "2026-12-07T23:34:26Z",
+      "threads": 12,
+      "tests_minus": 3000,
+      "seconds": 28.4461428,
+      "stop": "test cap",
+      "batch": 4128,
+      "spot_check": 0,
+      "simd": "avx512"
+    }
+  ],
+  "fft_fallbacks": 0,
+  "max_fft_error": 0.1318359375,
+  "spot_checks": 0,
+  "spot_disagreements": 0,
+  "plus_checks": 0,
+  "plus_disagreements": 0,
+  "gerbicz_checks": 3000,
+  "gerbicz_failures": 0,
+  "fermat_prp": 16,
+  "fermat_pseudoprimes": 0
+}

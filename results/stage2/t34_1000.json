@@ -1,0 +1,244 @@
+{
+  "format": "kt-hunt-1",
+  "tag": "t34_1000",
+  "settings": {
+    "mode": "record",
+    "k": null,
+    "k_bits": 40,
+    "digits": 1000,
+    "m": 3280,
+    "e": null,
+    "range_lo": 1038683316668,
+    "range_hi": 1038763535566,
+    "seed": 7,
+    "depth": "auto",
+    "reduce": "auto",
+    "reduce_resolved": "vfft",
+    "exact_digits": true,
+    "chain": "checked"
+  },
+  "k_label": null,
+  "depth_rule": "stages to B = 2^16, 2^17, ...; after each stage cost = stage wall seconds x threads / pairs removed and f = min(1, N_needed / S) with S = survivors after the stage; stop after the first stage with cost > t_test x f (t_test = median single-thread seconds of 3 LLR tests at this size), or before a stage above 2^40 or reaching N_min - 1. N_needed = expected tests still to run: twins wanted x E(B), E(B) = (ln N / (e^gamma ln B))^2; with no twin target but a time cap of X s, X x threads / t_test; with neither, f = 1; this run: twin target 3, N_needed = 3 x E(B)",
+  "threads": 12,
+  "twins_target": 3,
+  "pair_digits": [
+    1000,
+    1000
+  ],
+  "candidates": 40109449,
+  "sieve_file": "sieve/t34_1000.sieve",
+  "sieve_stages": [
+    {
+      "from_p": 3,
+      "to_p": 65536,
+      "removed": 39837921,
+      "seconds": 0.7833865,
+      "threads": 12,
+      "thread_seconds_per_removed": 2.359721030623059e-7,
+      "survivors": 271528,
+      "value_factor": 0.14995405456782027
+    },
+    {
+      "from_p": 65536,
+      "to_p": 131072,
+      "removed": 30904,
+      "seconds": 0.025282,
+      "threads": 12,
+      "thread_seconds_per_removed": 9.8169816205022e-6,
+      "survivors": 240624,
+      "value_factor": 0.1498911578360064
+    },
+    {
+      "from_p": 131072,
+      "to_p": 262144,
+      "removed": 26041,
+      "seconds": 0.0246507,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00001135933335893399,
+      "survivors": 214583,
+      "value_factor": 0.1499244540983238
+    },
+    {
+      "from_p": 262144,
+      "to_p": 524288,
+      "removed": 21901,
+      "seconds": 0.0262742,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.000014396164558695952,
+      "survivors": 192682,
+      "value_factor": 0.1498526583442297
+    },
+    {
+      "from_p": 524288,
+      "to_p": 1048576,
+      "removed": 18871,
+      "seconds": 0.0169417,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.000010773165174076626,
+      "survivors": 173811,
+      "value_factor": 0.14992551506154553
+    },
+    {
+      "from_p": 1048576,
+      "to_p": 2097152,
+      "removed": 16291,
+      "seconds": 0.0104442,
+      "threads": 12,
+      "thread_seconds_per_removed": 7.693229390460991e-6,
+      "survivors": 157520,
+      "value_factor": 0.15005086607934492
+    },
+    {
+      "from_p": 2097152,
+      "to_p": 4194304,
+      "removed": 14071,
+      "seconds": 0.0101239,
+      "threads": 12,
+      "thread_seconds_per_removed": 8.633842655106247e-6,
+      "survivors": 143449,
+      "value_factor": 0.15013083924584417
+    },
+    {
+      "from_p": 4194304,
+      "to_p": 8388608,
+      "removed": 12144,
+      "seconds": 0.0115448,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00001140790513833992,
+      "survivors": 131305,
+      "value_factor": 0.15006377350047598
+    },
+    {
+      "from_p": 8388608,
+      "to_p": 16777216,
+      "removed": 10786,
+      "seconds": 0.0126451,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.000014068347858334878,
+      "survivors": 120519,
+      "value_factor": 0.15015327054449173
+    },
+    {
+      "from_p": 16777216,
+      "to_p": 33554432,
+      "removed": 9371,
+      "seconds": 0.019147,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.000024518621278412124,
+      "survivors": 111148,
+      "value_factor": 0.15004831726123607
+    },
+    {
+      "from_p": 33554432,
+      "to_p": 67108864,
+      "removed": 8323,
+      "seconds": 0.0303769,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00004379704433497537,
+      "survivors": 102825,
+      "value_factor": 0.14995722150066707
+    },
+    {
+      "from_p": 67108864,
+      "to_p": 134217728,
+      "removed": 7495,
+      "seconds": 0.0515447,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00008252653769179453,
+      "survivors": 95330,
+      "value_factor": 0.14998771114971665
+    },
+    {
+      "from_p": 134217728,
+      "to_p": 268435456,
+      "removed": 6695,
+      "seconds": 0.0911902,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00016344770724421208,
+      "survivors": 88635,
+      "value_factor": 0.15000007885102223
+    },
+    {
+      "from_p": 268435456,
+      "to_p": 536870912,
+      "removed": 6071,
+      "seconds": 0.1702389,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.0003364959314775161,
+      "survivors": 82564,
+      "value_factor": 0.15011568699035563
+    }
+  ],
+  "depth": 536870912,
+  "sieve_seconds": 1.3082916,
+  "t_test": 0.0021289125,
+  "t_test_samples": [
+    0.0021386,
+    0.002113375,
+    0.0021289125
+  ],
+  "survivors": 82564,
+  "expected_tests_per_twin": 4131.3838602239075,
+  "next_index": 12457,
+  "tests_minus": 12457,
+  "tests_plus": 175,
+  "minus_primes": 175,
+  "twins": [
+    {
+      "k": "1038752713647",
+      "m": 3280,
+      "c": null,
+      "digits": 1000,
+      "cert": "certs/t34_1000_1038752713647_3280.cert",
+      "seconds": 0.0301519875,
+      "index": 3829,
+      "status": "proven"
+    },
+    {
+      "k": "1038695309517",
+      "m": 3280,
+      "c": null,
+      "digits": 1000,
+      "cert": "certs/t34_1000_1038695309517_3280.cert",
+      "seconds": 0.0257052125,
+      "index": 6701,
+      "status": "proven"
+    },
+    {
+      "k": "1038755932185",
+      "m": 3280,
+      "c": null,
+      "digits": 1000,
+      "cert": "certs/t34_1000_1038755932185_3280.cert",
+      "seconds": 0.0291814125,
+      "index": 12456,
+      "status": "proven"
+    }
+  ],
+  "rejected": [],
+  "test_seconds": 8.4526857,
+  "total_seconds": 9.8169484,
+  "status": "twins target reached",
+  "sessions": [
+    {
+      "started_utc": "2026-12-07T22:46:31Z",
+      "threads": 12,
+      "tests_minus": 12457,
+      "seconds": 9.8169413,
+      "stop": "twins target reached",
+      "batch": 4128,
+      "spot_check": 0,
+      "simd": "avx512"
+    }
+  ],
+  "fft_fallbacks": 0,
+  "max_fft_error": 0.07838952302015441,
+  "spot_checks": 0,
+  "spot_disagreements": 0,
+  "plus_checks": 0,
+  "plus_disagreements": 0,
+  "gerbicz_checks": 12457,
+  "gerbicz_failures": 0,
+  "fermat_prp": 175,
+  "fermat_pseudoprimes": 0
+}

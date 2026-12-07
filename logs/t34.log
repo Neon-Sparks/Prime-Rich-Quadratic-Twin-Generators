@@ -1,0 +1,216 @@
+=== t34_1000 (3 twins, cap 30 min) 2026-12-07T22:46:31Z
+[t34_1000] record mode: K odd in [1038683316668, 1038763535566) (40109449 odd K of 40 bits), m = 3280, pairs of 1000-1000 digits
+[t34_1000] reduce auto resolved to vfft
+[t34_1000] t_test = 0.002129 s (median of [0.0021386, 0.002113375, 0.0021289125])
+[t34_1000] sieve 3 .. 65536: removed 39837921 in 0.783 s (2.360e-7 thread-s per removed pair), 271528 survivors, f = 1.500e-1
+[t34_1000] sieve 65536 .. 131072: removed 30904 in 0.025 s (9.817e-6 thread-s per removed pair), 240624 survivors, f = 1.499e-1
+[t34_1000] sieve 131072 .. 262144: removed 26041 in 0.025 s (1.136e-5 thread-s per removed pair), 214583 survivors, f = 1.499e-1
+[t34_1000] sieve 262144 .. 524288: removed 21901 in 0.026 s (1.440e-5 thread-s per removed pair), 192682 survivors, f = 1.499e-1
+[t34_1000] sieve 524288 .. 1048576: removed 18871 in 0.017 s (1.077e-5 thread-s per removed pair), 173811 survivors, f = 1.499e-1
+[t34_1000] sieve 1048576 .. 2097152: removed 16291 in 0.010 s (7.693e-6 thread-s per removed pair), 157520 survivors, f = 1.501e-1
+[t34_1000] sieve 2097152 .. 4194304: removed 14071 in 0.010 s (8.634e-6 thread-s per removed pair), 143449 survivors, f = 1.501e-1
+[t34_1000] sieve 4194304 .. 8388608: removed 12144 in 0.012 s (1.141e-5 thread-s per removed pair), 131305 survivors, f = 1.501e-1
+[t34_1000] sieve 8388608 .. 16777216: removed 10786 in 0.013 s (1.407e-5 thread-s per removed pair), 120519 survivors, f = 1.502e-1
+[t34_1000] sieve 16777216 .. 33554432: removed 9371 in 0.019 s (2.452e-5 thread-s per removed pair), 111148 survivors, f = 1.500e-1
+[t34_1000] sieve 33554432 .. 67108864: removed 8323 in 0.030 s (4.380e-5 thread-s per removed pair), 102825 survivors, f = 1.500e-1
+[t34_1000] sieve 67108864 .. 134217728: removed 7495 in 0.052 s (8.253e-5 thread-s per removed pair), 95330 survivors, f = 1.500e-1
+[t34_1000] sieve 134217728 .. 268435456: removed 6695 in 0.091 s (1.634e-4 thread-s per removed pair), 88635 survivors, f = 1.500e-1
+[t34_1000] sieve 268435456 .. 536870912: removed 6071 in 0.170 s (3.365e-4 thread-s per removed pair), 82564 survivors, f = 1.501e-1
+[t34_1000] depth 536870912: 82564 survivors of 40109449, expected 4131 tests per twin
+[t34_1000] twin proven: 1038752713647*2^3280 -/+ 1 (1000 digits)
+[t34_1000] twin proven: 1038695309517*2^3280 -/+ 1 (1000 digits)
+[t34_1000] twin proven: 1038755932185*2^3280 -/+ 1 (1000 digits)
+[t34_1000] tests 12457 (-1) / 175 (+1), 1473.4 tests/s, -1 primes 175, twins 3, expected time to next twin ~2.8 s, to the target of 3 twins ~0.0 s
+[t34_1000] stopped: twins target reached; total 9.82 s; record results/stage2/t34_1000.json
+t34_1000: 3 twins, 12457 -1 tests, 175 +1 tests, 175 -1 primes, depth 536870912, 9.82 s
+vfft: 0 fallbacks, largest error 0.0784, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 12457 Gerbicz checks, 0 failed, 175 probable primes on the -1 side, 0 of them pseudoprimes
+  1038752713647*2^3280 -/+ 1  (1000 digits, proven): certs/t34_1000_1038752713647_3280.cert
+  1038695309517*2^3280 -/+ 1  (1000 digits, proven): certs/t34_1000_1038695309517_3280.cert
+  1038755932185*2^3280 -/+ 1  (1000 digits, proven): certs/t34_1000_1038755932185_3280.cert
+=== t34_2000 (3 twins, cap 30 min) 2026-12-07T22:46:41Z
+[t34_2000] record mode: K odd in [1038469084492, 1038790153410) (160534459 odd K of 40 bits), m = 6602, pairs of 2000-2000 digits
+[t34_2000] reduce auto resolved to vfft
+[t34_2000] t_test = 0.009207 s (median of [0.0092759875, 0.00919775, 0.0092066625])
+[t34_2000] sieve 3 .. 65536: removed 159449446 in 4.073 s (3.065e-7 thread-s per removed pair), 1085013 survivors, f = 1.502e-1
+[t34_2000] sieve 65536 .. 131072: removed 124073 in 0.196 s (1.900e-5 thread-s per removed pair), 960940 survivors, f = 1.502e-1
+[t34_2000] sieve 131072 .. 262144: removed 103298 in 0.188 s (2.189e-5 thread-s per removed pair), 857642 survivors, f = 1.501e-1
+[t34_2000] sieve 262144 .. 524288: removed 87878 in 0.187 s (2.560e-5 thread-s per removed pair), 769764 survivors, f = 1.501e-1
+[t34_2000] sieve 524288 .. 1048576: removed 74870 in 0.110 s (1.762e-5 thread-s per removed pair), 694894 survivors, f = 1.501e-1
+[t34_2000] sieve 1048576 .. 2097152: removed 64406 in 0.102 s (1.901e-5 thread-s per removed pair), 630488 survivors, f = 1.500e-1
+[t34_2000] sieve 2097152 .. 4194304: removed 55968 in 0.062 s (1.325e-5 thread-s per removed pair), 574520 survivors, f = 1.500e-1
+[t34_2000] sieve 4194304 .. 8388608: removed 48729 in 0.055 s (1.358e-5 thread-s per removed pair), 525791 survivors, f = 1.500e-1
+[t34_2000] sieve 8388608 .. 16777216: removed 42911 in 0.056 s (1.574e-5 thread-s per removed pair), 482880 survivors, f = 1.500e-1
+[t34_2000] sieve 16777216 .. 33554432: removed 37808 in 0.069 s (2.202e-5 thread-s per removed pair), 445072 survivors, f = 1.500e-1
+[t34_2000] sieve 33554432 .. 67108864: removed 33534 in 0.082 s (2.942e-5 thread-s per removed pair), 411538 survivors, f = 1.500e-1
+[t34_2000] sieve 67108864 .. 134217728: removed 29961 in 0.096 s (3.836e-5 thread-s per removed pair), 381577 survivors, f = 1.500e-1
+[t34_2000] sieve 134217728 .. 268435456: removed 26721 in 0.140 s (6.272e-5 thread-s per removed pair), 354856 survivors, f = 1.500e-1
+[t34_2000] sieve 268435456 .. 536870912: removed 23932 in 0.234 s (1.173e-4 thread-s per removed pair), 330924 survivors, f = 1.499e-1
+[t34_2000] sieve 536870912 .. 1073741824: removed 21812 in 0.394 s (2.167e-4 thread-s per removed pair), 309112 survivors, f = 1.500e-1
+[t34_2000] sieve 1073741824 .. 2147483648: removed 19706 in 0.691 s (4.205e-4 thread-s per removed pair), 289406 survivors, f = 1.500e-1
+[t34_2000] sieve 2147483648 .. 4294967296: removed 17857 in 1.288 s (8.656e-4 thread-s per removed pair), 271549 survivors, f = 1.500e-1
+[t34_2000] sieve 4294967296 .. 8589934592: removed 16227 in 2.582 s (1.909e-3 thread-s per removed pair), 255322 survivors, f = 1.500e-1
+[t34_2000] depth 8589934592: 255322 survivors of 160534459, expected 12770 tests per twin
+[t34_2000] twin proven: 1038562686603*2^6602 -/+ 1 (2000 digits)
+[t34_2000] tests 16512 (-1) / 142 (+1), 442.3 tests/s, -1 primes 142, twins 1, expected time to next twin ~28.9 s, to the target of 3 twins ~57.7 s
+[t34_2000] twin proven: 1038620538525*2^6602 -/+ 1 (2000 digits)
+[t34_2000] tests 33024 (-1) / 274 (+1), 444.1 tests/s, -1 primes 274, twins 2, expected time to next twin ~28.8 s, to the target of 3 twins ~28.8 s
+[t34_2000] twin proven: 1038716311983*2^6602 -/+ 1 (2000 digits)
+[t34_2000] tests 38864 (-1) / 335 (+1), 417.4 tests/s, -1 primes 335, twins 3, expected time to next twin ~30.6 s, to the target of 3 twins ~0.0 s
+[t34_2000] stopped: twins target reached; total 104.02 s; record results/stage2/t34_2000.json
+t34_2000: 3 twins, 38864 -1 tests, 335 +1 tests, 335 -1 primes, depth 8589934592, 104.02 s
+vfft: 0 fallbacks, largest error 0.0354, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 38864 Gerbicz checks, 0 failed, 335 probable primes on the -1 side, 0 of them pseudoprimes
+  1038562686603*2^6602 -/+ 1  (2000 digits, proven): certs/t34_2000_1038562686603_6602.cert
+  1038620538525*2^6602 -/+ 1  (2000 digits, proven): certs/t34_2000_1038620538525_6602.cert
+  1038716311983*2^6602 -/+ 1  (2000 digits, proven): certs/t34_2000_1038716311983_6602.cert
+=== t34_3000 (3 twins, cap 30 min) 2026-12-07T22:48:25Z
+[t34_3000] record mode: K odd in [1038111973518, 1038834523608) (361275045 odd K of 40 bits), m = 9924, pairs of 3000-3000 digits
+[t34_3000] reduce auto resolved to vfft
+[t34_3000] t_test = 0.018094 s (median of [0.0180872875, 0.018094225, 0.0181480875])
+[t34_3000] sieve 3 .. 65536: removed 358832957 in 10.289 s (3.441e-7 thread-s per removed pair), 2442088 survivors, f = 1.502e-1
+[t34_3000] sieve 65536 .. 131072: removed 278763 in 0.698 s (3.006e-5 thread-s per removed pair), 2163325 survivors, f = 1.502e-1
+[t34_3000] sieve 131072 .. 262144: removed 233817 in 0.709 s (3.637e-5 thread-s per removed pair), 1929508 survivors, f = 1.502e-1
+[t34_3000] sieve 262144 .. 524288: removed 197566 in 0.690 s (4.190e-5 thread-s per removed pair), 1731942 survivors, f = 1.502e-1
+[t34_3000] sieve 524288 .. 1048576: removed 168382 in 0.410 s (2.921e-5 thread-s per removed pair), 1563560 survivors, f = 1.501e-1
+[t34_3000] sieve 1048576 .. 2097152: removed 145159 in 0.272 s (2.247e-5 thread-s per removed pair), 1418401 survivors, f = 1.501e-1
+[t34_3000] sieve 2097152 .. 4194304: removed 125798 in 0.219 s (2.090e-5 thread-s per removed pair), 1292603 survivors, f = 1.501e-1
+[t34_3000] sieve 4194304 .. 8388608: removed 110074 in 0.179 s (1.951e-5 thread-s per removed pair), 1182529 survivors, f = 1.501e-1
+[t34_3000] sieve 8388608 .. 16777216: removed 96380 in 0.172 s (2.143e-5 thread-s per removed pair), 1086149 survivors, f = 1.501e-1
+[t34_3000] sieve 16777216 .. 33554432: removed 84788 in 0.177 s (2.500e-5 thread-s per removed pair), 1001361 survivors, f = 1.500e-1
+[t34_3000] sieve 33554432 .. 67108864: removed 75223 in 0.195 s (3.105e-5 thread-s per removed pair), 926138 survivors, f = 1.500e-1
+[t34_3000] sieve 67108864 .. 134217728: removed 67239 in 0.231 s (4.130e-5 thread-s per removed pair), 858899 survivors, f = 1.500e-1
+[t34_3000] sieve 134217728 .. 268435456: removed 59873 in 0.233 s (4.661e-5 thread-s per removed pair), 799026 survivors, f = 1.499e-1
+[t34_3000] sieve 268435456 .. 536870912: removed 54184 in 0.322 s (7.126e-5 thread-s per removed pair), 744842 survivors, f = 1.499e-1
+[t34_3000] sieve 536870912 .. 1073741824: removed 49049 in 0.498 s (1.219e-4 thread-s per removed pair), 695793 survivors, f = 1.499e-1
+[t34_3000] sieve 1073741824 .. 2147483648: removed 44189 in 0.795 s (2.158e-4 thread-s per removed pair), 651604 survivors, f = 1.499e-1
+[t34_3000] sieve 2147483648 .. 4294967296: removed 40469 in 1.376 s (4.080e-4 thread-s per removed pair), 611135 survivors, f = 1.500e-1
+[t34_3000] sieve 4294967296 .. 8589934592: removed 36537 in 3.490 s (1.146e-3 thread-s per removed pair), 574598 survivors, f = 1.500e-1
+[t34_3000] sieve 8589934592 .. 17179869184: removed 33428 in 4.842 s (1.738e-3 thread-s per removed pair), 541170 survivors, f = 1.501e-1
+[t34_3000] sieve 17179869184 .. 34359738368: removed 30500 in 10.279 s (4.044e-3 thread-s per removed pair), 510670 survivors, f = 1.501e-1
+[t34_3000] depth 34359738368: 510670 survivors of 361275045, expected 25548 tests per twin
+[t34_3000] twin proven: 1038731221953*2^9924 -/+ 1 (3000 digits)
+[t34_3000] tests 8256 (-1) / 40 (+1), 217.2 tests/s, -1 primes 40, twins 1, expected time to next twin ~117.6 s, to the target of 3 twins ~235.2 s
+[t34_3000] twin proven: 1038272812743*2^9924 -/+ 1 (3000 digits)
+[t34_3000] tests 16512 (-1) / 98 (+1), 218.5 tests/s, -1 primes 98, twins 2, expected time to next twin ~116.9 s, to the target of 3 twins ~116.9 s
+[t34_3000] tests 24768 (-1) / 144 (+1), 219.9 tests/s, -1 primes 144, twins 2, expected time to next twin ~116.2 s, to the target of 3 twins ~116.2 s
+[t34_3000] twin proven: 1038239169957*2^9924 -/+ 1 (3000 digits)
+[t34_3000] tests 26787 (-1) / 155 (+1), 203.6 tests/s, -1 primes 155, twins 3, expected time to next twin ~125.5 s, to the target of 3 twins ~0.0 s
+[t34_3000] stopped: twins target reached; total 168.26 s; record results/stage2/t34_3000.json
+t34_3000: 3 twins, 26787 -1 tests, 155 +1 tests, 155 -1 primes, depth 34359738368, 168.26 s
+vfft: 0 fallbacks, largest error 0.1480, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 26787 Gerbicz checks, 0 failed, 155 probable primes on the -1 side, 0 of them pseudoprimes
+  1038731221953*2^9924 -/+ 1  (3000 digits, proven): certs/t34_3000_1038731221953_9924.cert
+  1038272812743*2^9924 -/+ 1  (3000 digits, proven): certs/t34_3000_1038272812743_9924.cert
+  1038239169957*2^9924 -/+ 1  (3000 digits, proven): certs/t34_3000_1038239169957_9924.cert
+=== t34_5000 (3 twins, cap 150 min) 2026-12-07T22:51:14Z
+[t34_5000] record mode: K odd in [1036975702598, 1038975702598) (1000000000 odd K of 40 bits), m = 16568, pairs of 5000-5000 digits
+[t34_5000] reduce auto resolved to vfft
+[t34_5000] t_test = 0.048244 s (median of [0.0484550875, 0.0482332875, 0.0482438125])
+[t34_5000] sieve 3 .. 65536: removed 993235869 in 30.252 s (3.655e-7 thread-s per removed pair), 6764131 survivors, f = 1.506e-1
+[t34_5000] sieve 65536 .. 131072: removed 771193 in 2.387 s (3.715e-5 thread-s per removed pair), 5992938 survivors, f = 1.506e-1
+[t34_5000] sieve 131072 .. 262144: removed 646694 in 2.642 s (4.903e-5 thread-s per removed pair), 5346244 survivors, f = 1.506e-1
+[t34_5000] sieve 262144 .. 524288: removed 548768 in 2.763 s (6.042e-5 thread-s per removed pair), 4797476 survivors, f = 1.506e-1
+[t34_5000] sieve 524288 .. 1048576: removed 467341 in 1.914 s (4.915e-5 thread-s per removed pair), 4330135 survivors, f = 1.506e-1
+[t34_5000] sieve 1048576 .. 2097152: removed 401669 in 1.108 s (3.309e-5 thread-s per removed pair), 3928466 survivors, f = 1.506e-1
+[t34_5000] sieve 2097152 .. 4194304: removed 348877 in 0.765 s (2.632e-5 thread-s per removed pair), 3579589 survivors, f = 1.506e-1
+[t34_5000] sieve 4194304 .. 8388608: removed 305224 in 0.709 s (2.787e-5 thread-s per removed pair), 3274365 survivors, f = 1.506e-1
+[t34_5000] sieve 8388608 .. 16777216: removed 266612 in 0.627 s (2.823e-5 thread-s per removed pair), 3007753 survivors, f = 1.506e-1
+[t34_5000] sieve 16777216 .. 33554432: removed 235740 in 0.589 s (2.999e-5 thread-s per removed pair), 2772013 survivors, f = 1.506e-1
+[t34_5000] sieve 33554432 .. 67108864: removed 209461 in 0.575 s (3.294e-5 thread-s per removed pair), 2562552 survivors, f = 1.506e-1
+[t34_5000] sieve 67108864 .. 134217728: removed 185323 in 0.596 s (3.858e-5 thread-s per removed pair), 2377229 survivors, f = 1.505e-1
+[t34_5000] sieve 134217728 .. 268435456: removed 166438 in 0.706 s (5.090e-5 thread-s per removed pair), 2210791 survivors, f = 1.505e-1
+[t34_5000] sieve 268435456 .. 536870912: removed 150752 in 0.741 s (5.900e-5 thread-s per removed pair), 2060039 survivors, f = 1.506e-1
+[t34_5000] sieve 536870912 .. 1073741824: removed 134707 in 0.759 s (6.763e-5 thread-s per removed pair), 1925332 survivors, f = 1.505e-1
+[t34_5000] sieve 1073741824 .. 2147483648: removed 121897 in 1.110 s (1.093e-4 thread-s per removed pair), 1803435 survivors, f = 1.505e-1
+[t34_5000] sieve 2147483648 .. 4294967296: removed 110532 in 1.754 s (1.904e-4 thread-s per removed pair), 1692903 survivors, f = 1.505e-1
+[t34_5000] sieve 4294967296 .. 8589934592: removed 100914 in 4.064 s (4.833e-4 thread-s per removed pair), 1591989 survivors, f = 1.505e-1
+[t34_5000] sieve 8589934592 .. 17179869184: removed 91905 in 5.200 s (6.790e-4 thread-s per removed pair), 1500084 survivors, f = 1.504e-1
+[t34_5000] sieve 17179869184 .. 34359738368: removed 84248 in 9.808 s (1.397e-3 thread-s per removed pair), 1415836 survivors, f = 1.504e-1
+[t34_5000] sieve 34359738368 .. 68719476736: removed 77384 in 21.694 s (3.364e-3 thread-s per removed pair), 1338452 survivors, f = 1.504e-1
+[t34_5000] sieve 68719476736 .. 137438953472: removed 71192 in 42.030 s (7.084e-3 thread-s per removed pair), 1267260 survivors, f = 1.504e-1
+[t34_5000] sieve 137438953472 .. 274877906944: removed 65814 in 83.563 s (1.524e-2 thread-s per removed pair), 1201446 survivors, f = 1.504e-1
+[t34_5000] depth 274877906944: 1201446 survivors of 1000000000, expected 60214 tests per twin
+[t34_5000] tests 4992 (-1) / 24 (+1), 83.9 tests/s, -1 primes 24, twins 0, expected time to next twin ~717.8 s, to the target of 3 twins ~2153.4 s
+[t34_5000] tests 9984 (-1) / 41 (+1), 84.3 tests/s, -1 primes 41, twins 0, expected time to next twin ~714.5 s, to the target of 3 twins ~2143.6 s
+[t34_5000] twin proven: 1037349690903*2^16568 -/+ 1 (5000 digits)
+[t34_5000] tests 14976 (-1) / 60 (+1), 81.8 tests/s, -1 primes 60, twins 1, expected time to next twin ~735.7 s, to the target of 3 twins ~1471.4 s
+[t34_5000] tests 19968 (-1) / 87 (+1), 82.4 tests/s, -1 primes 87, twins 1, expected time to next twin ~731.2 s, to the target of 3 twins ~1462.3 s
+[t34_5000] tests 24960 (-1) / 115 (+1), 82.6 tests/s, -1 primes 115, twins 1, expected time to next twin ~729.1 s, to the target of 3 twins ~1458.1 s
+[t34_5000] tests 27456 (-1) / 128 (+1), 82.6 tests/s, -1 primes 128, twins 1, expected time to next twin ~728.8 s, to the target of 3 twins ~1457.5 s
+[t34_5000] tests 32448 (-1) / 145 (+1), 82.9 tests/s, -1 primes 145, twins 1, expected time to next twin ~726.1 s, to the target of 3 twins ~1452.2 s
+[t34_5000] tests 37440 (-1) / 166 (+1), 82.9 tests/s, -1 primes 166, twins 1, expected time to next twin ~726.2 s, to the target of 3 twins ~1452.4 s
+[t34_5000] tests 42432 (-1) / 193 (+1), 83.0 tests/s, -1 primes 193, twins 1, expected time to next twin ~725.6 s, to the target of 3 twins ~1451.2 s
+[t34_5000] tests 47424 (-1) / 213 (+1), 83.1 tests/s, -1 primes 213, twins 1, expected time to next twin ~724.3 s, to the target of 3 twins ~1448.6 s
+[t34_5000] tests 52416 (-1) / 235 (+1), 83.2 tests/s, -1 primes 235, twins 1, expected time to next twin ~724.1 s, to the target of 3 twins ~1448.1 s
+[t34_5000] tests 57408 (-1) / 253 (+1), 83.3 tests/s, -1 primes 253, twins 1, expected time to next twin ~723.0 s, to the target of 3 twins ~1445.9 s
+[t34_5000] tests 62400 (-1) / 272 (+1), 83.0 tests/s, -1 primes 272, twins 1, expected time to next twin ~725.9 s, to the target of 3 twins ~1451.7 s
+[t34_5000] tests 67392 (-1) / 297 (+1), 83.0 tests/s, -1 primes 297, twins 1, expected time to next twin ~725.1 s, to the target of 3 twins ~1450.1 s
+[t34_5000] tests 72384 (-1) / 319 (+1), 83.1 tests/s, -1 primes 319, twins 1, expected time to next twin ~724.4 s, to the target of 3 twins ~1448.8 s
+[t34_5000] tests 74880 (-1) / 328 (+1), 82.7 tests/s, -1 primes 328, twins 1, expected time to next twin ~728.1 s, to the target of 3 twins ~1456.1 s
+[t34_5000] tests 79872 (-1) / 352 (+1), 82.5 tests/s, -1 primes 352, twins 1, expected time to next twin ~730.0 s, to the target of 3 twins ~1460.0 s
+[t34_5000] tests 84864 (-1) / 375 (+1), 82.5 tests/s, -1 primes 375, twins 1, expected time to next twin ~729.7 s, to the target of 3 twins ~1459.3 s
+[t34_5000] tests 89856 (-1) / 399 (+1), 82.6 tests/s, -1 primes 399, twins 1, expected time to next twin ~728.8 s, to the target of 3 twins ~1457.7 s
+[t34_5000] tests 92352 (-1) / 410 (+1), 82.6 tests/s, -1 primes 410, twins 1, expected time to next twin ~728.9 s, to the target of 3 twins ~1457.8 s
+[t34_5000] tests 94848 (-1) / 422 (+1), 82.3 tests/s, -1 primes 422, twins 1, expected time to next twin ~731.3 s, to the target of 3 twins ~1462.6 s
+[t34_5000] tests 99840 (-1) / 437 (+1), 82.4 tests/s, -1 primes 437, twins 1, expected time to next twin ~730.7 s, to the target of 3 twins ~1461.3 s
+[t34_5000] tests 102336 (-1) / 449 (+1), 82.4 tests/s, -1 primes 449, twins 1, expected time to next twin ~730.6 s, to the target of 3 twins ~1461.1 s
+[t34_5000] tests 104832 (-1) / 459 (+1), 82.4 tests/s, -1 primes 459, twins 1, expected time to next twin ~730.5 s, to the target of 3 twins ~1461.0 s
+[t34_5000] twin proven: 1037982114183*2^16568 -/+ 1 (5000 digits)
+[t34_5000] tests 107328 (-1) / 473 (+1), 82.3 tests/s, -1 primes 473, twins 2, expected time to next twin ~731.9 s, to the target of 3 twins ~731.9 s
+[t34_5000] tests 112320 (-1) / 490 (+1), 82.1 tests/s, -1 primes 490, twins 2, expected time to next twin ~733.4 s, to the target of 3 twins ~733.4 s
+[t34_5000] tests 114816 (-1) / 507 (+1), 82.1 tests/s, -1 primes 507, twins 2, expected time to next twin ~733.5 s, to the target of 3 twins ~733.5 s
+[t34_5000] tests 117312 (-1) / 526 (+1), 82.1 tests/s, -1 primes 526, twins 2, expected time to next twin ~733.9 s, to the target of 3 twins ~733.9 s
+[t34_5000] tests 122304 (-1) / 546 (+1), 82.1 tests/s, -1 primes 546, twins 2, expected time to next twin ~733.1 s, to the target of 3 twins ~733.1 s
+[t34_5000] tests 124800 (-1) / 557 (+1), 82.2 tests/s, -1 primes 557, twins 2, expected time to next twin ~732.9 s, to the target of 3 twins ~732.9 s
+[t34_5000] tests 129792 (-1) / 575 (+1), 82.3 tests/s, -1 primes 575, twins 2, expected time to next twin ~732.1 s, to the target of 3 twins ~732.1 s
+[t34_5000] tests 132288 (-1) / 581 (+1), 82.1 tests/s, -1 primes 581, twins 2, expected time to next twin ~733.5 s, to the target of 3 twins ~733.5 s
+[t34_5000] tests 137280 (-1) / 599 (+1), 82.2 tests/s, -1 primes 599, twins 2, expected time to next twin ~732.8 s, to the target of 3 twins ~732.8 s
+[t34_5000] tests 139776 (-1) / 607 (+1), 82.2 tests/s, -1 primes 607, twins 2, expected time to next twin ~732.8 s, to the target of 3 twins ~732.8 s
+[t34_5000] tests 142272 (-1) / 619 (+1), 82.2 tests/s, -1 primes 619, twins 2, expected time to next twin ~732.9 s, to the target of 3 twins ~732.9 s
+[t34_5000] tests 144768 (-1) / 628 (+1), 82.1 tests/s, -1 primes 628, twins 2, expected time to next twin ~733.7 s, to the target of 3 twins ~733.7 s
+[t34_5000] tests 149760 (-1) / 646 (+1), 81.9 tests/s, -1 primes 646, twins 2, expected time to next twin ~735.3 s, to the target of 3 twins ~735.3 s
+[t34_5000] tests 154752 (-1) / 667 (+1), 82.0 tests/s, -1 primes 667, twins 2, expected time to next twin ~734.7 s, to the target of 3 twins ~734.7 s
+[t34_5000] tests 157248 (-1) / 682 (+1), 81.8 tests/s, -1 primes 682, twins 2, expected time to next twin ~736.1 s, to the target of 3 twins ~736.1 s
+[t34_5000] tests 159744 (-1) / 691 (+1), 81.8 tests/s, -1 primes 691, twins 2, expected time to next twin ~736.0 s, to the target of 3 twins ~736.0 s
+[t34_5000] tests 164736 (-1) / 714 (+1), 81.9 tests/s, -1 primes 714, twins 2, expected time to next twin ~735.6 s, to the target of 3 twins ~735.6 s
+[t34_5000] tests 167232 (-1) / 724 (+1), 81.8 tests/s, -1 primes 724, twins 2, expected time to next twin ~735.7 s, to the target of 3 twins ~735.7 s
+[t34_5000] tests 169728 (-1) / 733 (+1), 81.9 tests/s, -1 primes 733, twins 2, expected time to next twin ~735.5 s, to the target of 3 twins ~735.5 s
+[t34_5000] tests 172224 (-1) / 740 (+1), 81.8 tests/s, -1 primes 740, twins 2, expected time to next twin ~736.5 s, to the target of 3 twins ~736.5 s
+[t34_5000] tests 177216 (-1) / 760 (+1), 81.7 tests/s, -1 primes 760, twins 2, expected time to next twin ~737.4 s, to the target of 3 twins ~737.4 s
+[t34_5000] tests 182208 (-1) / 778 (+1), 81.7 tests/s, -1 primes 778, twins 2, expected time to next twin ~736.7 s, to the target of 3 twins ~736.7 s
+[t34_5000] tests 184704 (-1) / 791 (+1), 81.7 tests/s, -1 primes 791, twins 2, expected time to next twin ~736.7 s, to the target of 3 twins ~736.7 s
+[t34_5000] tests 187200 (-1) / 807 (+1), 81.8 tests/s, -1 primes 807, twins 2, expected time to next twin ~736.6 s, to the target of 3 twins ~736.6 s
+[t34_5000] twin proven: 1037305998963*2^16568 -/+ 1 (5000 digits)
+[t34_5000] tests 191362 (-1) / 821 (+1), 81.4 tests/s, -1 primes 821, twins 3, expected time to next twin ~739.6 s, to the target of 3 twins ~0.0 s
+[t34_5000] tests 191362 (-1) / 821 (+1), 81.4 tests/s, -1 primes 821, twins 3, expected time to next twin ~739.6 s, to the target of 3 twins ~0.0 s
+[t34_5000] stopped: twins target reached; total 2568.32 s; record results/stage2/t34_5000.json
+t34_5000: 3 twins, 191362 -1 tests, 821 +1 tests, 821 -1 primes, depth 274877906944, 2568.32 s
+vfft: 0 fallbacks, largest error 0.0723, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 191362 Gerbicz checks, 0 failed, 821 probable primes on the -1 side, 0 of them pseudoprimes
+  1037349690903*2^16568 -/+ 1  (5000 digits, proven): certs/t34_5000_1037349690903_16568.cert
+  1037982114183*2^16568 -/+ 1  (5000 digits, proven): certs/t34_5000_1037982114183_16568.cert
+  1037305998963*2^16568 -/+ 1  (5000 digits, proven): certs/t34_5000_1037305998963_16568.cert
+=== t34_thr6 2026-12-07T23:34:02Z
+[t34_thr6] record mode: K odd in [1038111973518, 1038834523608) (361275045 odd K of 40 bits), m = 9924, pairs of 3000-3000 digits
+[t34_thr6] reduce auto resolved to vfft
+[t34_thr6] t_test = 0.018252 s (median of [0.0182523625, 0.01831055, 0.01822175])
+[t34_thr6] sieve 3 .. 67108864: removed 360348907 in 15.804 s (2.632e-7 thread-s per removed pair), 926138 survivors
+[t34_thr6] depth 67108864: 926138 survivors of 361275045, expected 46297 tests per twin
+[t34_thr6] tests 1500 (-1) / 3 (+1), 213.3 tests/s, -1 primes 3, twins 0, expected time to next twin ~217.0 s
+[t34_thr6] stopped: test cap; total 23.46 s; record results/stage2/t34_thr6.json
+t34_thr6: 0 twins, 1500 -1 tests, 3 +1 tests, 3 -1 primes, depth 67108864, 23.46 s
+vfft: 0 fallbacks, largest error 0.1318, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 1500 Gerbicz checks, 0 failed, 3 probable primes on the -1 side, 0 of them pseudoprimes
+=== t34_thr12 2026-12-07T23:34:26Z
+[t34_thr12] record mode: K odd in [1038111973518, 1038834523608) (361275045 odd K of 40 bits), m = 9924, pairs of 3000-3000 digits
+[t34_thr12] reduce auto resolved to vfft
+[t34_thr12] t_test = 0.018094 s (median of [0.0182544, 0.018094125, 0.0180337875])
+[t34_thr12] sieve 3 .. 67108864: removed 360348907 in 14.623 s (4.869e-7 thread-s per removed pair), 926138 survivors
+[t34_thr12] depth 67108864: 926138 survivors of 361275045, expected 46297 tests per twin
+[t34_thr12] tests 3000 (-1) / 16 (+1), 227.3 tests/s, -1 primes 16, twins 0, expected time to next twin ~203.7 s
+[t34_thr12] stopped: test cap; total 28.45 s; record results/stage2/t34_thr12.json
+t34_thr12: 0 twins, 3000 -1 tests, 16 +1 tests, 16 -1 primes, depth 67108864, 28.45 s
+vfft: 0 fallbacks, largest error 0.1318, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 3000 Gerbicz checks, 0 failed, 16 probable primes on the -1 side, 0 of them pseudoprimes
+=== done 2026-12-07T23:34:54Z

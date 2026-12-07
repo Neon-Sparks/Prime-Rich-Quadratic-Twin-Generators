@@ -1,0 +1,195 @@
+  5000 kt    minus copies  1 round 1: wall     1.331 s, 0.05545 s/test per copy,   18.032 tests/s, 0 not composite, fallbacks 0
+  5000 kt    plus  copies  1 round 1: wall     1.127 s, 0.04698 s/test per copy,   21.286 tests/s, 1 not composite, fallbacks 0
+  5000 prst  minus copies  1 round 1: wall     2.432 s, 0.10134 s/test per copy,    9.867 tests/s, 0 not composite
+  5000 prst  plus  copies  1 round 1: wall     1.127 s, 0.04698 s/test per copy,   21.285 tests/s, 1 not composite
+  5000 pfgw  minus copies  1 round 1: wall     1.023 s, 0.04262 s/test per copy,   23.461 tests/s, 0 not composite
+  5000 pfgw  plus  copies  1 round 1: wall     0.942 s, 0.03925 s/test per copy,   25.473 tests/s, 1 not composite
+  5000 kt    minus copies  1 round 2: wall     1.175 s, 0.04894 s/test per copy,   20.432 tests/s, 0 not composite, fallbacks 0
+  5000 kt    plus  copies  1 round 2: wall     1.121 s, 0.04668 s/test per copy,   21.418 tests/s, 1 not composite, fallbacks 0
+  5000 prst  minus copies  1 round 2: wall     2.315 s, 0.09645 s/test per copy,   10.368 tests/s, 0 not composite
+  5000 prst  plus  copies  1 round 2: wall     1.133 s, 0.04720 s/test per copy,   21.187 tests/s, 1 not composite
+  5000 pfgw  minus copies  1 round 2: wall     0.941 s, 0.03920 s/test per copy,   25.509 tests/s, 0 not composite
+  5000 pfgw  plus  copies  1 round 2: wall     0.945 s, 0.03937 s/test per copy,   25.400 tests/s, 1 not composite
+  5000 kt    minus copies  1 round 3: wall     1.179 s, 0.04914 s/test per copy,   20.351 tests/s, 0 not composite, fallbacks 0
+  5000 kt    plus  copies  1 round 3: wall     1.125 s, 0.04688 s/test per copy,   21.332 tests/s, 1 not composite, fallbacks 0
+  5000 prst  minus copies  1 round 3: wall     2.317 s, 0.09652 s/test per copy,   10.361 tests/s, 0 not composite
+  5000 prst  plus  copies  1 round 3: wall     1.119 s, 0.04663 s/test per copy,   21.442 tests/s, 1 not composite
+  5000 pfgw  minus copies  1 round 3: wall     0.942 s, 0.03923 s/test per copy,   25.486 tests/s, 0 not composite
+  5000 pfgw  plus  copies  1 round 3: wall     0.939 s, 0.03912 s/test per copy,   25.563 tests/s, 1 not composite
+  5000 kt    minus copies  6 round 1: wall     1.911 s, 0.07685 s/test per copy,   75.333 tests/s, 0 not composite, fallbacks 0
+  5000 kt    plus  copies  6 round 1: wall     1.883 s, 0.07321 s/test per copy,   76.456 tests/s, 1 not composite, fallbacks 0
+  5000 prst  minus copies  6 round 1: wall     3.948 s, 0.16072 s/test per copy,   36.475 tests/s, 0 not composite
+  5000 prst  plus  copies  6 round 1: wall     1.891 s, 0.07730 s/test per copy,   76.144 tests/s, 1 not composite
+  5000 pfgw  minus copies  6 round 1: wall     1.509 s, 0.06163 s/test per copy,   95.449 tests/s, 0 not composite
+  5000 pfgw  plus  copies  6 round 1: wall     1.610 s, 0.06557 s/test per copy,   89.429 tests/s, 1 not composite
+  5000 kt    minus copies  6 round 2: wall     2.290 s, 0.09035 s/test per copy,   62.883 tests/s, 0 not composite, fallbacks 0
+  5000 kt    plus  copies  6 round 2: wall     1.848 s, 0.07136 s/test per copy,   77.919 tests/s, 1 not composite, fallbacks 0
+  5000 prst  minus copies  6 round 2: wall     3.731 s, 0.15163 s/test per copy,   38.600 tests/s, 0 not composite
+  5000 prst  plus  copies  6 round 2: wall     1.771 s, 0.07247 s/test per copy,   81.300 tests/s, 1 not composite
+  5000 pfgw  minus copies  6 round 2: wall     1.480 s, 0.06003 s/test per copy,   97.280 tests/s, 0 not composite
+  5000 pfgw  plus  copies  6 round 2: wall     1.595 s, 0.06435 s/test per copy,   90.294 tests/s, 1 not composite
+  5000 kt    minus copies 12 round 1: wall     3.434 s, 0.14180 s/test per copy,   83.871 tests/s, 0 not composite, fallbacks 0
+  5000 kt    plus  copies 12 round 1: wall     3.330 s, 0.13739 s/test per copy,   86.474 tests/s, 1 not composite, fallbacks 0
+  5000 prst  minus copies 12 round 1: wall     7.335 s, 0.30117 s/test per copy,   39.264 tests/s, 0 not composite
+  5000 prst  plus  copies 12 round 1: wall     3.539 s, 0.14432 s/test per copy,   81.388 tests/s, 1 not composite
+  5000 pfgw  minus copies 12 round 1: wall     2.984 s, 0.12263 s/test per copy,   96.502 tests/s, 0 not composite
+  5000 pfgw  plus  copies 12 round 1: wall     2.933 s, 0.12091 s/test per copy,   98.197 tests/s, 1 not composite
+  5000 kt    minus copies 12 round 2: wall     3.423 s, 0.14122 s/test per copy,   84.129 tests/s, 0 not composite, fallbacks 0
+  5000 kt    plus  copies 12 round 2: wall     3.326 s, 0.13713 s/test per copy,   86.600 tests/s, 1 not composite, fallbacks 0
+  5000 prst  minus copies 12 round 2: wall     7.273 s, 0.29833 s/test per copy,   39.601 tests/s, 0 not composite
+  5000 prst  plus  copies 12 round 2: wall     3.652 s, 0.14956 s/test per copy,   78.851 tests/s, 1 not composite
+  5000 pfgw  minus copies 12 round 2: wall     2.953 s, 0.12170 s/test per copy,   97.538 tests/s, 0 not composite
+  5000 pfgw  plus  copies 12 round 2: wall     2.942 s, 0.12148 s/test per copy,   97.880 tests/s, 1 not composite
+  5000 prst_fermat minus copies  1 round 1: 0.04755 s/test
+  5000 kt_llr      minus copies  1 round 1: 0.04764 s/test
+  5000 prst_fermat minus copies  1 round 2: 0.04662 s/test
+  5000 kt_llr      minus copies  1 round 2: 0.04742 s/test
+  5000 prst_fermat minus copies  1 round 3: 0.04664 s/test
+  5000 kt_llr      minus copies  1 round 3: 0.04730 s/test
+ 10000 kt    minus copies  1 round 1: wall     4.972 s, 0.20718 s/test per copy,    4.827 tests/s, 0 not composite, fallbacks 0
+ 10000 kt    plus  copies  1 round 1: wall     4.804 s, 0.20016 s/test per copy,    4.996 tests/s, 0 not composite, fallbacks 0
+ 10000 prst  minus copies  1 round 1: wall     9.904 s, 0.41265 s/test per copy,    2.423 tests/s, 0 not composite
+ 10000 prst  plus  copies  1 round 1: wall     4.645 s, 0.19355 s/test per copy,    5.166 tests/s, 0 not composite
+ 10000 pfgw  minus copies  1 round 1: wall     4.288 s, 0.17864 s/test per copy,    5.598 tests/s, 0 not composite
+ 10000 pfgw  plus  copies  1 round 1: wall     4.288 s, 0.17867 s/test per copy,    5.597 tests/s, 0 not composite
+ 10000 kt    minus copies  1 round 2: wall     4.950 s, 0.20623 s/test per copy,    4.849 tests/s, 0 not composite, fallbacks 0
+ 10000 kt    plus  copies  1 round 2: wall     4.808 s, 0.20032 s/test per copy,    4.992 tests/s, 0 not composite, fallbacks 0
+ 10000 prst  minus copies  1 round 2: wall     9.889 s, 0.41205 s/test per copy,    2.427 tests/s, 0 not composite
+ 10000 prst  plus  copies  1 round 2: wall     4.637 s, 0.19321 s/test per copy,    5.176 tests/s, 0 not composite
+ 10000 pfgw  minus copies  1 round 2: wall     4.268 s, 0.17782 s/test per copy,    5.624 tests/s, 0 not composite
+ 10000 pfgw  plus  copies  1 round 2: wall     4.259 s, 0.17747 s/test per copy,    5.635 tests/s, 0 not composite
+ 10000 kt    minus copies  1 round 3: wall     4.961 s, 0.20669 s/test per copy,    4.838 tests/s, 0 not composite, fallbacks 0
+ 10000 kt    plus  copies  1 round 3: wall     4.800 s, 0.19999 s/test per copy,    5.000 tests/s, 0 not composite, fallbacks 0
+ 10000 prst  minus copies  1 round 3: wall     9.867 s, 0.41114 s/test per copy,    2.432 tests/s, 0 not composite
+ 10000 prst  plus  copies  1 round 3: wall     4.663 s, 0.19429 s/test per copy,    5.147 tests/s, 0 not composite
+ 10000 pfgw  minus copies  1 round 3: wall     4.275 s, 0.17814 s/test per copy,    5.614 tests/s, 0 not composite
+ 10000 pfgw  plus  copies  1 round 3: wall     4.263 s, 0.17762 s/test per copy,    5.630 tests/s, 0 not composite
+ 10000 kt    minus copies  6 round 1: wall     7.954 s, 0.32372 s/test per copy,   18.103 tests/s, 0 not composite, fallbacks 0
+ 10000 kt    plus  copies  6 round 1: wall     7.812 s, 0.31713 s/test per copy,   18.434 tests/s, 0 not composite, fallbacks 0
+ 10000 prst  minus copies  6 round 1: wall    16.476 s, 0.68139 s/test per copy,    8.740 tests/s, 0 not composite
+ 10000 prst  plus  copies  6 round 1: wall     8.057 s, 0.33207 s/test per copy,   17.874 tests/s, 0 not composite
+ 10000 pfgw  minus copies  6 round 1: wall     7.450 s, 0.30492 s/test per copy,   19.329 tests/s, 0 not composite
+ 10000 pfgw  plus  copies  6 round 1: wall     7.505 s, 0.30687 s/test per copy,   19.187 tests/s, 0 not composite
+ 10000 kt    minus copies  6 round 2: wall     9.288 s, 0.37189 s/test per copy,   15.504 tests/s, 0 not composite, fallbacks 0
+ 10000 kt    plus  copies  6 round 2: wall     8.864 s, 0.35893 s/test per copy,   16.245 tests/s, 0 not composite, fallbacks 0
+ 10000 prst  minus copies  6 round 2: wall    16.720 s, 0.69090 s/test per copy,    8.612 tests/s, 0 not composite
+ 10000 prst  plus  copies  6 round 2: wall     8.095 s, 0.33413 s/test per copy,   17.788 tests/s, 0 not composite
+ 10000 pfgw  minus copies  6 round 2: wall     7.428 s, 0.30619 s/test per copy,   19.387 tests/s, 0 not composite
+ 10000 pfgw  plus  copies  6 round 2: wall     7.472 s, 0.30728 s/test per copy,   19.273 tests/s, 0 not composite
+ 10000 kt    minus copies 12 round 1: wall    15.200 s, 0.63110 s/test per copy,   18.947 tests/s, 0 not composite, fallbacks 0
+ 10000 kt    plus  copies 12 round 1: wall    14.952 s, 0.62036 s/test per copy,   19.261 tests/s, 0 not composite, fallbacks 0
+ 10000 prst  minus copies 12 round 1: wall    31.282 s, 1.29478 s/test per copy,    9.207 tests/s, 0 not composite
+ 10000 prst  plus  copies 12 round 1: wall    14.872 s, 0.61635 s/test per copy,   19.366 tests/s, 0 not composite
+ 10000 pfgw  minus copies 12 round 1: wall    13.768 s, 0.57205 s/test per copy,   20.918 tests/s, 0 not composite
+ 10000 pfgw  plus  copies 12 round 1: wall    13.761 s, 0.57163 s/test per copy,   20.928 tests/s, 0 not composite
+ 10000 kt    minus copies 12 round 2: wall    15.288 s, 0.63271 s/test per copy,   18.838 tests/s, 0 not composite, fallbacks 0
+ 10000 kt    plus  copies 12 round 2: wall    14.949 s, 0.62138 s/test per copy,   19.265 tests/s, 0 not composite, fallbacks 0
+ 10000 prst  minus copies 12 round 2: wall    31.245 s, 1.29599 s/test per copy,    9.217 tests/s, 0 not composite
+ 10000 prst  plus  copies 12 round 2: wall    14.900 s, 0.61687 s/test per copy,   19.329 tests/s, 0 not composite
+ 10000 pfgw  minus copies 12 round 2: wall    13.738 s, 0.57096 s/test per copy,   20.964 tests/s, 0 not composite
+ 10000 pfgw  plus  copies 12 round 2: wall    13.871 s, 0.57422 s/test per copy,   20.762 tests/s, 0 not composite
+ 10000 prst_fermat minus copies  1 round 1: 0.19459 s/test
+ 10000 kt_llr      minus copies  1 round 1: 0.20162 s/test
+ 10000 prst_fermat minus copies  1 round 2: 0.19426 s/test
+ 10000 kt_llr      minus copies  1 round 2: 0.20175 s/test
+ 10000 prst_fermat minus copies  1 round 3: 0.19403 s/test
+ 10000 kt_llr      minus copies  1 round 3: 0.20178 s/test
+ 20000 kt    minus copies  1 round 1: wall    27.939 s, 1.16410 s/test per copy,    0.859 tests/s, 0 not composite, fallbacks 0
+ 20000 kt    plus  copies  1 round 1: wall    27.107 s, 1.12945 s/test per copy,    0.885 tests/s, 0 not composite, fallbacks 0
+ 20000 prst  minus copies  1 round 1: wall    39.331 s, 1.63878 s/test per copy,    0.610 tests/s, 0 not composite
+ 20000 prst  plus  copies  1 round 1: wall    18.647 s, 0.77697 s/test per copy,    1.287 tests/s, 0 not composite
+ 20000 pfgw  minus copies  1 round 1: wall    17.949 s, 0.74789 s/test per copy,    1.337 tests/s, 0 not composite
+ 20000 pfgw  plus  copies  1 round 1: wall    17.953 s, 0.74805 s/test per copy,    1.337 tests/s, 0 not composite
+ 20000 kt    minus copies  1 round 2: wall    27.691 s, 1.15380 s/test per copy,    0.867 tests/s, 0 not composite, fallbacks 0
+ 20000 kt    plus  copies  1 round 2: wall    27.203 s, 1.13344 s/test per copy,    0.882 tests/s, 0 not composite, fallbacks 0
+ 20000 prst  minus copies  1 round 2: wall    39.301 s, 1.63755 s/test per copy,    0.611 tests/s, 0 not composite
+ 20000 prst  plus  copies  1 round 2: wall    18.646 s, 0.77692 s/test per copy,    1.287 tests/s, 0 not composite
+ 20000 pfgw  minus copies  1 round 2: wall    17.940 s, 0.74750 s/test per copy,    1.338 tests/s, 0 not composite
+ 20000 pfgw  plus  copies  1 round 2: wall    17.945 s, 0.74772 s/test per copy,    1.337 tests/s, 0 not composite
+ 20000 kt    minus copies  1 round 3: wall    27.880 s, 1.16165 s/test per copy,    0.861 tests/s, 0 not composite, fallbacks 0
+ 20000 kt    plus  copies  1 round 3: wall    27.208 s, 1.13368 s/test per copy,    0.882 tests/s, 0 not composite, fallbacks 0
+ 20000 prst  minus copies  1 round 3: wall    39.346 s, 1.63943 s/test per copy,    0.610 tests/s, 0 not composite
+ 20000 prst  plus  copies  1 round 3: wall    18.654 s, 0.77725 s/test per copy,    1.287 tests/s, 0 not composite
+ 20000 pfgw  minus copies  1 round 3: wall    17.950 s, 0.74789 s/test per copy,    1.337 tests/s, 0 not composite
+ 20000 pfgw  plus  copies  1 round 3: wall    17.940 s, 0.74748 s/test per copy,    1.338 tests/s, 0 not composite
+ 20000 kt    minus copies  6 round 1: wall    50.068 s, 2.03047 s/test per copy,    2.876 tests/s, 0 not composite, fallbacks 0
+ 20000 kt    plus  copies  6 round 1: wall    51.844 s, 2.11901 s/test per copy,    2.778 tests/s, 0 not composite, fallbacks 0
+ 20000 prst  minus copies  6 round 1: wall    65.393 s, 2.71222 s/test per copy,    2.202 tests/s, 0 not composite
+ 20000 prst  plus  copies  6 round 1: wall    30.879 s, 1.28359 s/test per copy,    4.663 tests/s, 0 not composite
+ 20000 pfgw  minus copies  6 round 1: wall    30.482 s, 1.26341 s/test per copy,    4.724 tests/s, 0 not composite
+ 20000 pfgw  plus  copies  6 round 1: wall    30.177 s, 1.25440 s/test per copy,    4.772 tests/s, 0 not composite
+ 20000 kt    minus copies  6 round 2: wall    52.355 s, 2.15404 s/test per copy,    2.751 tests/s, 0 not composite, fallbacks 0
+ 20000 kt    plus  copies  6 round 2: wall    50.833 s, 2.10708 s/test per copy,    2.833 tests/s, 0 not composite, fallbacks 0
+ 20000 prst  minus copies  6 round 2: wall    65.430 s, 2.71310 s/test per copy,    2.201 tests/s, 0 not composite
+ 20000 prst  plus  copies  6 round 2: wall    30.979 s, 1.28317 s/test per copy,    4.648 tests/s, 0 not composite
+ 20000 pfgw  minus copies  6 round 2: wall    30.759 s, 1.26262 s/test per copy,    4.681 tests/s, 0 not composite
+ 20000 pfgw  plus  copies  6 round 2: wall    30.226 s, 1.25488 s/test per copy,    4.764 tests/s, 0 not composite
+ 20000 kt    minus copies 12 round 1: wall    97.773 s, 4.06040 s/test per copy,    2.946 tests/s, 0 not composite, fallbacks 0
+ 20000 kt    plus  copies 12 round 1: wall    96.582 s, 4.01157 s/test per copy,    2.982 tests/s, 0 not composite, fallbacks 0
+ 20000 prst  minus copies 12 round 1: wall   122.548 s, 5.08921 s/test per copy,    2.350 tests/s, 0 not composite
+ 20000 prst  plus  copies 12 round 1: wall    57.590 s, 2.38948 s/test per copy,    5.001 tests/s, 0 not composite
+ 20000 pfgw  minus copies 12 round 1: wall    55.551 s, 2.30981 s/test per copy,    5.184 tests/s, 0 not composite
+ 20000 pfgw  plus  copies 12 round 1: wall    55.574 s, 2.31099 s/test per copy,    5.182 tests/s, 0 not composite
+ 20000 kt    minus copies 12 round 2: wall    97.567 s, 4.04884 s/test per copy,    2.952 tests/s, 0 not composite, fallbacks 0
+ 20000 kt    plus  copies 12 round 2: wall    96.352 s, 3.99154 s/test per copy,    2.989 tests/s, 0 not composite, fallbacks 0
+ 20000 prst  minus copies 12 round 2: wall   122.579 s, 5.08781 s/test per copy,    2.349 tests/s, 0 not composite
+ 20000 prst  plus  copies 12 round 2: wall    57.468 s, 2.38343 s/test per copy,    5.011 tests/s, 0 not composite
+ 20000 pfgw  minus copies 12 round 2: wall    55.562 s, 2.31157 s/test per copy,    5.183 tests/s, 0 not composite
+ 20000 pfgw  plus  copies 12 round 2: wall    55.481 s, 2.30729 s/test per copy,    5.191 tests/s, 0 not composite
+ 20000 prst_fermat minus copies  1 round 1: 0.78083 s/test
+ 20000 kt_llr      minus copies  1 round 1: 1.13702 s/test
+ 20000 prst_fermat minus copies  1 round 2: 0.77838 s/test
+ 20000 kt_llr      minus copies  1 round 2: 1.14288 s/test
+ 20000 prst_fermat minus copies  1 round 3: 0.78228 s/test
+ 20000 kt_llr      minus copies  1 round 3: 1.13659 s/test
+twins kt    minus: ['prime', 'prime', 'prime'], 0.12608 s/test
+twins kt    plus : ['prime', 'prime', 'prime'], 0.12328 s/test
+twins prst  minus: ['prime', 'prime', 'prime'], 0.10661 s/test, tests named ['Morrison (LLR) test']
+twins prst  plus : ['prime', 'prime', 'prime'], 0.05551 s/test, tests named ['Proth test']
+twins pfgw  minus: ['prime', 'prime', 'prime'], 0.12329 s/test
+twins pfgw  plus : ['prime', 'prime', 'prime'], 0.05569 s/test
+
+One copy, seconds per test (median of the rounds); in brackets kt's time divided by the program's
+| digits | side | kt | PRST | PFGW | PRST -fermat | kt LLR |
+|---|---|---|---|---|---|---|
+| 5,000 | −1 | 0.0491 | 0.0965 (0.51×) | 0.0392 (1.25×) | 0.0466 (1.05×) | 0.0474 (1.04×) |
+| 5,000 | +1 | 0.0469 | 0.0470 (1.00×) | 0.0393 (1.19×) |  |  |
+| 10,000 | −1 | 0.2067 | 0.4121 (0.50×) | 0.1781 (1.16×) | 0.1943 (1.06×) | 0.2017 (1.02×) |
+| 10,000 | +1 | 0.2002 | 0.1936 (1.03×) | 0.1776 (1.13×) |  |  |
+| 20,000 | −1 | 1.1616 | 1.6388 (0.71×) | 0.7479 (1.55×) | 0.7808 (1.49×) | 1.1370 (1.02×) |
+| 20,000 | +1 | 1.1334 | 0.7770 (1.46×) | 0.7477 (1.52×) |  |  |
+
+Whole PC, tests per second (median of the rounds); in brackets the program's rate divided by kt's
+| digits | side | copies | kt | PRST | PFGW |
+|---|---|---|---|---|---|
+| 5,000 | −1 | 6 | 69.11 | 37.54 (0.54×) | 96.36 (1.39×) |
+| 5,000 | −1 | 12 | 84.00 | 39.43 (0.47×) | 97.02 (1.15×) |
+| 5,000 | +1 | 6 | 77.19 | 78.72 (1.02×) | 89.86 (1.16×) |
+| 5,000 | +1 | 12 | 86.54 | 80.12 (0.93×) | 98.04 (1.13×) |
+| 10,000 | −1 | 6 | 16.80 | 8.68 (0.52×) | 19.36 (1.15×) |
+| 10,000 | −1 | 12 | 18.89 | 9.21 (0.49×) | 20.94 (1.11×) |
+| 10,000 | +1 | 6 | 17.34 | 17.83 (1.03×) | 19.23 (1.11×) |
+| 10,000 | +1 | 12 | 19.26 | 19.35 (1.00×) | 20.85 (1.08×) |
+| 20,000 | −1 | 6 | 2.81 | 2.20 (0.78×) | 4.70 (1.67×) |
+| 20,000 | −1 | 12 | 2.95 | 2.35 (0.80×) | 5.18 (1.76×) |
+| 20,000 | +1 | 6 | 2.81 | 4.66 (1.66×) | 4.77 (1.70×) |
+| 20,000 | +1 | 12 | 2.99 | 5.01 (1.68×) | 5.19 (1.74×) |
+
+Verdicts
+5,000 minus: all runs agree, 0 prime of 24
+5,000 plus: all runs agree, 1 prime of 24
+10,000 minus: all runs agree, 0 prime of 24
+10,000 plus: all runs agree, 0 prime of 24
+20,000 minus: all runs agree, 0 prime of 24
+20,000 plus: all runs agree, 0 prime of 24
+twins kt minus: ['prime', 'prime', 'prime']
+twins kt plus: ['prime', 'prime', 'prime']
+twins prst minus: ['prime', 'prime', 'prime']
+twins prst plus: ['prime', 'prime', 'prime']
+twins pfgw minus: ['prime', 'prime', 'prime']
+twins pfgw plus: ['prime', 'prime', 'prime']
+kt FFT fallbacks in all runs: 0
+kt failed Gerbicz checks in all runs: 0
+
+Best -1 whole-PC rate at 10,000 digits: kt 18.89, PRST 9.21, PFGW 20.94 tests/s; best gwnum / kt = 1.11
+Pass mark: PASS

@@ -1638,6 +1638,66 @@ Format: each test is written here before it runs. Each entry has:
   - 20,000 digits: one copy kt 1.13-1.25 s per test (PFGW 0.765: 1.5-1.65 times faster); whole PC kt 3.0-3.6
     tests/s, between 0.62 and 0.75 of PFGW's (4.84). kt's transform length is not tuned at this size (T33, note f).
 
+- **Result** (7 Dec 2026, 22:02-22:46; kt as built from commit d6d04e3; `logs/t27b_yardstick.log`,
+  `results/stage2/t27b_yardstick.json`): **PASS.** Every run of every program gave the same verdict on every
+  candidate and side (24 candidates × 3 sizes × 2 sides: all composite except one +1 side at 5,000 digits, which
+  all three call prime); the three twins are prime on both sides in all three programs; kt had 0 fallbacks and 0
+  failed Gerbicz checks (largest round-off error 0.101).
+  - One copy, seconds per test (median of 3 rounds; in brackets kt's time ÷ the program's, so above 1 the other
+    program is faster):
+
+    | digits | side | kt (−1: checked Fermat; +1: Proth) | PRST default | PFGW `-f0` | PRST `-fermat` | kt LLR |
+    |---|---|---|---|---|---|---|
+    | 5,000 | −1 | 0.0491 | 0.0965 (0.51×) | 0.0392 (1.25×) | 0.0466 (1.05×) | 0.0474 |
+    | 5,000 | +1 | 0.0469 | 0.0470 (1.00×) | 0.0393 (1.19×) | | |
+    | 10,000 | −1 | 0.2067 | 0.4121 (0.50×) | 0.1781 (1.16×) | 0.1943 (1.06×) | 0.2017 |
+    | 10,000 | +1 | 0.2002 | 0.1936 (1.03×) | 0.1776 (1.13×) | | |
+    | 20,000 | −1 | 1.1616 | 1.6388 (0.71×) | 0.7479 (1.55×) | 0.7808 (1.49×) | 1.1370 |
+    | 20,000 | +1 | 1.1334 | 0.7770 (1.46×) | 0.7477 (1.52×) | | |
+
+  - Whole PC, tests per second (median of 2 rounds; in brackets the program's rate ÷ kt's):
+
+    | digits | side | copies | kt | PRST default | PFGW `-f0` |
+    |---|---|---|---|---|---|
+    | 5,000 | −1 | 6 | 69.11 | 37.54 (0.54×) | 96.36 (1.39×) |
+    | 5,000 | −1 | 12 | 84.00 | 39.43 (0.47×) | 97.02 (1.15×) |
+    | 5,000 | +1 | 6 | 77.19 | 78.72 (1.02×) | 89.86 (1.16×) |
+    | 5,000 | +1 | 12 | 86.54 | 80.12 (0.93×) | 98.04 (1.13×) |
+    | 10,000 | −1 | 6 | 16.80 | 8.68 (0.52×) | 19.36 (1.15×) |
+    | 10,000 | −1 | 12 | 18.89 | 9.21 (0.49×) | 20.94 (1.11×) |
+    | 10,000 | +1 | 6 | 17.34 | 17.83 (1.03×) | 19.23 (1.11×) |
+    | 10,000 | +1 | 12 | 19.26 | 19.35 (1.00×) | 20.85 (1.08×) |
+    | 20,000 | −1 | 6 | 2.81 | 2.20 (0.78×) | 4.70 (1.67×) |
+    | 20,000 | −1 | 12 | 2.95 | 2.35 (0.80×) | 5.18 (1.76×) |
+    | 20,000 | +1 | 6 | 2.81 | 4.66 (1.66×) | 4.77 (1.70×) |
+    | 20,000 | +1 | 12 | 2.99 | 5.01 (1.68×) | 5.19 (1.74×) |
+
+    With 12 copies the two rounds agree within 1% for every program. With 6 copies kt's rounds differ by up to
+    18% (75.3 and 62.9 at 5,000 digits, 18.1 and 15.5 at 10,000); the other two stay within 6%.
+  - Against T27 (kt with the rustfft chain, that morning): kt's best −1 rate at 10,000 digits went from 8.79 to
+    18.89 tests/s (2.15×) and its one-copy time from 0.4845 to 0.2067 s. The gap to PFGW went from 2.14× to 1.11×
+    on the whole PC and from 2.61× to 1.16× on one thread. On the −1 side kt was level with PRST's default test
+    and is now twice as fast (PRST's default there is a proof costing two of its Fermat tests; its Fermat test
+    alone is 1.06× faster than kt's on one thread). On the +1 side kt and PRST are level at 5,000 and 10,000
+    digits. At 20,000 digits kt is 1.5× behind both gwnum programs per test and 1.7× behind on the whole PC: the
+    transform length there is 4,096 where 3,072 would do (T33, note f).
+  - PFGW and PRST ran faster than in T27 (PFGW's best −1 rate at 10,000 digits 20.94 against 18.80, at 5,000
+    digits 97.0 against 90.6). T27 noted that the PC was only roughly idle that morning; tonight it was (0-1%
+    load before the run). So T33's and T31's remark that kt was "about level" with PFGW at 10,000 digits was too
+    kind: measured the same way on the same evening, kt is at 0.90 of PFGW's rate.
+  - On the three twins (one copy, a part group for kt, not a result): kt 0.126 and 0.123 s per test; PRST 0.107
+    and 0.056; PFGW `-tp` 0.123 and `-t` 0.056.
+  - **Against the predictions.** One copy at 10,000 digits, kt 0.205-0.230 s (−1) and 0.200-0.225 s (+1):
+    **met** (0.2067, 0.2002). PFGW 1.10-1.25× faster per test on one thread: **met** (1.16×). Whole PC at 10,000
+    digits: kt 17.5-19.5 tests/s **met** (18.89); 0.90-1.05 of PFGW's rate **met at its lower end** (0.90, PFGW
+    itself being faster than assumed); 1.9-2.2× PRST's default **met** (2.05×). At 5,000 digits: kt 80-90 tests/s
+    **met** (84.0); 0.87-1.00 of PFGW's rate **just missed** (0.866). At 20,000 digits: one copy 1.13-1.25 s
+    **met** (1.16); PFGW 1.5-1.65× faster per test **met** (1.55×); whole PC kt 3.0-3.6 tests/s **missed**
+    (2.95), and 0.62-0.75 of PFGW's rate **missed** (0.57).
+  - Notes. (1) The first start of the run stopped on its first kt process: the script did not read the six-word
+    result lines of the checked Fermat test ("K m -1 Fermat composite seconds"). Nothing had been recorded; the
+    script was fixed and the run started again. (2) kt gains 12% from 6 to 12 copies at 10,000 digits and PFGW 8%.
+
 ## T34: re-calibration with the own transform and the checked order (`kt hunt record`, whole program)
 
 - **Name:** T34 (V2 roadmap, Phase 4). Written 7 Dec 2026 before any T34 run. The whole program as a new hunt now
@@ -1674,3 +1734,68 @@ Format: each test is written here before it runs. Each entry has:
   sieve and the GPU sieve follows it, judged by its own plan's mark (1.25). With the figures known today the
   model gives 3.3 h per twin for (a) and 2.45-2.66 h for (b), a ratio of 1.24-1.35, so the expected outcome is
   T35 first. (The same model says a CPU sieve to 2^42 would give 3.15 h: the cap of 2^40 costs about 5%.)
+- **Result** (7 Dec 2026, 22:46-23:35 UTC; `logs/t34.log`, `logs/t34_recheck.log`,
+  `results/stage2/calibration_t34.md`, records `results/stage2/t34_*.json`): **PASS.**
+  - *Pass mark.* 12 twins, three at each size, all "proven" with exactly the stated digits on both sides, and all
+    12 certificates re-check OK. Every record shows `vfft` and `checked`. 269,470 Gerbicz checks in the four
+    hunts (and 4,500 in the two throughput runs), 0 failed; 0 fallbacks; largest round-off error 0.148 (at 3,000
+    digits). 1,486 probable primes on the −1 side, every one an LLR prime (0 pseudoprimes). Pooled −1 primes
+    1,486 against 1,485.1 expected (z = +0.02); twins 12 against 10.00 expected from the −1 primes (z = +0.63).
+  - *Hunts* (12 threads):
+
+    | digits | m | depth | −1 tests (percentile) | −1 primes (expected) | sieve | tests | time per twin | −1 tests/s | effective threads |
+    |---|---|---|---|---|---|---|---|---|---|
+    | 1,000 | 3,280 | 2^29 | 12,457 (58%) | 175 (193.8) | 1.3 s | 8.5 s | 3.3 s | 1,474 | 3.14 |
+    | 2,000 | 6,602 | 2^33 | 38,864 (59%) | 335 (343.9) | 10.7 s | 93.1 s | 34.7 s | 417 | 3.84 |
+    | 3,000 | 9,924 | 2^35 | 26,787 (9%) | 155 (167.6) | 36.3 s | 2.2 min | 56.1 s | 204 | 3.68 |
+    | 5,000 | 16,568 | 2^38 | 191,362 (62%) | 821 (779.8) | 3.6 min | 39.2 min | 14.3 min | 81.4 | 3.93 |
+
+    The twins (K, with m as in the table): 1038752713647, 1038695309517, 1038755932185; 1038562686603,
+    1038620538525, 1038716311983; 1038731221953, 1038272812743, 1038239169957; 1037349690903, 1037982114183,
+    1037305998963. The second 5,000-digit twin is one of T22's: the K ranges of seed 7 and of T22's seed 4
+    overlap, so 11 of the 12 twins are new.
+  - *Throughput at 3,000 digits:* 213.5 −1 tests/s with 6 threads, 227.4 with 12 (T18, rustfft chain: 117.1 and
+    128.6; T13, GMP: 66.3 and 72.5). 12 threads give 6.5% more than 6; 4.11 effective threads.
+  - *Against the predictions.* Depths 2^30, 2^33, 2^35, 2^38: **met** but for 1,000 digits (2^29, one step
+    shallower). Time per twin 2-3 s, 23-29 s, 1.8-2.1 min, 12-13 min: 3.3 s **missed**, 34.7 s **missed**, 56 s
+    **faster than predicted** (a lucky run, its 9% point), 14.3 min **missed**. All three misses are on the slow
+    side by 10-20%, and for one reason each: at 1,000 digits only 3.14 threads are effective (predicted at least
+    3.5; the GMP parts of a checked test and the 1.4% of candidates that are probable primes weigh more at small
+    sizes); at 2,000 digits one number takes 9.2 ms on one thread, not the 7.8 ms taken by interpolation; at 5,000
+    digits the run needed 6% more tests than expected and ran 81.4 tests/s. The 5,000-digit hunt took 42.8
+    minutes (predicted 12-80): **met**. Throughput at 3,000 digits 215-260 with 12 threads: **met** (227.4); 12
+    over 6 threads 0-15%: **met** (+6.5%). 82-88 tests/s inside the 5,000-digit hunt: **just missed** (81.4,
+    against 85.4 in T31's hunt at depth 2^30). A deeper sieve leaves more primes among the candidates (0.43% of
+    the tests here, 0.26% in T31), and each costs two GMP tests; by my arithmetic that accounts for
+    about 1 of the 4.6 percentage points; the rest is not explained.
+  - *Sieve rate:* 6.1·10^7 primes/s in the stage 2^37 to 2^38 (T13: 6.8·10^7 at 3,000 digits).
+  - *Order of the work (the rule above).* With T31's rate at 10,000 digits and this sieve rate the model gives,
+    for 3 twins from one sieve: CPU sieve to 2^40, 3.3 h per twin (9.9 h); CPU sieve not capped, depth 2^42, 3.2 h
+    (1.04×); a sieve at 1·10^9 primes/s, depth 2^46, 2.7 h (1.24×); at 4·10^9 primes/s, depth 2^48, 2.5 h
+    (1.35×). The last figure is below 1.5: **T35 runs first, with the CPU sieve**; the GPU sieve follows and is
+    judged by its own mark (1.25, which the model puts it on either side of).
+
+## T35: the 10,000-digit hunt of V2 (`kt hunt record --digits 10000 --exact-digits`, whole program)
+
+- **Name:** T35 (V2 roadmap, Phase 4). Written 7 Dec 2026 before the run.
+- **Run:** `kt hunt record --digits 10000 --exact-digits --twins 3 --minutes 1380 --seed 10 --tag v2_10000` (12
+  threads, K of 40 bits, m = 33,178, `--reduce auto` and `--chain auto`, automatic depth capped at 2^40; kt as
+  built from commit d6d04e3); `logs/v2_10000.log`. Every certificate re-checked with
+  `python software/recheck_cert.py`.
+- **The pool.** A record hunt sieves at most 10^9 odd K. At this size that pool is expected to hold about 5
+  twins (about 1.08 million survivors at 2^40, 217,000 −1 tests per twin), so it runs out before the third twin
+  in about one case in eight. **If it does**, the hunt goes on with the same command and `--seed 11 --tag
+  v2_10000_b` (a second sieve costs about 11 minutes), and both records are reported.
+- **Time cap.** 1,380 minutes (23 hours), so that the run stays under a day. If the cap ends the run with fewer
+  than 3 twins, the author is asked before the tag is resumed.
+- **Pass mark** (as T22, with the Gerbicz line in place of the spot-check line): every twin "proven" with exactly
+  10,000 digits on both sides and every certificate re-checks OK; the record shows `vfft` and `checked`; no
+  failed Gerbicz check left unresolved (failed checks and fallbacks are re-tested with GMP, counted and
+  reported); −1 primes found against expected within |z| < 3. Finding fewer than 3 twins inside the cap is not a
+  failure of the program; it is reported as such.
+- **Prediction** (T34's model with T31's parts): depth 2^40; sieve 10-14 minutes; 17.4-18.6 −1 tests/s (T31
+  measured 18.63 at depth 2^30; T34 showed a hunt at full depth running about 5% under that); 217,000 −1 tests
+  and 3.2-3.6 h expected per twin, so about 10-11 h expected for 3 twins. The number of tests to the third twin
+  is a Gamma(3) variable (90% between 0.27 and 2.1 times its expected value): 3 to 22 hours. About 0.21% of the
+  tests should be −1 primes (about 460 per twin). Chance that the 23-hour cap or the pool ends the run with fewer
+  than 3 twins: about one in eight (the pool binds before the cap).

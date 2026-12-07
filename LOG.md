@@ -459,3 +459,27 @@ version `requirements.txt` names (cupy-cuda12x 14.2.0). In `test_verify.py` the 
 **Next.** T34 (re-calibration at 3,000 and 5,000 digits with the new defaults), then the 10,000-digit hunt (T35)
 and paper V2. Whether the GPU sieve (T23-T26) comes before T35 is to be settled from T34's measured rate: with tests
 2.2 times cheaper, a deep sieve pays less than the roadmap assumed.
+
+**T27b: the same-day comparison with PRST and PFGW (7 Dec 2026, evening).** T27 was repeated with kt as a hunt now
+runs it (own transform, checked Fermat test on the −1 side), on lists of 24 candidates so that kt's groups of 8
+are full. All verdicts agree again. Whole PC at 10,000 digits, −1 side: kt 18.89 tests/s, PFGW 20.94, PRST's
+default 9.21. One thread: kt 0.207 s, PFGW 0.178 s, PRST's Fermat test 0.194 s. So kt went from 2.1 times behind
+PFGW to 1.11 times behind on the whole PC, and from level with PRST's default −1 test to twice its rate. PFGW ran
+11% faster tonight than in the morning's T27 (the PC was only roughly idle then), so the remark made after T33
+that kt was "about level" with PFGW was too kind: it is at 0.90 of PFGW's rate at 10,000 digits and 0.87 at
+5,000. At 20,000 digits kt is at 0.57 of PFGW's rate (prediction 0.62-0.75, missed): the transform length is not
+tuned there. What the others do not do: test both sides as a pair, sieve for twins, and write certificates.
+
+**T34: re-calibration (PASS).** The whole program with its new defaults found and proved three twins each at
+1,000, 2,000, 3,000 and 5,000 digits (12 twins, 11 of them new; all certificates re-checked): 3.3 s, 35 s, 56 s
+and 14.3 minutes per twin (T18 and T22 with the rustfft chain: 9.9 s, 35 s, 2.1 min and 23.7 min, each with its
+own luck). 269,470 Gerbicz checks, none failed, no fallback; all 1,486 probable primes were LLR primes. Pooled
+counts match the model (−1 primes z = +0.02, twins z = +0.63). Throughput at 3,000 digits is 227 −1 tests/s
+(T18: 129). My time predictions were 10-20% too fast at three of the four sizes, for a different reason at each
+(TESTS.md); the 5,000-digit hunt ran 81.4 tests/s where T31 measured 85.4 at a shallow sieve.
+
+**Order of the work, decided by the rule fixed before T34.** At 10,000 digits the model gives 3.3 h per twin with
+the CPU sieve and 2.5-2.7 h with a sieve at the speed estimated for the graphics card (1.24-1.35 times better,
+below the 1.5 the rule asks for). Tests are now so much cheaper that a deeper sieve buys less than the roadmap
+assumed. So the 10,000-digit hunt (T35) runs first, with the CPU sieve; the GPU sieve follows. A side result: the
+CPU sieve's cap of 2^40 costs about 4% at this size (the best depth would be 2^42).

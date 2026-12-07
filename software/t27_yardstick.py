@@ -78,8 +78,9 @@ def verdicts(prog, side, pairs, folder, out):
     if prog in ("kt", "kt_llr"):
         for line in out.splitlines():
             p = line.split()
-            if len(p) == 5 and p[2] in ("-1", "+1") and p[3] in ("prime", "composite"):
-                found[f"{p[0]}*2^{p[1]}{p[2]}"] = p[3]
+            # "K m -1 composite 0.2" or, for the checked Fermat test, "K m -1 Fermat composite 0.2"
+            if len(p) in (5, 6) and p[2] in ("-1", "+1") and p[-2] in ("prime", "composite"):
+                found[f"{p[0]}*2^{p[1]}{p[2]}"] = p[-2]
             elif line.startswith("bench:"):
                 extra["kt_inner_s_per_test"] = float(line.split(",")[-1].split()[0])
             elif line.startswith(("fft:", "vfft:")) and "fallbacks" in line:
