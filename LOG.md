@@ -372,3 +372,15 @@ What it buys is cover: a twin can no longer be lost to a silent arithmetic fault
 
 **Next.** Phase 1 is finished (T30a done, T30 dropped for the own transform's lengths, T31 done). Then: one
 independent review of the whole `v2` branch, the GPU sieve (Phase 2), and the 10,000-digit hunt (T35).
+
+**Independent review of the branch (7 Dec 2026).** One fresh reviewer read the own transform, the hunt code and
+the checked chains in full and re-ran the suites (8 and 4 lanes). No path was found by which a composite could be
+reported prime, and none in the checked order by which a prime is lost without a check, with one exception that
+is now closed: a residue wiped to zero stays zero, the Gerbicz identity then reads 0 = 0, and a prime came out
+composite (shown by a test; it needs a fault of that exact shape). A true chain never holds zero, so a zero
+product now counts as a failed check. Two more fixes: a `vfft` tag met on a CPU without AVX2 and FMA is refused
+at once with the record untouched (it failed late with a misleading message before), and base-3 pseudoprimes now
+have tests (703 = 11·2^6 − 1 and every odd K < 2^12 at m = 6, 12, 14, 16; a checked hunt counts one and goes on).
+Left for later, all minor: a NaN could slip past the round-off maximum (hardware fault only; the checked order
+catches the result), the plain order's count of −1 primes is not confirmed with GMP (twins always are), and small
+batches or family hunts with `vfft` leave lanes idle.
