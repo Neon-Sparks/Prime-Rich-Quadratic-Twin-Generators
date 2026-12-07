@@ -319,6 +319,32 @@ Author's decision (6 Dec 2026): calibrate first, then optimise, then go higher.
 Before planning Stage 2: short prior-work check of how established twin searches sieve and prove (e.g. NewPGen and
 tpsieve for sieving, LLR for k·2ⁿ ± 1 proofs); outside programs are yardsticks only, never results of this project.
 
+### 6.3 Plan 2C: own fast squaring on the CPU (Claude's calls, 7 Dec 2026)
+
+Why: the calibration (plan 2A) predicts 14 h per twin at 10,000 digits with GMP squaring (32 µs per 10k-digit square,
+then the special reduction). The squaring is over 90% of a test. Measured options (research/stage2_speedups.md):
+- an off-the-shelf double FFT (rustfft, AVX2) squares a 10k-digit number in about 15 µs (2x);
+- FLINT's exact small-prime FFT is only 1.2x at 10k digits (2.5x at 70k) and slower below 5k;
+- a gwnum-class AVX-512 transform is expected at 8-12 µs (3-4x).
+
+Approach (Claude's call; the author asked for the fastest possible and left the how):
+1. A squaring module in kt-core: a zero-padded, real-input complex double FFT with balanced digits, the digit size per
+   transform length chosen from measured round-off error, then a carry back to an exact integer and the existing
+   special-form reduction. First with rustfft as the transform (correctness and the first 2x), then an own AVX-512
+   transform behind the same interface (rustfft stays as the reference it is tested against).
+2. Safety, because a floating-point error could silently turn a prime into "composite" and lose a twin:
+   - every squaring checks its largest round-off error; above 0.25 that squaring is redone exactly with GMP and counted;
+   - the digit size keeps the measured largest error far below that (target under 0.1 on random inputs);
+   - a fixed share of −1 composites (default 1 in 100) is re-tested with GMP; any disagreement stops the hunt;
+   - certificates are still verified with GMP and re-checked by recheck_cert.py, so no false twin can be "proven".
+3. `--reduce fft` joins `special` and `generic`; `auto` picks the fastest measured at the size (the default).
+4. Rejected for now: an IFMA 52-bit integer NTT (exact, but a second large transform to write; revisit if the double
+   FFT's error margin limits the digit size); FLINT (small gain at our sizes, not packaged for our toolchain); a
+   Gerbicz check (covered by the round-off check, the composite spot checks and certificate verification).
+Success: a 10k-digit test at least 2x faster than the special GMP path with rustfft, and 3x with the AVX-512
+transform, verdicts identical to GMP on every tested number; calibration repeated at 1,000-3,000 digits and timing at
+5,000 and 10,000 digits.
+
 ## 7. Paper and publication
 Build script in `report/` (docx-js, as before) reading the result files. Sections: abstract; objectives; mathematical background; derivation of the
 constants; modular residue optimisation; search method; CUDA implementation; complete results 1–75; tables and
