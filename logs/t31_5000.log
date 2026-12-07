@@ -1,0 +1,13 @@
+[t31_5000] record mode: K odd in [724043092004, 726043092004) (1000000000 odd K of 40 bits), m = 16568, pairs of 5000-5000 digits
+[t31_5000] t_test = 0.048390 s (median of [0.0481788625, 0.048390275, 0.0486836])
+[t31_5000] sieve 3 .. 1073741824: removed 998076692 in 60.167 s (7.234e-7 thread-s per removed pair), 1923308 survivors
+[t31_5000] depth 1073741824: 1923308 survivors of 1000000000, expected 96605 tests per twin
+[t31_5000] tests 4992 (-1) / 9 (+1), 87.7 tests/s, -1 primes 9, twins 0, expected time to next twin ~1101.6 s
+[t31_5000] tests 9984 (-1) / 24 (+1), 86.2 tests/s, -1 primes 24, twins 0, expected time to next twin ~1121.0 s
+[t31_5000] tests 14976 (-1) / 39 (+1), 85.6 tests/s, -1 primes 39, twins 0, expected time to next twin ~1128.0 s
+[t31_5000] tests 19968 (-1) / 55 (+1), 85.4 tests/s, -1 primes 55, twins 0, expected time to next twin ~1131.1 s
+[t31_5000] tests 22464 (-1) / 59 (+1), 85.4 tests/s, -1 primes 59, twins 0, expected time to next twin ~1131.7 s
+[t31_5000] stopped: time cap; total 325.01 s; record results/stage2/t31_5000.json
+t31_5000: 0 twins, 22464 -1 tests, 59 +1 tests, 59 -1 primes, depth 1073741824, 325.01 s
+vfft: 0 fallbacks, largest error 0.0610, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 22464 Gerbicz checks, 0 failed, 59 probable primes on the -1 side, 0 of them pseudoprimes

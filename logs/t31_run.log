@@ -1,0 +1,22 @@
+=== idle 2026-12-07T13:01:37
+=== 10000 2026-12-07T13:02:37: kt hunt record --digits 10000 --depth 2^30 --minutes 10 --seed 2 --reduce vfft --chain checked --threads 12 --tag t31_10000
+    exit code 0 after 608 s
+t31_10000: 0 twins, 10080 -1 tests, 14 +1 tests, 14 -1 primes, depth 1073741824, 607.29 s
+vfft: 0 fallbacks, largest error 0.0947, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 10080 Gerbicz checks, 0 failed, 14 probable primes on the -1 side, 0 of them pseudoprimes
+=== 10000_plain 2026-12-07T13:13:45: kt hunt record --digits 10000 --depth 2^30 --minutes 10 --seed 2 --reduce vfft --chain plain --threads 12 --tag t31_10000_plain
+    exit code 0 after 609 s
+[t31_10000_plain] stopped: time cap; total 608.13 s; record results/stage2/t31_10000_plain.json
+t31_10000_plain: 0 twins, 10080 -1 tests, 14 +1 tests, 14 -1 primes, depth 1073741824, 608.13 s
+vfft: 0 fallbacks, largest error 0.0957, 100 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+=== 5000 2026-12-07T13:24:54: kt hunt record --digits 5000 --depth 2^30 --minutes 5 --seed 2 --reduce vfft --chain checked --threads 12 --tag t31_5000
+    exit code 0 after 326 s
+t31_5000: 0 twins, 22464 -1 tests, 59 +1 tests, 59 -1 primes, depth 1073741824, 325.01 s
+vfft: 0 fallbacks, largest error 0.0610, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 22464 Gerbicz checks, 0 failed, 59 probable primes on the -1 side, 0 of them pseudoprimes
+=== 5000_plain 2026-12-07T13:31:20: kt hunt record --digits 5000 --depth 2^30 --minutes 5 --seed 2 --reduce vfft --chain plain --threads 12 --tag t31_5000_plain
+    exit code 0 after 306 s
+[t31_5000_plain] stopped: time cap; total 305.21 s; record results/stage2/t31_5000_plain.json
+t31_5000_plain: 0 twins, 20736 -1 tests, 56 +1 tests, 56 -1 primes, depth 1073741824, 305.21 s
+vfft: 0 fallbacks, largest error 0.0626, 207 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+=== done 2026-12-07T13:36:25

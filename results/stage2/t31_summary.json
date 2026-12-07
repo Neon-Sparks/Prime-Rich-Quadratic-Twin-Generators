@@ -1,0 +1,340 @@
+{
+ "test": "T31",
+ "runs": {
+  "10000": {
+   "reduce": "vfft",
+   "chain": "checked",
+   "digits": [
+    9999,
+    9999
+   ],
+   "threads": 12,
+   "batch": 672,
+   "simd": "avx512",
+   "t_test": 0.2073,
+   "survivors": 1925839,
+   "tests_minus": 10080,
+   "minus_primes": 14,
+   "twins": 0,
+   "test_seconds": 541.1,
+   "sieve_seconds": 61.0,
+   "tests_per_s": 18.627,
+   "performance": 104.4,
+   "ghz": 2.7,
+   "watts": 66.1,
+   "joules_per_test": 3.55,
+   "steady_watts": 64.9,
+   "limit_min": 100.0,
+   "limit_flags_max": 0.0,
+   "failed_samples": 0,
+   "status": "time cap",
+   "fft_fallbacks": 0,
+   "max_fft_error": 0.0947,
+   "spot_checks": 0,
+   "spot_disagreements": 0,
+   "plus_checks": 0,
+   "plus_disagreements": 0,
+   "gerbicz_checks": 10080,
+   "gerbicz_failures": 0,
+   "fermat_prp": 14,
+   "fermat_pseudoprimes": 0,
+   "sieve": {
+    "performance": 167.0,
+    "watts": 32.4
+   },
+   "windows": [
+    {
+     "window": "0-30 s",
+     "performance": 110.0,
+     "watts": 85.8
+    },
+    {
+     "window": "30-60 s",
+     "performance": 106.7,
+     "watts": 65.1
+    },
+    {
+     "window": "minute 2",
+     "performance": 104.6,
+     "watts": 64.8
+    },
+    {
+     "window": "minute 3",
+     "performance": 102.9,
+     "watts": 65.1
+    },
+    {
+     "window": "minute 4",
+     "performance": 102.8,
+     "watts": 65.1
+    },
+    {
+     "window": "minute 5",
+     "performance": 103.2,
+     "watts": 66.0
+    },
+    {
+     "window": "minute 6",
+     "performance": 104.0,
+     "watts": 65.3
+    },
+    {
+     "window": "minute 7",
+     "performance": 105.0,
+     "watts": 64.4
+    },
+    {
+     "window": "minute 8",
+     "performance": 104.7,
+     "watts": 64.4
+    },
+    {
+     "window": "minute 9",
+     "performance": 103.3,
+     "watts": 64.5
+    }
+   ]
+  },
+  "10000_plain": {
+   "reduce": "vfft",
+   "chain": "plain",
+   "digits": [
+    9999,
+    9999
+   ],
+   "threads": 12,
+   "batch": 672,
+   "simd": "avx512",
+   "t_test": 0.2022,
+   "survivors": 1925839,
+   "tests_minus": 10080,
+   "minus_primes": 14,
+   "twins": 0,
+   "test_seconds": 542.5,
+   "sieve_seconds": 60.8,
+   "tests_per_s": 18.582,
+   "performance": 104.3,
+   "ghz": 2.7,
+   "watts": 66.1,
+   "joules_per_test": 3.56,
+   "steady_watts": 65.0,
+   "limit_min": 100.0,
+   "limit_flags_max": 0.0,
+   "failed_samples": 0,
+   "status": "time cap",
+   "fft_fallbacks": 0,
+   "max_fft_error": 0.0957,
+   "spot_checks": 100,
+   "spot_disagreements": 0,
+   "plus_checks": 0,
+   "plus_disagreements": 0,
+   "gerbicz_checks": 0,
+   "gerbicz_failures": 0,
+   "fermat_prp": 0,
+   "fermat_pseudoprimes": 0,
+   "sieve": {
+    "performance": 167.6,
+    "watts": 30.9
+   },
+   "windows": [
+    {
+     "window": "0-30 s",
+     "performance": 111.4,
+     "watts": 85.0
+    },
+    {
+     "window": "30-60 s",
+     "performance": 103.6,
+     "watts": 64.2
+    },
+    {
+     "window": "minute 2",
+     "performance": 104.7,
+     "watts": 65.0
+    },
+    {
+     "window": "minute 3",
+     "performance": 103.4,
+     "watts": 64.7
+    },
+    {
+     "window": "minute 4",
+     "performance": 103.1,
+     "watts": 64.7
+    },
+    {
+     "window": "minute 5",
+     "performance": 103.6,
+     "watts": 65.2
+    },
+    {
+     "window": "minute 6",
+     "performance": 105.1,
+     "watts": 64.5
+    },
+    {
+     "window": "minute 7",
+     "performance": 104.3,
+     "watts": 65.7
+    },
+    {
+     "window": "minute 8",
+     "performance": 104.3,
+     "watts": 64.8
+    },
+    {
+     "window": "minute 9",
+     "performance": 102.5,
+     "watts": 65.6
+    }
+   ]
+  },
+  "5000": {
+   "reduce": "vfft",
+   "chain": "checked",
+   "digits": [
+    5000,
+    5000
+   ],
+   "threads": 12,
+   "batch": 2496,
+   "simd": "avx512",
+   "t_test": 0.0484,
+   "survivors": 1923308,
+   "tests_minus": 22464,
+   "minus_primes": 59,
+   "twins": 0,
+   "test_seconds": 263.2,
+   "sieve_seconds": 60.6,
+   "tests_per_s": 85.362,
+   "performance": 104.8,
+   "ghz": 2.72,
+   "watts": 67.6,
+   "joules_per_test": 0.79,
+   "steady_watts": 65.1,
+   "limit_min": 100.0,
+   "limit_flags_max": 0.0,
+   "failed_samples": 0,
+   "status": "time cap",
+   "fft_fallbacks": 0,
+   "max_fft_error": 0.061,
+   "spot_checks": 0,
+   "spot_disagreements": 0,
+   "plus_checks": 0,
+   "plus_disagreements": 0,
+   "gerbicz_checks": 22464,
+   "gerbicz_failures": 0,
+   "fermat_prp": 59,
+   "fermat_pseudoprimes": 0,
+   "sieve": {
+    "performance": 167.7,
+    "watts": 30.2
+   },
+   "windows": [
+    {
+     "window": "0-30 s",
+     "performance": 111.3,
+     "watts": 86.6
+    },
+    {
+     "window": "30-60 s",
+     "performance": 103.6,
+     "watts": 65.7
+    },
+    {
+     "window": "minute 2",
+     "performance": 103.9,
+     "watts": 64.6
+    },
+    {
+     "window": "minute 3",
+     "performance": 104.0,
+     "watts": 65.8
+    },
+    {
+     "window": "minute 4",
+     "performance": 104.0,
+     "watts": 64.8
+    }
+   ]
+  },
+  "5000_plain": {
+   "reduce": "vfft",
+   "chain": "plain",
+   "digits": [
+    5000,
+    5000
+   ],
+   "threads": 12,
+   "batch": 2592,
+   "simd": "avx512",
+   "t_test": 0.0469,
+   "survivors": 1923308,
+   "tests_minus": 20736,
+   "minus_primes": 56,
+   "twins": 0,
+   "test_seconds": 243.3,
+   "sieve_seconds": 60.7,
+   "tests_per_s": 85.232,
+   "performance": 104.6,
+   "ghz": 2.71,
+   "watts": 67.3,
+   "joules_per_test": 0.79,
+   "steady_watts": 64.5,
+   "limit_min": 100.0,
+   "limit_flags_max": 0.0,
+   "failed_samples": 0,
+   "status": "time cap",
+   "fft_fallbacks": 0,
+   "max_fft_error": 0.0626,
+   "spot_checks": 207,
+   "spot_disagreements": 0,
+   "plus_checks": 0,
+   "plus_disagreements": 0,
+   "gerbicz_checks": 0,
+   "gerbicz_failures": 0,
+   "fermat_prp": 0,
+   "fermat_pseudoprimes": 0,
+   "sieve": {
+    "performance": 167.7,
+    "watts": 29.9
+   },
+   "windows": [
+    {
+     "window": "0-30 s",
+     "performance": 111.1,
+     "watts": 87.3
+    },
+    {
+     "window": "30-60 s",
+     "performance": 103.7,
+     "watts": 64.6
+    },
+    {
+     "window": "minute 2",
+     "performance": 103.6,
+     "watts": 64.2
+    },
+    {
+     "window": "minute 3",
+     "performance": 103.6,
+     "watts": 65.1
+    },
+    {
+     "window": "minute 4",
+     "performance": 103.9,
+     "watts": 64.2
+    }
+   ]
+  }
+ },
+ "idle": {
+  "performance": 165.5,
+  "watts": 17.7,
+  "utility": 7.1
+ },
+ "ratios": {
+  "10000": 1.0024,
+  "5000": 1.0015
+ }
+}

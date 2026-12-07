@@ -352,3 +352,23 @@ the limit is a tuning step for later.
 **Next: T31, every −1 test checked.** With tests this fast the 1-in-100 spot checks cost about 6% for 1% of the
 cover. T31 (pre-registered) replaces them by a Fermat test with the Gerbicz check in the same lanes, which covers
 every squaring of every test for an estimated 2-4%.
+
+**T31: every −1 test is now checked, at no cost in speed (PASS, adopted).** A `vfft` hunt now gives the −1 side a
+Fermat test to base 3 in the same vector lanes, and that chain carries the Gerbicz check: the squarings are cut
+into about √(m/5) blocks (88 at 10,000 digits), a running product of the block ends is kept with GMP, and one
+identity between the last two products must hold at the end; its squarings also run in the lanes. A number whose
+check fails is tested again with GMP. A Fermat composite is done; a probable prime gets the LLR test and then the
++1 test with GMP, so every "prime" still comes from GMP arithmetic. In tests, 1,000 of 1,000 injected silent
+faults (a wrong residue with no round-off flag, which the old checks cannot see) were caught. Measured: the check
+costs 2.2% of a test on one thread at 10,000 digits (2.5% at 5,000); in 12-thread hunts the checked order ran
+18.63 −1 tests/s against 18.58 for the plain order with its 1-in-100 spot checks (85.36 against 85.23 at 5,000
+digits), with 32,544 checks and none failed. By the rule fixed beforehand the checked order is now what a new
+`vfft` hunt uses.
+
+Two predictions missed, both in the same direction: the spot checks cost a plain hunt about 3%, not 5-7% (under
+the load of 12 threads a GMP test is about 2.9 `vfft` tests, not 6 as on one thread), and each probable prime
+costs one more GMP test in the new order. So the new order is level with the old one in speed, not 1-5% ahead.
+What it buys is cover: a twin can no longer be lost to a silent arithmetic fault on the −1 side.
+
+**Next.** Phase 1 is finished (T30a done, T30 dropped for the own transform's lengths, T31 done). Then: one
+independent review of the whole `v2` branch, the GPU sieve (Phase 2), and the 10,000-digit hunt (T35).

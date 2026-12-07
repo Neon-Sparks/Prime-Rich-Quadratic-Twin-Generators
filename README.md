@@ -204,11 +204,38 @@ time a test for `--to auto`, resolving `auto` as a new hunt would, so its depth 
   threads than `special` (T18: 4.77 against 5.18 effective threads on 6 cores / 12 threads), so near the
   ~700-digit crossover a many-thread hunt may run faster with `--reduce special` than with what `auto` picked.
 
-With `fft` or `vfft`, `kt hunt` re-tests about 1 in N of the −1 composites with `special` (`--spot-check N`, default 100;
+In the plain order with `fft` or `vfft`, `kt hunt` re-tests about 1 in N of the −1 composites with `special` (`--spot-check N`, default 100;
 `0` turns it off), and with `fft` every +1 composite that follows a prime −1 side (always; these are rare, and each
 could be a lost twin). A disagreement stops the hunt with an error naming K and m. The record counts `fft_fallbacks`,
 `max_fft_error`, `spot_checks`, `spot_disagreements`, `plus_checks` and `plus_disagreements`. `kt test` without
 `--cert` re-checks an `fft` or `vfft` twin with GMP (the certificate checked in memory) before printing "twin primes".
+
+**Checked order** (`--chain checked`; what a new `vfft` hunt uses, T31). Spot checks cover 1 test in 100. The
+checked order covers every squaring of every −1 test: the −1 side first gets a Fermat test to base 3 in the same vector
+lanes (3^K, then m squarings; N is a probable prime iff the end is 9), and that chain carries the Gerbicz check: the
+squarings are cut into about √(m/5) blocks, a running product of the block ends is kept with GMP, and at the end
+one identity between the last two products must hold. A wrong residue anywhere breaks it, and the number is then
+tested again with GMP (`gerbicz_failures` in the record; `gerbicz_checks` counts the tests that reached the check).
+A number that fails the Fermat test is composite. A probable prime gets the LLR test with `special`
+(`fermat_prp`; one that LLR finds composite is counted in `fermat_pseudoprimes`), and after an LLR prime the +1
+side is tested with `special` as before. So every "prime" comes from GMP arithmetic and every "composite" from a
+checked chain; no spot checks are made. The order is stored in the record (`chain`); a resumed tag keeps it
+(`--chain auto`, the default), and records written before the option existed continue in the plain order.
+`--chain plain` gives a new `vfft` hunt the old order with spot checks; `fft` hunts, and `vfft` hunts on sizes the
+chain does not take, are always plain. `kt bench --side fermat --reduce vfft` times the checked test on a list.
+
+Checked against plain (T31, 7 Dec 2026; `logs/t31_bench.log`, `results/stage2/t31_summary.json`): the check costs
+2.2% of a test on one thread at 10,000 digits (2.5% at 5,000), about what the spot checks cost a plain hunt.
+
+| digits | 12-thread hunt, plain with spot checks | 12-thread hunt, checked | tests covered, plain → checked |
+|---|---|---|---|
+| 5,000 | 85.2 /s | 85.4 /s | 1 in 100 → all |
+| 10,000 | 18.58 /s | 18.63 /s | 1 in 100 → all |
+
+32,544 checks in these hunts, none failed; in tests, 1,000 of 1,000 injected silent faults were caught.
+
+`kt hunt record --digits D --exact-digits` sizes m so that every K of the range gives exactly D digits on both sides
+of the pair (without it m is sized for the largest K, and smaller K can give D − 1 digits; T30a).
 
 One LLR test, one thread (`kt time`; `logs/s2c_time_mont.log`, 5,000 and 10,000 digits from `logs/c2_t18.log`):
 

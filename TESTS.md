@@ -1556,3 +1556,46 @@ Format: each test is written here before it runs. Each entry has:
   tests/s in the 12-thread hunts is at least 0.97 of the plain order's at 10,000 digits and at 5,000 digits (it
   may cost up to 3%, because it checks every test instead of 1 in 100). Otherwise it stays an option
   (`--chain checked`) and the result is recorded as it is.
+- **Result** (7 Dec 2026, 13:00-13:36 UTC; kt build 9a52eab; `logs/t31_bench.log`, `logs/t31_run.log`,
+  `logs/t31_summary.log`, `results/stage2/t31_summary.json`, records `results/stage2/t31_*.json`): **PASS, adopted.**
+  - *Pass mark.* (i) `fermat_checked_matches_gmp`: on the 878 forms and the known twins the checked Fermat test
+    equals GMP's 3^(N+1) ≡ 9 on every form, every LLR prime is a probable prime, 0 check failures, 0 fallbacks.
+    (ii) `gerbicz_catches_silent_faults`: 1,000 of 1,000 silent faults at m = 954 (and 4 of 4 at m = 16,568) made
+    the check fail for the faulty number only; the verdict given was GMP's. `checked_chain_fault_falls_back`: a
+    round-off fault in the chain or in the identity's squarings sends only that number to GMP. (iii)
+    `checked_hunt_matches_special`, `checked_is_a_stored_setting`. (iv) The four timing hunts: 32,544 checked
+    tests, 0 check failures, 0 fallbacks; 307 spot checks in the plain hunts, 0 disagreements; at 10,000 digits
+    both orders tested the same 10,080 candidates and found the same number (14) of −1 primes. (v) All of it also
+    with `KT_SIMD=avx2` (4 lanes).
+  - *One thread* (`kt bench`, T27 lists, median of 3 rounds, kt's own sum for 20 numbers = 3 groups):
+
+    | digits | LLR, `--side minus` | checked Fermat, `--side fermat` | cost of the check |
+    |---|---|---|---|
+    | 5,000 | 1.1214 s (0.0467 s per number of a full group) | 1.1493 s (0.0479 s) | +2.5% |
+    | 10,000 | 4.8143 s (0.2006 s) | 4.9222 s (0.2051 s) | +2.2% |
+
+    At 10,000 digits the checked test makes 1.14% more squarings (the identity's 377 on 33,176; 88 blocks); the
+    rest is the 88 GMP products per number and the start value 3^K.
+  - *12 threads* (hunts with the power counters, `--reduce vfft --depth 2^30 --seed 2`):
+
+    | digits | order | −1 tests | test phase | −1 tests/s | package W | J per test | checks / spot checks | failed / disagreements |
+    |---|---|---|---|---|---|---|---|---|
+    | 10,000 (m 33,176) | checked | 10,080 | 541.1 s | 18.63 | 66.1 | 3.55 | 10,080 Gerbicz checks | 0 |
+    | 10,000 | plain | 10,080 | 542.5 s | 18.58 | 66.1 | 3.56 | 100 spot checks | 0 |
+    | 5,000 (m 16,568) | checked | 22,464 | 263.2 s | 85.36 | 67.6 | 0.79 | 22,464 Gerbicz checks | 0 |
+    | 5,000 | plain | 20,736 | 243.3 s | 85.23 | 67.3 | 0.79 | 207 spot checks | 0 |
+
+    Checked against plain: **1.0024** at 10,000 digits and **1.0015** at 5,000 digits. 14 and 59 probable primes,
+    all of them LLR primes (0 base-3 pseudoprimes). Largest round-off error 0.095 (10,000) and 0.063 (5,000).
+  - *Predictions.* The check costs 2-4% of a test: **met** (2.2% and 2.5%; 0.2051 s per number at 10,000 digits,
+    predicted 0.205-0.210). The spot checks cost a plain hunt 5-7%: **not met**, about 3% (worked out from the two
+    10,000-digit hunts' totals: a Special test costs about 1.8 thread-seconds under the load of 12 threads, 2.9
+    times a `vfft` test there, not 6 times as on one thread, because the vector code loses more to the shared
+    power limit and cores than GMP does). Checked gives 1-5% more −1 tests/s at 10,000 digits: **not met**
+    (+0.2%); the prediction also left out that each probable prime now costs one more Special test (LLR after
+    Fermat), about 0.6% at this size. About the same at 5,000 digits (−2% to +4%): **met** (+0.2%).
+  - *Adoption.* The pass mark holds and both ratios are above 0.97, so by the rule fixed beforehand `checked` is
+    now the order of new `vfft` tags (`Chain::for_new_tag`, test `checked_is_the_order_of_new_vfft_tags`);
+    `--chain plain` keeps the old order, existing tags keep theirs, and a `vfft` hunt that the chain does not take
+    (it runs as `fft`) stays plain. The gain is cover, not speed: every squaring of every −1 test is now checked,
+    where 1 test in 100 was re-done before, at the same tests per second.

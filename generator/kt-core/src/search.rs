@@ -51,8 +51,8 @@
 //! only a test cap or the end of the survivors leaves a part group. The +1 side of a −1 prime is tested with
 //! Special at once (it is rare and would run alone in a group), so a Vfft hunt makes no +1 re-checks.
 //!
-//! **Checked order** (`--chain checked`, resolved Vfft only; T31). The −1 side of every survivor gets a Fermat test
-//! to base 3 in the vertical chain with the Gerbicz check ([`crate::proof::fermat_batch`]): a wrong residue in any
+//! **Checked order** (`--chain checked`, resolved Vfft only; the order of a new Vfft tag since T31). The −1 side
+//! of every survivor gets a Fermat test to base 3 in the vertical chain with the Gerbicz check ([`crate::proof::fermat_batch`]): a wrong residue in any
 //! squaring is found and the number is tested again with GMP. A Fermat composite is done (a prime always passes).
 //! A probable prime gets the LLR test with Special; if that says composite it was a base-3 pseudoprime (counted,
 //! the hunt goes on); if prime, the +1 side is tested with Special. So every "prime" comes from GMP arithmetic and
@@ -927,9 +927,16 @@ impl Chain {
         }
     }
 
-    /// The order a new tag gets under `Auto`, for its resolved reduction.
-    pub fn for_new_tag(_reduce: Reduce) -> Chain {
-        Chain::Plain
+    /// The order a new tag gets under `Auto`, for its resolved reduction: `Checked` for Vfft (T31: every −1 test
+    /// covered, at 1.002 times the −1 tests per second of the plain order with spot checks, on the whole PC at
+    /// 5,000 and 10,000 digits), `Plain` for the others. A Vfft hunt that the vertical chain does not take runs
+    /// as Fft and gets `Plain`.
+    pub fn for_new_tag(reduce: Reduce) -> Chain {
+        if reduce == Reduce::Vfft {
+            Chain::Checked
+        } else {
+            Chain::Plain
+        }
     }
 }
 
@@ -1439,9 +1446,19 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
             }
             r => r,
         };
-        let chain = if cfg.chain == Chain::Auto { Chain::for_new_tag(resolved) } else { cfg.chain };
+        let taken = resolved == Reduce::Vfft
+            && !plan.is_family()
+            && crate::proof::vfft_available(&plan.form_of(plan.candidate(0))?);
+        let chain = match cfg.chain {
+            Chain::Auto if taken => Chain::for_new_tag(resolved),
+            Chain::Auto => Chain::Plain,
+            c => c,
+        };
         if chain == Chain::Checked && resolved != Reduce::Vfft {
             return Err(format!("--chain checked needs --reduce vfft (the reduction here is {})", resolved.name()));
+        }
+        if chain == Chain::Checked && !taken {
+            return Err("--chain checked: the vfft chain does not take this size or K (use --chain plain)".into());
         }
         let mut settings = plan.settings(&cfg.depth, cfg.reduce, resolved);
         settings.chain = chain.name().into();
@@ -2287,6 +2304,7 @@ mod tests {
             for threads in [1usize, 2, 4] {
                 let mut v = config(record_target(1), &format!("v{max}_{threads}"), &results, threads);
                 v.reduce = Reduce::Vfft;
+                v.chain = Chain::Plain;
                 v.twins = None;
                 v.max_tests = Some(max);
                 let b = hunt(&v, &stop).unwrap();
@@ -2306,6 +2324,7 @@ mod tests {
         let mut v = config(record_target(7), "vwhole", &results, 4);
         v.twins = Some(2);
         v.reduce = Reduce::Vfft;
+        v.chain = Chain::Plain;
         let b = hunt(&v, &stop).unwrap();
         assert_eq!(b.twins.len(), 2);
         assert_eq!((hunt_counts(&b), twin_key(&b)), (hunt_counts(&a), twin_key(&a)));
@@ -2327,6 +2346,7 @@ mod tests {
         f.max_tests = Some(10);
         assert_eq!(hunt(&f, &stop).unwrap().tests_minus, 10);
         f.reduce = Reduce::Vfft;
+        f.chain = Chain::Plain;
         f.max_tests = Some(20);
         let err = hunt(&f, &stop).unwrap_err();
         assert!(err.contains("reduce"), "{err}");
@@ -2338,6 +2358,7 @@ mod tests {
         // A stop request raised when position 20 has been tested: the hunt ends with the batch that holds it.
         let mut v = config(record_target(7), "v", &results, 2);
         v.reduce = Reduce::Vfft;
+        v.chain = Chain::Plain;
         v.twins = Some(2);
         v.batch = Some(12);
         v.fault = Some((20, Fault::Stop));
@@ -2374,6 +2395,7 @@ mod tests {
         let stop = AtomicBool::new(false);
         let mut clean = config(record_target(1), "clean", &results, 4);
         clean.reduce = Reduce::Vfft;
+        clean.chain = Chain::Plain;
         clean.spot_check = 1;
         let a = hunt(&clean, &stop).unwrap();
         assert_eq!(a.twins.len(), 1);
@@ -2383,6 +2405,7 @@ mod tests {
         let tw = &a.twins[0];
         let mut bad = config(record_target(1), "fault", &results, 4);
         bad.reduce = Reduce::Vfft;
+        bad.chain = Chain::Plain;
         bad.spot_check = 1;
         bad.fault = Some((tw.index, Fault::FlipMinus));
         let err = hunt(&bad, &stop).unwrap_err();
@@ -2392,6 +2415,7 @@ mod tests {
         assert_eq!((rec.spot_disagreements, rec.next_index, rec.tests_minus), (1, tw.index, tw.index));
         let mut e = config(record_target(1), "err", &results, 2);
         e.reduce = Reduce::Vfft;
+        e.chain = Chain::Plain;
         e.twins = None;
         e.max_tests = Some(30);
         e.fault = Some((5, Fault::Error));
@@ -2446,6 +2470,49 @@ mod tests {
         assert_eq!((b.gerbicz_failures, b.fermat_prp), (0, b.minus_primes));
         assert!(b.minus_primes >= 2 && b.gerbicz_checks >= b.tests_minus);
         assert_eq!(check_json_twins(&results, "cwhole"), 2);
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// T31, adoption: a new vfft tag gets the checked order unless told otherwise; other reductions the plain one.
+    #[test]
+    fn checked_is_the_order_of_new_vfft_tags() {
+        assert_eq!(Chain::for_new_tag(Reduce::Vfft), Chain::Checked);
+        for r in [Reduce::Special, Reduce::Generic, Reduce::Fft] {
+            assert_eq!(Chain::for_new_tag(r), Chain::Plain);
+        }
+        if vfft_lanes().is_none() {
+            return;
+        }
+        let results = temp_results("newtag");
+        let stop = AtomicBool::new(false);
+        let mut v = config(record_target(1), "v", &results, 2);
+        v.reduce = Reduce::Vfft;
+        v.twins = None;
+        v.max_tests = Some(16);
+        let rec = hunt(&v, &stop).unwrap();
+        assert_eq!(rec.settings.chain, "checked");
+        assert_eq!((rec.tests_minus, rec.gerbicz_checks, rec.spot_checks), (16, 16, 0));
+        let mut f = config(record_target(1), "f", &results, 2);
+        f.reduce = Reduce::Fft;
+        f.twins = None;
+        f.max_tests = Some(8);
+        assert_eq!(hunt(&f, &stop).unwrap().settings.chain, "plain");
+        // A vfft hunt the vertical chain does not take (a family: K is too large) runs as fft: plain order, and
+        // the checked order is refused before a record is written.
+        let k = table_k(&repo_root().join("results").join("kt_record.json"), 3).unwrap();
+        let family =
+            Target { mode: ModeSpec::Family { k, label: "table:3".into(), c_lo: None, c_hi: None }, digits: 300, seed: 5 };
+        let mut g = config(family.clone(), "g", &results, 2);
+        g.reduce = Reduce::Vfft;
+        g.twins = None;
+        g.max_tests = Some(8);
+        assert_eq!(hunt(&g, &stop).unwrap().settings.chain, "plain");
+        let mut h = config(family, "h", &results, 2);
+        h.reduce = Reduce::Vfft;
+        h.chain = Chain::Checked;
+        let err = hunt(&h, &stop).unwrap_err();
+        assert!(err.contains("chain checked") && err.contains("does not take"), "{err}");
+        assert!(!results.join("h.json").exists());
         std::fs::remove_dir_all(&results).ok();
     }
 

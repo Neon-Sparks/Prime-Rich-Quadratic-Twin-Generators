@@ -1,0 +1,23 @@
+[t31_10000_plain] record mode: K odd in [724043092004, 726043092004) (1000000000 odd K of 40 bits), m = 33176, pairs of 9999-9999 digits
+[t31_10000_plain] t_test = 0.202160 s (median of [0.202160025, 0.20258365, 0.2014678375])
+[t31_10000_plain] sieve 3 .. 1073741824: removed 998074161 in 60.306 s (7.251e-7 thread-s per removed pair), 1925839 survivors
+[t31_10000_plain] depth 1073741824: 1925839 survivors of 1000000000, expected 386432 tests per twin
+[t31_10000_plain] tests 672 (-1) / 1 (+1), 19.5 tests/s, -1 primes 1, twins 0, expected time to next twin ~19788.8 s
+[t31_10000_plain] tests 1344 (-1) / 3 (+1), 19.0 tests/s, -1 primes 3, twins 0, expected time to next twin ~20336.3 s
+[t31_10000_plain] tests 2016 (-1) / 3 (+1), 18.8 tests/s, -1 primes 3, twins 0, expected time to next twin ~20607.8 s
+[t31_10000_plain] tests 2688 (-1) / 3 (+1), 18.8 tests/s, -1 primes 3, twins 0, expected time to next twin ~20568.4 s
+[t31_10000_plain] tests 3360 (-1) / 3 (+1), 18.8 tests/s, -1 primes 3, twins 0, expected time to next twin ~20569.4 s
+[t31_10000_plain] tests 4032 (-1) / 3 (+1), 18.8 tests/s, -1 primes 3, twins 0, expected time to next twin ~20577.2 s
+[t31_10000_plain] tests 4704 (-1) / 4 (+1), 18.8 tests/s, -1 primes 4, twins 0, expected time to next twin ~20591.6 s
+[t31_10000_plain] tests 5376 (-1) / 4 (+1), 18.8 tests/s, -1 primes 4, twins 0, expected time to next twin ~20585.7 s
+[t31_10000_plain] tests 6048 (-1) / 4 (+1), 18.7 tests/s, -1 primes 4, twins 0, expected time to next twin ~20648.7 s
+[t31_10000_plain] tests 6720 (-1) / 5 (+1), 18.7 tests/s, -1 primes 5, twins 0, expected time to next twin ~20697.2 s
+[t31_10000_plain] tests 7392 (-1) / 7 (+1), 18.6 tests/s, -1 primes 7, twins 0, expected time to next twin ~20752.8 s
+[t31_10000_plain] tests 8064 (-1) / 10 (+1), 18.6 tests/s, -1 primes 10, twins 0, expected time to next twin ~20785.8 s
+[t31_10000_plain] tests 8736 (-1) / 12 (+1), 18.6 tests/s, -1 primes 12, twins 0, expected time to next twin ~20785.7 s
+[t31_10000_plain] tests 9408 (-1) / 13 (+1), 18.6 tests/s, -1 primes 13, twins 0, expected time to next twin ~20809.7 s
+[t31_10000_plain] tests 10080 (-1) / 14 (+1), 18.6 tests/s, -1 primes 14, twins 0, expected time to next twin ~20796.0 s
+[t31_10000_plain] tests 10080 (-1) / 14 (+1), 18.6 tests/s, -1 primes 14, twins 0, expected time to next twin ~20796.2 s
+[t31_10000_plain] stopped: time cap; total 608.13 s; record results/stage2/t31_10000_plain.json
+t31_10000_plain: 0 twins, 10080 -1 tests, 14 +1 tests, 14 -1 primes, depth 1073741824, 608.13 s
+vfft: 0 fallbacks, largest error 0.0957, 100 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements

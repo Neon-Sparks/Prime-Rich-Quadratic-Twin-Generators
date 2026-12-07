@@ -1,0 +1,22 @@
+idle (60 s): counter 165.5, package 17.7 W, utility 7.1%
+
+| run | chain | digits | −1 tests/s | counter (GHz) | package W | J per test | fallbacks | largest error | Gerbicz checks | failed | probable primes | pseudoprimes | spot checks | disagreements |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 10000 | checked | 9999-9999 | 18.63 | 104 (2.70) | 66.1 | 3.55 | 0 | 0.0947 | 10080 | 0 | 14 | 0 | 0 | 0 |
+| 10000_plain | plain | 9999-9999 | 18.58 | 104 (2.70) | 66.1 | 3.56 | 0 | 0.0957 | 0 | 0 | 0 | 0 | 100 | 0 |
+| 5000 | checked | 5000-5000 | 85.36 | 105 (2.72) | 67.6 | 0.79 | 0 | 0.0610 | 22464 | 0 | 59 | 0 | 0 | 0 |
+| 5000_plain | plain | 5000-5000 | 85.23 | 105 (2.71) | 67.3 | 0.79 | 0 | 0.0626 | 0 | 0 | 0 | 0 | 207 | 0 |
+
+10000 digits: checked / plain = 18.627 / 18.582 = 1.0024 (adoption rule: at least 0.97)
+
+5000 digits: checked / plain = 85.362 / 85.232 = 1.0015 (adoption rule: at least 0.97)
+
+Counter / package watts over the test phase
+10000: sieve 167 / 32; 0-30 s: 110 / 86; 30-60 s: 107 / 65; minute 2: 105 / 65; minute 3: 103 / 65; minute 4: 103 / 65; minute 5: 103 / 66; minute 6: 104 / 65; minute 7: 105 / 64; minute 8: 105 / 64; minute 9: 103 / 64
+10000_plain: sieve 168 / 31; 0-30 s: 111 / 85; 30-60 s: 104 / 64; minute 2: 105 / 65; minute 3: 103 / 65; minute 4: 103 / 65; minute 5: 104 / 65; minute 6: 105 / 64; minute 7: 104 / 66; minute 8: 104 / 65; minute 9: 102 / 66
+5000: sieve 168 / 30; 0-30 s: 111 / 87; 30-60 s: 104 / 66; minute 2: 104 / 65; minute 3: 104 / 66; minute 4: 104 / 65
+5000_plain: sieve 168 / 30; 0-30 s: 111 / 87; 30-60 s: 104 / 65; minute 2: 104 / 64; minute 3: 104 / 65; minute 4: 104 / 64
+10000: status time cap, 10080 tests in 541.1 s (14 -1 primes, 0 twins), batch 672, t_test 0.2073 s, 0 +1 checks, lowest '% Performance Limit' 100, limit flags max 0, 0 failed samples
+10000_plain: status time cap, 10080 tests in 542.5 s (14 -1 primes, 0 twins), batch 672, t_test 0.2022 s, 0 +1 checks, lowest '% Performance Limit' 100, limit flags max 0, 0 failed samples
+5000: status time cap, 22464 tests in 263.2 s (59 -1 primes, 0 twins), batch 2496, t_test 0.0484 s, 0 +1 checks, lowest '% Performance Limit' 100, limit flags max 0, 0 failed samples
+5000_plain: status time cap, 20736 tests in 243.3 s (56 -1 primes, 0 twins), batch 2592, t_test 0.0469 s, 0 +1 checks, lowest '% Performance Limit' 100, limit flags max 0, 0 failed samples
