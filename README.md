@@ -196,7 +196,8 @@ time a test for `--to auto`, resolving `auto` as a new hunt would, so its depth 
   its group go on. A hunt keeps the test order, so its record is the same as with any other reduction; the +1 side
   of a −1 prime is tested with `special`. K·2^e must fit in 61 bits (e is what m leaves over a whole number of
   digits; any K up to 40 bits fits); other numbers are tested as with `fft`. `kt time` and `kt bench` print seconds
-  per number of a full group.
+  per number of a full group. A tag keeps its reduction, so a `vfft` tag can only be continued on a CPU with
+  AVX-512, or AVX2 with FMA; elsewhere `kt` says so and leaves the record as it is.
 - `auto` (default): a new record hunt uses `vfft` where the CPU and the size allow it (T33); otherwise, and for
   single tests (`kt time`, `kt test`, `kt bench`) and family hunts, it times both `special` and `fft` at the size
   and uses the faster. A hunt resolves it once for a new tag and stores the choice in the record (`reduce_resolved`); a resume must use the same method, and `auto`
@@ -214,8 +215,8 @@ could be a lost twin). A disagreement stops the hunt with an error naming K and 
 checked order covers every squaring of every −1 test: the −1 side first gets a Fermat test to base 3 in the same vector
 lanes (3^K, then m squarings; N is a probable prime iff the end is 9), and that chain carries the Gerbicz check: the
 squarings are cut into about √(m/5) blocks, a running product of the block ends is kept with GMP, and at the end
-one identity between the last two products must hold. A wrong residue anywhere breaks it, and the number is then
-tested again with GMP (`gerbicz_failures` in the record; `gerbicz_checks` counts the tests that reached the check).
+one identity between the last two products must hold. A wrong residue anywhere breaks it (a residue wiped to zero
+is caught by a test for a zero product), and the number is then tested again with GMP (`gerbicz_failures` in the record; `gerbicz_checks` counts the tests that reached the check).
 A number that fails the Fermat test is composite. A probable prime gets the LLR test with `special`
 (`fermat_prp`; one that LLR finds composite is counted in `fermat_pseudoprimes`), and after an LLR prime the +1
 side is tested with `special` as before. So every "prime" comes from GMP arithmetic and every "composite" from a

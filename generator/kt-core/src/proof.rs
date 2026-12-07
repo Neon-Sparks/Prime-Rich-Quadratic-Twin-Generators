@@ -152,6 +152,9 @@ thread_local! {
     /// thread add `delta` to that coefficient of that lane (`VChain::inject`): a round-off fault if `delta` is
     /// not whole (`vfft_fault_falls_back`), a silent wrong residue if it is (`gerbicz_catches_silent_faults`).
     static VFFT_FAULT: std::cell::Cell<Option<(usize, u32, usize, f64)>> = const { std::cell::Cell::new(None) };
+    /// Test-only: (lane, step): at that step of every group the batch tests of the calling thread set that lane's
+    /// residue to zero (`gerbicz_catches_a_zeroed_residue`).
+    static VFFT_ZERO: std::cell::Cell<Option<(usize, u32)>> = const { std::cell::Cell::new(None) };
 }
 
 /// Reduction modulo N = K·2^m − 1 (`minus`) or N = K·2^m + 1, K odd, 1 <= K < 2^m, without a general division.
@@ -1096,7 +1099,7 @@ pub fn proth_batch(forms: &[Form]) -> Result<Vec<(ProthResult, ArithStats)>> {
     Ok(vfft_side(forms, Side::Plus)?.into_iter().map(|(prime, base, st)| (ProthResult { prime, base }, st)).collect())
 }
 
-const NO_LANES: &str = "reduce vfft needs AVX-512, or AVX2 with FMA, which this CPU or KT_SIMD setting lacks (use fft)";
+const NO_LANES: &str = "reduce vfft needs AVX-512, or AVX2 with FMA, which this CPU or KT_SIMD setting lacks (use --reduce fft)";
 
 /// The side of the pair a batch tests: K·2^m − 1 by LLR or K·2^m + 1 by Proth.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1164,6 +1167,11 @@ fn test_fault(ch: &mut VChain, step: u32, used: usize) {
             ch.inject(lane, coefficient, delta);
         }
     }
+    if let Some((lane, at)) = VFFT_ZERO.with(|t| t.get()) {
+        if at == step && lane < used {
+            ch.set(lane, &Integer::new());
+        }
+    }
 }
 
 /// The result of a Fermat test to base 3 of N = K·2^m − 1: `probable_prime` iff 3^(N+1) ≡ 9 (mod N). A prime
@@ -1205,7 +1213,8 @@ fn fermat_special(form: &Form) -> bool {
 /// anywhere in the blocks, or in the check's own squarings, breaks the identity (it could only survive if the
 /// ratio of wrong to right residue had an order dividing a power of two). Then, and when a lane fails one of
 /// the chain's own checks (a fallback), the number is tested again with GMP; so the verdict is GMP's in every
-/// case, and `probable_prime == false` proves N composite.
+/// case, and `probable_prime == false` proves N composite. A residue wiped to zero stays zero and would give
+/// 0 = 0; a true chain never holds zero, so a zero product d_t counts as a failed check.
 ///
 /// A form the chain does not take ([`vfft_available`]) is tested with GMP. Errors as [`llr_batch`].
 pub fn fermat_batch(forms: &[Form]) -> Result<Vec<(FermatResult, ArithStats)>> {
@@ -1308,7 +1317,8 @@ fn fermat_group(fs: &[Form], level: fftsq::Simd) -> Result<Vec<(bool, ArithStats
             right *= &start[lane];
             reds[lane].reduce(&mut right);
             stats.gerbicz_checks = 1;
-            if right != d[lane] {
+            // A true chain never holds zero (3 is prime to N); a zero product would make the identity 0 = 0.
+            if right != d[lane] || d[lane].is_zero() {
                 stats.gerbicz_failures = 1;
                 return (fermat_special(&fs[lane]), stats);
             }
@@ -2226,6 +2236,67 @@ mod tests {
             assert_eq!((st.gerbicz_checks, st.fft_fallbacks), (1, 0), "{what}");
         }
         step >= t * l
+    }
+
+    /// Final review: a residue wiped to zero stays zero, so every later product is zero and the identity reads
+    /// 0 = 0. A true chain never holds zero (3 is prime to N), so a zero product counts as a failed check: the
+    /// number is tested again with GMP, and a prime is not lost.
+    #[test]
+    fn gerbicz_catches_a_zeroed_residue() {
+        let Some(w) = vfft_lanes() else { return };
+        let fs: Vec<Form> = TWINS_M954
+            .iter()
+            .flat_map(|&k| [k, k + 6])
+            .map(|k| form(k, 954))
+            .filter(|f| !has_3_or_5(&minus_of(f)))
+            .take(w)
+            .collect();
+        let want: Vec<bool> = fs.iter().map(fermat_ref).collect();
+        let prime = want.iter().position(|&p| p).expect("a prime in the group");
+        let (_, t, l) = gerbicz_blocks(954);
+        // In the first block, in the middle, in the last block, and in the identity's squarings.
+        for step in [0, 1, t * l / 2, t * l - 1, t * l, t * l + l - 1] {
+            VFFT_ZERO.with(|z| z.set(Some((prime, step))));
+            let out = fermat_batch(&fs);
+            VFFT_ZERO.with(|z| z.set(None));
+            for (i, (res, st)) in out.unwrap().iter().enumerate() {
+                assert_eq!(res.probable_prime, want[i], "step {step}, form {i}");
+                assert_eq!(st.gerbicz_failures, u64::from(i == prime), "step {step}, form {i}");
+                assert_eq!((st.gerbicz_checks, st.fft_fallbacks), (1, 0), "step {step}, form {i}");
+            }
+        }
+    }
+
+    /// Final review (plan, Review Focus): base-3 Fermat pseudoprimes of the form K·2^m − 1 exist at small sizes
+    /// (703 = 11·2^6 − 1 = 19·37). The Fermat test calls them probable primes, the LLR test composite; no LLR prime
+    /// fails the Fermat test. Every odd K < 2^12 below 2^m for m = 6, 12, 14, 16.
+    #[test]
+    fn fermat_pseudoprimes_are_not_llr_primes() {
+        if vfft_lanes().is_none() {
+            return;
+        }
+        let (mut pseudo, mut primes) = (Vec::new(), 0u32);
+        for m in [6u32, 12, 14, 16] {
+            let fs: Vec<Form> = (3u64..1 << 12).step_by(2).filter(|&k| k < 1 << m).map(|k| form(k, m)).collect();
+            for (f, (res, st)) in fs.iter().zip(fermat_batch(&fs).unwrap()) {
+                let n = minus_of(f);
+                let llr = llr_with(f, Reduce::Special).unwrap().prime;
+                assert_eq!(llr, n.is_probably_prime(30) != rug::integer::IsPrime::No, "K={} m={m}", f.k);
+                if has_3_or_5(&n) {
+                    assert_eq!((res.probable_prime, res.base), (false, 0), "K={} m={m}", f.k);
+                    continue;
+                }
+                assert_eq!(res.probable_prime, fermat_ref(f), "K={} m={m}", f.k);
+                assert!(res.probable_prime || !llr, "K={} m={m}: a prime that fails the Fermat test", f.k);
+                assert_eq!(st.gerbicz_failures + st.fft_fallbacks, 0, "K={} m={m}", f.k);
+                primes += u32::from(llr);
+                if res.probable_prime && !llr {
+                    pseudo.push((f.k.to_u64().unwrap(), m));
+                }
+            }
+        }
+        assert!(primes > 500, "{primes}");
+        assert!(pseudo.contains(&(11, 6)), "703 is a base-3 pseudoprime: {pseudo:?}");
     }
 
     /// T31, pass mark (ii): 1,000 silent faults at 300 digits (primes and composites in one group), and 4 at

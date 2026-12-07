@@ -465,6 +465,23 @@ pub fn resolve_for_hunt(plan: &Plan) -> Result<Reduce> {
     Ok(resolve_auto(&first))
 }
 
+/// A hunt with the Vfft reduction needs the vector lanes of this CPU. Without them it is refused before anything
+/// is written: a new tag with the advice to use fft, an existing tag (`existing`) with the advice to continue it
+/// where the lanes are (a tag keeps its reduction, so it cannot go on as fft).
+fn need_lanes(tag: &str, reduce: Reduce, existing: bool) -> Result<()> {
+    if reduce != Reduce::Vfft || vfft_lanes().is_some() {
+        return Ok(());
+    }
+    let lacks = "needs AVX-512, or AVX2 with FMA, which this CPU or KT_SIMD setting lacks";
+    Err(if existing {
+        format!(
+            "tag {tag} uses the vfft reduction, which {lacks}: continue it on a PC that has them (the record is              unchanged), or start a new tag with --reduce fft"
+        )
+    } else {
+        format!("reduce vfft {lacks} (use --reduce fft)")
+    })
+}
+
 /// Numbers a worker tests at once with a resolved `reduce`: the lanes of the vertical chain for Vfft, else 1.
 pub fn group_of(reduce: Reduce) -> usize {
     if reduce == Reduce::Vfft {
@@ -1109,6 +1126,9 @@ pub enum Fault {
     Error,
     /// Raise the stop request once this position has been tested (as Ctrl+C would).
     Stop,
+    /// Checked order: the Fermat test of this position says "probable prime" whatever it found (a composite
+    /// there then stands for a base-3 pseudoprime).
+    Prp,
 }
 
 impl HuntConfig {
@@ -1226,9 +1246,9 @@ fn test_group_checked(plan: &Plan, cands: &[u64], idx0: u64, fault: Option<(u64,
                 stats,
                 spot: None,
                 plus_check: None,
-                prp: f.probable_prime,
+                prp: f.probable_prime || (cfg!(test) && fault == Some((idx, Fault::Prp))),
             };
-            if f.probable_prime {
+            if o.prp {
                 let l = llr_with(form, Reduce::Special)?;
                 (o.minus, o.x) = (l.prime, l.x);
                 if l.prime {
@@ -1419,6 +1439,7 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
                 settings_diff(&rec.settings, &settings)
             ));
         }
+        need_lanes(&cfg.tag, resolved, true)?;
         let sieve = plan.load_sieve(&cfg.results.join(&rec.sieve_file))?;
         if sieve.depth() != rec.depth {
             return Err(format!("sieve file depth {} differs from the record's {}", sieve.depth(), rec.depth));
@@ -1434,6 +1455,7 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
         let prior = rec.total_seconds;
         (rec, sieve, prior)
     } else {
+        need_lanes(&cfg.tag, cfg.reduce, false)?;
         for d in [cfg.results.clone(), cfg.results.join("sieve"), certs.clone()] {
             std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
         }
@@ -2513,6 +2535,69 @@ mod tests {
         let err = hunt(&h, &stop).unwrap_err();
         assert!(err.contains("chain checked") && err.contains("does not take"), "{err}");
         assert!(!results.join("h.json").exists());
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// Final review: a base-3 pseudoprime in a checked hunt (stood in for by a composite whose Fermat verdict is
+    /// forced to "probable prime") is found composite by the LLR test and counted; the hunt goes on and ends with
+    /// the same twins, −1 primes and test count.
+    #[test]
+    fn checked_hunt_counts_a_pseudoprime_and_goes_on() {
+        if vfft_lanes().is_none() {
+            return;
+        }
+        let results = temp_results("pseudo");
+        let stop = AtomicBool::new(false);
+        let mut a = config(record_target(1), "a", &results, 2);
+        a.reduce = Reduce::Vfft;
+        a.chain = Chain::Checked;
+        let clean = hunt(&a, &stop).unwrap();
+        assert_eq!((clean.twins.len(), clean.fermat_pseudoprimes), (1, 0));
+        assert!(clean.twins[0].index > 3, "position 3 is tested and composite");
+        let mut b = config(record_target(1), "b", &results, 2);
+        b.reduce = Reduce::Vfft;
+        b.chain = Chain::Checked;
+        b.fault = Some((3, Fault::Prp));
+        let rec = hunt(&b, &stop).unwrap();
+        assert_eq!((hunt_counts(&rec), twin_key(&rec)), (hunt_counts(&clean), twin_key(&clean)));
+        assert_eq!((rec.fermat_pseudoprimes, rec.fermat_prp), (1, clean.fermat_prp + 1));
+        assert_eq!(check_json_twins(&results, "b"), 1);
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// Final review: a vfft tag met where there are no vector lanes (a CPU without AVX2 and FMA, or
+    /// `KT_SIMD=scalar`; here the scalar level is forced on the calling thread) is refused with a message that
+    /// says so, and the record is left as it was. A new tag asked with vfft is refused too and writes no record.
+    #[test]
+    fn vfft_tag_without_lanes_is_refused_untouched() {
+        crate::fftsq::force_scalar(true);
+        assert!(vfft_lanes().is_none());
+        let results = temp_results("nolanes");
+        let stop = AtomicBool::new(false);
+        let mut f = config(record_target(1), "t", &results, 2);
+        f.reduce = Reduce::Fft;
+        f.twins = None;
+        f.max_tests = Some(8);
+        hunt(&f, &stop).unwrap();
+        // The record as a PC with lanes would have written it.
+        let path = results.join("t.json");
+        let mut rec = read_record(&path).unwrap();
+        rec.settings.reduce = "auto".into();
+        rec.settings.reduce_resolved = "vfft".into();
+        rec.settings.chain = "checked".into();
+        write_record(&path, &rec).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        f.reduce = Reduce::Auto;
+        f.max_tests = Some(16);
+        let err = hunt(&f, &stop).unwrap_err();
+        assert!(err.contains("tag t") && err.contains("AVX") && err.contains("unchanged"), "{err}");
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        let mut n = config(record_target(1), "n", &results, 2);
+        n.reduce = Reduce::Vfft;
+        let err = hunt(&n, &stop).unwrap_err();
+        assert!(err.contains("AVX") && err.contains("--reduce fft"), "{err}");
+        assert!(!results.join("n.json").exists());
+        crate::fftsq::force_scalar(false);
         std::fs::remove_dir_all(&results).ok();
     }
 
