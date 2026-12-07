@@ -983,3 +983,36 @@ Format: each test is written here before it runs. Each entry has:
     GMP start value); LLR special/fft 2.29 → 2.63× at 10,000 digits (predicted 2.6-2.8: met). Fft is now faster
     than special from 700 digits (1.15×); the crossover is between 300 and 700 digits. Zero fallbacks in all timed
     tests (largest error 0.0195-0.0938).
+
+## T20: whole-PC throughput with AVX2 against AVX-512 passes (`KT_SIMD`, `kt hunt record --reduce fft`)
+
+- **Name:** T20, vector level of the passes around the transform, measured on the whole PC. Written 7 Dec 2026
+  before any T20 run.
+- **Why:** T18 missed its throughput prediction (128.6 −1 tests/s at 3,000 digits with 12 threads, predicted
+  140-175); the in-hunt test time was 17% above `kt time`'s and the FFT chain scaled to 4.77 effective threads
+  against GMP's 5.18. On this CPU (i5-11400F, Rocket Lake) heavy 512-bit floating-point work can lower the clock of
+  every busy core, while one-thread timings do not show it. Only the passes (digit split, spectrum pass, rounding)
+  use AVX-512; rustfft's transform uses AVX/FMA at every level.
+- **Change under test:** an environment variable `KT_SIMD` = `auto` (default, the best detected level), `avx512`,
+  `avx2` or `scalar` picks the level once per process; a level the CPU lacks, or an unknown value, is an error
+  (`kt` exits with a message before any work). Unit test `simd_request_parsing`: each value maps to its level, case
+  ignored, `auto` and unset give the detected level, unknown values and missing CPU features are errors. The passes
+  at every level are already bit-identical (`simd_passes_match_scalar`, T17).
+- **Runs** (release build, nothing else heavy running; `logs/c2_t20.sh`, `logs/c2_t20.log`): for rounds r = 1, 2 and
+  level L in the order avx512, avx2, scalar (then reversed in round 2):
+  - `KT_SIMD=L kt hunt record --digits 3000 --depth 2^26 --threads 12 --max-tests 3000 --seed 2 --reduce fft
+    --tag c2_simd_L_3k_r` (the T18 throughput setting);
+  - `KT_SIMD=L kt hunt record --digits 10000 --depth 2^30 --threads 12 --max-tests 240 --seed 2 --reduce fft
+    --tag c2_simd_L_10k_r`;
+  - `KT_SIMD=L kt time --digits 3000 --reduce fft` and `--digits 10000` (one thread).
+  - While each hunt runs, the processor performance counter (`\Processor Information(_Total)\% Processor
+    Performance`) is sampled once a second, as a sign of the all-core clock.
+- **Pass mark** (correctness, not speed): zero FFT fallbacks and zero spot-check or +1 re-check disagreements in
+  every record; every run ends normally.
+- **Decision rule** (fixed now): AVX2 becomes the default level for multi-thread hunts only if its 12-thread rate is
+  at least 3% above AVX-512's in both rounds at both sizes; otherwise AVX-512 stays the default. Scalar is measured
+  for the paper only.
+- **Prediction:** one thread, AVX2 3-8% slower than AVX-512 at 3,000 and 10,000 digits (its passes are about 1.5×
+  slower and take about a quarter of the step); 12 threads, AVX2 between 3% slower and 8% faster than AVX-512; the
+  performance counter lower with AVX-512 than with AVX2 by 0-5 points. Scalar 15-30% slower than AVX-512 on one
+  thread and 10-25% slower on 12 threads.
