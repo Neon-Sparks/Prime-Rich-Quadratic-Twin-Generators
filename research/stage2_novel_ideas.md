@@ -1,0 +1,261 @@
+# Stage 2: new ways to cut the time per twin (K·2^m ± 1, 10,000 to 75,000 digits)
+
+Written 7 Dec 2026. Extends `stage2_speedups.md`; it does not repeat what is there.
+Labels: **[opened]** = page fetched and read; **[search]** = seen only in a search snippet; **(our estimate)** = my own
+arithmetic, not a published result. Small Python estimates only (no long runs).
+
+## 0. The frame everything below rests on
+
+After a sieve to B, time per twin = (tests per twin) × (time per test) + (sieve time per twin), with
+
+- tests per twin ≈ (ln N / (e^γ ln B))² (measured to fit in `results/stage2/calibration.md`);
+- this does **not** depend on the form, on K, or on C2, once B is past the primes where a form is special
+  (P(prime | no factor ≤ B) ≈ e^γ ln B / ln N for any number that behaves randomly above B).
+
+So only three levers exist: **(a) faster squaring, (b) deeper sieve for the same cost, (c) more hardware busy.**
+Every idea below is judged by which lever it pulls and by how much.
+
+Tests per twin by depth (our estimate, formula above):
+
+| digits | B = 2^40 | 2^44 | 10^15 | 10^16 | 10^17 |
+|---|---|---|---|---|---|
+| 10,000 | 217,000 | 180,000 | 140,000 | 123,000 | 109,000 |
+| 30,000 | 1.96 M | 1.62 M | 1.26 M | 1.11 M | 0.98 M |
+| 70,000 | 10.7 M | 8.8 M | 6.9 M | 6.0 M | 5.3 M |
+
+---
+
+## 1. Choice of form
+
+### 1a. High-C2 k as a multiplier (K = k·c², or the Stage 1 table k)
+- **Does not lower tests per twin, at any practical sieve depth.** The Stage 1 advantage sits at small primes
+  (below the Stage 1 cutoff, about 10^8). Every sieve we run goes past 10^9, so after sieving the survivors of a table k
+  and of a random k are equally likely to be twins.
+- Our own data agree: T14 in `calibration.md` gives 412 tests per twin for the table k at auto depth, against
+  396 to 553 for ordinary k (same order, noise dominated). [project data]
+- With m fixed, K = k·c² is quadratic in c. Sieving over c needs two square roots mod every p
+  (Tonelli–Shanks, about log p multiplications) on top of 2^(−m) mod p. That makes each sieving prime about 2–3x dearer
+  **(our estimate)**, so B ends up shallower and tests per twin go **up** by a few percent.
+- Gain: **1.0x or slightly below.** Verdict: do not use for record hunting. (Fine for the general k·n² mode.)
+
+### 1b. The cyclotomic twin family b^(2^(j+1)) − b^(2^j) ± 1 (what most top-20 twins use)
+- **What the record list shows** (https://t5k.org/top20/page.php?id=1 and the search page, [opened]):
+  - 11 of the top 20 twins are x² − x ± 1 with x = b^4096 or b^8192, for example
+    504983334^8192 − 504983334^4096 ± 1 (71,298 digits, Jan 2024) and 669821552^16384 − 669821552^8192 ± 1
+    (144,605 digits, Apr 2024).
+  - **Ranks 12 to 20 all sit between 71,298 and 76,000 digits, exactly our top size.** All 9 were found Jan–Mar 2024.
+- **Why the form is special.** The +1 side is x² − x + 1 = Φ6(x) = Φ(3·2^13)(b) for x = b^4096. Its prime factors must be
+  ≡ 1 (mod 24,576), so only 1 prime in 8,192 needs sieving on that side. The +1 side is listed as "generalized unique".
+  - The prime page for 504983334^8192 − … + 1 ([opened] https://t5k.org/primes/page.php?id=136850) shows the
+    command `pfgw64 … -q"Phi(3,-504983334^4096)"`, an N−1 proof (BLS, 38.46% factored), an AVX-512 FFT length of 24K
+    for 236,845 bits, and about 75 s on a cloud machine.
+  - The −1 side is proved with an N+1 test, since (x² − x − 1) + 1 = x(x − 1) is half factored.
+- **Does it beat K·2^m ± 1? Hardly (our estimate):**
+  - **Arithmetic: no gain.** 24K words for 236,845 bits is 9.7 bits per word, the same as gwnum's zero-padded K·2^m.
+  - **Twin probability after sieving: no gain** (section 0).
+  - **Sieve cost, +1 side: cheaper.** Primes ≡ 1 mod 24,576, with 8,192 roots each, cost about 1 multiplication per
+    ordinary prime, against about 18 to 25 for 2^(−m) mod p. That side can go about 15x deeper, and ln B rises by
+    about 2.7, so **about 8% fewer tests**.
+  - **Sieve cost, −1 side: dearer.** It needs 4096-th roots mod p (Adleman–Manders–Miller style, about 2–3x our cost per
+    prime), so it ends up about 3% shallower.
+  - **Net about 1.05x**, with high effort: base-b (not base-2) arithmetic, a new sieve, and N±1 proofs with partial
+    factorisation.
+- Why those searchers chose it: **not found** (no discoverer write-up located; mersenneforum is not fetchable).
+  Likely reasons are the existing tooling (PFGW's Phi(), GFN-style sieves) and the "generalized unique" listing.
+  **Verdict: not worth switching.** Still worth knowing: the 71k–76k-digit rungs of the twin list are crowded by this family.
+
+### 1c. What the K·2^m record searches choose (facts)
+- They fix n and vary K.
+  - **2016 record**, 2996863034895·2^1290000 ± 1: K is 42 bits.
+  - **Jan 2026**, 152748736824915·2^480480 − 1: K is 47 bits; proof code A90 credits TwinGen, NewPGen, TPS and PRST.
+    Its verification used generic reduction, FFT 48K, 1,080 s ([opened] https://t5k.org/primes/page.php?id=141439).
+  - **Jun 2025**, 15898321815·2^333645 − 1 (Batalov, NewPGen + PFGW): K is 34 bits; zero-padded FMA3 32K, 137 s for
+    333,645 bits, or 10.2 bits per word ([opened] https://t5k.org/primes/page.php?id=140888).
+  - **May 2025**, 1867513233·2^266698 − 1 (80,294 digits): K is 31 bits; credits Tornberg, TwinGen, LLR
+    ([search] https://t5k.org/primes/page.php?id=140724).
+- **TwinGenX** (Underbakke) sieves k·2^n ± 1 with "multiple n ranges … multi-core … multiple density sieves"
+  ([opened] https://t5k.org/bios/page.php?id=440). Its download page (underbakke.com/primes) refused the connection.
+  Its snippet says it has single/double/triple/quad sieve modes, and that when k·2^n − 1 is prime you "test 3 more
+  possibilities" (that is for Sophie Germain–type chains, not plain twins) [search].
+- **TPS sieve depth:** the n = 1,700,000 drive was sieved to 1.9·10^15 over K from 700G to 24T, leaving 6.27 M candidates
+  ([search], see `stage2_prior_work.md`).
+  - At that size, P(−1 prime | survivor) ≈ e^γ·35.2/1.18·10^6 ≈ 5.3·10^−5. So **the whole drive expects about 330 −1 primes
+    and only about 0.02 twins (our estimate).**
+  - Big TPS drives are long shots, and they pay off in Riesel primes for the top-5000 list.
+  - Published tests-per-twin figures for any drive: **not found**.
+
+### 1d. Raising P(+1 prime | −1 prime)
+- Knowing that N−1 is prime changes the chance that p | N+1 from 1/p to 1/(p−1) for p > B. That is a negligible
+  effect, in the wrong direction **(our estimate)**.
+- The +1 test is run about once per 400 (10k digits) to 2,500 (70k) tests, so it is 0.04–0.25% of the work.
+  Making it cheaper or likelier is worth nothing.
+- **No trick found.**
+
+---
+
+## 2. Cheaper rejection before a full test
+
+- **A quick PRP filter cheaper than one exponentiation** for these forms: **not found**. Fermat, Proth and LLR all
+  need about m squarings, and no published early-abort exists for any of them (none found).
+- **Deeper trial factoring of single candidates (GPU or CPU): does not help.** For p | K·2^m ± 1 you need 2^m mod p.
+  The fixed-m sieve computes it once per p for all K, so trial factoring one candidate is the sieve with a range of 1:
+  the same cost per prime for one candidate instead of all of them **(our arithmetic)**. Factors of K·2^m ± 1 have no
+  restricted form, unlike Mersenne factors (2kp + 1), so there is nothing like mfaktc's candidate thinning.
+- **Product trees / batch GCD for primes above B: no.** The product of the primes up to 2^40 has about 1.6·10^12 bits.
+  The sieve's cost of about 20 multiplications per prime is far cheaper **(our arithmetic)**.
+- **Sharing squarings across K:** the moduli differ, so nothing is shared. Working mod a product N1·N2 is the
+  already-rejected "mod PQ" idea. **No published method found.** The only sharing that works is *hardware* sharing (§3a).
+- **Extra factoring on the +1 side before its test:** worth nothing (§1d).
+
+---
+
+## 3. Arithmetic
+
+### 3a. NEW: "vertical" SIMD — 8 candidates per thread, one per AVX-512 lane
+- **What it is.** All candidates share m, so every transform has the same length, twiddles, weights and digit size.
+  - Put candidate i in lane i of every 512-bit register. Each butterfly is then a plain 8-wide operation of the scalar
+    algorithm, with no in-register shuffles, transposes or permutes.
+  - Twiddles are broadcast scalars, so there are 8x fewer twiddle loads.
+  - **Carry propagation and our linear special-form reduction**, which are serial within one number, become
+    8-wide SIMD across numbers. Only K differs per lane (a vector of 8 K values).
+- **Why it fits here:**
+  - At 10,000 digits one zero-padded transform is about 2K–2.3K complex values, about 37 KB. Eight lanes are about
+    300 KB, inside the 512 KB L2 per core (Rocket Lake spec value, not cited).
+  - The rustfft spike measured 2–3 µs of the 15 µs per squaring in packing and carries [project data].
+    This removes most of that.
+  - Mixed radix (3·2^j, 5·2^j, 7·2^j) costs no extra SIMD work, because the code is the scalar algorithm.
+    So the "sit under an FFT step" gain comes almost free.
+- **Conflict with the twin early exit: none.** All 8 lanes end together (same m). A −1 prime's +1 test joins a later batch.
+- **Evidence:**
+  - genefer22/26 batch 8–32 GFNs per GPU run (cited in `stage2_speedups.md`). The genefer22 README does not say
+    whether its CPU code batches ([opened] https://github.com/galloty/genefer22).
+  - A published CPU Proth/LLR program that batches across candidates: **not found**.
+- **Gain (our estimate):** 1.2–1.5x at 10k digits over a one-number-at-a-time AVX-512 FFT of equal quality.
+  At 70k digits 8 lanes use about 1.5 MB per thread, which falls out of L2 (12 MB L3 shared by 6 cores), so about
+  1.0–1.2x there unless 4 lanes or cache blocking are used.
+  The code is also *simpler* to write than a shuffle-heavy horizontal AVX-512 FFT, so this replaces work rather than
+  adding it.
+- **Risk:** L2 pressure with 12 hyper-threads (use 6 threads × 8 lanes); and 48 candidates in flight, which is fine
+  with sieve pools of 10^5+.
+
+### 3b. CHALLENGE: AVX-512 itself buys little on this CPU
+- Rocket Lake has **one 512-bit FMA unit** (ports 0+1 fused). AVX2 has two 256-bit FMA ports, so the **peak double
+  FMA rate is the same** (8 per cycle either way)
+  ([search] https://www.sisoftware.co.uk/2021/04/29/intel-11th-gen-core-rocketlake-avx512-performance-improvement-vs-avx2-fma3/
+  "512-bit (1x FMA Unit)").
+- The 1.3x AVX-512-over-FMA3 figure in `stage2_speedups.md` came from an i9-7920X, which has **two** 512-bit FMA units.
+- On this chip AVX-512 helps through 32 registers, masks and fewer instructions, not raw FMA rate. Expect about
+  1.1–1.2x over a good AVX2 FFT **(our estimate)**. The "3x with the AVX-512 transform" success target in spec §6.3
+  may be optimistic; most of the gain must come from a better transform structure (§3a), not wider vectors.
+- Verify by timing one radix-4 pass in AVX2 against AVX-512 on this PC (a 30-minute micro-benchmark).
+
+### 3c. IFMA 52-bit NTT against the double FFT
+- One 50-bit prime allows about (50 − log2 L)/2 ≈ 19 bits per word at our lengths, the same as the double FFT.
+  Two primes give about 44 bits per word but need two transforms plus CRT **(our estimate)**.
+- IFMA (vpmadd52luq/huq) also runs on the single 512-bit port. A modular multiplication needs about 4 IFMA plus
+  corrections, against about 3 FMA for a complex multiplication's share.
+- **Expected speed: about equal (0.9–1.1x).** The only prize is exactness, which removes the round-off checks.
+  Per-instruction latency and throughput for IFMA on Rocket Lake: **not found** (uops.info lists Rocket Lake but the
+  entry was not retrieved).
+- The spec's call to skip it for now is right.
+
+### 3d. Small K (≤ 15–20 bits) so a direct IBDWT avoids zero-padding — does it pay?
+- **Per squaring:** gwnum runs 12.0–13.5 bits per word all-complex for 9–15-bit k, against 9.8 zero-padded
+  (table in `stage2_speedups.md`). That is **only about 1.22–1.38x**, not 2x: Percival's precision loss from K eats
+  most of the "half length". At 20–21 bits gwnum already prefers zero-padding, so there is **no gain at K ≈ 2^20**.
+- **Sieve cost:** K < 2^15 gives 16K odd K per m, and about 10 survivors per m at 10k digits. A twin then needs about
+  13,000 m values (10k digits) to 600,000 (70k). Consecutive m share 2^(−m) by one halving, so each prime costs about
+  3 cheap operations per m, against about 18 multiplications once for a single big-K m. That makes each prime
+  about 70x (10k) to 3,000x (70k) dearer; B drops, and tests per twin rise about 1.3x (10k) to 1.6x (70k)
+  **(our estimate)**.
+- **Net: about 0.95x at 10k and a clear loss at 70k.** Proofs are unaffected (K odd, K < 2^m holds).
+- K = small·2^j is the same number as a small K with m + j, so it gives nothing new.
+- K smooth (only tiny primes, e.g. 3^a), which Percival's bound tolerates: too few candidates per m; same verdict.
+- **Verdict: keep big K and zero-padding.** This matches what every record search does (31–47-bit K).
+
+### 3e. Gerbicz check to buy bits per word
+- With the per-squaring max-error check already in the spec, a Gerbicz check would let digits go about 0.5–1 bit
+  larger (about 3–5% shorter transforms) **(our estimate)**. Small gain, low effort, so do it after §3a.
+- Gerbicz–Li for LLR exists in PRST v11 (cited in `stage2_prior_work.md`).
+
+---
+
+## 4. Search strategy
+
+### 4a. Sieve depth: how deep, and when the GPU sieve pays (quantified)
+- **Optimal depth:** one prime p removes about 2T/p of the T candidates that will actually be tested. So the best depth is
+  B* ≈ 2·T·t_test·(primes sieved per second) — machine time per test against sieve rate **(our arithmetic)**.
+  - **CPU now:** about 3·10^7 primes/s (from cal_rec_3000: π(2^35) in about 35 s). With 2–3x faster FFT tests at 10k digits,
+    B* ≈ 2^39–2^40. So `AUTO_CAP = 2^40` is right for a CPU-only sieve, and a faster test *lowers* the right CPU depth.
+  - **GPU sieve rate on the RTX 4070 (our estimate):** about 1–4·10^9 primes/s. That assumes 64-bit Montgomery on INT32
+    at about 30 instructions per multiplication and about 20 multiplications per prime. Published twinsieve/tpsieve GPU
+    rates: **not found**.
+    - 10^15 takes about 2–8 h, 10^16 about 20–80 h, 10^17 about 8–30 days.
+  - **10k digits:** B* ≈ 2·10^13 to 8·10^13 for one twin, giving tests per twin about 155k–165k against 217k:
+    **about 1.35x**. For 20 twins from the same m, B* rises about 20x to around 10^15: **about 1.55x**.
+  - **70k digits:** B* ≈ 3·10^16 to 10^17, giving 5.3–6.0 M against 10.7 M at 2^40: **about 1.8–2.0x**.
+    This matches the spec's 10^16–10^17 plan.
+- **New point: while the GPU is not testing, its sieve time is free.** Run the GPU sieve *during* the CPU tests on one
+  big pool for one m, and remove struck K from the untested queue as it deepens. The CPU tests candidates in random
+  order, so the average depth seen by tests is the depth reached halfway through. No published description of this
+  pipeline was found; it is standard engineering.
+- **Use one m for many twins.** The cost per prime does not depend on the K range once p is larger than the range, so a
+  single deep sieve over a big K range (up to 2^50 or more is free in zero-padded arithmetic) serves every later twin
+  at that m. Choose one m per size band and keep reusing its sieve file.
+
+### 4b. Many m in parallel / variable-m searches
+- For big K there is **no gain**: one m with a larger K range costs the same per prime, while each extra m adds work per
+  prime. This is why every record search fixes n.
+- Many m only pays with small K (§3d), and that does not pay overall.
+
+### 4c. Sit just under an FFT length
+- Already known (1.1–1.3x). Section 3a makes 3/5/7·2^j lengths cheap, so it is near free once 3a exists.
+
+### 4d. CRT wheel on K
+- Mod 3, K ≡ 0 is forced (the other classes kill a side); mod 5, 3 classes of 5 survive; and so on. A wheel mod
+  3·5·7·11·13 keeps about 9.9% of K, shrinking the bitmap and the small-prime work about 10x.
+- It does not change the deep-prime cost (the exponentiation), so the gain in time per twin is **about 1.0x**.
+  It helps memory only. Low priority.
+
+---
+
+## 5. Anything else
+- **Stage 1 prime-rich k as K multipliers:** no gain in record mode (§1a); confirmed by T14.
+- **Choose m = 2^j so 2^(−m) mod p needs only squarings:** saves a handful of cheap doublings per prime, about 1.0x.
+- **Test base / side order:** Proth (+1) and LLR (−1) cost the same (1.171 against 1.178 s, `calibration.md`).
+  Order does not matter beyond "−1 first".
+
+---
+
+## Ranked: what to build next for the biggest gain per effort
+
+Gains are on time per twin unless stated; all are **our estimates** unless marked measured.
+
+| rank | idea | gain at 10k digits | gain at 70k digits | effort | risk | proof conflict |
+|---|---|---|---|---|---|---|
+| 1 | **Vertical SIMD: 8 candidates per thread, one per AVX-512 lane**, as the design of the own transform (§3a); carries and special reduction 8-wide | 1.2–1.5x over a one-number AVX-512 FFT | 1.0–1.2x (L2 limit; use 4 lanes or blocking) | medium (replaces planned horizontal AVX-512 work) | L2 pressure; 48 tests in flight | none |
+| 2 | **GPU fixed-m sieve, running during CPU tests, on one big pool per m** (§4a) | 1.35x (one twin) to 1.55x (20 twins at one m) | 1.8–2.0x | medium | GPU rate is an estimate; confirm with a kernel spike | none |
+| 3 | **Re-target spec 6.3 expectations: AVX-512 width alone gives about 1.1–1.2x on this CPU** (§3b); benchmark AVX2 against AVX-512 for one pass before writing the full transform | avoids a wasted week, not a speed-up | same | very low | none | none |
+| 4 | Mixed radix 3/5/7·2^j plus m under the step (known, cheap after rank 1) | 1.1–1.2x | 1.1–1.2x | low after rank 1 | none | none |
+| 5 | Gerbicz check to allow about 0.5–1 more bit per word (§3e) | 1.03–1.05x | 1.03–1.05x | low–medium | none | none (strengthens results) |
+| 6 | GPU batched NTT tests (already planned; still the largest single multiplier) | see `stage2_speedups.md` (5–10x at 70k) | same | high | high | none |
+| — | Cyclotomic x² − x ± 1 family (§1b) | about 1.05x | about 1.05x | high | medium | proofs need N±1 with partial factors; feasible |
+| — | Small K plus IBDWT plus many m (§3d) | about 0.95x | loss | high | — | none |
+| — | IFMA NTT instead of double FFT (§3c) | 0.9–1.1x (exactness only) | same | high | low | none |
+| — | Stage 1 k or K = k·c² (§1a) | 1.0x or slightly below | same | low | — | none |
+| — | Deeper per-candidate TF, batch GCD, early abort, sharing squarings (§2) | none | none | — | — | — |
+| — | CRT wheel on K (§4d) | about 1.0x (memory only) | same | low | — | none |
+
+Ranks 1 + 2 + 4 together come to about 2–2.5x at 10k digits and about 2–2.5x at 70k on top of the own-FFT baseline
+**(our estimate)**, before any GPU testing.
+
+## Not found
+- Published tests-per-twin or twins-per-CPU-year for any TPS or PrimeGrid twin drive.
+- Sieve depth used for the 2016 record (n = 1,290,000), for the 2025–2026 records, and for the 2024 cyclotomic twins.
+- Who searched the b^8192 − b^4096 ± 1 twins and why they chose that form (discoverer write-up).
+- GPU speed of tpsieve, twinsieve (mtsieve OpenCL) or TwinGenX, in primes per second.
+- Any quick probable-prime filter cheaper than one exponentiation for K·2^m ± 1.
+- Any CPU Proth/LLR program that batches several candidates across SIMD lanes.
+- IFMA (vpmadd52) latency and throughput measured on Rocket Lake.
+- The genefer22 CPU transform details (README silent).
+- TwinGen's own documentation (underbakke.com refused the connection).
