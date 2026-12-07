@@ -164,6 +164,103 @@ pub fn negacyclic_square(level: Simd, plan: &VPlan, digits: &AVec, n: usize, out
     }
 }
 
+/// What the carry pass leaves for the scalar end of a step, per lane (lanes above the kernel's count stay zero).
+#[derive(Default)]
+pub(super) struct CarryOut {
+    /// The carry out of the low chain (it belongs to coefficient q0).
+    pub low: [i64; 8],
+    /// The carry out of the high chain (it belongs to V's coefficient q0).
+    pub high: [i64; 8],
+    /// The last low digits t_{q0−1}, t_{q0−2}, t_{q0−3}.
+    pub tail: [[i64; 8]; 3],
+}
+
+/// The bias of the carry chains: a multiple of every digit size, large enough to make every biased sum positive.
+#[cfg(target_arch = "x86_64")]
+const BIAS: i64 = 1 << 62;
+
+#[cfg(target_arch = "x86_64")]
+#[inline]
+#[target_feature(enable = "avx512f")]
+unsafe fn storei512(p: *mut i64, v: std::arch::x86_64::__m512i) {
+    std::arch::x86_64::_mm512_storeu_si512(p.cast(), v)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline]
+#[target_feature(enable = "avx2")]
+unsafe fn storei256(p: *mut i64, v: std::arch::x86_64::__m256i) {
+    std::arch::x86_64::_mm256_storeu_si256(p.cast(), v)
+}
+
+/// Runs `$call` in the kernel with `$w` lanes. SAFETY (for every use below): `$w` came from `lanes`, which names
+/// a kernel only after detecting its features; the caller has asserted the buffer sizes the call needs.
+macro_rules! dispatch {
+    ($w:expr, $($call:tt)*) => {{
+        #[cfg(target_arch = "x86_64")]
+        {
+            unsafe {
+                if $w == 8 {
+                    k512::$($call)*
+                } else {
+                    k256::$($call)*
+                }
+            }
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            unreachable!("vsq: `lanes` is None off x86_64")
+        }
+    }};
+}
+
+fn width(level: Simd) -> usize {
+    lanes(level).expect("vsq: this vector level has no kernel on this CPU")
+}
+
+/// Undoes the wrap-around of a negacyclic square whose input had `nd` > `len` digit rows (so 2·nd − 1 − 2·len
+/// coefficients wrapped): computes each wrapped coefficient c_{2·len + j} exactly from the digits `x`, stores it
+/// in row 2·len + j of `c` and adds it to row j. Afterwards rows 0..2·nd − 1 of `c` are the plain square's
+/// coefficients. Returns per lane the largest size among the values written.
+///
+/// Exact as long as the products of one coefficient sum to less than 2^53 in size (the caller's digit bounds).
+pub(super) fn wrap_recover(level: Simd, x: &AVec, nd: usize, len: usize, c: &mut AVec) -> [f64; 8] {
+    let w = width(level);
+    assert!(2 * nd - 1 > 2 * len && nd <= 2 * len, "vsq: nothing wrapped, or too many digits");
+    assert!(x.len() >= nd * w && c.len() >= (2 * nd - 1) * w, "vsq: buffer too short");
+    let (xp, cp) = (x.as_slice().as_ptr(), c.as_mut_slice().as_mut_ptr());
+    // Rows read: x rows s + 1 − nd ≤ i ≤ nd − 1; rows written: c rows j and 2·len + j ≤ 2·nd − 2.
+    dispatch!(w, wrap(xp, nd, len, cp))
+}
+
+/// Per lane the largest size among rows from..to of `c`.
+pub(super) fn tail_max(level: Simd, c: &AVec, from: usize, to: usize) -> [f64; 8] {
+    let w = width(level);
+    assert!(from <= to && c.len() >= to * w, "vsq: buffer too short");
+    let cp = c.as_slice().as_ptr();
+    dispatch!(w, max_abs(cp, from, to))
+}
+
+/// The carry and reduction pass of a step, for digits of `b` bits (B = 2^b).
+///
+/// `c` holds the square's coefficients (rows 0..2·q0 are read). Rows 0..q0 are carried into balanced digits t_j
+/// (the low part Lo of the square, as a number of q0 digits); then V_j = c_{q0+j} + Σ_{i<4} k_i·t_{j−i} for
+/// j < q0, where row i of `k` holds k_i per lane (the digits of K·2^e with the sign of the side already on them,
+/// zero above the digits in use; the fourth is used only if `taps` is 4), and the V_j are carried into balanced
+/// digits written to rows 0..q0 of `x`. Returns both chains' final carries and the last three t_j.
+///
+/// Every value must be an integer below 2^51 in size (the caller's checks see to it); other values give
+/// meaningless digits in that lane but nothing worse.
+pub(super) fn reduce_carry(level: Simd, c: &AVec, q0: usize, taps: usize, k: &AVec, b: u32, x: &mut AVec) -> CarryOut {
+    let w = width(level);
+    assert!((1..=30).contains(&b) && (1..=4).contains(&taps), "vsq: digit size or tap count out of range");
+    assert!(c.len() >= 2 * q0 * w && x.len() >= q0 * w && k.len() >= 4 * w, "vsq: buffer too short");
+    let (cp, kp, xp) = (c.as_slice().as_ptr(), k.as_slice().as_ptr(), x.as_mut_slice().as_mut_ptr());
+    let mut co = CarryOut::default();
+    dispatch!(w, reduce(cp, q0, taps, kp, b, xp, &mut co));
+    co
+}
+
 /// Blocks at most this large (bytes of one group's block) are finished pass by pass; larger ones are split first,
 /// so that the work stays in the first-level cache (the value of the T32 spike).
 #[cfg(target_arch = "x86_64")]
@@ -172,11 +269,12 @@ const BLOCK_BYTES: usize = 16 * 1024;
 #[cfg(target_arch = "x86_64")]
 macro_rules! lane_kernel {
     ($name:ident, $feat:literal, $V:ty, $W:expr, $load:ident, $store:ident, $set1:ident, $zero:ident, $add:ident,
-     $sub:ident, $mul:ident, $fmadd:ident, $fnmadd:ident, $max:ident) => {
+     $sub:ident, $mul:ident, $fmadd:ident, $fnmadd:ident, $max:ident, $casti:ident, $castd:ident, $seti:ident,
+     $addi:ident, $subi:ident, $andi:ident, $srl:ident, $storei:ident) => {
         /// The transform of W numbers side by side: `re` and `im` point to rows of W values. Safety of every
         /// function: the CPU has the module's features, and the pointers are valid for the rows named.
         mod $name {
-            use super::{Pass, VPlan, BLOCK_BYTES, ROUND_MAGIC, Y_LIMIT};
+            use super::{$storei, CarryOut, Pass, VPlan, BIAS, BLOCK_BYTES, ROUND_MAGIC, Y_LIMIT};
             use std::arch::x86_64::*;
             const W: usize = $W;
 
@@ -468,6 +566,120 @@ macro_rules! lane_kernel {
                 e
             }
 
+
+            /// The wrapped coefficients c_{2·len + j} (j < 2·nd − 1 − 2·len) of the square of the nd digit rows
+            /// of `x`, by the exact short product; each is stored in row 2·len + j of `c` and added to row j.
+            /// Returns per lane the largest size among the values written.
+            ///
+            /// c_s = Σ x_i·x_{s−i} over the pairs with both indices below nd: twice the sum over i < s − i, plus
+            /// the middle square when s is even. Four running sums keep the additions from forming one chain.
+            #[target_feature(enable = $feat)]
+            pub(super) unsafe fn wrap(x: *const f64, nd: usize, len: usize, c: *mut f64) -> [f64; 8] {
+                let mut big = $zero();
+                for j in 0..2 * nd - 1 - 2 * len {
+                    let s = 2 * len + j;
+                    let end = s.div_ceil(2); // pairs (i, s − i) for s − nd < i < end
+                    let (mut a0, mut a1, mut a2, mut a3) = ($zero(), $zero(), $zero(), $zero());
+                    let mut i = s + 1 - nd;
+                    while i + 4 <= end {
+                        a0 = $fmadd($load(x.add(i * W)), $load(x.add((s - i) * W)), a0);
+                        a1 = $fmadd($load(x.add((i + 1) * W)), $load(x.add((s - i - 1) * W)), a1);
+                        a2 = $fmadd($load(x.add((i + 2) * W)), $load(x.add((s - i - 2) * W)), a2);
+                        a3 = $fmadd($load(x.add((i + 3) * W)), $load(x.add((s - i - 3) * W)), a3);
+                        i += 4;
+                    }
+                    while i < end {
+                        a0 = $fmadd($load(x.add(i * W)), $load(x.add((s - i) * W)), a0);
+                        i += 1;
+                    }
+                    let mut a = $add($add(a0, a1), $add(a2, a3));
+                    a = $add(a, a);
+                    if s % 2 == 0 {
+                        let mid = $load(x.add(s / 2 * W));
+                        a = $fmadd(mid, mid, a);
+                    }
+                    let low = $add($load(c.add(j * W)), a);
+                    $store(c.add(s * W), a);
+                    $store(c.add(j * W), low);
+                    big = $max(big, $max($max(a, $sub($zero(), a)), $max(low, $sub($zero(), low))));
+                }
+                let mut out = [0.0f64; 8];
+                $store(out.as_mut_ptr(), big);
+                out
+            }
+
+            /// Per lane the largest size among rows from..to of `c`.
+            #[target_feature(enable = $feat)]
+            pub(super) unsafe fn max_abs(c: *const f64, from: usize, to: usize) -> [f64; 8] {
+                let mut big = $zero();
+                for j in from..to {
+                    let v = $load(c.add(j * W));
+                    big = $max(big, $max(v, $sub($zero(), v)));
+                }
+                let mut out = [0.0f64; 8];
+                $store(out.as_mut_ptr(), big);
+                out
+            }
+
+            /// The carry and reduction pass: see `reduce_carry`.
+            ///
+            /// Two carry chains run in the same loop, both in 64-bit integers. For a value v and the carry so
+            /// far, the new carry is ⌊(v + carry + B/2) / B⌋ and the digit is the rest, in [−B/2, B/2). The
+            /// chain variable is kept with a bias so that a logical shift does the floor: u = carry + BIAS/B,
+            /// sum = v + B/2 + BIAS − BIAS/B + u ≥ 0, new u = sum >> b, digit = (sum mod B) − B/2. Only one
+            /// addition and one shift lie between a row's carry and the next row's.
+            ///
+            /// Integers go between f64 and i64 through the bit pattern of v + 1.5·2^52 (exact below 2^51).
+            #[target_feature(enable = $feat)]
+            pub(super) unsafe fn reduce(
+                c: *const f64,
+                q0: usize,
+                taps: usize,
+                k: *const f64,
+                b: u32,
+                x: *mut f64,
+                co: &mut CarryOut,
+            ) {
+                let magic = $set1(ROUND_MAGIC);
+                let mbits = ROUND_MAGIC.to_bits() as i64;
+                let half = 1i64 << (b - 1);
+                let zb = BIAS >> b;
+                let d_in = $seti((half + BIAS - zb).wrapping_sub(mbits));
+                let d_out = $seti(mbits - half);
+                let mask = $seti((1i64 << b) - 1);
+                let cnt = _mm_cvtsi64_si128(i64::from(b));
+                let (k0, k1, k2, k3) = ($load(k), $load(k.add(W)), $load(k.add(2 * W)), $load(k.add(3 * W)));
+                let (mut u1, mut u2) = ($seti(zb), $seti(zb));
+                let (mut t1, mut t2, mut t3) = ($zero(), $zero(), $zero());
+                let hi = c.add(q0 * W);
+                for j in 0..q0 {
+                    // Low chain: coefficient j becomes the digit t_j.
+                    let s1 = $addi($addi($casti($add($load(c.add(j * W)), magic)), d_in), u1);
+                    u1 = $srl(s1, cnt);
+                    let t0 = $sub($castd($addi($andi(s1, mask), d_out)), magic);
+                    // V_j = c_{q0+j} ± (k0·t_j + k1·t_{j−1} + k2·t_{j−2} + k3·t_{j−3}), exact.
+                    let mut a = $fmadd(k0, t0, $load(hi.add(j * W)));
+                    a = $fmadd(k1, t1, a);
+                    a = $fmadd(k2, t2, a);
+                    if taps > 3 {
+                        a = $fmadd(k3, t3, a);
+                    }
+                    // High chain: V_j becomes digit j of the new residue.
+                    let s2 = $addi($addi($casti($add(a, magic)), d_in), u2);
+                    u2 = $srl(s2, cnt);
+                    $store(x.add(j * W), $sub($castd($addi($andi(s2, mask), d_out)), magic));
+                    t3 = t2;
+                    t2 = t1;
+                    t1 = t0;
+                }
+                let (zbv, mb) = ($seti(zb), $seti(mbits));
+                $storei(co.low.as_mut_ptr(), $subi(u1, zbv));
+                $storei(co.high.as_mut_ptr(), $subi(u2, zbv));
+                $storei(co.tail[0].as_mut_ptr(), $subi($casti($add(t1, magic)), mb));
+                $storei(co.tail[1].as_mut_ptr(), $subi($casti($add(t2, magic)), mb));
+                $storei(co.tail[2].as_mut_ptr(), $subi($casti($add(t3, magic)), mb));
+            }
+
             /// See `negacyclic_square`: `d` has n rows, `out` 2·plan.len rows (the real parts, then the imaginary).
             #[target_feature(enable = $feat)]
             pub(super) unsafe fn negacyclic(plan: &VPlan, d: *const f64, n: usize, out: *mut f64) -> [f64; 8] {
@@ -486,10 +698,14 @@ macro_rules! lane_kernel {
 #[cfg(target_arch = "x86_64")]
 lane_kernel!(
     k512, "avx512f", __m512d, 8, _mm512_loadu_pd, _mm512_storeu_pd, _mm512_set1_pd, _mm512_setzero_pd, _mm512_add_pd,
-    _mm512_sub_pd, _mm512_mul_pd, _mm512_fmadd_pd, _mm512_fnmadd_pd, _mm512_max_pd
+    _mm512_sub_pd, _mm512_mul_pd, _mm512_fmadd_pd, _mm512_fnmadd_pd, _mm512_max_pd, _mm512_castpd_si512,
+    _mm512_castsi512_pd, _mm512_set1_epi64, _mm512_add_epi64, _mm512_sub_epi64, _mm512_and_si512, _mm512_srl_epi64,
+    storei512
 );
 #[cfg(target_arch = "x86_64")]
 lane_kernel!(
     k256, "avx2,fma", __m256d, 4, _mm256_loadu_pd, _mm256_storeu_pd, _mm256_set1_pd, _mm256_setzero_pd, _mm256_add_pd,
-    _mm256_sub_pd, _mm256_mul_pd, _mm256_fmadd_pd, _mm256_fnmadd_pd, _mm256_max_pd
+    _mm256_sub_pd, _mm256_mul_pd, _mm256_fmadd_pd, _mm256_fnmadd_pd, _mm256_max_pd, _mm256_castpd_si256,
+    _mm256_castsi256_pd, _mm256_set1_epi64x, _mm256_add_epi64, _mm256_sub_epi64, _mm256_and_si256, _mm256_srl_epi64,
+    storei256
 );

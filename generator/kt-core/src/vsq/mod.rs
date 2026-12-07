@@ -6,9 +6,119 @@
 //!
 //! `kernel` holds the transform and all of the module's unsafe code.
 
+pub mod chain;
 pub mod kernel;
 
+pub use chain::VChain;
 pub use kernel::{lanes, negacyclic_square, AVec, VPlan};
+
+/// A transform length (complex; the negacyclic square has 2·len coefficients) and the bits per digit used with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VLayout {
+    pub len: usize,
+    pub digit_bits: u32,
+}
+
+/// The layouts of the chain, shortest first: for each length the largest digit size b ≤ 22 whose largest round-off
+/// error stayed below 0.1 under both of two independent seed streams, each over 1,000 squarings of residues of
+/// the largest size the length takes (the most wrap-around [`max_wrap`] allows), measured through the chain's
+/// own steps. The rule is that of `fftsq::LAYOUTS`; 22 bits is the most the chain's exactness bounds cover.
+///
+/// Measured 7 Dec 2026 on the same PC as `fftsq::LAYOUTS` (`vsq_measure_layouts`); largest error at the chosen b
+/// and at b + 1, as (first seed / second seed). `vsq_layout_error_margin` re-measures every entry with a third
+/// seed. The errors are lower than the rustfft table's at the same length and digit size (0.059 against 0.082 at
+/// length 1,536 with 21 bits), which is why lengths 3,072 and 4,096 carry 21 bits here.
+/// - len     64: b 22 (0.0234 / 0.0254)
+/// - len     96: b 22 (0.0410 / 0.0469)
+/// - len    128: b 22 (0.0391 / 0.0469)
+/// - len    192: b 22 (0.0615 / 0.0547)
+/// - len    256: b 22 (0.0625 / 0.0664)
+/// - len    384: b 21 (0.0225 / 0.0244), b 22 (0.1055 / 0.1016)
+/// - len    512: b 22 (0.0938 / 0.0938)
+/// - len    768: b 21 (0.0341 / 0.0371), b 22 (0.1562 / 0.1484)
+/// - len   1024: b 21 (0.0352 / 0.0381), b 22 (0.1464 / 0.1562)
+/// - len   1536: b 21 (0.0586 / 0.0596), b 22 (0.2285 / 0.2188)
+/// - len   2048: b 21 (0.0566 / 0.0547), b 22 (0.2344 / 0.2266)
+/// - len   3072: b 21 (0.0881 / 0.0869), b 22 (above 0.25)
+/// - len   4096: b 21 (0.0859 / 0.0859), b 22 (above 0.25)
+/// - len   6144: b 20 (0.0317 / 0.0330), b 21 (0.1309 / 0.1289)
+/// - len   8192: b 20 (0.0376 / 0.0349), b 21 (0.1367 / 0.1398)
+/// - len  12288: b 20 (0.0508 / 0.0566), b 21 (0.1807 / 0.2109)
+/// - len  16384: b 20 (0.0518 / 0.0518), b 21 (0.2031 / above 0.25)
+/// - len  24576: b 20 (0.0723 / 0.0830), b 21 (above 0.25)
+/// - len  32768: b 20 (0.0801 / 0.0830), b 21 (above 0.25)
+/// - len  49152: b 19 (0.0277 / 0.0304), b 20 (0.1175 / 0.1091)
+pub const VLAYOUTS: &[VLayout] = &[
+    VLayout { len: 64, digit_bits: 22 },
+    VLayout { len: 96, digit_bits: 22 },
+    VLayout { len: 128, digit_bits: 22 },
+    VLayout { len: 192, digit_bits: 22 },
+    VLayout { len: 256, digit_bits: 22 },
+    VLayout { len: 384, digit_bits: 21 },
+    VLayout { len: 512, digit_bits: 22 },
+    VLayout { len: 768, digit_bits: 21 },
+    VLayout { len: 1024, digit_bits: 21 },
+    VLayout { len: 1536, digit_bits: 21 },
+    VLayout { len: 2048, digit_bits: 21 },
+    VLayout { len: 3072, digit_bits: 21 },
+    VLayout { len: 4096, digit_bits: 21 },
+    VLayout { len: 6144, digit_bits: 20 },
+    VLayout { len: 8192, digit_bits: 20 },
+    VLayout { len: 12288, digit_bits: 20 },
+    VLayout { len: 16384, digit_bits: 20 },
+    VLayout { len: 24576, digit_bits: 20 },
+    VLayout { len: 32768, digit_bits: 20 },
+    VLayout { len: 49152, digit_bits: 19 },
+];
+
+/// The most product coefficients that may wrap around at any length (see [`max_wrap`]).
+pub const MAX_WRAP: usize = 128;
+
+/// The most product coefficients that may wrap around at this length. Undoing the wrap costs about w²/4
+/// multiplications for w wrapped coefficients, against a transform that grows by a third or a half at the next
+/// length; an eighth of the length, and at most [`MAX_WRAP`], keeps the short product well below that.
+pub fn max_wrap(len: usize) -> usize {
+    (len / 8).min(MAX_WRAP)
+}
+
+/// K·2^e (see [`Geometry`]) may have at most this many bits: its square, about the size of the top part of a
+/// step's result, must fit an i128 with room to spare.
+pub const MAX_KP_BITS: u32 = 61;
+
+/// How a number K·2^m ∓ 1 sits in a layout with digits of b bits: m = q0·b + e with e < b, and K·2^e takes
+/// `taps` digits; a residue has nd = q0 + taps digits, and `wrap` coefficients of its square wrap around.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Geometry {
+    pub q0: usize,
+    pub e: u32,
+    pub taps: usize,
+    pub nd: usize,
+    pub wrap: usize,
+}
+
+/// The geometry of K·2^m ∓ 1 (K of `k_bits` bits) in layout `l`, or `None` if the chain cannot hold it there:
+/// K·2^e above [`MAX_KP_BITS`] bits, fewer than taps + 2 digits below the top ones (the quotient's digits go
+/// there), or more wrap-around than [`max_wrap`] allows.
+pub fn geometry(l: VLayout, m: u32, k_bits: u32) -> Option<Geometry> {
+    let b = l.digit_bits;
+    let (q0, e) = ((m / b) as usize, m % b);
+    let kp_bits = k_bits.checked_add(e)?;
+    if k_bits == 0 || kp_bits > MAX_KP_BITS {
+        return None;
+    }
+    let taps = kp_bits.div_ceil(b) as usize;
+    if taps > 4 || q0 < taps + 2 {
+        return None;
+    }
+    let nd = q0 + taps;
+    let wrap = (2 * nd - 1).saturating_sub(2 * l.len);
+    (wrap <= max_wrap(l.len)).then_some(Geometry { q0, e, taps, nd, wrap })
+}
+
+/// The shortest table layout that holds K·2^m ∓ 1 for K of `k_bits` bits; `None` if no row does.
+pub fn vlayout_for(m: u32, k_bits: u32) -> Option<VLayout> {
+    VLAYOUTS.iter().copied().find(|&l| geometry(l, m, k_bits).is_some())
+}
 
 #[cfg(test)]
 pub(crate) mod tests {

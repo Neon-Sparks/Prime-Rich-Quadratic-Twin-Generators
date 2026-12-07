@@ -381,7 +381,7 @@ fn llr_chain_special(form: &Form, x: u32) -> bool {
 }
 
 /// The FFT threshold in force: [`FFT_MAX_ERROR`], or the test-only override of the calling thread.
-fn fft_threshold() -> f64 {
+pub(crate) fn fft_threshold() -> f64 {
     #[cfg(test)]
     {
         FFT_THRESHOLD.with(|t| t.get())
