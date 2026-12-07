@@ -343,3 +343,21 @@ Ranked by (expected speed-up) ÷ (effort). Factors are against our current singl
     32 µs: **about 2x from an off-the-shelf FFT**.
   - The research estimate for a gwnum-class AVX-512 transform is 8-12 µs. A hand-written AVX-512 FFT (or an IFMA
     integer NTT) is the larger prize, and rustfft is the fallback and the reference to check against.
+- Spike, 7 Dec 2026: FLINT 3.6 (MSYS2 ucrt64 package, `gcc -O2 -march=native`), one thread, one full square of an
+  n-limb number. FLINT's result matched GMP's exactly at every size.
+
+  | digits | GMP `mpn_sqr` µs | FLINT `fft_small` (`mpn_mul_default_mpn_ctx`) µs | `flint_mpn_sqr` µs |
+  |---|---|---|---|
+  | 1,000 | 0.94 | 5.68 | 0.92 |
+  | 2,000 | 2.85 | 7.30 | 2.85 |
+  | 3,000 | 5.73 | 9.03 | 5.78 |
+  | 5,000 | 11.6 | 15.0 | 11.9 |
+  | 10,000 | 32.4 | 26.6 | 32.8 |
+  | 30,000 | 147 | 78.4 | 79.2 |
+  | 70,000 | 467 | 187 | 183 |
+
+  - FLINT's exact small-prime FFT helps only above about 10,000 digits: 1.2x at 10k, 1.9x at 30k and 2.5x at 70k.
+  - Below 5,000 digits it is slower than GMP.
+  - It is not packaged for MSYS2's mingw64 (only ucrt64 and clang64), so linking it into our build would also cost
+    work. **Not worth adopting at our current sizes.** An own double-precision FFT (rustfft spike: about 15 µs at
+    10k digits) is the better route.
