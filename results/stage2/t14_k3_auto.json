@@ -1,0 +1,539 @@
+{
+  "format": "kt-hunt-1",
+  "tag": "t14_k3_auto",
+  "settings": {
+    "mode": "family",
+    "k": "70929373847968432893",
+    "k_bits": null,
+    "digits": 300,
+    "m": null,
+    "e": 464,
+    "range_lo": 1,
+    "range_hi": 1000001,
+    "seed": 14,
+    "depth": "auto",
+    "reduce": "special"
+  },
+  "k_label": "70929373847968432893",
+  "depth_rule": "stages to B = 2^16, 2^17, ...; after each stage cost = stage wall seconds x threads / pairs removed and f = min(1, N_needed / S) with S = survivors after the stage; stop after the first stage with cost > t_test x f (t_test = median single-thread seconds of 3 LLR tests at this size), or before a stage above 2^40 or reaching N_min - 1. N_needed = expected tests still to run: twins wanted x E(B), E(B) = (ln N / (e^gamma ln B))^2; with no twin target but a time cap of X s, X x threads / t_test; with neither, f = 1; this run: no twin target or time cap, f = 1",
+  "threads": 12,
+  "twins_target": null,
+  "pair_digits": [
+    300,
+    312
+  ],
+  "candidates": 1000000,
+  "sieve_file": "sieve/t14_k3_auto.sieve",
+  "sieve_stages": [
+    {
+      "from_p": 3,
+      "to_p": 65536,
+      "removed": 945907,
+      "seconds": 0.0145045,
+      "threads": 12,
+      "thread_seconds_per_removed": 1.84007518709556e-7,
+      "survivors": 54093,
+      "value_factor": 1.0
+    },
+    {
+      "from_p": 65536,
+      "to_p": 131072,
+      "removed": 6171,
+      "seconds": 0.0025718,
+      "threads": 12,
+      "thread_seconds_per_removed": 5.001069518716577e-6,
+      "survivors": 47922,
+      "value_factor": 1.0
+    },
+    {
+      "from_p": 131072,
+      "to_p": 262144,
+      "removed": 5103,
+      "seconds": 0.0038629,
+      "threads": 12,
+      "thread_seconds_per_removed": 9.083833039388595e-6,
+      "survivors": 42819,
+      "value_factor": 1.0
+    },
+    {
+      "from_p": 262144,
+      "to_p": 524288,
+      "removed": 4462,
+      "seconds": 0.0067976,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.000018281308830121022,
+      "survivors": 38357,
+      "value_factor": 1.0
+    },
+    {
+      "from_p": 524288,
+      "to_p": 1048576,
+      "removed": 3735,
+      "seconds": 0.0079691,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.000025603534136546183,
+      "survivors": 34622,
+      "value_factor": 1.0
+    },
+    {
+      "from_p": 1048576,
+      "to_p": 2097152,
+      "removed": 3266,
+      "seconds": 0.0066519,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.000024440538885486835,
+      "survivors": 31356,
+      "value_factor": 1.0
+    },
+    {
+      "from_p": 2097152,
+      "to_p": 4194304,
+      "removed": 2751,
+      "seconds": 0.0088818,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00003874285714285714,
+      "survivors": 28605,
+      "value_factor": 1.0
+    },
+    {
+      "from_p": 4194304,
+      "to_p": 8388608,
+      "removed": 2463,
+      "seconds": 0.0148038,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00007212570036540805,
+      "survivors": 26142,
+      "value_factor": 1.0
+    },
+    {
+      "from_p": 8388608,
+      "to_p": 16777216,
+      "removed": 2089,
+      "seconds": 0.0241593,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.0001387800861656295,
+      "survivors": 24053,
+      "value_factor": 1.0
+    },
+    {
+      "from_p": 16777216,
+      "to_p": 33554432,
+      "removed": 1892,
+      "seconds": 0.0454748,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00028842367864693444,
+      "survivors": 22161,
+      "value_factor": 1.0
+    },
+    {
+      "from_p": 33554432,
+      "to_p": 67108864,
+      "removed": 1706,
+      "seconds": 0.0912864,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.0006421083235638922,
+      "survivors": 20455,
+      "value_factor": 1.0
+    }
+  ],
+  "depth": 67108864,
+  "sieve_seconds": 0.234632,
+  "t_test": 0.0004553,
+  "t_test_samples": [
+    0.0004553,
+    0.0004534,
+    0.0004609
+  ],
+  "survivors": 20455,
+  "expected_tests_per_twin": 496.4624205455906,
+  "next_index": 20455,
+  "tests_minus": 20455,
+  "tests_plus": 910,
+  "minus_primes": 910,
+  "twins": [
+    {
+      "k": "762031841701918902093214144293",
+      "m": 932,
+      "c": 414604,
+      "digits": 311,
+      "cert": "certs/t14_k3_auto_762031841701918902093214144293_932.cert",
+      "seconds": 0.0019968,
+      "index": 182,
+      "status": "proven"
+    },
+    {
+      "k": "3286125904704311380719908468757",
+      "m": 932,
+      "c": 860972,
+      "digits": 312,
+      "cert": "certs/t14_k3_auto_3286125904704311380719908468757_932.cert",
+      "seconds": 0.0017094,
+      "index": 1793,
+      "status": "proven"
+    },
+    {
+      "k": "3025418745865665465849139173",
+      "m": 930,
+      "c": 13062,
+      "digits": 308,
+      "cert": "certs/t14_k3_auto_3025418745865665465849139173_930.cert",
+      "seconds": 0.0017977,
+      "index": 2096,
+      "status": "proven"
+    },
+    {
+      "k": "60006565643336531410923539678925",
+      "m": 928,
+      "c": 919785,
+      "digits": 312,
+      "cert": "certs/t14_k3_auto_60006565643336531410923539678925_928.cert",
+      "seconds": 0.0040324,
+      "index": 2964,
+      "status": "proven"
+    },
+    {
+      "k": "6260653885299127896944360325",
+      "m": 928,
+      "c": 9395,
+      "digits": 308,
+      "cert": "certs/t14_k3_auto_6260653885299127896944360325_928.cert",
+      "seconds": 0.001945,
+      "index": 3014,
+      "status": "proven"
+    },
+    {
+      "k": "50473238516482838983617590335317",
+      "m": 928,
+      "c": 843563,
+      "digits": 312,
+      "cert": "certs/t14_k3_auto_50473238516482838983617590335317_928.cert",
+      "seconds": 0.0019272,
+      "index": 3413,
+      "status": "proven"
+    },
+    {
+      "k": "8956264022847154328064268917",
+      "m": 938,
+      "c": 359584,
+      "digits": 311,
+      "cert": "certs/t14_k3_auto_8956264022847154328064268917_938.cert",
+      "seconds": 0.0017639,
+      "index": 4181,
+      "status": "proven"
+    },
+    {
+      "k": "5109916481400015275802246028557",
+      "m": 930,
+      "c": 536814,
+      "digits": 311,
+      "cert": "certs/t14_k3_auto_5109916481400015275802246028557_930.cert",
+      "seconds": 0.0017326,
+      "index": 4794,
+      "status": "proven"
+    },
+    {
+      "k": "42432978772459921697276906133",
+      "m": 930,
+      "c": 48918,
+      "digits": 309,
+      "cert": "certs/t14_k3_auto_42432978772459921697276906133_930.cert",
+      "seconds": 0.0019223,
+      "index": 5096,
+      "status": "proven"
+    },
+    {
+      "k": "13079180930311415444324178506925",
+      "m": 930,
+      "c": 858830,
+      "digits": 312,
+      "cert": "certs/t14_k3_auto_13079180930311415444324178506925_930.cert",
+      "seconds": 0.0019368,
+      "index": 6990,
+      "status": "proven"
+    },
+    {
+      "k": "61211926676784143974971664538397",
+      "m": 928,
+      "c": 928977,
+      "digits": 312,
+      "cert": "certs/t14_k3_auto_61211926676784143974971664538397_928.cert",
+      "seconds": 0.001975,
+      "index": 8288,
+      "status": "proven"
+    },
+    {
+      "k": "2625619244502244612004170886493",
+      "m": 932,
+      "c": 769596,
+      "digits": 311,
+      "cert": "certs/t14_k3_auto_2625619244502244612004170886493_932.cert",
+      "seconds": 0.0019012,
+      "index": 8314,
+      "status": "proven"
+    },
+    {
+      "k": "151815032973602346742757517",
+      "m": 940,
+      "c": 93632,
+      "digits": 310,
+      "cert": "certs/t14_k3_auto_151815032973602346742757517_940.cert",
+      "seconds": 0.0016901,
+      "index": 8463,
+      "status": "proven"
+    },
+    {
+      "k": "34626941862700207484811599325",
+      "m": 932,
+      "c": 88380,
+      "digits": 310,
+      "cert": "certs/t14_k3_auto_34626941862700207484811599325_932.cert",
+      "seconds": 0.0017185,
+      "index": 8599,
+      "status": "proven"
+    },
+    {
+      "k": "10965844903663995182600127866325",
+      "m": 928,
+      "c": 393195,
+      "digits": 311,
+      "cert": "certs/t14_k3_auto_10965844903663995182600127866325_928.cert",
+      "seconds": 0.0018755,
+      "index": 8787,
+      "status": "proven"
+    },
+    {
+      "k": "110863762153465343899582688925",
+      "m": 928,
+      "c": 39535,
+      "digits": 309,
+      "cert": "certs/t14_k3_auto_110863762153465343899582688925_928.cert",
+      "seconds": 0.0019066,
+      "index": 9836,
+      "status": "proven"
+    },
+    {
+      "k": "25520021951800853407495302624213",
+      "m": 928,
+      "c": 599829,
+      "digits": 311,
+      "cert": "certs/t14_k3_auto_25520021951800853407495302624213_928.cert",
+      "seconds": 0.0019388,
+      "index": 10325,
+      "status": "proven"
+    },
+    {
+      "k": "45869843823321254928010835548125",
+      "m": 928,
+      "c": 804175,
+      "digits": 312,
+      "cert": "certs/t14_k3_auto_45869843823321254928010835548125_928.cert",
+      "seconds": 0.0017015,
+      "index": 10504,
+      "status": "proven"
+    },
+    {
+      "k": "751540282513877314912028702925",
+      "m": 934,
+      "c": 823480,
+      "digits": 312,
+      "cert": "certs/t14_k3_auto_751540282513877314912028702925_934.cert",
+      "seconds": 0.0019845,
+      "index": 10715,
+      "status": "proven"
+    },
+    {
+      "k": "3028075062335901073183899718773",
+      "m": 928,
+      "c": 206619,
+      "digits": 310,
+      "cert": "certs/t14_k3_auto_3028075062335901073183899718773_928.cert",
+      "seconds": 0.0019848,
+      "index": 10901,
+      "status": "proven"
+    },
+    {
+      "k": "18035289060120044385989813480037",
+      "m": 928,
+      "c": 504253,
+      "digits": 311,
+      "cert": "certs/t14_k3_auto_18035289060120044385989813480037_928.cert",
+      "seconds": 0.0020028,
+      "index": 11460,
+      "status": "proven"
+    },
+    {
+      "k": "70353324964284346249795719939573",
+      "m": 928,
+      "c": 995931,
+      "digits": 312,
+      "cert": "certs/t14_k3_auto_70353324964284346249795719939573_928.cert",
+      "seconds": 0.0019654,
+      "index": 12045,
+      "status": "proven"
+    },
+    {
+      "k": "11380822948867581838484477877",
+      "m": 930,
+      "c": 25334,
+      "digits": 309,
+      "cert": "certs/t14_k3_auto_11380822948867581838484477877_930.cert",
+      "seconds": 0.0017859,
+      "index": 12419,
+      "status": "proven"
+    },
+    {
+      "k": "19898581503970375805348205876453",
+      "m": 928,
+      "c": 529661,
+      "digits": 311,
+      "cert": "certs/t14_k3_auto_19898581503970375805348205876453_928.cert",
+      "seconds": 0.0018676,
+      "index": 12702,
+      "status": "proven"
+    },
+    {
+      "k": "4549203067334171278501554122037",
+      "m": 928,
+      "c": 253253,
+      "digits": 311,
+      "cert": "certs/t14_k3_auto_4549203067334171278501554122037_928.cert",
+      "seconds": 0.0016648,
+      "index": 13872,
+      "status": "proven"
+    },
+    {
+      "k": "56696791765166018682370611256533",
+      "m": 928,
+      "c": 894059,
+      "digits": 312,
+      "cert": "certs/t14_k3_auto_56696791765166018682370611256533_928.cert",
+      "seconds": 0.0017613,
+      "index": 13924,
+      "status": "proven"
+    },
+    {
+      "k": "16897982017331377093883537819325",
+      "m": 930,
+      "c": 976190,
+      "digits": 312,
+      "cert": "certs/t14_k3_auto_16897982017331377093883537819325_930.cert",
+      "seconds": 0.0018184,
+      "index": 14704,
+      "status": "proven"
+    },
+    {
+      "k": "2188740391434956101423016325",
+      "m": 938,
+      "c": 177760,
+      "digits": 310,
+      "cert": "certs/t14_k3_auto_2188740391434956101423016325_938.cert",
+      "seconds": 0.0020267,
+      "index": 14810,
+      "status": "proven"
+    },
+    {
+      "k": "28402967046134714871853300053",
+      "m": 928,
+      "c": 20011,
+      "digits": 308,
+      "cert": "certs/t14_k3_auto_28402967046134714871853300053_928.cert",
+      "seconds": 0.0019265,
+      "index": 15066,
+      "status": "proven"
+    },
+    {
+      "k": "3914641461919966145407145056797",
+      "m": 932,
+      "c": 939708,
+      "digits": 312,
+      "cert": "certs/t14_k3_auto_3914641461919966145407145056797_932.cert",
+      "seconds": 0.0019944,
+      "index": 15229,
+      "status": "proven"
+    },
+    {
+      "k": "29432406156689117440862344952973",
+      "m": 928,
+      "c": 644169,
+      "digits": 311,
+      "cert": "certs/t14_k3_auto_29432406156689117440862344952973_928.cert",
+      "seconds": 0.0018069,
+      "index": 15482,
+      "status": "proven"
+    },
+    {
+      "k": "21118622536279861515617078920557",
+      "m": 928,
+      "c": 545657,
+      "digits": 311,
+      "cert": "certs/t14_k3_auto_21118622536279861515617078920557_928.cert",
+      "seconds": 0.0020185,
+      "index": 15670,
+      "status": "proven"
+    },
+    {
+      "k": "5210616569723784783891314613",
+      "m": 938,
+      "c": 274272,
+      "digits": 311,
+      "cert": "certs/t14_k3_auto_5210616569723784783891314613_938.cert",
+      "seconds": 0.0024429,
+      "index": 16172,
+      "status": "proven"
+    },
+    {
+      "k": "184755085937780924689215812517",
+      "m": 930,
+      "c": 102074,
+      "digits": 310,
+      "cert": "certs/t14_k3_auto_184755085937780924689215812517_930.cert",
+      "seconds": 0.0015076,
+      "index": 16392,
+      "status": "proven"
+    },
+    {
+      "k": "846442497779899980583616292333",
+      "m": 934,
+      "c": 873928,
+      "digits": 312,
+      "cert": "certs/t14_k3_auto_846442497779899980583616292333_934.cert",
+      "seconds": 0.0019182,
+      "index": 17091,
+      "status": "proven"
+    },
+    {
+      "k": "16686082045035046516733850808125",
+      "m": 928,
+      "c": 485025,
+      "digits": 311,
+      "cert": "certs/t14_k3_auto_16686082045035046516733850808125_928.cert",
+      "seconds": 0.0019825,
+      "index": 17201,
+      "status": "proven"
+    },
+    {
+      "k": "29240636673249413406785666260677",
+      "m": 928,
+      "c": 642067,
+      "digits": 311,
+      "cert": "certs/t14_k3_auto_29240636673249413406785666260677_928.cert",
+      "seconds": 0.0019844,
+      "index": 18665,
+      "status": "proven"
+    }
+  ],
+  "rejected": [],
+  "test_seconds": 2.2500608,
+  "total_seconds": 2.4889205,
+  "status": "survivors exhausted",
+  "sessions": [
+    {
+      "started_utc": "2026-12-06T23:53:16Z",
+      "threads": 12,
+      "tests_minus": 20455,
+      "seconds": 2.4889191,
+      "stop": "survivors exhausted",
+      "batch": 4096
+    }
+  ]
+}

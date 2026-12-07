@@ -82,3 +82,25 @@
   (release, K = 2^40 − 1), LLR generic / special and Proth generic / special: 300 digits 0.6 / 0.3 and 0.4 / 0.3 ms;
   1,000: 11 / 4.7 and 9.2 / 4.5 ms; 2,000: 66 / 26 and 56 / 25 ms; 3,000: 0.195 / 0.073 and 0.157 / 0.070 s;
   5,000: 0.71 / 0.24 and 0.55 / 0.24 s; 10,000: 4.05 / 1.15 and 3.02 / 1.15 s (LLR 3.5× faster, Proth 2.6×).
+- Stage 2A task 6, calibration (6-7 Dec 2026). T13 failed its pre-registered pass mark; T14 passed. Tables are in
+  `results/stage2/calibration.md` and the figures are `report/figures/s2_*.png`.
+  - **Record mode, automatic depth, special reduction, 12 threads.**
+    - 300 digits: 10 twins in 0.6 s.
+    - 1,000 digits: 3 twins in 28 s.
+    - 2,000 digits: 1 twin in 76 s.
+    - 3,000 digits: 1 twin in 24 min. The twin was 592482643137·2^9924 ± 1, found after 94,148 −1 tests; about
+      25,500 were expected.
+    - The test counts at 300, 1,000 and 3,000 digits fell outside the 5-95% range. Pooled over the runs, the −1 primes
+      (1,351 against 1,343 expected) and the twins (18 against 17.7 expected) match the model. Independent BPSW
+      checks of `kt test` at m = 954, 3,280 and 9,924 found no disagreement on over 2,000 −1 primes. So we read the
+      failure as chance in single-twin runs and a pass mark that was too tight.
+  - **Speed.**
+    - Throughput: 72.5 tests/s on 12 threads, against 14.0 on 1 and 66.3 on 6. The 6 cores are the limit;
+      hyper-threading adds 9%.
+    - Predicted time per twin: 6.3 min at 3,000 digits, 50 min at 5,000 and 13 h at 10,000, with the current GMP
+      squaring.
+  - **T14, family mode at 300 digits, c up to 10^6.**
+    - The table k found 171 twins, against 3, 4, 37, 34 and 15 for five random squarefree k. All six counts are
+      within |z| < 1.8 of their predictions.
+    - The same twins were found at every sieve depth.
+    - At the automatic depth the time per twin is about equal for every k (0.05-0.07 s).

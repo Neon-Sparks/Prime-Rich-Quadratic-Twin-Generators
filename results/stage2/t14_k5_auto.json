@@ -1,0 +1,299 @@
+{
+  "format": "kt-hunt-1",
+  "tag": "t14_k5_auto",
+  "settings": {
+    "mode": "family",
+    "k": "33525686338809223063",
+    "k_bits": null,
+    "digits": 300,
+    "m": null,
+    "e": 465,
+    "range_lo": 1,
+    "range_hi": 1000001,
+    "seed": 14,
+    "depth": "auto",
+    "reduce": "special"
+  },
+  "k_label": "33525686338809223063",
+  "depth_rule": "stages to B = 2^16, 2^17, ...; after each stage cost = stage wall seconds x threads / pairs removed and f = min(1, N_needed / S) with S = survivors after the stage; stop after the first stage with cost > t_test x f (t_test = median single-thread seconds of 3 LLR tests at this size), or before a stage above 2^40 or reaching N_min - 1. N_needed = expected tests still to run: twins wanted x E(B), E(B) = (ln N / (e^gamma ln B))^2; with no twin target but a time cap of X s, X x threads / t_test; with neither, f = 1; this run: no twin target or time cap, f = 1",
+  "threads": 12,
+  "twins_target": null,
+  "pair_digits": [
+    300,
+    312
+  ],
+  "candidates": 1000000,
+  "sieve_file": "sieve/t14_k5_auto.sieve",
+  "sieve_stages": [
+    {
+      "from_p": 3,
+      "to_p": 65536,
+      "removed": 986593,
+      "seconds": 0.0215612,
+      "threads": 12,
+      "thread_seconds_per_removed": 2.622503909920301e-7,
+      "survivors": 13407,
+      "value_factor": 1.0
+    },
+    {
+      "from_p": 65536,
+      "to_p": 131072,
+      "removed": 1528,
+      "seconds": 0.0030765,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.000024160994764397905,
+      "survivors": 11879,
+      "value_factor": 1.0
+    },
+    {
+      "from_p": 131072,
+      "to_p": 262144,
+      "removed": 1271,
+      "seconds": 0.0047387,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00004473988985051141,
+      "survivors": 10608,
+      "value_factor": 1.0
+    },
+    {
+      "from_p": 262144,
+      "to_p": 524288,
+      "removed": 1093,
+      "seconds": 0.0078841,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00008655919487648674,
+      "survivors": 9515,
+      "value_factor": 1.0
+    },
+    {
+      "from_p": 524288,
+      "to_p": 1048576,
+      "removed": 947,
+      "seconds": 0.0074072,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.0000938610348468849,
+      "survivors": 8568,
+      "value_factor": 1.0
+    },
+    {
+      "from_p": 1048576,
+      "to_p": 2097152,
+      "removed": 851,
+      "seconds": 0.0080332,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00011327661574618098,
+      "survivors": 7717,
+      "value_factor": 1.0
+    },
+    {
+      "from_p": 2097152,
+      "to_p": 4194304,
+      "removed": 721,
+      "seconds": 0.0093135,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00015500970873786408,
+      "survivors": 6996,
+      "value_factor": 1.0
+    },
+    {
+      "from_p": 4194304,
+      "to_p": 8388608,
+      "removed": 567,
+      "seconds": 0.0168551,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.0003567216931216932,
+      "survivors": 6429,
+      "value_factor": 1.0
+    },
+    {
+      "from_p": 8388608,
+      "to_p": 16777216,
+      "removed": 489,
+      "seconds": 0.0295135,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.0007242576687116565,
+      "survivors": 5940,
+      "value_factor": 1.0
+    }
+  ],
+  "depth": 16777216,
+  "sieve_seconds": 0.1117849,
+  "t_test": 0.0004629,
+  "t_test_samples": [
+    0.0004804,
+    0.0004629,
+    0.0004598
+  ],
+  "survivors": 5940,
+  "expected_tests_per_twin": 583.6920496100315,
+  "next_index": 5940,
+  "tests_minus": 5940,
+  "tests_plus": 278,
+  "minus_primes": 278,
+  "twins": [
+    {
+      "k": "3082654652771709233289615982743",
+      "m": 930,
+      "c": 303231,
+      "digits": 311,
+      "cert": "certs/t14_k5_auto_3082654652771709233289615982743_930.cert",
+      "seconds": 0.0019865,
+      "index": 186,
+      "status": "proven"
+    },
+    {
+      "k": "22935566496191159853325315238175",
+      "m": 930,
+      "c": 827115,
+      "digits": 312,
+      "cert": "certs/t14_k5_auto_22935566496191159853325315238175_930.cert",
+      "seconds": 0.0019933,
+      "index": 466,
+      "status": "proven"
+    },
+    {
+      "k": "1588556859911177733207928775727",
+      "m": 930,
+      "c": 217677,
+      "digits": 311,
+      "cert": "certs/t14_k5_auto_1588556859911177733207928775727_930.cert",
+      "seconds": 0.0019887,
+      "index": 948,
+      "status": "proven"
+    },
+    {
+      "k": "2425862005904464951721934106575",
+      "m": 932,
+      "c": 537990,
+      "digits": 311,
+      "cert": "certs/t14_k5_auto_2425862005904464951721934106575_932.cert",
+      "seconds": 0.0019874,
+      "index": 1503,
+      "status": "proven"
+    },
+    {
+      "k": "151437190782024258956581992903",
+      "m": 932,
+      "c": 134418,
+      "digits": 310,
+      "cert": "certs/t14_k5_auto_151437190782024258956581992903_932.cert",
+      "seconds": 0.0019156,
+      "index": 2012,
+      "status": "proven"
+    },
+    {
+      "k": "1275010355841582167157568739175",
+      "m": 932,
+      "c": 390030,
+      "digits": 311,
+      "cert": "certs/t14_k5_auto_1275010355841582167157568739175_932.cert",
+      "seconds": 0.0019806,
+      "index": 2358,
+      "status": "proven"
+    },
+    {
+      "k": "33421502520243235778445666910575",
+      "m": 930,
+      "c": 998445,
+      "digits": 312,
+      "cert": "certs/t14_k5_auto_33421502520243235778445666910575_930.cert",
+      "seconds": 0.001997,
+      "index": 2511,
+      "status": "proven"
+    },
+    {
+      "k": "97012837662311207097310598487",
+      "m": 938,
+      "c": 860688,
+      "digits": 312,
+      "cert": "certs/t14_k5_auto_97012837662311207097310598487_938.cert",
+      "seconds": 0.0019773,
+      "index": 2626,
+      "status": "proven"
+    },
+    {
+      "k": "1197228902994055711094765634927",
+      "m": 934,
+      "c": 755892,
+      "digits": 312,
+      "cert": "certs/t14_k5_auto_1197228902994055711094765634927_934.cert",
+      "seconds": 0.0019883,
+      "index": 3210,
+      "status": "proven"
+    },
+    {
+      "k": "31192463872215305429040665004375",
+      "m": 930,
+      "c": 964575,
+      "digits": 312,
+      "cert": "certs/t14_k5_auto_31192463872215305429040665004375_930.cert",
+      "seconds": 0.0019904,
+      "index": 3770,
+      "status": "proven"
+    },
+    {
+      "k": "19556567615792875206313655485623",
+      "m": 930,
+      "c": 763761,
+      "digits": 312,
+      "cert": "certs/t14_k5_auto_19556567615792875206313655485623_930.cert",
+      "seconds": 0.0017515,
+      "index": 4583,
+      "status": "proven"
+    },
+    {
+      "k": "15111882848422719651892090743",
+      "m": 934,
+      "c": 84924,
+      "digits": 310,
+      "cert": "certs/t14_k5_auto_15111882848422719651892090743_934.cert",
+      "seconds": 0.0019218,
+      "index": 4963,
+      "status": "proven"
+    },
+    {
+      "k": "15881871129447947663987205339375",
+      "m": 930,
+      "c": 688275,
+      "digits": 312,
+      "cert": "certs/t14_k5_auto_15881871129447947663987205339375_930.cert",
+      "seconds": 0.0019376,
+      "index": 4966,
+      "status": "proven"
+    },
+    {
+      "k": "25173167567765869850965698867327",
+      "m": 930,
+      "c": 866523,
+      "digits": 312,
+      "cert": "certs/t14_k5_auto_25173167567765869850965698867327_930.cert",
+      "seconds": 0.0017924,
+      "index": 5169,
+      "status": "proven"
+    },
+    {
+      "k": "31265461145521171529169143512167",
+      "m": 930,
+      "c": 965703,
+      "digits": 312,
+      "cert": "certs/t14_k5_auto_31265461145521171529169143512167_930.cert",
+      "seconds": 0.0018802,
+      "index": 5357,
+      "status": "proven"
+    }
+  ],
+  "rejected": [],
+  "test_seconds": 0.7085214,
+  "total_seconds": 0.8243401,
+  "status": "survivors exhausted",
+  "sessions": [
+    {
+      "started_utc": "2026-12-06T23:55:02Z",
+      "threads": 12,
+      "tests_minus": 5940,
+      "seconds": 0.8243391,
+      "stop": "survivors exhausted",
+      "batch": 4096
+    }
+  ]
+}

@@ -1,0 +1,109 @@
+{
+  "format": "kt-hunt-1",
+  "tag": "t14_k2_10",
+  "settings": {
+    "mode": "family",
+    "k": "51448639579792535354",
+    "k_bits": null,
+    "digits": 300,
+    "m": null,
+    "e": 464,
+    "range_lo": 1,
+    "range_hi": 1000001,
+    "seed": 14,
+    "depth": "10",
+    "reduce": "special"
+  },
+  "k_label": "51448639579792535354",
+  "depth_rule": "fixed: sieve straight to B = 10",
+  "threads": 12,
+  "twins_target": null,
+  "pair_digits": [
+    300,
+    312
+  ],
+  "candidates": 1000000,
+  "sieve_file": "sieve/t14_k2_10.sieve",
+  "sieve_stages": [
+    {
+      "from_p": 3,
+      "to_p": 10,
+      "removed": 952382,
+      "seconds": 0.0087203,
+      "threads": 12,
+      "thread_seconds_per_removed": 1.0987565913677495e-7,
+      "survivors": 47618,
+      "value_factor": null
+    }
+  ],
+  "depth": 10,
+  "sieve_seconds": 0.0156582,
+  "t_test": 0.0003988,
+  "t_test_samples": [
+    0.0004053,
+    0.0003907,
+    0.0003988
+  ],
+  "survivors": 47618,
+  "expected_tests_per_twin": 30385.232432333152,
+  "next_index": 47618,
+  "tests_minus": 47618,
+  "tests_plus": 321,
+  "minus_primes": 321,
+  "twins": [
+    {
+      "k": "1997027580331750032396586828125",
+      "m": 929,
+      "c": 278625,
+      "digits": 310,
+      "cert": "certs/t14_k2_10_1997027580331750032396586828125_929.cert",
+      "seconds": 0.0019263,
+      "index": 19985,
+      "status": "proven"
+    },
+    {
+      "k": "8929004367407823190545491369925",
+      "m": 929,
+      "c": 589155,
+      "digits": 311,
+      "cert": "certs/t14_k2_10_8929004367407823190545491369925_929.cert",
+      "seconds": 0.0019288,
+      "index": 20306,
+      "status": "proven"
+    },
+    {
+      "k": "8182577496980686823234126325",
+      "m": 935,
+      "c": 142680,
+      "digits": 310,
+      "cert": "certs/t14_k2_10_8182577496980686823234126325_935.cert",
+      "seconds": 0.0019637,
+      "index": 21169,
+      "status": "proven"
+    },
+    {
+      "k": "323925939792222473946585689325",
+      "m": 933,
+      "c": 448860,
+      "digits": 311,
+      "cert": "certs/t14_k2_10_323925939792222473946585689325_933.cert",
+      "seconds": 0.0019527,
+      "index": 25948,
+      "status": "proven"
+    }
+  ],
+  "rejected": [],
+  "test_seconds": 4.4041602,
+  "total_seconds": 4.4240305,
+  "status": "survivors exhausted",
+  "sessions": [
+    {
+      "started_utc": "2026-12-06T23:51:56Z",
+      "threads": 12,
+      "tests_minus": 47618,
+      "seconds": 4.4240283,
+      "stop": "survivors exhausted",
+      "batch": 4096
+    }
+  ]
+}

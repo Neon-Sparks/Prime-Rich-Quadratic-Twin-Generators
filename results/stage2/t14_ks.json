@@ -1,0 +1,64 @@
+{
+ "seed": 14,
+ "digits_of_k": 20,
+ "table_k": "28223278691360029662",
+ "random_k": [
+  {
+   "k": "95815028503973011889",
+   "factorisation": "227 * 32305969 * 13065469003",
+   "squarefree": "proven (PARI factor, primes proven)"
+  },
+  {
+   "k": "51448639579792535354",
+   "factorisation": "2 * 17 * 1513195281758603981",
+   "squarefree": "proven (PARI factor, primes proven)"
+  },
+  {
+   "k": "70929373847968432893",
+   "factorisation": "3 * 59 * 89 * 281 * 1427 * 11228779663",
+   "squarefree": "proven (PARI factor, primes proven)"
+  },
+  {
+   "k": "33307764368791269162",
+   "factorisation": "2 * 3 * 13 * 257 * 293 * 5670875819879",
+   "squarefree": "proven (PARI factor, primes proven)"
+  },
+  {
+   "k": "33525686338809223063",
+   "factorisation": "33525686338809223063",
+   "squarefree": "proven (PARI factor, primes proven)"
+  }
+ ],
+ "constants": [
+  {
+   "k": "28223278691360029662",
+   "C2": 19.590968116217002,
+   "odd_prime_product": 19.590968116217002
+  },
+  {
+   "k": "95815028503973011889",
+   "C2": 0.11033775034198577,
+   "odd_prime_product": 0.22067550068397154
+  },
+  {
+   "k": "51448639579792535354",
+   "C2": 0.22217362140338007,
+   "odd_prime_product": 0.22217362140338007
+  },
+  {
+   "k": "70929373847968432893",
+   "C2": 2.6338578026189596,
+   "odd_prime_product": 5.267715605237919
+  },
+  {
+   "k": "33307764368791269162",
+   "C2": 4.428303444690264,
+   "odd_prime_product": 4.428303444690264
+  },
+  {
+   "k": "33525686338809223063",
+   "C2": 0.6488516837044552,
+   "odd_prime_product": 1.2977033674089105
+  }
+ ]
+}

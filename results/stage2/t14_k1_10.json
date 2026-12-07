@@ -1,0 +1,99 @@
+{
+  "format": "kt-hunt-1",
+  "tag": "t14_k1_10",
+  "settings": {
+    "mode": "family",
+    "k": "95815028503973011889",
+    "k_bits": null,
+    "digits": 300,
+    "m": null,
+    "e": 464,
+    "range_lo": 1,
+    "range_hi": 1000001,
+    "seed": 14,
+    "depth": "10",
+    "reduce": "special"
+  },
+  "k_label": "95815028503973011889",
+  "depth_rule": "fixed: sieve straight to B = 10",
+  "threads": 12,
+  "twins_target": null,
+  "pair_digits": [
+    300,
+    312
+  ],
+  "candidates": 1000000,
+  "sieve_file": "sieve/t14_k1_10.sieve",
+  "sieve_stages": [
+    {
+      "from_p": 3,
+      "to_p": 10,
+      "removed": 952382,
+      "seconds": 0.0086076,
+      "threads": 12,
+      "thread_seconds_per_removed": 1.0845564069879523e-7,
+      "survivors": 47618,
+      "value_factor": null
+    }
+  ],
+  "depth": 10,
+  "sieve_seconds": 0.0159918,
+  "t_test": 0.0004025,
+  "t_test_samples": [
+    0.0004207,
+    0.0004025,
+    0.0003966
+  ],
+  "survivors": 47618,
+  "expected_tests_per_twin": 30438.11693029896,
+  "next_index": 47618,
+  "tests_minus": 47618,
+  "tests_plus": 274,
+  "minus_primes": 274,
+  "twins": [
+    {
+      "k": "7291667221623426569718637397025",
+      "m": 928,
+      "c": 275865,
+      "digits": 311,
+      "cert": "certs/t14_k1_10_7291667221623426569718637397025_928.cert",
+      "seconds": 0.0019838,
+      "index": 22528,
+      "status": "proven"
+    },
+    {
+      "k": "662378013610935005332064196225",
+      "m": 928,
+      "c": 83145,
+      "digits": 310,
+      "cert": "certs/t14_k1_10_662378013610935005332064196225_928.cert",
+      "seconds": 0.0020836,
+      "index": 35675,
+      "status": "proven"
+    },
+    {
+      "k": "11253160539448427415564343710225",
+      "m": 928,
+      "c": 342705,
+      "digits": 311,
+      "cert": "certs/t14_k1_10_11253160539448427415564343710225_928.cert",
+      "seconds": 0.0018166,
+      "index": 36871,
+      "status": "proven"
+    }
+  ],
+  "rejected": [],
+  "test_seconds": 4.378359,
+  "total_seconds": 4.3988786,
+  "status": "survivors exhausted",
+  "sessions": [
+    {
+      "started_utc": "2026-12-06T23:51:51Z",
+      "threads": 12,
+      "tests_minus": 47618,
+      "seconds": 4.3988737,
+      "stop": "survivors exhausted",
+      "batch": 4096
+    }
+  ]
+}

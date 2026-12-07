@@ -1,0 +1,7 @@
+[cal_thr2] record mode: K odd in [841015207556, 841737757646) (361275045 odd K of 40 bits), m = 9924, pairs of 3000-3000 digits
+[cal_thr2] t_test = 0.070699 s (median of [0.0709668, 0.0702562, 0.0706992])
+[cal_thr2] sieve 3 .. 67108864: removed 360348697 in 16.516 s (9.167e-8 thread-s per removed pair), 926348 survivors
+[cal_thr2] depth 67108864: 926348 survivors of 361275045, expected 46294 tests per twin
+[cal_thr2] tests 500 (-1) / 5 (+1), 24.8 tests/s, -1 primes 5, twins 0, expected time to next twin ~1868.3 s
+[cal_thr2] stopped: test cap; total 37.10 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\cal_thr2.json
+cal_thr2: 0 twins, 500 -1 tests, 5 +1 tests, 5 -1 primes, depth 67108864, 37.10 s

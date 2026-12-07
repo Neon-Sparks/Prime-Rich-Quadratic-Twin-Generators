@@ -1,0 +1,9 @@
+format = kt-cert-1
+K = 21118622536279861515617078920557
+m = 928
+minus = K*2^m-1 prime by LLR (Rodseth), x = 27
+plus = K*2^m+1 prime by Proth, a = 5
+digits = 311
+found = 2026-12-06T23:53:09Z
+seconds = 0.0020236
+program = kt 0.1.0

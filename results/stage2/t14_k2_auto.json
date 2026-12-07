@@ -1,0 +1,139 @@
+{
+  "format": "kt-hunt-1",
+  "tag": "t14_k2_auto",
+  "settings": {
+    "mode": "family",
+    "k": "51448639579792535354",
+    "k_bits": null,
+    "digits": 300,
+    "m": null,
+    "e": 464,
+    "range_lo": 1,
+    "range_hi": 1000001,
+    "seed": 14,
+    "depth": "auto",
+    "reduce": "special"
+  },
+  "k_label": "51448639579792535354",
+  "depth_rule": "stages to B = 2^16, 2^17, ...; after each stage cost = stage wall seconds x threads / pairs removed and f = min(1, N_needed / S) with S = survivors after the stage; stop after the first stage with cost > t_test x f (t_test = median single-thread seconds of 3 LLR tests at this size), or before a stage above 2^40 or reaching N_min - 1. N_needed = expected tests still to run: twins wanted x E(B), E(B) = (ln N / (e^gamma ln B))^2; with no twin target but a time cap of X s, X x threads / t_test; with neither, f = 1; this run: no twin target or time cap, f = 1",
+  "threads": 12,
+  "twins_target": null,
+  "pair_digits": [
+    300,
+    312
+  ],
+  "candidates": 1000000,
+  "sieve_file": "sieve/t14_k2_auto.sieve",
+  "sieve_stages": [
+    {
+      "from_p": 3,
+      "to_p": 65536,
+      "removed": 997706,
+      "seconds": 0.0228614,
+      "threads": 12,
+      "thread_seconds_per_removed": 2.7496757561846875e-7,
+      "survivors": 2294,
+      "value_factor": 1.0
+    },
+    {
+      "from_p": 65536,
+      "to_p": 131072,
+      "removed": 242,
+      "seconds": 0.0026303,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.0001304280991735537,
+      "survivors": 2052,
+      "value_factor": 1.0
+    },
+    {
+      "from_p": 131072,
+      "to_p": 262144,
+      "removed": 224,
+      "seconds": 0.0041051,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00021991607142857146,
+      "survivors": 1828,
+      "value_factor": 1.0
+    },
+    {
+      "from_p": 262144,
+      "to_p": 524288,
+      "removed": 157,
+      "seconds": 0.0066678,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.0005096407643312101,
+      "survivors": 1671,
+      "value_factor": 1.0
+    }
+  ],
+  "depth": 524288,
+  "sieve_seconds": 0.0437139,
+  "t_test": 0.0003907,
+  "t_test_samples": [
+    0.0004382,
+    0.0003886,
+    0.0003907
+  ],
+  "survivors": 1671,
+  "expected_tests_per_twin": 928.8291063153067,
+  "next_index": 1671,
+  "tests_minus": 1671,
+  "tests_plus": 49,
+  "minus_primes": 49,
+  "twins": [
+    {
+      "k": "1997027580331750032396586828125",
+      "m": 929,
+      "c": 278625,
+      "digits": 310,
+      "cert": "certs/t14_k2_auto_1997027580331750032396586828125_929.cert",
+      "seconds": 0.0017126,
+      "index": 1109,
+      "status": "proven"
+    },
+    {
+      "k": "8182577496980686823234126325",
+      "m": 935,
+      "c": 142680,
+      "digits": 310,
+      "cert": "certs/t14_k2_auto_8182577496980686823234126325_935.cert",
+      "seconds": 0.0016911,
+      "index": 1159,
+      "status": "proven"
+    },
+    {
+      "k": "8929004367407823190545491369925",
+      "m": 929,
+      "c": 589155,
+      "digits": 311,
+      "cert": "certs/t14_k2_auto_8929004367407823190545491369925_929.cert",
+      "seconds": 0.0017771,
+      "index": 1249,
+      "status": "proven"
+    },
+    {
+      "k": "323925939792222473946585689325",
+      "m": 933,
+      "c": 448860,
+      "digits": 311,
+      "cert": "certs/t14_k2_auto_323925939792222473946585689325_933.cert",
+      "seconds": 0.0017642,
+      "index": 1388,
+      "status": "proven"
+    }
+  ],
+  "rejected": [],
+  "test_seconds": 0.1743566,
+  "total_seconds": 0.2224003,
+  "status": "survivors exhausted",
+  "sessions": [
+    {
+      "started_utc": "2026-12-06T23:52:01Z",
+      "threads": 12,
+      "tests_minus": 1671,
+      "seconds": 0.222399,
+      "stop": "survivors exhausted",
+      "batch": 4096
+    }
+  ]
+}

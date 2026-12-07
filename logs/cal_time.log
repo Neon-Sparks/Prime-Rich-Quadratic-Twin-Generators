@@ -1,0 +1,48 @@
+== 300 special
+300 digits: K = 1099511627775 (and 2 more K), m = 954, special reduction
+LLR   median 0.000380 s  ([0.0003967, 0.0003803, 0.000374])
+Proth median 0.000317 s  ([0.0003406, 0.0003143, 0.0003168])
+== 300 generic
+300 digits: K = 1099511627775 (and 2 more K), m = 954, generic reduction
+LLR   median 0.000524 s  ([0.0005238, 0.0004992, 0.0005669])
+Proth median 0.000349 s  ([0.0004055, 0.0003486, 0.0003333])
+== 1000 special
+1000 digits: K = 1099511627775 (and 2 more K), m = 3280, special reduction
+LLR   median 0.004773 s  ([0.0047855, 0.0046396, 0.0047735])
+Proth median 0.004567 s  ([0.0047036, 0.0045347, 0.004567])
+== 1000 generic
+1000 digits: K = 1099511627775 (and 2 more K), m = 3280, generic reduction
+LLR   median 0.010686 s  ([0.0106862, 0.0105208, 0.0115895])
+Proth median 0.009128 s  ([0.0092017, 0.0091277, 0.0090735])
+== 2000 special
+2000 digits: K = 1099511627775 (and 2 more K), m = 6602, special reduction
+LLR   median 0.025940 s  ([0.0261957, 0.0256326, 0.0259403])
+Proth median 0.025348 s  ([0.0255458, 0.0253144, 0.0253477])
+== 2000 generic
+2000 digits: K = 1099511627775 (and 2 more K), m = 6602, generic reduction
+LLR   median 0.066497 s  ([0.0664974, 0.0665262, 0.0662774])
+Proth median 0.056318 s  ([0.0563183, 0.0572356, 0.0557294])
+== 3000 special
+3000 digits: K = 1099511627775 (and 2 more K), m = 9924, special reduction
+LLR   median 0.071359 s  ([0.0713594, 0.0709113, 0.0722702])
+Proth median 0.070115 s  ([0.0701152, 0.0717851, 0.0697051])
+== 3000 generic
+3000 digits: K = 1099511627775 (and 2 more K), m = 9924, generic reduction
+LLR   median 0.194544 s  ([0.1950712, 0.1938623, 0.1945441])
+Proth median 0.157254 s  ([0.1567318, 0.1573316, 0.1572538])
+== 5000 special
+5000 digits: K = 1099511627775 (and 2 more K), m = 16568, special reduction
+LLR   median 0.245652 s  ([0.2460728, 0.2456519, 0.2442473])
+Proth median 0.243198 s  ([0.2426295, 0.2454016, 0.2431983])
+== 5000 generic
+5000 digits: K = 1099511627775 (and 2 more K), m = 16568, generic reduction
+LLR   median 0.713652 s  ([0.714017, 0.7132012, 0.7136518])
+Proth median 0.557572 s  ([0.5562224, 0.557572, 0.5585489])
+== 10000 special
+10000 digits: K = 1099511627775 (and 2 more K), m = 33176, special reduction
+LLR   median 1.177988 s  ([1.1805783, 1.1779878, 1.1710664])
+Proth median 1.171083 s  ([1.180491, 1.1695701, 1.171083])
+== 10000 generic
+10000 digits: K = 1099511627775 (and 2 more K), m = 33176, generic reduction
+LLR   median 4.069378 s  ([4.0764592, 4.0630876, 4.0693777])
+Proth median 3.054101 s  ([3.0551738999999998, 3.0541005, 3.0519628])

@@ -425,7 +425,48 @@ Format: each test is written here before it runs. Each entry has:
   time per twin (12 threads, special reduction) under 1 s, about 5-10 s, about 40-60 s and about 3-5 minutes.
   The generic run at 1,000 digits about 2-2.5 times slower per test. 12 threads give 0-30% more tests per second
   than 6.
-- **Result:** (pending)
+- **Result:** FAIL on the pre-registered pass mark, though every check of the software itself passed. Tables:
+  `results/stage2/calibration.md` (`python software/s2_calibration.py`); figures `report/figures/s2_tests_per_twin.png`,
+  `s2_test_time.png`, `s2_threads.png`.
+  - Every pair in the JSON records is "proven", and all 810 certificates of T13 and T14 re-check OK with
+    `recheck_cert.py` (`logs/cal_recheck.log`).
+  - **The part that failed:** the −1 test count landed inside the 5%-95% range at only one of the four special-reduction
+    sizes. 300 digits: 10 twins in 1,423 tests, at the 0.1% point (range 2,495-7,223). 1,000: 3 twins in 25,489, at
+    97.2%. 2,000: 1 twin in 12,072, at 61.2%. 3,000: 1 twin in 94,148, at 97.5% (range 1,310-76,523). The generic
+    1,000-digit run sat at 50.6%.
+  - **Why this points to chance, not a fault:**
+    - The −1 prime counts match the model at every size: 1,351 found against 1,343 expected over the five runs.
+    - Given those −1 primes, 17.7 twins were expected and 18 were found. The scatter between sizes comes almost
+      entirely from the 300-digit run (10 twins where 3.5 were expected, Poisson p ≈ 0.003).
+    - Independent gmpy2 BPSW checks of `kt test` found 0 disagreements:
+      - m = 954, 8·10^6 odd K: all 1,219 −1 primes; 36 twins against 43.6 expected.
+      - m = 3,280, 1.6·10^7 odd K: all 785 −1 primes; 7 twins against 8.4.
+      - m = 6,602: see `results/stage2/checks/twinrate_m6602.json`.
+      - m = 9,924, 20,000 odd K: 4 −1 primes, 9 +1 primes and 20 composites.
+    - All 10 twins of the 300-digit run are BPSW twins.
+    - So the program neither misses twins nor invents them.
+    - The pass mark was too tight for runs of 1 to 10 twins. Even with perfect software, all four sizes land inside
+      it only 0.9^4 ≈ 66% of the time. Later calibrations judge pooled counts instead.
+  - **Predictions against measurements:**
+    - Depths were 2^26, 2^31, 2^33 and 2^35 (predicted 2^27, 2^30, 2^33, 2^34).
+    - Expected tests per twin at those depths were 460, 3,614, 12,767 and 25,544 (predicted 430, 3,900, 12,800,
+      27,000).
+    - Expected time per twin, from the depth, the measured t and the measured throughput: 0.1 s, 6 s, 76 s and
+      6.3 min. The 2,000 and 3,000-digit figures are above the predicted 40-60 s and 3-5 min, because 12 threads give
+      5.2 times the one-thread rate, not the 6-12 times the prediction assumed.
+    - The generic reduction is 2.2 times slower per test at 1,000 digits (predicted 2-2.5).
+  - **Threads at 3,000 digits** (depth 2^26, 250 −1 tests per thread; the depth does not change the speed of a −1
+    test, so it was kept shallow to save sieve time):
+    - The CPU is an i5-11400F with 6 cores and 12 threads.
+    - Tests per second: 14.0 on 1 thread, 24.8 on 2, 47.5 on 4, 66.3 on 6, 67.9 on 8 and 72.5 on 12.
+    - 12 threads give 9% more than 6 (prediction 0-30%: held).
+  - **5,000 and 10,000 digits** (one thread, median of 3):
+    - LLR takes 0.246 s and 1.178 s with the special reduction, 0.714 s and 4.069 s generic.
+    - The record sieve runs at about 6.8·10^7 primes per second on the whole machine.
+    - The model then gives, per twin: 50 min at 5,000 digits (depth 2^38) and 13.1 h at 10,000 (depth 2^42) for one
+      twin; 41 min and 10.9 h when 20 twins are wanted from one range.
+
+## T14: table k against ordinary k (family mode, 300 digits, fixed budget)
 
 ## T14: table k against ordinary k (family mode, 300 digits, fixed budget)
 
@@ -443,4 +484,27 @@ Format: each test is written here before it runs. Each entry has:
   random k for the same range); survivors per candidate also scale with it at every depth, so twins per survivor
   (tests per twin) are about equal for all k at the same depth, within statistical error. The table k needs no more
   sieve time for the same depth.
-- **Result:** (pending)
+- **Result:** PASS. Table in `results/stage2/calibration.md`, figure `report/figures/s2_table_k.png`, runs from
+  `logs/cal_t14.sh` (`logs/cal_t14.log`).
+  - Every certificate re-checks OK.
+  - Twins found against predicted, per k:
+
+    | k | constant | twins found | predicted | z |
+    |---|---|---|---|---|
+    | table k | 19.59 | 171 | 153.3 | +1.43 |
+    | random k1 | 0.22 | 3 | 1.7 | +0.97 |
+    | random k2 | 0.22 | 4 | 1.7 | +1.71 |
+    | random k3 | 5.27 | 37 | 41.3 | −0.66 |
+    | random k4 | 4.43 | 34 | 34.6 | −0.11 |
+    | random k5 | 1.30 | 15 | 10.1 | +1.52 |
+
+    The constant is the odd-prime product.
+  - Each k found exactly the same twins at all three depths (264 twins, 18 runs), so the sieve removed no twin.
+  - **Twins per range scale with the constant:** for the same million values of c, the table k gave 4.6 to 57 times
+    the twins of the random k.
+  - **Tests per twin are equal at the same depth, within error.** At B = 10^4 the counts were 1,690 for the table k and
+    833 to 2,108 for the random k (1,900 expected). The k with few twins carry large errors.
+  - **Table k sieve time:** no more than the others at the same depth (0.01 against 0.02-0.03 s at B = 10^4).
+  - **Finding:** at the automatic depth every k costs about the same per twin: 412 tests and 0.05 s for the table k,
+    396-553 tests and 0.05-0.07 s for the random k. A deep sieve removes a poor k's hopeless candidates cheaply, so
+    the table k's advantage is twins per range of c, not time per twin.

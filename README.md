@@ -107,3 +107,22 @@ Exact and interval values are conditional: exact on GRH, interval on RH. 'every 
 | 74 | 83741154111476255511076331829267370742505579619244498214712158881427607170 | 26.99236 | 5.4674 | 4.9381 | proven | forced | run1 | interval 26.89607 to 27.08632 (conditional, RH), count z=-0.77 |
 | 75 | 123855671276278066554544823899057063002241892472342621829675578605252415870 | 27.06819 | 5.1274 | 5.2805 | proven | forced | run1 | interval 26.97320 to 27.16443 (conditional, RH), count z=+0.18 |
 <!-- table:end -->
+
+## Stage 2 generator: calibration (Stage 2A, 6-7 Dec 2026)
+
+`kt hunt record --digits D` looks for twin primes K·2^m ± 1 with a 40-bit odd K. It proves each one with LLR and Proth
+tests and writes a certificate, which `software/recheck_cert.py` re-checks independently. Machine: i5-11400F, 6 cores
+and 12 threads, GMP arithmetic with the special-form reduction.
+
+| digits | sieve depth | sieve | −1 tests per twin (expected) | measured run | expected time per twin |
+|---|---|---|---|---|---|
+| 300 | 2^26 | 0.2 s | 460 | 10 twins in 0.6 s | 0.1 s |
+| 1,000 | 2^31 | 2.3 s | 3,614 | 3 twins in 28 s | 6 s |
+| 2,000 | 2^33 | 11.5 s | 12,767 | 1 twin in 76 s | 76 s |
+| 3,000 | 2^35 | 35 s | 25,544 | 1 twin in 24 min (unlucky: 3.7× the expected tests) | 6.3 min |
+| 5,000 | (2^38) | - | 60,203 | not run | 50 min (predicted) |
+| 10,000 | (2^42) | - | 197,166 | not run | 13.1 h (predicted) |
+
+One test takes 1.18 s at 10,000 digits, against 4.07 s with GMP's generic reduction. Full tables, the table k against
+random k comparison and the independent checks are in `results/stage2/calibration.md`. Faster squaring (own AVX-512
+FFT on the CPU, batched GPU tests) comes next.

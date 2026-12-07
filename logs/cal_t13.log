@@ -1,0 +1,183 @@
+=== cal_rec_300 (10 twins) 2026-12-06T23:05:39Z
+[cal_rec_300] record mode: K odd in [592336174492, 592343365228) (3595368 odd K of 40 bits), m = 954, pairs of 299-299 digits
+[cal_rec_300] t_test = 0.000394 s (median of [0.0004643, 0.0003944, 0.0003549])
+[cal_rec_300] sieve 3 .. 65536: removed 3570967 in 0.075 s (2.512e-7 thread-s per removed pair), 24401 survivors, f = 4.977e-1
+[cal_rec_300] sieve 65536 .. 131072: removed 2761 in 0.003 s (1.429e-5 thread-s per removed pair), 21640 survivors, f = 4.971e-1
+[cal_rec_300] sieve 131072 .. 262144: removed 2339 in 0.004 s (1.884e-5 thread-s per removed pair), 19301 survivors, f = 4.972e-1
+[cal_rec_300] sieve 262144 .. 524288: removed 1940 in 0.004 s (2.601e-5 thread-s per removed pair), 17361 survivors, f = 4.961e-1
+[cal_rec_300] sieve 524288 .. 1048576: removed 1700 in 0.004 s (2.687e-5 thread-s per removed pair), 15661 survivors, f = 4.963e-1
+[cal_rec_300] sieve 1048576 .. 2097152: removed 1449 in 0.003 s (2.467e-5 thread-s per removed pair), 14212 survivors, f = 4.961e-1
+[cal_rec_300] sieve 2097152 .. 4194304: removed 1251 in 0.004 s (3.416e-5 thread-s per removed pair), 12961 survivors, f = 4.956e-1
+[cal_rec_300] sieve 4194304 .. 8388608: removed 1152 in 0.006 s (5.918e-5 thread-s per removed pair), 11809 survivors, f = 4.977e-1
+[cal_rec_300] sieve 8388608 .. 16777216: removed 972 in 0.009 s (1.113e-4 thread-s per removed pair), 10837 survivors, f = 4.981e-1
+[cal_rec_300] sieve 16777216 .. 33554432: removed 903 in 0.013 s (1.783e-4 thread-s per removed pair), 9934 survivors, f = 5.008e-1
+[cal_rec_300] sieve 33554432 .. 67108864: removed 751 in 0.026 s (4.227e-4 thread-s per removed pair), 9183 survivors, f = 5.008e-1
+[cal_rec_300] depth 67108864: 9183 survivors of 3595368, expected 460 tests per twin
+[cal_rec_300] twin proven: 592341653067*2^954 -/+ 1 (299 digits)
+[cal_rec_300] twin proven: 592340728515*2^954 -/+ 1 (299 digits)
+[cal_rec_300] twin proven: 592336956783*2^954 -/+ 1 (299 digits)
+[cal_rec_300] twin proven: 592338951405*2^954 -/+ 1 (299 digits)
+[cal_rec_300] twin proven: 592341626205*2^954 -/+ 1 (299 digits)
+[cal_rec_300] twin proven: 592336609653*2^954 -/+ 1 (299 digits)
+[cal_rec_300] twin proven: 592338550473*2^954 -/+ 1 (299 digits)
+[cal_rec_300] twin proven: 592340269623*2^954 -/+ 1 (299 digits)
+[cal_rec_300] twin proven: 592337418573*2^954 -/+ 1 (299 digits)
+[cal_rec_300] twin proven: 592336259835*2^954 -/+ 1 (299 digits)
+[cal_rec_300] tests 1423 (-1) / 75 (+1), 3519.2 tests/s, -1 primes 75, twins 10, expected time to next twin ~0.1 s, to the target of 10 twins ~0.0 s
+[cal_rec_300] stopped: twins target reached; total 0.57 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\cal_rec_300.json
+cal_rec_300: 10 twins, 1423 -1 tests, 75 +1 tests, 75 -1 primes, depth 67108864, 0.57 s
+  592341653067*2^954 -/+ 1  (299 digits, proven): certs/cal_rec_300_592341653067_954.cert
+  592340728515*2^954 -/+ 1  (299 digits, proven): certs/cal_rec_300_592340728515_954.cert
+  592336956783*2^954 -/+ 1  (299 digits, proven): certs/cal_rec_300_592336956783_954.cert
+  592338951405*2^954 -/+ 1  (299 digits, proven): certs/cal_rec_300_592338951405_954.cert
+  592341626205*2^954 -/+ 1  (299 digits, proven): certs/cal_rec_300_592341626205_954.cert
+  592336609653*2^954 -/+ 1  (299 digits, proven): certs/cal_rec_300_592336609653_954.cert
+  592338550473*2^954 -/+ 1  (299 digits, proven): certs/cal_rec_300_592338550473_954.cert
+  592340269623*2^954 -/+ 1  (299 digits, proven): certs/cal_rec_300_592340269623_954.cert
+  592337418573*2^954 -/+ 1  (299 digits, proven): certs/cal_rec_300_592337418573_954.cert
+  592336259835*2^954 -/+ 1  (299 digits, proven): certs/cal_rec_300_592336259835_954.cert
+=== cal_rec_1000 (3 twins) 2026-12-06T23:05:40Z
+[cal_rec_1000] record mode: K odd in [592330518152, 592410737050) (40109449 odd K of 40 bits), m = 3280, pairs of 1000-1000 digits
+[cal_rec_1000] t_test = 0.004921 s (median of [0.0049212, 0.0048863, 0.0049411])
+[cal_rec_1000] sieve 3 .. 65536: removed 39838043 in 0.789 s (2.377e-7 thread-s per removed pair), 271406 survivors, f = 1.499e-1
+[cal_rec_1000] sieve 65536 .. 131072: removed 30992 in 0.025 s (9.524e-6 thread-s per removed pair), 240414 survivors, f = 1.499e-1
+[cal_rec_1000] sieve 131072 .. 262144: removed 25902 in 0.024 s (1.099e-5 thread-s per removed pair), 214512 survivors, f = 1.499e-1
+[cal_rec_1000] sieve 262144 .. 524288: removed 21745 in 0.024 s (1.337e-5 thread-s per removed pair), 192767 survivors, f = 1.497e-1
+[cal_rec_1000] sieve 524288 .. 1048576: removed 18586 in 0.015 s (9.883e-6 thread-s per removed pair), 174181 survivors, f = 1.495e-1
+[cal_rec_1000] sieve 1048576 .. 2097152: removed 16366 in 0.010 s (7.431e-6 thread-s per removed pair), 157815 survivors, f = 1.497e-1
+[cal_rec_1000] sieve 2097152 .. 4194304: removed 14063 in 0.011 s (9.227e-6 thread-s per removed pair), 143752 survivors, f = 1.497e-1
+[cal_rec_1000] sieve 4194304 .. 8388608: removed 12437 in 0.011 s (1.042e-5 thread-s per removed pair), 131315 survivors, f = 1.500e-1
+[cal_rec_1000] sieve 8388608 .. 16777216: removed 10779 in 0.013 s (1.433e-5 thread-s per removed pair), 120536 survivors, f = 1.501e-1
+[cal_rec_1000] sieve 16777216 .. 33554432: removed 9523 in 0.019 s (2.391e-5 thread-s per removed pair), 111013 survivors, f = 1.502e-1
+[cal_rec_1000] sieve 33554432 .. 67108864: removed 8463 in 0.031 s (4.331e-5 thread-s per removed pair), 102550 survivors, f = 1.503e-1
+[cal_rec_1000] sieve 67108864 .. 134217728: removed 7419 in 0.053 s (8.618e-5 thread-s per removed pair), 95131 survivors, f = 1.502e-1
+[cal_rec_1000] sieve 134217728 .. 268435456: removed 6697 in 0.091 s (1.634e-4 thread-s per removed pair), 88434 survivors, f = 1.503e-1
+[cal_rec_1000] sieve 268435456 .. 536870912: removed 6038 in 0.228 s (4.540e-4 thread-s per removed pair), 82396 survivors, f = 1.503e-1
+[cal_rec_1000] sieve 536870912 .. 1073741824: removed 5387 in 0.322 s (7.181e-4 thread-s per removed pair), 77009 survivors, f = 1.503e-1
+[cal_rec_1000] sieve 1073741824 .. 2147483648: removed 4857 in 0.633 s (1.565e-3 thread-s per removed pair), 72152 survivors, f = 1.503e-1
+[cal_rec_1000] depth 2147483648: 72152 survivors of 40109449, expected 3614 tests per twin
+[cal_rec_1000] twin proven: 592356129477*2^3280 -/+ 1 (1000 digits)
+[cal_rec_1000] twin proven: 592376648823*2^3280 -/+ 1 (1000 digits)
+[cal_rec_1000] twin proven: 592332108243*2^3280 -/+ 1 (1000 digits)
+[cal_rec_1000] tests 25489 (-1) / 401 (+1), 1009.4 tests/s, -1 primes 401, twins 3, expected time to next twin ~3.6 s, to the target of 3 twins ~0.0 s
+[cal_rec_1000] stopped: twins target reached; total 27.59 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\cal_rec_1000.json
+cal_rec_1000: 3 twins, 25489 -1 tests, 401 +1 tests, 401 -1 primes, depth 2147483648, 27.59 s
+  592356129477*2^3280 -/+ 1  (1000 digits, proven): certs/cal_rec_1000_592356129477_3280.cert
+  592376648823*2^3280 -/+ 1  (1000 digits, proven): certs/cal_rec_1000_592376648823_3280.cert
+  592332108243*2^3280 -/+ 1  (1000 digits, proven): certs/cal_rec_1000_592332108243_3280.cert
+=== cal_rec_2000 (1 twins) 2026-12-06T23:06:07Z
+[cal_rec_2000] record mode: K odd in [592311863296, 592632932214) (160534459 odd K of 40 bits), m = 6602, pairs of 2000-2000 digits
+[cal_rec_2000] t_test = 0.025914 s (median of [0.0263385, 0.0259137, 0.0258813])
+[cal_rec_2000] sieve 3 .. 65536: removed 159448359 in 5.057 s (3.806e-7 thread-s per removed pair), 1086100 survivors, f = 5.000e-2
+[cal_rec_2000] sieve 65536 .. 131072: removed 124122 in 0.200 s (1.935e-5 thread-s per removed pair), 961978 survivors, f = 5.001e-2
+[cal_rec_2000] sieve 131072 .. 262144: removed 104189 in 0.191 s (2.202e-5 thread-s per removed pair), 857789 survivors, f = 5.003e-2
+[cal_rec_2000] sieve 262144 .. 524288: removed 88011 in 0.187 s (2.546e-5 thread-s per removed pair), 769778 survivors, f = 5.003e-2
+[cal_rec_2000] sieve 524288 .. 1048576: removed 74943 in 0.111 s (1.778e-5 thread-s per removed pair), 694835 survivors, f = 5.002e-2
+[cal_rec_2000] sieve 1048576 .. 2097152: removed 64407 in 0.085 s (1.584e-5 thread-s per removed pair), 630428 survivors, f = 5.001e-2
+[cal_rec_2000] sieve 2097152 .. 4194304: removed 56213 in 0.062 s (1.313e-5 thread-s per removed pair), 574215 survivors, f = 5.003e-2
+[cal_rec_2000] sieve 4194304 .. 8388608: removed 49136 in 0.057 s (1.397e-5 thread-s per removed pair), 525079 survivors, f = 5.005e-2
+[cal_rec_2000] sieve 8388608 .. 16777216: removed 42391 in 0.058 s (1.647e-5 thread-s per removed pair), 482688 survivors, f = 5.001e-2
+[cal_rec_2000] sieve 16777216 .. 33554432: removed 37901 in 0.069 s (2.189e-5 thread-s per removed pair), 444787 survivors, f = 5.001e-2
+[cal_rec_2000] sieve 33554432 .. 67108864: removed 33680 in 0.079 s (2.818e-5 thread-s per removed pair), 411107 survivors, f = 5.003e-2
+[cal_rec_2000] sieve 67108864 .. 134217728: removed 29794 in 0.092 s (3.707e-5 thread-s per removed pair), 381313 survivors, f = 5.002e-2
+[cal_rec_2000] sieve 134217728 .. 268435456: removed 26872 in 0.138 s (6.160e-5 thread-s per removed pair), 354441 survivors, f = 5.003e-2
+[cal_rec_2000] sieve 268435456 .. 536870912: removed 23944 in 0.228 s (1.142e-4 thread-s per removed pair), 330497 survivors, f = 5.002e-2
+[cal_rec_2000] sieve 536870912 .. 1073741824: removed 21663 in 0.379 s (2.098e-4 thread-s per removed pair), 308834 survivors, f = 5.002e-2
+[cal_rec_2000] sieve 1073741824 .. 2147483648: removed 19769 in 0.677 s (4.111e-4 thread-s per removed pair), 289065 survivors, f = 5.005e-2
+[cal_rec_2000] sieve 2147483648 .. 4294967296: removed 17890 in 1.256 s (8.422e-4 thread-s per removed pair), 271175 survivors, f = 5.007e-2
+[cal_rec_2000] sieve 4294967296 .. 8589934592: removed 16293 in 2.444 s (1.800e-3 thread-s per removed pair), 254882 survivors, f = 5.009e-2
+[cal_rec_2000] depth 8589934592: 254882 survivors of 160534459, expected 12767 tests per twin
+[cal_rec_2000] tests 8192 (-1) / 81 (+1), 187.3 tests/s, -1 primes 81, twins 0, expected time to next twin ~68.2 s, to the target of 1 twins ~68.2 s
+[cal_rec_2000] twin proven: 592378088043*2^6602 -/+ 1 (2000 digits)
+[cal_rec_2000] tests 12072 (-1) / 124 (+1), 186.3 tests/s, -1 primes 124, twins 1, expected time to next twin ~68.5 s, to the target of 1 twins ~0.0 s
+[cal_rec_2000] stopped: twins target reached; total 76.34 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\cal_rec_2000.json
+cal_rec_2000: 1 twins, 12072 -1 tests, 124 +1 tests, 124 -1 primes, depth 8589934592, 76.34 s
+  592378088043*2^6602 -/+ 1  (2000 digits, proven): certs/cal_rec_2000_592378088043_6602.cert
+=== cal_rec_3000 (1 twins) 2026-12-06T23:07:24Z
+[cal_rec_3000] record mode: K odd in [592280766878, 593003316968) (361275045 odd K of 40 bits), m = 9924, pairs of 3000-3000 digits
+[cal_rec_3000] t_test = 0.070566 s (median of [0.0715573, 0.0705657, 0.0705566])
+[cal_rec_3000] sieve 3 .. 65536: removed 358830249 in 10.266 s (3.433e-7 thread-s per removed pair), 2444796 survivors, f = 5.000e-2
+[cal_rec_3000] sieve 65536 .. 131072: removed 279671 in 0.706 s (3.029e-5 thread-s per removed pair), 2165125 survivors, f = 5.001e-2
+[cal_rec_3000] sieve 131072 .. 262144: removed 233715 in 0.713 s (3.663e-5 thread-s per removed pair), 1931410 survivors, f = 5.000e-2
+[cal_rec_3000] sieve 262144 .. 524288: removed 197450 in 0.695 s (4.225e-5 thread-s per removed pair), 1733960 survivors, f = 4.999e-2
+[cal_rec_3000] sieve 524288 .. 1048576: removed 168456 in 0.419 s (2.981e-5 thread-s per removed pair), 1565504 survivors, f = 4.997e-2
+[cal_rec_3000] sieve 1048576 .. 2097152: removed 145777 in 0.287 s (2.365e-5 thread-s per removed pair), 1419727 survivors, f = 4.998e-2
+[cal_rec_3000] sieve 2097152 .. 4194304: removed 126348 in 0.197 s (1.867e-5 thread-s per removed pair), 1293379 survivors, f = 4.999e-2
+[cal_rec_3000] sieve 4194304 .. 8388608: removed 110021 in 0.178 s (1.937e-5 thread-s per removed pair), 1183358 survivors, f = 4.999e-2
+[cal_rec_3000] sieve 8388608 .. 16777216: removed 96338 in 0.179 s (2.226e-5 thread-s per removed pair), 1087020 survivors, f = 4.998e-2
+[cal_rec_3000] sieve 16777216 .. 33554432: removed 85163 in 0.175 s (2.469e-5 thread-s per removed pair), 1001857 survivors, f = 4.997e-2
+[cal_rec_3000] sieve 33554432 .. 67108864: removed 75562 in 0.195 s (3.098e-5 thread-s per removed pair), 926295 survivors, f = 4.997e-2
+[cal_rec_3000] sieve 67108864 .. 134217728: removed 67063 in 0.230 s (4.118e-5 thread-s per removed pair), 859232 survivors, f = 4.996e-2
+[cal_rec_3000] sieve 134217728 .. 268435456: removed 60468 in 0.225 s (4.459e-5 thread-s per removed pair), 798764 survivors, f = 4.997e-2
+[cal_rec_3000] sieve 268435456 .. 536870912: removed 54166 in 0.319 s (7.059e-5 thread-s per removed pair), 744598 survivors, f = 4.997e-2
+[cal_rec_3000] sieve 536870912 .. 1073741824: removed 48679 in 0.478 s (1.178e-4 thread-s per removed pair), 695919 survivors, f = 4.996e-2
+[cal_rec_3000] sieve 1073741824 .. 2147483648: removed 43848 in 0.784 s (2.146e-4 thread-s per removed pair), 652071 survivors, f = 4.994e-2
+[cal_rec_3000] sieve 2147483648 .. 4294967296: removed 39918 in 1.339 s (4.026e-4 thread-s per removed pair), 612153 survivors, f = 4.992e-2
+[cal_rec_3000] sieve 4294967296 .. 8589934592: removed 36355 in 2.544 s (8.398e-4 thread-s per removed pair), 575798 survivors, f = 4.990e-2
+[cal_rec_3000] sieve 8589934592 .. 17179869184: removed 33415 in 4.821 s (1.731e-3 thread-s per removed pair), 542383 survivors, f = 4.991e-2
+[cal_rec_3000] sieve 17179869184 .. 34359738368: removed 30434 in 10.145 s (4.000e-3 thread-s per removed pair), 511949 survivors, f = 4.990e-2
+[cal_rec_3000] depth 34359738368: 511949 survivors of 361275045, expected 25544 tests per twin
+[cal_rec_3000] tests 3400 (-1) / 20 (+1), 68.3 tests/s, -1 primes 20, twins 0, expected time to next twin ~373.8 s, to the target of 1 twins ~373.8 s
+[cal_rec_3000] tests 6800 (-1) / 47 (+1), 68.4 tests/s, -1 primes 47, twins 0, expected time to next twin ~373.7 s, to the target of 1 twins ~373.7 s
+[cal_rec_3000] tests 10200 (-1) / 67 (+1), 68.5 tests/s, -1 primes 67, twins 0, expected time to next twin ~372.9 s, to the target of 1 twins ~372.9 s
+[cal_rec_3000] tests 13600 (-1) / 88 (+1), 68.5 tests/s, -1 primes 88, twins 0, expected time to next twin ~372.7 s, to the target of 1 twins ~372.7 s
+[cal_rec_3000] tests 17000 (-1) / 106 (+1), 68.6 tests/s, -1 primes 106, twins 0, expected time to next twin ~372.4 s, to the target of 1 twins ~372.4 s
+[cal_rec_3000] tests 20400 (-1) / 124 (+1), 68.6 tests/s, -1 primes 124, twins 0, expected time to next twin ~372.1 s, to the target of 1 twins ~372.1 s
+[cal_rec_3000] tests 23800 (-1) / 138 (+1), 68.6 tests/s, -1 primes 138, twins 0, expected time to next twin ~372.2 s, to the target of 1 twins ~372.2 s
+[cal_rec_3000] tests 27200 (-1) / 154 (+1), 68.6 tests/s, -1 primes 154, twins 0, expected time to next twin ~372.4 s, to the target of 1 twins ~372.4 s
+[cal_rec_3000] tests 30600 (-1) / 176 (+1), 68.6 tests/s, -1 primes 176, twins 0, expected time to next twin ~372.4 s, to the target of 1 twins ~372.4 s
+[cal_rec_3000] tests 34000 (-1) / 198 (+1), 68.6 tests/s, -1 primes 198, twins 0, expected time to next twin ~372.5 s, to the target of 1 twins ~372.5 s
+[cal_rec_3000] tests 37400 (-1) / 222 (+1), 68.6 tests/s, -1 primes 222, twins 0, expected time to next twin ~372.5 s, to the target of 1 twins ~372.5 s
+[cal_rec_3000] tests 40800 (-1) / 245 (+1), 68.1 tests/s, -1 primes 245, twins 0, expected time to next twin ~375.1 s, to the target of 1 twins ~375.1 s
+[cal_rec_3000] tests 44200 (-1) / 263 (+1), 68.2 tests/s, -1 primes 263, twins 0, expected time to next twin ~374.3 s, to the target of 1 twins ~374.3 s
+[cal_rec_3000] tests 47600 (-1) / 296 (+1), 67.9 tests/s, -1 primes 296, twins 0, expected time to next twin ~376.0 s, to the target of 1 twins ~376.0 s
+[cal_rec_3000] tests 51000 (-1) / 318 (+1), 68.0 tests/s, -1 primes 318, twins 0, expected time to next twin ~375.7 s, to the target of 1 twins ~375.7 s
+[cal_rec_3000] tests 54400 (-1) / 347 (+1), 68.0 tests/s, -1 primes 347, twins 0, expected time to next twin ~375.5 s, to the target of 1 twins ~375.5 s
+[cal_rec_3000] tests 57800 (-1) / 368 (+1), 68.1 tests/s, -1 primes 368, twins 0, expected time to next twin ~375.3 s, to the target of 1 twins ~375.3 s
+[cal_rec_3000] tests 61200 (-1) / 388 (+1), 68.1 tests/s, -1 primes 388, twins 0, expected time to next twin ~375.1 s, to the target of 1 twins ~375.1 s
+[cal_rec_3000] tests 64600 (-1) / 406 (+1), 68.1 tests/s, -1 primes 406, twins 0, expected time to next twin ~375.0 s, to the target of 1 twins ~375.0 s
+[cal_rec_3000] tests 68000 (-1) / 424 (+1), 68.1 tests/s, -1 primes 424, twins 0, expected time to next twin ~374.9 s, to the target of 1 twins ~374.9 s
+[cal_rec_3000] tests 71400 (-1) / 444 (+1), 68.1 tests/s, -1 primes 444, twins 0, expected time to next twin ~374.8 s, to the target of 1 twins ~374.8 s
+[cal_rec_3000] tests 74800 (-1) / 464 (+1), 68.2 tests/s, -1 primes 464, twins 0, expected time to next twin ~374.7 s, to the target of 1 twins ~374.7 s
+[cal_rec_3000] tests 78200 (-1) / 488 (+1), 68.2 tests/s, -1 primes 488, twins 0, expected time to next twin ~374.6 s, to the target of 1 twins ~374.6 s
+[cal_rec_3000] tests 81600 (-1) / 514 (+1), 68.2 tests/s, -1 primes 514, twins 0, expected time to next twin ~374.6 s, to the target of 1 twins ~374.6 s
+[cal_rec_3000] tests 85000 (-1) / 528 (+1), 68.2 tests/s, -1 primes 528, twins 0, expected time to next twin ~374.5 s, to the target of 1 twins ~374.5 s
+[cal_rec_3000] tests 88400 (-1) / 547 (+1), 68.0 tests/s, -1 primes 547, twins 0, expected time to next twin ~375.6 s, to the target of 1 twins ~375.6 s
+[cal_rec_3000] tests 91800 (-1) / 574 (+1), 68.0 tests/s, -1 primes 574, twins 0, expected time to next twin ~375.6 s, to the target of 1 twins ~375.6 s
+[cal_rec_3000] twin proven: 592482643137*2^9924 -/+ 1 (3000 digits)
+[cal_rec_3000] tests 94148 (-1) / 594 (+1), 67.2 tests/s, -1 primes 594, twins 1, expected time to next twin ~379.9 s, to the target of 1 twins ~0.0 s
+[cal_rec_3000] tests 94148 (-1) / 594 (+1), 67.2 tests/s, -1 primes 594, twins 1, expected time to next twin ~379.9 s, to the target of 1 twins ~0.0 s
+[cal_rec_3000] stopped: twins target reached; total 1435.67 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\cal_rec_3000.json
+cal_rec_3000: 1 twins, 94148 -1 tests, 594 +1 tests, 594 -1 primes, depth 34359738368, 1435.67 s
+  592482643137*2^9924 -/+ 1  (3000 digits, proven): certs/cal_rec_3000_592482643137_9924.cert
+=== cal_rec_1000_generic 2026-12-06T23:31:19Z
+[cal_rec_1000_generic] record mode: K odd in [592330518152, 592410737050) (40109449 odd K of 40 bits), m = 3280, pairs of 1000-1000 digits
+[cal_rec_1000_generic] t_test = 0.010684 s (median of [0.0109886, 0.0106841, 0.0105459])
+[cal_rec_1000_generic] sieve 3 .. 65536: removed 39838043 in 0.780 s (2.349e-7 thread-s per removed pair), 271406 survivors, f = 1.499e-1
+[cal_rec_1000_generic] sieve 65536 .. 131072: removed 30992 in 0.024 s (9.457e-6 thread-s per removed pair), 240414 survivors, f = 1.499e-1
+[cal_rec_1000_generic] sieve 131072 .. 262144: removed 25902 in 0.024 s (1.114e-5 thread-s per removed pair), 214512 survivors, f = 1.499e-1
+[cal_rec_1000_generic] sieve 262144 .. 524288: removed 21745 in 0.023 s (1.274e-5 thread-s per removed pair), 192767 survivors, f = 1.497e-1
+[cal_rec_1000_generic] sieve 524288 .. 1048576: removed 18586 in 0.015 s (9.805e-6 thread-s per removed pair), 174181 survivors, f = 1.495e-1
+[cal_rec_1000_generic] sieve 1048576 .. 2097152: removed 16366 in 0.010 s (7.524e-6 thread-s per removed pair), 157815 survivors, f = 1.497e-1
+[cal_rec_1000_generic] sieve 2097152 .. 4194304: removed 14063 in 0.010 s (8.584e-6 thread-s per removed pair), 143752 survivors, f = 1.497e-1
+[cal_rec_1000_generic] sieve 4194304 .. 8388608: removed 12437 in 0.010 s (1.013e-5 thread-s per removed pair), 131315 survivors, f = 1.500e-1
+[cal_rec_1000_generic] sieve 8388608 .. 16777216: removed 10779 in 0.013 s (1.398e-5 thread-s per removed pair), 120536 survivors, f = 1.501e-1
+[cal_rec_1000_generic] sieve 16777216 .. 33554432: removed 9523 in 0.019 s (2.418e-5 thread-s per removed pair), 111013 survivors, f = 1.502e-1
+[cal_rec_1000_generic] sieve 33554432 .. 67108864: removed 8463 in 0.030 s (4.194e-5 thread-s per removed pair), 102550 survivors, f = 1.503e-1
+[cal_rec_1000_generic] sieve 67108864 .. 134217728: removed 7419 in 0.054 s (8.798e-5 thread-s per removed pair), 95131 survivors, f = 1.502e-1
+[cal_rec_1000_generic] sieve 134217728 .. 268435456: removed 6697 in 0.088 s (1.576e-4 thread-s per removed pair), 88434 survivors, f = 1.503e-1
+[cal_rec_1000_generic] sieve 268435456 .. 536870912: removed 6038 in 0.168 s (3.336e-4 thread-s per removed pair), 82396 survivors, f = 1.503e-1
+[cal_rec_1000_generic] sieve 536870912 .. 1073741824: removed 5387 in 0.317 s (7.066e-4 thread-s per removed pair), 77009 survivors, f = 1.503e-1
+[cal_rec_1000_generic] sieve 1073741824 .. 2147483648: removed 4857 in 0.610 s (1.508e-3 thread-s per removed pair), 72152 survivors, f = 1.503e-1
+[cal_rec_1000_generic] sieve 2147483648 .. 4294967296: removed 4357 in 1.157 s (3.188e-3 thread-s per removed pair), 67795 survivors, f = 1.501e-1
+[cal_rec_1000_generic] depth 4294967296: 67795 survivors of 40109449, expected 3391 tests per twin
+[cal_rec_1000_generic] twin proven: 592402591935*2^3280 -/+ 1 (1000 digits)
+[cal_rec_1000_generic] twin proven: 592401700203*2^3280 -/+ 1 (1000 digits)
+[cal_rec_1000_generic] twin proven: 592332108243*2^3280 -/+ 1 (1000 digits)
+[cal_rec_1000_generic] tests 9147 (-1) / 157 (+1), 331.5 tests/s, -1 primes 157, twins 3, expected time to next twin ~10.2 s, to the target of 3 twins ~0.0 s
+[cal_rec_1000_generic] stopped: twins target reached; total 31.01 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\cal_rec_1000_generic.json
+cal_rec_1000_generic: 3 twins, 9147 -1 tests, 157 +1 tests, 157 -1 primes, depth 4294967296, 31.01 s
+  592402591935*2^3280 -/+ 1  (1000 digits, proven): certs/cal_rec_1000_generic_592402591935_3280.cert
+  592401700203*2^3280 -/+ 1  (1000 digits, proven): certs/cal_rec_1000_generic_592401700203_3280.cert
+  592332108243*2^3280 -/+ 1  (1000 digits, proven): certs/cal_rec_1000_generic_592332108243_3280.cert
+=== done 2026-12-06T23:31:50Z
