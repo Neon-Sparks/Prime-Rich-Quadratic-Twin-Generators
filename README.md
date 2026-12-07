@@ -130,3 +130,31 @@ Predicted depths are capped at 2^40, the deepest sieve `--depth auto` reaches.
 One test takes 1.18 s at 10,000 digits, against 4.07 s with GMP's generic reduction. Full tables, the table k against
 random k comparison and the independent checks are in `results/stage2/calibration.md`. Faster squaring (own AVX-512
 FFT on the CPU, batched GPU tests) comes next.
+
+### Squaring options (Stage 2C)
+
+`kt time`, `kt test` and `kt hunt` take `--reduce special|generic|fft|auto`:
+
+- `special` (default): GMP squaring, then the reduction that uses K·2^m ≡ ±1.
+- `generic`: GMP squaring and GMP's general reduction.
+- `fft`: our own floating-point FFT squaring, then the special reduction. A square whose round-off error is above
+  0.25 is thrown away and done again with GMP (counted as a fallback).
+- `auto`: times both `special` and `fft` at the size and uses the faster. A hunt resolves it once for a new tag and
+  stores the choice in the record (`reduce_resolved`); a resume must use the same method, and `auto` keeps it.
+
+With `fft`, `kt hunt` re-tests about 1 in N of the −1 composites with `special` (`--spot-check N`, default 100;
+`0` turns it off). A disagreement stops the hunt with an error naming K and m. The record counts `fft_fallbacks`,
+`max_fft_error`, `spot_checks` and `spot_disagreements`.
+
+One LLR test, one thread (`kt time`, `logs/s2c_time_rustfft.log`):
+
+| digits | special | fft | fft speed-up |
+|---|---|---|---|
+| 300 | 0.37 ms | 0.78 ms | 0.48× |
+| 1,000 | 4.7 ms | 6.6 ms | 0.72× |
+| 2,000 | 25.7 ms | 27.0 ms | 0.95× |
+| 3,000 | 71 ms | 62 ms | 1.15× |
+| 5,000 | 245 ms | 205 ms | 1.20× |
+| 10,000 | 1.17 s | 0.83 s | 1.41× |
+
+Below about 2,500 digits `fft` is slower and `auto` picks `special`.

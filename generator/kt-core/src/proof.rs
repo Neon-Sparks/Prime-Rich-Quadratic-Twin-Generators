@@ -34,6 +34,7 @@
 //! such a form.
 
 use crate::family::{Form, Result};
+use crate::fftsq::FftSquarer;
 use rug::{Assign, Integer};
 use std::cmp::Ordering;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -59,14 +60,21 @@ pub struct LlrResult {
     pub x: u32,
 }
 
-/// How each squaring is reduced mod N in `proth_with` / `llr_with`.
+/// How each squaring is done and reduced mod N in `proth_with` / `llr_with`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Reduce {
-    /// Shifts, one division by K and additions, using K·2^m ≡ ∓1 (mod K·2^m ± 1); see [`SpecialMod`].
+    /// GMP squaring, then shifts, one division by K and additions, using K·2^m ≡ ∓1 (mod K·2^m ± 1); see
+    /// [`SpecialMod`].
     #[default]
     Special,
     /// GMP's general `%` (and `pow_mod` for Proth).
     Generic,
+    /// Squaring with our own floating-point FFT ([`FftSquarer`]), then [`SpecialMod`]. A square whose error is
+    /// above [`FFT_MAX_ERROR`] is thrown away and redone with GMP (a fallback).
+    Fft,
+    /// Special or Fft, whichever is faster at the size; the caller must resolve it with [`resolve_auto`] first
+    /// (the tests refuse `Auto`).
+    Auto,
 }
 
 impl Reduce {
@@ -74,6 +82,8 @@ impl Reduce {
         match self {
             Reduce::Special => "special",
             Reduce::Generic => "generic",
+            Reduce::Fft => "fft",
+            Reduce::Auto => "auto",
         }
     }
 
@@ -81,9 +91,41 @@ impl Reduce {
         match s {
             "special" => Ok(Reduce::Special),
             "generic" => Ok(Reduce::Generic),
-            _ => Err(format!("unknown reduction {s:?} (special or generic)")),
+            "fft" => Ok(Reduce::Fft),
+            "auto" => Ok(Reduce::Auto),
+            _ => Err(format!("unknown reduction {s:?} (special, generic, fft or auto)")),
         }
     }
+}
+
+/// Counts of the FFT squarings of one or more tests. `max_error` is the largest round-off error among the
+/// accepted FFT squares (those at most [`FFT_MAX_ERROR`]); a square above it, including the 0.5 that `FftSquarer`
+/// reports when its output-size guard or carry check fires, is not a round-off measurement: it is redone with GMP
+/// and only counted in `fft_fallbacks`. All zero for the other reductions.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ArithStats {
+    pub fft_squarings: u64,
+    pub fft_fallbacks: u64,
+    pub max_error: f64,
+}
+
+impl ArithStats {
+    pub fn add(&mut self, o: &ArithStats) {
+        self.fft_squarings += o.fft_squarings;
+        self.fft_fallbacks += o.fft_fallbacks;
+        self.max_error = self.max_error.max(o.max_error);
+    }
+}
+
+/// An FFT square with an error above this is thrown away and redone with GMP. Exact rounding needs every output
+/// coefficient within 0.5 of its integer; T15 measured at most 0.1 on random inputs at the table digit sizes.
+pub const FFT_MAX_ERROR: f64 = 0.25;
+
+#[cfg(test)]
+thread_local! {
+    /// Test-only override of [`FFT_MAX_ERROR`] for the calling thread (`fallback_path_is_exact` sets 0.0 to force
+    /// every FFT square to fall back to GMP).
+    static FFT_THRESHOLD: std::cell::Cell<f64> = const { std::cell::Cell::new(FFT_MAX_ERROR) };
 }
 
 /// Reduction modulo N = K·2^m − 1 (`minus`) or N = K·2^m + 1, K odd, 1 <= K < 2^m, without a general division.
@@ -232,15 +274,23 @@ pub fn proth(form: &Form) -> Result<ProthResult> {
     proth_with(form, Reduce::Special)
 }
 
-/// Proth test of Q = K·2^m + 1 with the given reduction. Error if K is not odd, positive and below 2^m.
+/// Proth test of Q = K·2^m + 1 with the given reduction. Error if K is not odd, positive and below 2^m, if
+/// `reduce` is `Auto` (resolve it first) or if `Fft` cannot be built for this size.
 pub fn proth_with(form: &Form, reduce: Reduce) -> Result<ProthResult> {
+    proth_with_stats(form, reduce).map(|(r, _)| r)
+}
+
+/// `proth_with`, also returning the FFT squaring counts.
+pub fn proth_with_stats(form: &Form, reduce: Reduce) -> Result<(ProthResult, ArithStats)> {
     form.check_proth_range()?;
+    refuse_auto(reduce)?;
     let q = plus_of(form);
+    let mut stats = ArithStats::default();
     if has_3_or_5(&q) {
-        return Ok(ProthResult { prime: false, base: 0 });
+        return Ok((ProthResult { prime: false, base: 0 }, stats));
     }
     if q.is_perfect_square() {
-        return Ok(ProthResult { prime: false, base: 0 });
+        return Ok((ProthResult { prime: false, base: 0 }, stats));
     }
     let a = (3..SEARCH_LIMIT)
         .find(|&a| proth_base_ok(a, &q))
@@ -248,8 +298,17 @@ pub fn proth_with(form: &Form, reduce: Reduce) -> Result<ProthResult> {
     let prime = match reduce {
         Reduce::Special => proth_power_special(form, a),
         Reduce::Generic => proth_power(&q, a),
+        Reduce::Fft => proth_power_fft(form, a, &mut stats)?,
+        Reduce::Auto => unreachable!("refused above"),
     };
-    Ok(ProthResult { prime, base: a })
+    Ok((ProthResult { prime, base: a }, stats))
+}
+
+fn refuse_auto(reduce: Reduce) -> Result<()> {
+    if reduce == Reduce::Auto {
+        return Err("reduce auto must be resolved by the caller (resolve_auto) before a test".into());
+    }
+    Ok(())
 }
 
 /// V_K(x, 1) mod p by the Lucas ladder on (V_j, V_{j+1}): V_{2j} = V_j² − 2, V_{2j+1} = V_j·V_{j+1} − x.
@@ -312,21 +371,161 @@ fn llr_chain_special(form: &Form, x: u32) -> bool {
     u.cmp0() == Ordering::Equal
 }
 
+/// The FFT threshold in force: [`FFT_MAX_ERROR`], or the test-only override of the calling thread.
+fn fft_threshold() -> f64 {
+    #[cfg(test)]
+    {
+        FFT_THRESHOLD.with(|t| t.get())
+    }
+    #[cfg(not(test))]
+    {
+        FFT_MAX_ERROR
+    }
+}
+
+/// Squaring of residues mod N with [`FftSquarer`], falling back to GMP, followed by the special reduction. One per
+/// test (each test builds its own, so threads share nothing).
+struct FftChain {
+    red: SpecialMod,
+    sq: FftSquarer,
+    out: Integer,
+    threshold: f64,
+    stats: ArithStats,
+}
+
+impl FftChain {
+    /// Error if N is above the FFT layout table.
+    fn new(form: &Form, minus: bool) -> Result<FftChain> {
+        let red = SpecialMod::new(form, minus);
+        let sq = FftSquarer::new(red.modulus().significant_bits() as u64)?;
+        let cap = (2 * red.modulus().significant_bits() + 64) as usize;
+        let out = Integer::with_capacity(cap);
+        Ok(FftChain { red, sq, out, threshold: fft_threshold(), stats: ArithStats::default() })
+    }
+
+    /// u ← u² (not reduced). Requires 0 <= u < N, so u < 2^bits(N) as `FftSquarer` needs.
+    fn square(&mut self, u: &mut Integer) {
+        let e = self.sq.square(u, &mut self.out);
+        self.stats.fft_squarings += 1;
+        if e > self.threshold {
+            // Error too large (or the output-size guard or carry check fired): discard and redo with GMP.
+            self.stats.fft_fallbacks += 1;
+            u.square_mut();
+        } else {
+            self.stats.max_error = self.stats.max_error.max(e);
+            std::mem::swap(u, &mut self.out);
+        }
+    }
+}
+
+/// The Proth power with FFT squaring: r = a^K mod Q (GMP `pow_mod`), then m − 1 FFT squarings, each reduced by
+/// [`SpecialMod`].
+fn proth_power_fft(form: &Form, a: u32, stats: &mut ArithStats) -> Result<bool> {
+    let mut ch = FftChain::new(form, false)?;
+    let mut r = Integer::from(a).pow_mod(&form.k, ch.red.modulus()).expect("positive exponent");
+    for _ in 0..form.m - 1 {
+        ch.square(&mut r);
+        ch.red.reduce(&mut r);
+    }
+    stats.add(&ch.stats);
+    Ok(r == Integer::from(ch.red.modulus() - 1u32))
+}
+
+/// The LLR chain with FFT squaring (the start value V_K(x, 1) stays on GMP).
+fn llr_chain_fft(form: &Form, x: u32, stats: &mut ArithStats) -> Result<bool> {
+    let mut ch = FftChain::new(form, true)?;
+    let mut u = lucas_v(&form.k, x, ch.red.modulus());
+    for _ in 0..form.m - 2 {
+        ch.square(&mut u);
+        u -= 2u32;
+        if u.cmp0() == Ordering::Less {
+            u += ch.red.modulus(); // only when u was 0 or 1; then u is in [0, P)
+        }
+        ch.red.reduce(&mut u);
+    }
+    stats.add(&ch.stats);
+    Ok(u.cmp0() == Ordering::Equal)
+}
+
+/// Iterations of u ← u² − 2 mod P timed per method by [`resolve_auto`], in each of 3 rounds.
+const AUTO_ITERS: u32 = 256;
+
+/// Special or Fft, whichever should test `form` faster; Special when Fft cannot be built for this size.
+///
+/// Rather than a whole LLR (minutes at the largest sizes), each method runs `min(AUTO_ITERS, m − 2)` LLR
+/// squaring-and-reduce steps from the start value, in 3 alternating rounds, and its fastest round gives a time
+/// per step s. The Fft estimate also pays for building its squarer (planning the transform), which every test does
+/// once: Fft is chosen when build + m·s_fft < m·s_special. The start value, Jacobi searches and Proth's a^K are
+/// the same for both methods and are left out.
+pub fn resolve_auto(form: &Form) -> Reduce {
+    use std::time::Instant;
+    if form.check_proth_range().is_err() || form.m < 3 {
+        return Reduce::Special;
+    }
+    let t = Instant::now();
+    let Ok(mut ch) = FftChain::new(form, true) else {
+        return Reduce::Special;
+    };
+    let build = t.elapsed().as_secs_f64();
+    let mut red = SpecialMod::new(form, true);
+    let u0 = lucas_v(&form.k, 3, red.modulus());
+    let iters = AUTO_ITERS.min(form.m - 2);
+    let (mut best_s, mut best_f) = (f64::INFINITY, f64::INFINITY);
+    for _ in 0..3 {
+        let mut u = u0.clone();
+        let t = Instant::now();
+        for _ in 0..iters {
+            u.square_mut();
+            u -= 2u32;
+            if u.cmp0() == Ordering::Less {
+                u += red.modulus();
+            }
+            red.reduce(&mut u);
+        }
+        best_s = best_s.min(t.elapsed().as_secs_f64());
+        let mut u = u0.clone();
+        let t = Instant::now();
+        for _ in 0..iters {
+            ch.square(&mut u);
+            u -= 2u32;
+            if u.cmp0() == Ordering::Less {
+                u += ch.red.modulus();
+            }
+            ch.red.reduce(&mut u);
+        }
+        best_f = best_f.min(t.elapsed().as_secs_f64());
+    }
+    let steps = f64::from(form.m) / f64::from(iters);
+    if build + best_f * steps < best_s * steps {
+        Reduce::Fft
+    } else {
+        Reduce::Special
+    }
+}
+
 /// LLR test (Rödseth start value) of P = K·2^m − 1 with the default (special) reduction. Error if K is not odd,
 /// positive and below 2^m, or m < 2.
 pub fn llr(form: &Form) -> Result<LlrResult> {
     llr_with(form, Reduce::Special)
 }
 
-/// LLR test of P = K·2^m − 1 with the given reduction. Error if K is not odd, positive and below 2^m, or m < 2.
+/// LLR test of P = K·2^m − 1 with the given reduction. Error if K is not odd, positive and below 2^m, m < 2, if
+/// `reduce` is `Auto` (resolve it first) or if `Fft` cannot be built for this size.
 pub fn llr_with(form: &Form, reduce: Reduce) -> Result<LlrResult> {
+    llr_with_stats(form, reduce).map(|(r, _)| r)
+}
+
+/// `llr_with`, also returning the FFT squaring counts.
+pub fn llr_with_stats(form: &Form, reduce: Reduce) -> Result<(LlrResult, ArithStats)> {
     form.check_proth_range()?;
     if form.m < 2 {
         return Err(format!("LLR needs m >= 2 (m = {})", form.m));
     }
+    refuse_auto(reduce)?;
     let p = minus_of(form);
+    let mut stats = ArithStats::default();
     if has_3_or_5(&p) {
-        return Ok(LlrResult { prime: false, x: 0 });
+        return Ok((LlrResult { prime: false, x: 0 }, stats));
     }
     let x = (3..SEARCH_LIMIT)
         .find(|&x| llr_x_ok(x, &p))
@@ -334,8 +533,10 @@ pub fn llr_with(form: &Form, reduce: Reduce) -> Result<LlrResult> {
     let prime = match reduce {
         Reduce::Special => llr_chain_special(form, x),
         Reduce::Generic => llr_chain(&form.k, form.m, &p, x),
+        Reduce::Fft => llr_chain_fft(form, x, &mut stats)?,
+        Reduce::Auto => unreachable!("refused above"),
     };
-    Ok(LlrResult { prime, x })
+    Ok((LlrResult { prime, x }, stats))
 }
 
 /// A proof that K·2^m − 1 (LLR) and K·2^m + 1 (Proth) are both prime. Text format `kt-cert-1`.
@@ -495,6 +696,8 @@ mod tests {
     }
 
     const BOTH: [Reduce; 2] = [Reduce::Special, Reduce::Generic];
+    /// The BPSW tests run on every reduction.
+    const ALL: [Reduce; 3] = [Reduce::Special, Reduce::Generic, Reduce::Fft];
 
     fn check_proth(f: &Form, red: Reduce) {
         let q = plus(f);
@@ -515,7 +718,7 @@ mod tests {
 
     #[test]
     fn proth_matches_bpsw() {
-        for red in BOTH {
+        for red in ALL {
             for m in [12u32, 14, 16] {
                 for k in odd_ks(1 << 12) {
                     check_proth(&form(k, m), red);
@@ -526,7 +729,7 @@ mod tests {
 
     #[test]
     fn llr_matches_bpsw() {
-        for red in BOTH {
+        for red in ALL {
             for m in [12u32, 14, 16] {
                 for k in odd_ks(1 << 12) {
                     check_llr(&form(k, m), red);
@@ -537,7 +740,7 @@ mod tests {
 
     #[test]
     fn llr_matches_bpsw_3_divides_k() {
-        for red in BOTH {
+        for red in ALL {
             for m in [16u32, 18, 20] {
                 for k in (3..1u64 << 16).step_by(6) {
                     check_llr(&form(k, m), red);
@@ -548,7 +751,7 @@ mod tests {
 
     #[test]
     fn small_m_matches_bpsw() {
-        for red in BOTH {
+        for red in ALL {
             for m in 1u32..=11 {
                 for k in odd_ks(1 << m) {
                     let f = form(k, m);
@@ -629,13 +832,13 @@ mod tests {
         assert!(cases > 10_000, "{cases}");
     }
 
-    fn twins_in(ks: Vec<u64>, ms: &[u32]) -> usize {
+    fn twins_in(ks: Vec<u64>, ms: &[u32], reds: &[Reduce]) -> usize {
         let mut n = 0;
         for &m in ms {
             for &k in &ks {
                 let f = form(k, m);
                 if bpsw(&minus(&f)) && bpsw(&plus(&f)) {
-                    for red in BOTH {
+                    for &red in reds {
                         let l = llr_with(&f, red).unwrap();
                         let p = proth_with(&f, red).unwrap();
                         assert!(l.prime && p.prime, "twin K={k} m={m} not reported prime ({red:?})");
@@ -653,9 +856,198 @@ mod tests {
 
     #[test]
     fn known_twins() {
-        let a = twins_in(odd_ks(1 << 12).collect(), &[12, 14, 16]);
-        let b = twins_in((3..1u64 << 16).step_by(6).collect(), &[16, 18, 20]);
+        let a = twins_in(odd_ks(1 << 12).collect(), &[12, 14, 16], &BOTH);
+        let b = twins_in((3..1u64 << 16).step_by(6).collect(), &[16, 18, 20], &BOTH);
         assert!(a > 20 && b > 100, "too few twins found: {a}, {b}");
+    }
+
+    /// T16: the known-twin cases of `known_twins` on the FFT squaring.
+    #[test]
+    fn fft_known_twins() {
+        let a = twins_in(odd_ks(1 << 12).collect(), &[12, 14, 16], &[Reduce::Fft]);
+        let b = twins_in((3..1u64 << 16).step_by(6).collect(), &[16, 18, 20], &[Reduce::Fft]);
+        assert!(a > 20 && b > 100, "too few twins found: {a}, {b}");
+    }
+
+    /// Twin K at m = 954, from `results/stage2/checks/twinrate_m954.json` (field `twins`).
+    const TWINS_M954: [u64; 36] = [
+        592400117103, 592400407347, 592400940297, 592400987643, 592401025773, 592401068175, 592401813867,
+        592402263117, 592402870257, 592403184915, 592404079173, 592404396495, 592406324955, 592407278895,
+        592407826257, 592408013253, 592408105725, 592408654875, 592410381117, 592410388455, 592410582855,
+        592410616473, 592410805695, 592410888615, 592411639713, 592411895457, 592412723805, 592413062733,
+        592413506043, 592413789957, 592414108617, 592414136997, 592414932165, 592414964643, 592415291163,
+        592415736243,
+    ];
+    /// Twin K at m = 3280, from `results/stage2/checks/twinrate_m3280.json` (field `twins`).
+    const TWINS_M3280: [u64; 7] = [
+        592401700203, 592401908343, 592402591935, 592404386967, 592410843975, 592413384183, 592425849447,
+    ];
+    /// Twin K at m = 6602, from `results/stage2/checks/twinrate_m6602.json` (field `twins`).
+    const TWINS_M6602: [u64; 2] = [
+        592401305385, 592402791147,
+    ];
+    /// Every row of `results/stage2/checks/proofs_m9924.json` (m = 9,924): (K, BPSW −1 side prime, BPSW +1 side prime).
+    const ROWS_M9924: [(u64, bool, bool); 33] = [
+        (592400004175, false, true),
+        (592400006377, false, true),
+        (592400007097, false, true),
+        (592400008197, true, false),
+        (592400010667, false, true),
+        (592400012643, false, true),
+        (592400018213, true, false),
+        (592400021147, true, false),
+        (592400027373, false, true),
+        (592400027503, false, true),
+        (592400032701, false, true),
+        (592400034313, false, true),
+        (592400034833, true, false),
+        (592400011171, false, false),
+        (592400012493, false, false),
+        (592400029755, false, false),
+        (592400039443, false, false),
+        (592400029713, false, false),
+        (592400034863, false, false),
+        (592400036847, false, false),
+        (592400038561, false, false),
+        (592400008083, false, false),
+        (592400028215, false, false),
+        (592400009915, false, false),
+        (592400028873, false, false),
+        (592400006373, false, false),
+        (592400037685, false, false),
+        (592400009715, false, false),
+        (592400027663, false, false),
+        (592400031865, false, false),
+        (592400008161, false, false),
+        (592400005629, false, false),
+        (592400002995, false, false),
+    ];
+
+    /// Both sides of `f` with Fft and Special: equal verdicts, equal x and a. Returns the verdicts (−1, +1) and the
+    /// FFT counts of the two Fft tests.
+    fn fft_against_special(f: &Form) -> ((bool, bool), ArithStats) {
+        let (ls, _) = llr_with_stats(f, Reduce::Special).unwrap();
+        let (lf, mut st) = llr_with_stats(f, Reduce::Fft).unwrap();
+        assert_eq!(lf, ls, "LLR fft vs special, K={} m={}", f.k, f.m);
+        let (ps, _) = proth_with_stats(f, Reduce::Special).unwrap();
+        let (pf, sp) = proth_with_stats(f, Reduce::Fft).unwrap();
+        assert_eq!(pf, ps, "Proth fft vs special, K={} m={}", f.k, f.m);
+        st.add(&sp);
+        ((ls.prime, ps.prime), st)
+    }
+
+    /// T16: the BPSW-checked K lists of `results/stage2/checks/` and 200 seeded K per m, Fft against Special.
+    /// cargo test -p kt-core --release fft_verdicts_match_special -- --nocapture
+    #[test]
+    fn fft_verdicts_match_special() {
+        use rayon::prelude::*;
+        // (m, K, expected verdicts (−1, +1) if known).
+        type Case = (u32, u64, Option<(bool, bool)>);
+        let mut cases: Vec<Case> = Vec::new();
+        for (m, ks) in [(954u32, &TWINS_M954[..]), (3280, &TWINS_M3280[..]), (6602, &TWINS_M6602[..])] {
+            cases.extend(ks.iter().map(|&k| (m, k, Some((true, true)))));
+        }
+        cases.extend(ROWS_M9924.iter().map(|&(k, mi, pl)| (9924, k, Some((mi, pl)))));
+        let listed = cases.len();
+        assert_eq!(listed, 36 + 7 + 2 + 33);
+        let mut rng = Rng(20261207);
+        for m in [954u32, 3280, 6602, 9924] {
+            let mut n = 0;
+            while n < 200 {
+                let k = (1u64 << 39) | (rng.next() >> 25) | 1; // odd, 40 bits
+                let f = form(k, m);
+                let free = |x: &Integer| !x.is_divisible_u(3) && !x.is_divisible_u(5);
+                if free(&minus(&f)) && free(&plus(&f)) {
+                    cases.push((m, k, None));
+                    n += 1;
+                }
+            }
+        }
+        let out: Vec<((bool, bool), ArithStats)> =
+            cases.par_iter().map(|&(m, k, _)| fft_against_special(&form(k, m))).collect();
+        let mut stats = ArithStats::default();
+        let (mut minus_primes, mut plus_primes) = (0, 0);
+        for (&(m, k, want), (got, st)) in cases.iter().zip(&out) {
+            if let Some(w) = want {
+                assert_eq!(*got, w, "K={k} m={m}: verdicts differ from the BPSW-checked file");
+            }
+            minus_primes += got.0 as u32;
+            plus_primes += got.1 as u32;
+            stats.add(st);
+        }
+        println!(
+            "fft_verdicts_match_special: {} forms ({listed} listed, {} seeded), {minus_primes} -1 primes, \
+             {plus_primes} +1 primes, {} FFT squarings, {} fallbacks, largest error {:.4}",
+            cases.len(),
+            cases.len() - listed,
+            stats.fft_squarings,
+            stats.fft_fallbacks,
+            stats.max_error
+        );
+        assert_eq!(stats.fft_fallbacks, 0, "fallbacks on random inputs at table sizes");
+        assert!(stats.max_error > 0.0 && stats.max_error < FFT_MAX_ERROR);
+    }
+
+    /// T16: every FFT square forced to fall back (threshold 0.0) on a 1,000-digit twin and a 1,000-digit
+    /// non-twin: the verdicts are unchanged and every FFT square was redone.
+    #[test]
+    fn fallback_path_is_exact() {
+        let twin = form(TWINS_M3280[0], 3280);
+        assert_eq!(twin.digits(), 1000);
+        let other = (1u64..)
+            .map(|j| form(TWINS_M3280[0] + 6 * j, 3280))
+            .find(|f| !minus(f).is_divisible_u(5) && !plus(f).is_divisible_u(5) && !(bpsw(&minus(f)) && bpsw(&plus(f))))
+            .unwrap();
+        for f in [twin, other] {
+            let want_l = llr_with(&f, Reduce::Special).unwrap();
+            let want_p = proth_with(&f, Reduce::Special).unwrap();
+            FFT_THRESHOLD.with(|t| t.set(0.0));
+            let l = llr_with_stats(&f, Reduce::Fft);
+            let p = proth_with_stats(&f, Reduce::Fft);
+            FFT_THRESHOLD.with(|t| t.set(FFT_MAX_ERROR));
+            let ((l, sl), (p, sp)) = (l.unwrap(), p.unwrap());
+            assert_eq!((l, p), (want_l, want_p), "K={}", f.k);
+            assert_eq!(sl.fft_squarings, u64::from(f.m - 2));
+            assert_eq!(sp.fft_squarings, u64::from(f.m - 1));
+            assert_eq!(sl.fft_fallbacks, sl.fft_squarings);
+            assert_eq!(sp.fft_fallbacks, sp.fft_squarings);
+            assert_eq!(sl.max_error, 0.0, "no square was accepted");
+            // And with the normal threshold none falls back.
+            let (_, s) = llr_with_stats(&f, Reduce::Fft).unwrap();
+            assert_eq!((s.fft_squarings, s.fft_fallbacks), (u64::from(f.m - 2), 0));
+        }
+    }
+
+    /// Fft above the layout table is refused with an error (never a panic), and `resolve_auto` picks Special
+    /// there; `Auto` itself is refused by the tests.
+    #[test]
+    fn fft_refuses_above_table_and_auto_is_refused() {
+        let top = crate::fftsq::LAYOUTS.last().unwrap().capacity_bits();
+        let f = Form { k: Integer::from(3u32), m: u32::try_from(top).unwrap() + 64 };
+        assert!(crate::fftsq::FftSquarer::new(f.k.significant_bits() as u64 + u64::from(f.m)).is_err());
+        assert_eq!(resolve_auto(&f), Reduce::Special);
+        let small = form(3, 2);
+        assert!(llr_with(&small, Reduce::Auto).is_err());
+        assert!(proth_with(&small, Reduce::Auto).is_err());
+        // m chosen so that 3·2^m ∓ 1 are free of 3 and 5 and the test reaches the squarer: an error, not a panic.
+        let big = (0..8).map(|d| Form { k: Integer::from(3u32), m: f.m + d }).find(|g| {
+            let free = |x: &Integer| !x.is_divisible_u(3) && !x.is_divisible_u(5);
+            free(&minus(g)) && free(&plus(g))
+        });
+        let g = big.unwrap();
+        let e = llr_with(&g, Reduce::Fft).unwrap_err();
+        assert!(e.contains("above the layout table"), "{e}");
+        let e = proth_with(&g, Reduce::Fft).unwrap_err();
+        assert!(e.contains("above the layout table"), "{e}");
+    }
+
+    /// T16: `resolve_auto` returns Special or Fft (never Auto or Generic).
+    #[test]
+    fn resolve_auto_picks_a_method() {
+        for (k, m) in [(3u64, 2u32), (TWINS_M954[0], 954), (TWINS_M3280[0], 3280)] {
+            let r = resolve_auto(&form(k, m));
+            assert!(matches!(r, Reduce::Special | Reduce::Fft), "{r:?}");
+        }
     }
 
     /// First twin K·2^m ± 1 with K odd, by brute force.

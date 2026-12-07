@@ -528,6 +528,11 @@ Format: each test is written here before it runs. Each entry has:
     `layout_for(bits)` picks the smallest length that fits.
   - Timing (`fftsq_timing`, ignored by default): median of 1,000 squarings at 1,000, 3,000, 10,000, 30,000 and 70,000
     digits, against GMP `square_ref` on the same x.
+  - (7 Dec 2026, added after review: every test name now starts with `fftsq_`. `oversized_digits_are_caught` was
+    split in two, `fftsq_oversized_digits_are_caught_by_size_guard` and `fftsq_oversized_digits_are_caught_by_round_off`,
+    and `fftsq_wrong_rounding_is_caught_by_round_off` was added (an error injected into one output coefficient). The
+    layout table rule became: largest error below 0.1 under two independent seeds (measurement and check), and
+    `fftsq_layout_error_margin` re-measures with a third seed.)
 - **Pass mark:** every test passes and the squares equal GMP's on every input.
 - **Prediction:** the largest error at the chosen digit sizes is 0.01-0.08. rustfft squaring at 10,000 digits
   (33,300 bits) takes 13-18 µs, against GMP's 32 µs.
@@ -575,3 +580,71 @@ Format: each test is written here before it runs. Each entry has:
     At 10,000 digits the prediction (13-18 µs) was missed: 20.7 µs. The two transforms take 7.1 µs; the
     real-FFT spectrum step (5.0 µs), the rounding and carry (6.0 µs) and the digit split (2.8 µs) are plain
     scalar code (this build targets baseline x86-64, without AVX).
+
+## T16: FFT squaring in the tests, CLI and hunt (`proof.rs`, `search.rs`, `kt --reduce fft|auto`)
+
+- **Name:** T16, `Reduce::Fft` and `Reduce::Auto`. Written 7 Dec 2026 before any run.
+- **What it checks:** that the Proth and LLR tests with FFT squaring (`FftSquarer` from T15, then `SpecialMod` as
+  before; a square with error above 0.25 is thrown away and redone with GMP, counted as a fallback) give the same
+  verdicts, Proth base a and LLR start x as the special reduction, and that the hunt stores and guards the choice.
+  The LLR start value V_K(x, 1) and Proth's a^K stay on GMP. Tests (`cargo test --release`):
+  - `fft_verdicts_match_special` (`proof.rs`): every twin K in `results/stage2/checks/twinrate_m954.json` (36),
+    `twinrate_m3280.json` (7) and `twinrate_m6602.json` (2), and all 33 K in `proofs_m9924.json` (primes on one side
+    and composites), at their m; plus 200 seeded K per m (both sides free of 3 and 5, so both tests run in full).
+    Both sides with Fft and Special: equal verdicts and equal x and a. Fallbacks are counted.
+  - `fft_known_twins` (`proof.rs`): the known-twin cases of `known_twins` (m = 12-20) on Fft. The BPSW tests of
+    T11/T12b (`proth_matches_bpsw`, `llr_matches_bpsw`, `llr_matches_bpsw_3_divides_k`, `small_m_matches_bpsw`) also
+    run on Fft.
+  - `fallback_path_is_exact` (`proof.rs`): a test-only threshold of 0.0 forces every FFT square to fall back, on
+    a 1,000-digit twin (m = 3,280); verdicts unchanged and `fft_fallbacks == fft_squarings`.
+  - `auto_resolves_and_is_stored` (`search.rs`): a tiny hunt with `reduce = auto` stores `"reduce": "auto"` and
+    `reduce_resolved` = `special` or `fft`; passing `Auto` straight to `llr_with` / `proth_with` is an error.
+  - `resume_refuses_changed_resolved_reduce` (`search.rs`): resuming the tag with the other method is refused,
+    naming `reduce_resolved`; resuming with `auto` or the stored method goes on; a record written before these
+    fields existed still resumes.
+  - `spot_check_disagreement_stops` (`search.rs`): with `--spot-check 1`, a test-only fault flips the Fft verdict
+    of one −1 prime; the special re-test disagrees and the hunt stops with an error naming K and m.
+  - `reduce_and_spot_check_options` (`kt-cli`): `--reduce fft|auto` and `--spot-check N` parse.
+- **Pass mark:** identical verdicts to Special on every listed number; zero spot-check disagreements (outside the
+  fault-injection test); zero fallbacks on random inputs at table sizes (the listed and seeded K).
+- **Prediction:** `kt time` with fft is 2-2.5 times faster than special at 10,000 digits, and 1-1.3 times at 1,000.
+  (This prediction was written in the plan before Task 1's timing, which measured 1.55× per square at 10,000 digits,
+  20.7 µs against GMP's 32.0 µs, so a smaller whole-test gain is likely.)
+- **Result:** PASS on the pass mark; the speed prediction was missed (7 Dec 2026). `cargo test --release`
+  (workspace): 50 passed (48 kt-core, 2 kt-cli), 7 ignored, warning-free.
+  - `fft_verdicts_match_special`: 878 forms (78 listed, 800 seeded), at m = 954, 3,280, 6,602 and 9,924. Fft and
+    Special gave the same verdicts, x and a on every one, and every listed verdict matched its file (all 45 listed
+    twins proven on both sides; the 33 rows at m = 9,924 as BPSW said). 8,888,996 FFT squarings, **zero
+    fallbacks**, largest accepted error 0.125. That is above T15's 0.1 table margin (measured on 1,000 random
+    inputs a length) but half the 0.25 threshold; it is the tail of 8.9 million squarings. Run time about 15 s in
+    release (in parallel), so no part was split off.
+  - `fft_known_twins` and the four BPSW tests also on Fft: zero disagreements.
+  - `fallback_path_is_exact`: with the test threshold 0.0, a 1,000-digit twin (592401700203·2^3280 ± 1) and a
+    non-twin give the Special verdicts with `fft_fallbacks == fft_squarings` (3,278 for LLR, 3,279 for Proth); with
+    the normal threshold, 0 fallbacks.
+  - `auto_resolves_and_is_stored`, `resume_refuses_changed_resolved_reduce` (an old-format record still resumes;
+    the other method is refused with `reduce_resolved: stored …, asked …`), `spot_check_disagreement_stops` (clean
+    run with `--spot-check 1`: 0 disagreements; with the fault, the hunt stops naming K and m, and the disputed position is left untested so a resume tests
+    it again) and
+    `reduce_and_spot_check_options` pass. `fft_refuses_above_table_and_auto_is_refused`: Fft above the table is an
+    error, not a panic, and auto picks special there.
+  - Seen to fail first: the proof tests against a stub Fft (9 failed, "fft not implemented yet"). The search tests
+    were written in the same pass as the hunt code; each was then seen to fail with that code switched off (no spot
+    check, resolved method not compared, `auto` stored as resolved).
+  - **Timing** (`kt time`, one thread, K = 2^40 − 1, median of 3 tests, second of two rounds;
+    `logs/s2c_time_rustfft.log`). Ratio = special / fft (above 1: fft faster):
+
+    | digits | m | LLR special s | LLR fft s | LLR ratio | Proth special s | Proth fft s | Proth ratio | auto picks |
+    |---|---|---|---|---|---|---|---|---|
+    | 300 | 954 | 0.00037 | 0.00078 | 0.48 | 0.00031 | 0.00079 | 0.39 | special |
+    | 1,000 | 3,280 | 0.0047 | 0.0066 | 0.72 | 0.0046 | 0.0066 | 0.70 | special |
+    | 2,000 | 6,602 | 0.0257 | 0.0270 | 0.95 | 0.0254 | 0.0265 | 0.96 | - |
+    | 3,000 | 9,924 | 0.0710 | 0.0616 | 1.15 | 0.0703 | 0.0605 | 1.16 | fft |
+    | 5,000 | 16,568 | 0.245 | 0.205 | 1.20 | 0.244 | 0.203 | 1.21 | - |
+    | 10,000 | 33,176 | 1.171 | 0.832 | 1.41 | 1.170 | 0.832 | 1.41 | fft |
+
+    **Prediction missed:** 1.41× at 10,000 digits (predicted 2-2.5×) and 0.72× at 1,000 (predicted 1-1.3×). The
+    whole-test gain (1.41×) is a little below the per-square gain of T15 (1.55×), because the reduction, the
+    `u − 2` step and the copy cost the same in both. Below about 2,500 digits fft is slower: the scalar code around
+    the transform (T15) and, likely, building the squarer for every test (planning the transform; not measured
+    separately) cost more than GMP's squaring there. Zero fallbacks in all 36 timed tests (largest error 0.019-0.094).
