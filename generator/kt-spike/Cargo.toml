@@ -1,0 +1,9 @@
+[package]
+name = "kt-spike"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+description = "T32: throwaway benchmark of transform layouts for squaring (not part of kt)"
+
+[dependencies]
+rustfft = "6"

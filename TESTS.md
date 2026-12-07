@@ -1260,6 +1260,8 @@ Format: each test is written here before it runs. Each entry has:
     how much more a higher limit gives was not measured. Also: the "idle" minute before the runs showed 16.7%
     processor use and 27.9 W, so the PC was not fully idle (desktop programs open); under a fixed power budget
     background programs take from the same 65 W.
+  - **The author's decision (7 Dec 2026):** the power limit stays as it is, for safety. All V2 work is done and
+    measured inside the 65 W limit.
 
 ## T29: where a step goes now, at 5,000, 10,000 and 20,000 digits (V2 roadmap, Phase 0)
 
@@ -1316,3 +1318,57 @@ Format: each test is written here before it runs. Each entry has:
 - **Prediction** (estimates from operation counts): one thread at 10,000 digits: rustfft at 2,048 takes 8-9.5 µs;
   `sectioned` 2.5-4 µs at 1,536 and 3.5-5 µs at 2,048; `vertical8` 2.5-4.5 µs and `vertical4` 3.5-6 µs per number
   at 1,536. Six threads: every figure 1.3-1.8× higher. Ratio for the rule: 2-3×, so "go".
+- **Result** (7 Dec 2026, `logs/t32_spike.log`, 6 minutes; the program compiled and ran as first written, no
+  changes): **PASS**, and the rule says **go.** Largest error against the exact product over all sizes and lengths:
+  rustfft 0.043, sectioned 0.029, vertical8 and vertical4 0.039 (pass mark 0.2). µs per squaring per number:
+
+  | digits | length | layout | 1 thread | 6 threads | 12 threads |
+  |---|---|---|---|---|---|
+  | 3,000 | 512 | rustfft | 2.21 | 3.24 | 6.02 |
+  | 3,000 | 512 | sectioned | 1.48 | 2.17 | 4.25 |
+  | 3,000 | 512 | vertical8 | 1.32 | 2.06 | 4.10 |
+  | 3,000 | 512 | vertical4 | 1.50 | 2.50 | 4.49 |
+  | 5,000 | 768 (wrap) | rustfft | 4.18 | 6.26 | 12.39 |
+  | 5,000 | 768 (wrap) | sectioned | 2.41 | 4.04 | 7.51 |
+  | 5,000 | 768 (wrap) | vertical8 | 2.10 | 3.47 | 6.33 |
+  | 5,000 | 768 (wrap) | vertical4 | 2.28 | 3.52 | 6.98 |
+  | 5,000 | 1,024 | rustfft | 4.82 | 6.97 | 14.26 |
+  | 5,000 | 1,024 | sectioned | 3.17 | 5.21 | 9.94 |
+  | 5,000 | 1,024 | vertical8 | 2.73 | 4.54 | 8.40 |
+  | 5,000 | 1,024 | vertical4 | 3.12 | 4.96 | 9.60 |
+  | 10,000 | 1,536 (wrap) | rustfft | 10.35 | 13.46 | 26.76 |
+  | 10,000 | 1,536 (wrap) | sectioned | 5.14 | 8.41 | 16.38 |
+  | 10,000 | 1,536 (wrap) | vertical8 | 4.77 | 8.21 | 15.26 |
+  | 10,000 | 1,536 (wrap) | vertical4 | 6.08 | 8.46 | 16.66 |
+  | 10,000 | 2,048 | rustfft | 11.73 | 15.84 | 32.49 |
+  | 10,000 | 2,048 | sectioned | 7.01 | 11.38 | 21.24 |
+  | 10,000 | 2,048 | vertical8 | 6.48 | 11.22 | 22.51 |
+  | 10,000 | 2,048 | vertical4 | 6.95 | 11.15 | 21.94 |
+
+  - **Go/stop rule:** 10,000 digits, 6 threads: rustfft at 2,048 takes 15.84 µs; the best own layout at its best
+    length is vertical8 at 1,536 with 8.21 µs. Ratio 1.93, above 1.3: **go, the own transform is built (T33).** At
+    the same length (2,048) the ratio is 1.42 (vertical4, 11.15), also above 1.3. On 12 threads, which is how hunts
+    run, the ratio is 2.13 (32.49 against vertical8's 15.26).
+  - Against the predictions: one thread, rustfft at 2,048 8-9.5 µs: **missed** (11.73); sectioned 2.5-4 µs at 1,536
+    and 3.5-5 at 2,048: **missed** (5.14 and 7.01); vertical8 2.5-4.5 at 1,536: **missed** (4.77); vertical4 3.5-6:
+    **missed by a hair** (6.08). The own layouts are 1.2-1.4 times slower than the operation counts suggested. Six
+    threads 1.3-1.8× higher than one: **met** (1.35-1.73). Ratio for the rule 2-3×: **missed by a hair** (1.93); the
+    verdict "go" holds.
+  - Three cautions on reading the table. (1) The spike's rustfft yardstick is slower than `kt`'s real code for
+    the same stages: T29 gives load + forward + spectrum + inverse = 10.01 µs on one thread at 10,000 digits,
+    against 11.73 here (the spike weights with plain scalar code). Scaled by 10.01/11.73 the 6-thread ratio is
+    1.65, still above 1.3. (2) The spike leaves out rounding, carry, reduction and the wrap-around recovery; in
+    `kt` today rounding, carry and reduction are 4.2 µs of the 14.24 µs step (T29), so the step gains less than
+    the transform does unless those passes are made faster too. (3) The PC was in ordinary desktop use during the
+    run, and the 6- and 12-thread figures are taken under the 65 W limit (T28).
+  - **Which layout.** vertical8 is the fastest on 1 and 12 threads at the wrap-around lengths, and the three own
+    layouts are within 2-9% of each other on 6 and 12 threads. The choice for T33 is the vertical layout, for
+    reasons beyond the transform time: rounding and carry can run 8 numbers side by side in the same vectors
+    (carry is the largest pass after the transforms); the same code gives 4 lanes with AVX2 (within 2-9% of 8
+    lanes on 6 and 12 threads here) and would give 8 lanes on any AVX-512 processor, so it carries over to other
+    people's machines; and the sectioned layout needs a separate design for each vector width. Its cost: a thread
+    works on 8 (or 4) candidates in step, so a fallback or an early finish has to be handled per lane.
+  - **Estimate from these figures** (not a measurement): on 12 threads a `kt` step now takes 43.9 µs per thread
+    (8.24 tests/s in T28). Replacing the transform stages (32.5 → 15.3 µs here) would give about 26.7 µs, 1.6 times
+    the present whole-PC rate, before any gain in rounding and carry; gwnum's whole-PC rate in T27 corresponds to
+    19.2 µs.

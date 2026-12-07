@@ -312,6 +312,18 @@ at 20,000). gwnum's whole squaring (5.6 µs, from T27) is less than our two tran
 other passes together (6.5 µs). So the own transform must do both things: a shorter, faster transform and fewer
 passes over the data around it.
 
+**The power limit stays.** Asked after T28, the author decided to leave the 65 W limit as it is, for safety. Every
+V2 gain is therefore judged by tests per second on the whole PC at 65 W.
+
+**T32: the spike says go.** A throwaway benchmark (`generator/kt-spike`) timed three own layouts of a
+squaring-only transform against rustfft. All outputs match the exact product. At 10,000 digits on 6 threads the
+best own layout (8 numbers side by side in one vector, at the shorter wrap-around length 1,536) takes 8.21 µs per
+squaring against rustfft's 15.84 at the present length: 1.93 times faster, above the 1.3 of the rule fixed
+beforehand; on 12 threads 2.13 times. The own layouts were 1.2-1.4 times slower than predicted from operation
+counts. The vertical layout is chosen for T33: carry and rounding can use the same 8 lanes, and it carries over to
+AVX2 (4 lanes) and to other machines. Estimated whole-PC gain from the transform alone: about 1.6 times (not
+measured; rounding, carry, reduction and the wrap-around recovery are outside the spike).
+
 **Order of work.** The Phase 1 plan is written (`docs/superpowers/plans/2026-12-07-v2-phase1-cheap-gains.md`). The
 transform-layout spike T32 is brought ahead of T30 (finer transform lengths), because T30 only matters for the
 lengths the transform after the spike will use.

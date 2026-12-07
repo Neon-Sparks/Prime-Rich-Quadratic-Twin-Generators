@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["kt-core", "kt-cli"]
+members = ["kt-core", "kt-cli", "kt-spike"]
 
 [profile.release]
 lto = "fat"

@@ -50,6 +50,7 @@ Every stage adds its results here, with where the evidence lives. Keep it curren
 | V2 Phase 0 | Yardstick: PRST 14.0 and PFGW 4.1.9 (gwnum 31.6) on the same 20 sieved candidates at 5,000, 10,000 and 20,000 digits and on the three 5,000-digit twins: all verdicts agree. One thread at 10,000 digits: kt 0.485 s per test, PFGW 0.185 s (2.6x faster), PRST Proth 0.203 s, PRST default −1 test 0.432 s. Whole PC at 10,000 digits, −1 side: kt 8.79, PRST 8.98, PFGW 18.80 tests/s (2.14x). Decision by the pre-registered rule: own transform before the GPU sieve | TESTS.md T27, `results/stage2/t27_yardstick.json`, `logs/t27_summary.log` |
 | V2 Phase 0 | Power: the PC holds the processor to 65 W after the first half-minute (81-84 W before); clock under 12 threads 2.74 GHz against 4.26 GHz lightly loaded, which is why 6 cores give about 4 one-thread equivalents. 12 threads 8.24 tests/s and 8.0 J per test at 10,000 digits; 6 pinned 7.90; 6 free 7.00 | TESTS.md T28, `results/stage2/t28_summary.json`, `logs/t28_*.csv` |
 | V2 Phase 0 | Step breakdown at 10,000 digits: 14.24 µs, of which the two transforms 7.77 (55%; 50% at 5,000 digits, 60% at 20,000) | TESTS.md T29, `logs/t29_step_breakdown.log` |
+| V2 Phase 3 | Spike of own transform layouts (transform stages only): at 10,000 digits on 6 threads 8.21 µs per squaring (8 numbers side by side, length 1,536 with wrap-around) against rustfft's 15.84 at length 2,048: 1.93x, rule says go; 2.13x on 12 threads. All outputs equal the exact product | TESTS.md T32, `logs/t32_spike.log`, `generator/kt-spike` |
 | V2 Phase 0 | Sizing: with m = 33,176 most 40-bit K give 9,999 digits (exactly 10,000 only for K ≥ 1,068,719,790,627); the exact rule is m = 33,178 | LOG.md 7 Dec (V2 Phase 0), Phase 1 plan Task 1 |
 | V2 Phase 0 | Prior work re-checked in full text (arXiv:2308.01152, arXiv:2606.29250): no overlap. Paper V2 points P11 (Stage 2 count as a named working assumption) and P12 (GRH ceiling for C2, optional T38) | `research/prior_work.md`, roadmap §6 |
 
@@ -62,7 +63,7 @@ Every stage adds its results here, with where the evidence lives. Keep it curren
 | GMP + special reduction, sieve to 2^40 | 14 h | measured parts (test time, sieve speed, throughput) |
 | + own FFT squaring with rustfft | about 10 h | scaled from the measured 1.41x per test (T16); not a full search |
 | + fast step pipeline and Montgomery reduction (plan 2C done) | 5.6 h | model of T13 with measured parts (T18): test time, sieve rate, 4.77 effective threads |
-| + own AVX-512 transform or vertical SIMD | next (T32 spike, then T33) | T27: gwnum does a squaring in 5.6 µs against kt's 14.6 µs at 10,000 digits, so up to about 2.1x on the whole PC is there to be gained; no estimate of what an own transform reaches until T32 is measured |
+| + own transform, vertical layout (T33) | about 1.6x on the whole PC from the transform alone | estimate from the T32 spike (transform stages 32.5 → 15.3 µs per thread on 12 threads, of a 43.9 µs step); rounding, carry and wrap-around recovery not yet built or measured. gwnum's whole-PC rate (T27) is 2.1x the present one |
 | + GPU sieve to about 2^50 | about 4 h | estimate: 1.35x at 10k from `research/stage2_novel_ideas.md` |
 | + batched GPU tests | under 1 h | estimate, unverified |
 
