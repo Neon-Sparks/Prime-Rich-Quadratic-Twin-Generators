@@ -1,0 +1,15 @@
+{
+ "m": 6602,
+ "k0": 592400000001,
+ "count": 18000000,
+ "b0": 1000000,
+ "survivors": 78518,
+ "minus_primes": 421,
+ "expected_minus_primes": 419.7123576073567,
+ "twins": [
+  "592401305385",
+  "592402791147"
+ ],
+ "expected_twins": 2.2504254126785854,
+ "kt_disagreements": 0
+}

@@ -92,7 +92,7 @@
       25,500 were expected.
     - The test counts at 300, 1,000 and 3,000 digits fell outside the 5-95% range. Pooled over the runs, the −1 primes
       (1,351 against 1,343 expected) and the twins (18 against 17.7 expected) match the model. Independent BPSW
-      checks of `kt test` at m = 954, 3,280 and 9,924 found no disagreement on over 2,000 −1 primes. So we read the
+      checks of `kt test` at m = 954, 3,280, 6,602 and 9,924 found no disagreement on over 2,400 −1 primes. So we read the
       failure as chance in single-twin runs and a pass mark that was too tight.
   - **Speed.**
     - Throughput: 72.5 tests/s on 12 threads, against 14.0 on 1 and 66.3 on 6. The 6 cores are the limit;

@@ -441,7 +441,7 @@ Format: each test is written here before it runs. Each entry has:
     - Independent gmpy2 BPSW checks of `kt test` found 0 disagreements:
       - m = 954, 8·10^6 odd K: all 1,219 −1 primes; 36 twins against 43.6 expected.
       - m = 3,280, 1.6·10^7 odd K: all 785 −1 primes; 7 twins against 8.4.
-      - m = 6,602: see `results/stage2/checks/twinrate_m6602.json`.
+      - m = 6,602, 1.8·10^7 odd K: all 421 −1 primes; 2 twins against 2.25.
       - m = 9,924, 20,000 odd K: 4 −1 primes, 9 +1 primes and 20 composites.
     - All 10 twins of the 300-digit run are BPSW twins.
     - So the program neither misses twins nor invents them.

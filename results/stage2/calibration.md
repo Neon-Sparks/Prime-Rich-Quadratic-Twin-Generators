@@ -76,4 +76,5 @@ Sieve rate and the effective thread count are the measured 3,000-digit values; t
 
 - 3,000 digits (m = 9,924), 20,000 odd K: 4 −1 primes, 9 +1 primes and 20 composite K re-tested with `kt test`: 0 disagreements.
 - m = 3,280, 16,000,000 odd K sieved to 1,000,000: 70,017 −1 tests, 785 −1 primes (expected 749), 7 twins (expected 8.4); `kt test` on every −1 prime: 0 disagreements.
+- m = 6,602, 18,000,000 odd K sieved to 1,000,000: 78,518 −1 tests, 421 −1 primes (expected 420), 2 twins (expected 2.3); `kt test` on every −1 prime: 0 disagreements.
 - m = 954, 8,000,000 odd K sieved to 1,000,000: 34,604 −1 tests, 1219 −1 primes (expected 1237), 36 twins (expected 43.6); `kt test` on every −1 prime: 0 disagreements.
