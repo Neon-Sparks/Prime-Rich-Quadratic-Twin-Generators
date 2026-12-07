@@ -1372,3 +1372,24 @@ Format: each test is written here before it runs. Each entry has:
     (8.24 tests/s in T28). Replacing the transform stages (32.5 → 15.3 µs here) would give about 26.7 µs, 1.6 times
     the present whole-PC rate, before any gain in rounding and carry; gwnum's whole-PC rate in T27 corresponds to
     19.2 µs.
+
+## T30a: exact-digit sizing for record mode (`kt hunt record --exact-digits`, V2 Phase 1)
+
+- **Name:** T30a. Written 7 Dec 2026. A correctness check with no timing and no prediction; the unit tests below
+  were written first and seen to fail (the function did not exist), then the code was written.
+- **Why:** with m sized for the largest K (the rule so far), smaller K of the same bit length can give one digit
+  less: at 10,000 digits and 40-bit K, m = 33,176 and only K ≥ 1,068,719,790,627 give 10,000 digits (found in T27).
+- **Change:** `record_sizing_exact(digits, k_bits)`: the smallest even m ≥ 2 for which (2^(k_bits−1) + 1)·2^m − 1
+  and (2^k_bits − 1)·2^m + 1 both have exactly `digits` digits. `--exact-digits` on `kt hunt record` uses it; it is
+  stored in the record's settings (`exact_digits`, false in older records) and must match on resume. Without the
+  flag nothing changes.
+- **Pass mark:** (i) known values: 300 digits → m = 956, 5,000 → 16,568, 10,000 → 33,178, 20,000 → 66,398 (40-bit
+  K), and an error for 5 digits; (ii) for every digit count 50-399 and k_bits 20, 40 and 62: the first and the last
+  odd K of the range have exactly the asked digits on both sides, and m − 2 does not; (iii) a 300-digit plan with
+  the flag has pairs of 300-300 digits for seeds 0-19 and m = 956, and without it m = 954 as before; (iv) a tag
+  made without the flag is refused when resumed with it, with a message naming `exact_digits`.
+- **Result** (7 Dec 2026, commit 8465491): **PASS**, (i)-(iv) as unit tests (`exact_sizing_known_values`,
+  `exact_sizing_covers_the_whole_k_range`, `exact_digits_plan_has_one_digit_count`,
+  `exact_digits_is_a_resume_setting`); whole suite 68 + 4 tests pass. A 50-test hunt from the command line
+  (`--digits 300 --exact-digits`) wrote `"pair_digits": [300, 300]`, m = 956, and a second run of the same tag
+  without the flag was refused naming `exact_digits`; that record was deleted.
