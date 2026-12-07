@@ -142,3 +142,17 @@
   fft chains and by `resolve_auto`'s timing; the spot-check error prints both results. Auto picks special at 2,000
   digits and fft at 5,000. Tracked: the existing timing-based test `auto_depth_rule` failed once
   (`quick.depth <= all.depth`) while the new heavy tests ran in parallel; it passes alone and in the full runs.
+- Stage 2C Task 3, fast step pipeline (T17). The FFT chain now keeps the residue as raw u64 limbs and reduces it mod
+  K·2^m ± 1 on the limbs (own safe code: the special reduction with the division by K done by a precomputed
+  inverse, in four overlapping parts; K above 2^64 keeps the `Integer` path); one squarer per thread and transform
+  length is cached and reused across tests; the digit split, spectrum pass and rounding have AVX2 and AVX-512
+  versions chosen at run time, bit-identical to the scalar ones (unsafe code only in `fftsq/simd.rs`); the carry
+  packs two digits at a time. `step_breakdown` at 10,000 digits: 24.8 → 15.1 µs per LLR step (transforms 7.8 of
+  it). `kt time` special/fft LLR: 300 digits 0.67, 700 0.92, 1,000 1.08, 1,500 1.38, 2,000 1.53, 3,000 1.97,
+  5,000 2.00, 10,000 2.29 (0.513 s against 1.173 s). Predicted 12-15 µs and 2.3-2.9× at 10,000 digits: just missed
+  (15.1 µs, 2.29×); predicted crossover 1,000-1,500 digits: it is near 850. `fft_verdicts_match_special`: same 878
+  forms, verdicts, 8.9 million squarings, zero fallbacks, largest error 0.125 as T16. `resolve_auto` no longer adds
+  the planning cost (the cache spreads it); auto picks fft from 1,000 digits. Measured and dropped: a segmented
+  carry (slower). Tracked: `resume_tests_each_survivor_once` failed once (`sieve_stages` differed) in one full run
+  and passed alone and in the next three full runs; it uses the special reduction only. Log:
+  `logs/s2c_time_step.log`.

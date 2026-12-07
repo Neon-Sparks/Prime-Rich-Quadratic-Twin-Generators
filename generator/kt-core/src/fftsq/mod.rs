@@ -6,7 +6,15 @@
 //! matching pre-processing and one inverse FFT give the acyclic square of the digit vector. Every
 //! output coefficient is rounded; the largest distance to the nearest integer is returned, so a
 //! caller can throw away any squaring whose error is too large. The carry then runs in i64 into
-//! u64 limbs, and the result is written into a `rug::Integer` with one assignment.
+//! u64 limbs (`square_limbs`, for callers that keep raw limbs), or into a `rug::Integer` with one
+//! assignment (`square`).
+//!
+//! The passes around the transform (digit split, spectrum pass, rounding) have scalar versions here
+//! and vector versions in `simd` (AVX2 / AVX-512, chosen at run time), which give bit-identical
+//! results. Squarers are cached per thread and layout (`cached_squarer`), so a test does not plan
+//! its transform again.
+
+mod simd;
 
 use rug::integer::Order;
 use rug::Integer;
@@ -145,6 +153,9 @@ pub const Y_LIMIT: f64 = (1u64 << 49) as f64;
 
 const ROUND_MAGIC: f64 = 6755399441055744.0; // 1.5 · 2^52
 
+/// Zero limbs an input carries above ⌈bits / 64⌉ (see `FftSquarer::input_limbs`).
+const INPUT_SPARE: usize = 10;
+
 /// A complex FFT of fixed length. `inverse` is unscaled, like rustfft's.
 #[allow(clippy::len_without_is_empty)] // a transform always has a fixed, non-zero length
 pub trait Transform: Send {
@@ -205,17 +216,107 @@ impl SquareCheck {
     }
 }
 
+/// Which implementation of the passes around the transform runs (digit split, spectrum pass, rounding).
+/// The vector versions give bit-identical results to the scalar ones (`simd_passes_match_scalar`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Simd {
+    Scalar,
+    Avx2,
+    Avx512,
+}
+
+/// The best level this CPU has, detected once (`is_x86_feature_detected!`).
+pub fn simd_detected() -> Simd {
+    static LEVEL: std::sync::OnceLock<Simd> = std::sync::OnceLock::new();
+    *LEVEL.get_or_init(simd::detect)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Test-only override of the level on the calling thread (None: the detected level).
+    static FORCE: std::cell::Cell<Option<Simd>> = const { std::cell::Cell::new(None) };
+}
+
+/// Test-only: force (or stop forcing) the scalar passes on the calling thread.
+#[cfg(test)]
+pub(crate) fn force_scalar(on: bool) {
+    force_level(if on { Some(Simd::Scalar) } else { None });
+}
+
+/// Test-only: force a level on the calling thread (it must be one the CPU has; the passes check), or None.
+#[cfg(test)]
+pub(crate) fn force_level(level: Option<Simd>) {
+    FORCE.with(|f| f.set(level));
+}
+
+/// The vector levels this CPU can run, for the tests.
+#[cfg(test)]
+pub(crate) fn simd_available() -> Vec<Simd> {
+    simd::available()
+}
+
+/// The level the passes use now: the detected one, or the test-only override.
+pub fn simd_in_use() -> Simd {
+    #[cfg(test)]
+    if let Some(l) = FORCE.with(|f| f.get()) {
+        return l;
+    }
+    simd_detected()
+}
+
+thread_local! {
+    /// Squarers kept for reuse on this thread, at most one per layout in use (see `cached_squarer`).
+    static CACHE: std::cell::RefCell<Vec<FftSquarer>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// Squarers built by `cached_squarer` on this thread (a cache miss each).
+    static BUILDS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// A squarer for numbers below 2^bits from this thread's cache, or a newly built one (planning the transform and
+/// the twiddles) if none of that layout is free. Give it back with [`return_squarer`] so the next test on this
+/// thread reuses it. Error above the layout table.
+pub fn cached_squarer(bits: u64) -> Result<FftSquarer, String> {
+    let l = layout_for(bits).ok_or_else(|| format!("fftsq: {bits} bits is above the layout table"))?;
+    let hit = CACHE.with(|c| {
+        let mut c = c.borrow_mut();
+        c.iter().position(|s| s.layout == l).map(|i| c.swap_remove(i))
+    });
+    let mut s = match hit {
+        Some(s) => s,
+        None => {
+            BUILDS.with(|b| b.set(b.get() + 1));
+            FftSquarer::with_layout(l, Box::new(RustFft::new(l.len)))?
+        }
+    };
+    s.set_bits(bits);
+    Ok(s)
+}
+
+/// Puts a squarer back into this thread's cache.
+pub fn return_squarer(s: FftSquarer) {
+    CACHE.with(|c| c.borrow_mut().push(s));
+}
+
+/// How many squarers `cached_squarer` has built on this thread.
+pub fn squarer_builds() -> u64 {
+    BUILDS.with(|b| b.get())
+}
+
 /// Squares numbers below 2^bits with a fixed layout and transform.
 pub struct FftSquarer {
     layout: Layout,
     bits: u64,
+    /// Input digits: ⌈bits / b⌉ (one more may come from the balancing carry).
+    nd: usize,
+    /// Output coefficients rounded and carried: 2·nd + 2 (at most 2·len); the higher ones are 0 exactly.
+    n_out: usize,
     t: Box<dyn Transform>,
     buf: Vec<Complex64>,
     /// w^k = exp(−2πi·k/(2·len)) for k = 0..=len/2.
     tw: Vec<Complex64>,
+    /// The square as u64 limbs (`out_limbs`), and a zero-padded copy of an `Integer` input.
     limbs: Vec<u64>,
-    /// Balanced input digits (2·len) and rounded output coefficients (2·len).
-    digits: Vec<f64>,
+    pad: Vec<u64>,
+    /// Rounded output coefficients.
     ints: Vec<i64>,
     /// Test hook: adds `delta` to output coefficient `index` (in output units) before rounding.
     #[cfg(test)]
@@ -227,7 +328,7 @@ impl FftSquarer {
     pub fn new(bits: u64) -> Result<FftSquarer, String> {
         let l = layout_for(bits).ok_or_else(|| format!("fftsq: {bits} bits is above the layout table"))?;
         let mut s = FftSquarer::with_layout(l, Box::new(RustFft::new(l.len)))?;
-        s.bits = bits;
+        s.set_bits(bits);
         Ok(s)
     }
 
@@ -235,7 +336,7 @@ impl FftSquarer {
     pub fn with_transform(bits: u64, t: Box<dyn Transform>) -> Result<FftSquarer, String> {
         let l = layout_for(bits).ok_or_else(|| format!("fftsq: {bits} bits is above the layout table"))?;
         let mut s = FftSquarer::with_layout(l, t)?;
-        s.bits = bits;
+        s.set_bits(bits);
         Ok(s)
     }
 
@@ -261,23 +362,44 @@ impl FftSquarer {
                 Complex64::new(a.cos(), a.sin())
             })
             .collect();
-        let out_limbs = (2 * len * layout.digit_bits as usize).div_ceil(64) + 1;
-        Ok(FftSquarer {
+        // Room for the limb reduction of proof.rs, which needs 2·⌈bits / 64⌉ + 2 limbs.
+        let out_limbs = (2 * len * layout.digit_bits as usize).div_ceil(64) + 4;
+        // See `input_limbs`.
+        let in_limbs = (len * layout.digit_bits as usize).div_ceil(64) + INPUT_SPARE;
+        let mut s = FftSquarer {
             layout,
-            bits: layout.capacity_bits(),
+            bits: 0,
+            nd: 0,
+            n_out: 0,
             t,
             buf: vec![Complex64::new(0.0, 0.0); len],
             tw,
             limbs: vec![0; out_limbs],
-            digits: vec![0.0; 2 * len],
+            pad: vec![0; in_limbs],
             ints: vec![0; 2 * len],
             #[cfg(test)]
             perturb: None,
-        })
+        };
+        s.set_bits(layout.capacity_bits());
+        Ok(s)
+    }
+
+    /// Accept inputs below 2^bits (at most the layout's capacity).
+    fn set_bits(&mut self, bits: u64) {
+        assert!(bits <= self.layout.capacity_bits(), "fftsq: {bits} bits above the layout's capacity");
+        self.bits = bits;
+        self.nd = bits.div_ceil(self.layout.digit_bits as u64) as usize;
+        self.n_out = (2 * self.nd + 2).min(2 * self.layout.len);
     }
 
     pub fn layout(&self) -> Layout {
         self.layout
+    }
+
+    /// Limbs an input to `square_limbs` must have: ⌈bits / 64⌉ + `INPUT_SPARE`, zero above x (the vector digit
+    /// split reads 8-limb windows that may reach past the last digit).
+    pub fn input_limbs(&self) -> usize {
+        self.bits.div_ceil(64) as usize + INPUT_SPARE
     }
 
     /// Sets `out = x²` and returns the largest round-off error max |y − round(y)| over all output
@@ -296,184 +418,60 @@ impl FftSquarer {
             "fftsq: input must satisfy 0 <= x < 2^{}",
             self.bits
         );
-        let len = self.layout.len;
+        let mut pad = std::mem::take(&mut self.pad);
+        let xl = x.as_limbs();
+        pad[..xl.len()].copy_from_slice(xl);
+        pad[xl.len()..].fill(0);
+        let check = self.square_limbs(&pad);
+        self.pad = pad;
+        out.assign_digits(&self.limbs[..self.used_limbs()], Order::Lsf);
+        check
+    }
+
+    /// Squares x given as little-endian u64 limbs, x < 2^bits, with at least `input_limbs()` limbs (zeros above
+    /// x's top). The square goes to `out_limbs()`; the checks are returned as in `square_checked` (the square is
+    /// exact whenever `error()` is at most 0.25).
+    pub fn square_limbs(&mut self, x: &[u64]) -> SquareCheck {
+        assert!(x.len() >= self.input_limbs(), "fftsq: input needs {} limbs", self.input_limbs());
+        debug_assert!(
+            x.iter().rposition(|&l| l != 0).is_none_or(|i| (i as u64 + 1) * 64 - u64::from(x[i].leading_zeros()) <= self.bits),
+            "fftsq: input must be below 2^bits"
+        );
+        let level = simd_in_use();
         let b = self.layout.digit_bits;
-        self.load(x.as_limbs(), x.significant_bits() as u64);
+        simd::load(level, x, self.nd, b, &mut self.buf);
         self.t.forward(&mut self.buf);
-        self.square_spectrum();
+        simd::spectrum(level, &mut self.buf, &self.tw);
         self.t.inverse(&mut self.buf);
         #[cfg(test)]
+        self.apply_perturb();
+        let scale = 0.125 / self.layout.len as f64;
+        let (emax, ymax) = simd::round(level, &self.buf, self.n_out, scale, &mut self.ints);
+        let carry_ok = carry_scalar(&self.ints[..self.n_out], b, &mut self.limbs);
+        SquareCheck { round_err: emax, max_output: ymax, carry_ok }
+    }
+
+    /// The square from the last `square_limbs` (or `square_checked`), little-endian, zero-padded to a fixed length
+    /// of at least 2·⌈bits / 64⌉ + 2 limbs.
+    pub fn out_limbs(&self) -> &[u64] {
+        &self.limbs
+    }
+
+    /// The same, writable: a caller may reduce the square in place (the next squaring overwrites it anyway).
+    pub fn out_limbs_mut(&mut self) -> &mut [u64] {
+        &mut self.limbs
+    }
+
+    #[cfg(test)]
+    fn apply_perturb(&mut self) {
         if let Some((i, delta)) = self.perturb {
-            let d = delta * 8.0 * len as f64;
+            let d = delta * 8.0 * self.layout.len as f64;
             if i % 2 == 0 {
                 self.buf[i / 2].re += d;
             } else {
                 self.buf[i / 2].im += d;
             }
         }
-        let check = self.carry(0.125 / len as f64, b);
-        let used = self.used_limbs();
-        out.assign_digits(&self.limbs[..used], Order::Lsf);
-        check
-    }
-
-    /// Splits the limbs into balanced b-bit digits and packs digit 2k + i·digit 2k+1 into buf[k].
-    fn load(&mut self, xl: &[u64], top_bits: u64) {
-        let b = self.layout.digit_bits;
-        let mask = (1u64 << b) - 1;
-        let half = 1i64 << (b - 1);
-        let digits = &mut self.digits;
-        let nd = top_bits.div_ceil(b as u64) as usize;
-        let mut carry = 0i64;
-        for (i, slot) in digits[..nd].iter_mut().enumerate() {
-            let off = i as u64 * b as u64;
-            let (li, sh) = ((off / 64) as usize, (off % 64) as u32);
-            let lo = xl[li] >> sh;
-            let hi = if sh + b > 64 { xl.get(li + 1).copied().unwrap_or(0) << (64 - sh) } else { 0 };
-            let chunk = ((lo | hi) & mask) as i64;
-            // Balanced digit in [−2^(b−1), 2^(b−1)); a digit at or above 2^(b−1) borrows 2^b
-            // from itself and carries 1 into the next digit.
-            let d = chunk + carry;
-            carry = (d >= half) as i64;
-            *slot = (d - (carry << b)) as f64;
-        }
-        let mut n = nd;
-        if carry != 0 {
-            digits[n] = 1.0;
-            n += 1;
-        }
-        if n % 2 == 1 {
-            digits[n] = 0.0;
-            n += 1;
-        }
-        let k = n / 2;
-        for (c, p) in self.buf[..k].iter_mut().zip(digits[..n].chunks_exact(2)) {
-            *c = Complex64::new(p[0], p[1]);
-        }
-        for c in &mut self.buf[k..] {
-            *c = Complex64::new(0.0, 0.0);
-        }
-    }
-
-    /// Turns the complex spectrum Z of the packed sequence into the half spectrum A of the real
-    /// sequence, squares it, and packs the squared half spectrum back for the inverse transform.
-    ///
-    /// For 1 ≤ k ≤ len/2, j = len − k, w = w^k:
-    /// E = (Z[k] + conj Z[j])/2, O = (Z[k] − conj Z[j])/(2i), A[k] = E + w·O, A[j] = conj(E − w·O).
-    /// After squaring, D = (S[k] − conj S[j])/2, Y[k] = (S[k] + conj S[j])/2 + i·D·conj w and
-    /// Y[j] = conj((S[k] + conj S[j])/2) + i·conj(D·conj w). The inverse of Y holds the square's
-    /// even coefficients in the real parts and the odd ones in the imaginary parts, times len.
-    fn square_spectrum(&mut self) {
-        let len = self.layout.len;
-        let buf = &mut self.buf;
-        // k = 0: A[0] = Re Z0 + Im Z0, A[len] = Re Z0 − Im Z0 (both real), Y[0] = E + i·O with
-        // E = (S0 + S_len)/2, O = (S0 − S_len)/2.
-        {
-            let z = buf[0];
-            let a0 = z.re + z.im;
-            let al = z.re - z.im;
-            let (s0, sl) = (a0 * a0, al * al);
-            // 8 times Y[0], like every other Y (see `pair`).
-            buf[0] = Complex64::new(4.0 * (s0 + sl), 4.0 * (s0 - sl));
-        }
-        let half = len / 2;
-        // lo = buf[0..=half], hi = buf[half+1..len]; k runs up from 1 while j = len − k runs
-        // down from len − 1, so hi is walked in reverse. k = half pairs with itself.
-        let (lo, hi) = buf.split_at_mut(half + 1);
-        for ((zk, zj), w) in lo[1..half].iter_mut().zip(hi.iter_mut().rev()).zip(&self.tw[1..half]) {
-            let (yk, yj) = Self::pair(*zk, *zj, *w);
-            *zk = yk;
-            *zj = yj;
-        }
-        let (yk, _) = Self::pair(lo[half], lo[half], self.tw[half]);
-        lo[half] = yk;
-    }
-
-    /// One step of `square_spectrum` for the pair k, j = len − k (z = Z[k], zj = Z[j], w = w^k).
-    #[inline(always)]
-    fn pair(z: Complex64, zj: Complex64, w: Complex64) -> (Complex64, Complex64) {
-        let (a, b, c, d) = (z.re, z.im, zj.re, zj.im);
-        let (wr, wi) = (w.re, w.im);
-        // Every value here is 2 times (E, O, A) or 8 times (F, G, Y) the one in the formulas
-        // above; these powers of two are exact. `carry` removes them together with the 1/len of
-        // the inverse (scale 1/(8·len); for lengths 3·2^j and 5·2^j that scale is not a power of
-        // two and adds one rounding per output, which the measured errors include).
-        let (er, ei) = (a + c, b - d);
-        let (or, oi) = (b + d, c - a);
-        let (p, q) = (wr * or - wi * oi, wr * oi + wi * or);
-        // A[k] = (er + p, ei + q), A[j] = (er − p, q − ei).
-        let (akr, aki) = (er + p, ei + q);
-        let (ajr, aji) = (er - p, q - ei);
-        let (skr, ski) = (akr * akr - aki * aki, 2.0 * akr * aki);
-        let (sjr, sji) = (ajr * ajr - aji * aji, 2.0 * ajr * aji);
-        // F = (S[k] + conj S[j])/2, D = (S[k] − conj S[j])/2, G = D·conj w.
-        let (fr, fi) = (skr + sjr, ski - sji);
-        let (dr, di) = (skr - sjr, ski + sji);
-        let (gr, gi) = (dr * wr + di * wi, di * wr - dr * wi);
-        // Y[k] = F + i·G, Y[j] = conj F + i·conj G.
-        (Complex64::new(fr - gi, fi + gr), Complex64::new(fr + gi, gr - fi))
-    }
-
-    /// Rounds the 2·len real outputs (scaled by `scale`), carries them into b-bit digits written
-    /// as u64 limbs. Returns the largest round-off error, the largest output and whether the
-    /// final carry was zero.
-    fn carry(&mut self, scale: f64, b: u32) -> SquareCheck {
-        let mask = (1i64 << b) - 1;
-        let magic_bits = ROUND_MAGIC.to_bits() as i64;
-        // Pass 1: round. Adding and removing 1.5·2^52 rounds to nearest (exact for |y| < 2^51;
-        // ties go to even, and a tie is an error of 0.5, which is flagged anyway); the integer is
-        // then the low bits of the sum's bit pattern. `f64::round` is a library call on this
-        // target and was several times slower. The largest error and size are kept in four
-        // independent lanes so the maxima do not form one long dependency chain.
-        let mut el = [0.0f64; 4];
-        let mut yl = [0.0f64; 4];
-        let vals = &mut self.ints;
-        for (c, v) in self.buf.chunks_exact(2).zip(vals.chunks_exact_mut(4)) {
-            let y = [c[0].re * scale, c[0].im * scale, c[1].re * scale, c[1].im * scale];
-            for l in 0..4 {
-                let t = y[l] + ROUND_MAGIC;
-                let r = t - ROUND_MAGIC;
-                let e = (y[l] - r).abs();
-                let a = r.abs();
-                el[l] = if e > el[l] { e } else { el[l] };
-                yl[l] = if a > yl[l] { a } else { yl[l] };
-                v[l] = t.to_bits() as i64 - magic_bits;
-            }
-        }
-        let emax = el[0].max(el[1]).max(el[2].max(el[3]));
-        // If ymax ≥ Y_LIMIT the integers above may be wrong; the carry still runs so `out` gets
-        // some value, which the caller discards. (Digits are finite and below 2^30, so no output
-        // can be NaN or infinite.)
-        let ymax = yl[0].max(yl[1]).max(yl[2].max(yl[3]));
-        // Pass 2: carry into b-bit digits (each in [0, 2^b)) and pack them into u64 limbs.
-        let mut carry: i64 = 0;
-        let mut acc: u64 = 0;
-        let mut acc_bits = 0u32;
-        let mut li = 0usize;
-        let limbs = &mut self.limbs;
-        for &r in vals.iter() {
-            let v = r.wrapping_add(carry);
-            carry = v >> b;
-            let d = (v & mask) as u64;
-            acc |= d << acc_bits;
-            if acc_bits + b >= 64 {
-                // Here acc_bits ≥ 64 − b > 0, so the shift 64 − acc_bits is in 1..=b.
-                limbs[li] = acc;
-                li += 1;
-                acc = d >> (64 - acc_bits);
-                acc_bits = acc_bits + b - 64;
-            } else {
-                acc_bits += b;
-            }
-        }
-        if acc_bits > 0 {
-            limbs[li] = acc;
-            li += 1;
-        }
-        for l in &mut limbs[li..] {
-            *l = 0;
-        }
-        SquareCheck { round_err: emax, max_output: ymax, carry_ok: carry == 0 }
     }
 
     fn used_limbs(&self) -> usize {
@@ -482,6 +480,225 @@ impl FftSquarer {
             n -= 1;
         }
         n
+    }
+}
+
+/// Splits the limbs of x into `nd` balanced b-bit digits (one more if the balancing carries out of the top) and
+/// packs digit 2k + i·digit 2k+1 into buf[k]; the rest of buf is zeroed. `xl` must hold ⌈nd·b / 64⌉ + 1 limbs
+/// (the vector versions need ⌊nd·b / 64⌋ + 9).
+pub(crate) fn load_scalar(xl: &[u64], nd: usize, b: u32, buf: &mut [Complex64]) {
+    let mask = (1u64 << b) - 1;
+    let half = 1i64 << (b - 1);
+    // A bit reader: `acc` holds `have` < b bits before each refill of 32 bits (have + 32 < 64).
+    let mut acc = 0u64;
+    let mut have = 0u32;
+    let mut half_limb = 0usize;
+    let mut carry = 0i64;
+    let mut next = |carry: &mut i64| -> f64 {
+        if have < b {
+            let w = (xl[half_limb / 2] >> (32 * (half_limb % 2) as u32)) as u32;
+            acc |= u64::from(w) << have;
+            have += 32;
+            half_limb += 1;
+        }
+        let chunk = (acc & mask) as i64;
+        acc >>= b;
+        have -= b;
+        // Balanced digit in [−2^(b−1), 2^(b−1)); a digit at or above 2^(b−1) borrows 2^b
+        // from itself and carries 1 into the next digit.
+        let d = chunk + *carry;
+        *carry = (d >= half) as i64;
+        (d - (*carry << b)) as f64
+    };
+    let pairs = nd / 2;
+    for c in &mut buf[..pairs] {
+        let d0 = next(&mut carry);
+        let d1 = next(&mut carry);
+        *c = Complex64::new(d0, d1);
+    }
+    let mut k = pairs;
+    if nd % 2 == 1 {
+        let d0 = next(&mut carry);
+        buf[k] = Complex64::new(d0, carry as f64);
+        k += 1;
+    } else if carry != 0 {
+        buf[k] = Complex64::new(1.0, 0.0);
+        k += 1;
+    }
+    for c in &mut buf[k..] {
+        *c = Complex64::new(0.0, 0.0);
+    }
+}
+
+/// The b-bit chunk i of x (bits i·b .. i·b + b), for the vector versions' last few digits.
+#[inline]
+pub(crate) fn chunk_at(xl: &[u64], i: usize, b: u32) -> i64 {
+    let off = i * b as usize;
+    let (li, sh) = (off / 64, (off % 64) as u32);
+    let lo = xl[li] >> sh;
+    let hi = if sh + b > 64 { xl[li + 1] << (64 - sh) } else { 0 };
+    ((lo | hi) & ((1u64 << b) - 1)) as i64
+}
+
+/// Turns the complex spectrum Z of the packed sequence into the half spectrum A of the real
+/// sequence, squares it, and packs the squared half spectrum back for the inverse transform.
+///
+/// For 1 ≤ k ≤ len/2, j = len − k, w = w^k:
+/// E = (Z[k] + conj Z[j])/2, O = (Z[k] − conj Z[j])/(2i), A[k] = E + w·O, A[j] = conj(E − w·O).
+/// After squaring, D = (S[k] − conj S[j])/2, Y[k] = (S[k] + conj S[j])/2 + i·D·conj w and
+/// Y[j] = conj((S[k] + conj S[j])/2) + i·conj(D·conj w). The inverse of Y holds the square's
+/// even coefficients in the real parts and the odd ones in the imaginary parts, times len.
+/// The vector versions run `pair` on several k at once with the same operations in the same order.
+pub(crate) fn spectrum_scalar(buf: &mut [Complex64], tw: &[Complex64]) {
+    spectrum_ends(buf, tw);
+    let half = buf.len() / 2;
+    spectrum_range(buf, tw, 1, half);
+}
+
+/// k = 0 and k = len/2 of the spectrum pass.
+pub(crate) fn spectrum_ends(buf: &mut [Complex64], tw: &[Complex64]) {
+    let len = buf.len();
+    let half = len / 2;
+    // k = 0: A[0] = Re Z0 + Im Z0, A[len] = Re Z0 − Im Z0 (both real), Y[0] = E + i·O with
+    // E = (S0 + S_len)/2, O = (S0 − S_len)/2.
+    let z = buf[0];
+    let a0 = z.re + z.im;
+    let al = z.re - z.im;
+    let (s0, sl) = (a0 * a0, al * al);
+    // 8 times Y[0], like every other Y (see `pair`).
+    buf[0] = Complex64::new(4.0 * (s0 + sl), 4.0 * (s0 - sl));
+    // k = len/2 pairs with itself.
+    let (yk, _) = pair(buf[half], buf[half], tw[half]);
+    buf[half] = yk;
+}
+
+/// The pairs k, len − k of the spectrum pass for k in [from, to) (1 ≤ from, to ≤ len/2).
+pub(crate) fn spectrum_range(buf: &mut [Complex64], tw: &[Complex64], from: usize, to: usize) {
+    let len = buf.len();
+    for k in from..to {
+        let (yk, yj) = pair(buf[k], buf[len - k], tw[k]);
+        buf[k] = yk;
+        buf[len - k] = yj;
+    }
+}
+
+/// One step of the spectrum pass for the pair k, j = len − k (z = Z[k], zj = Z[j], w = w^k).
+#[inline(always)]
+fn pair(z: Complex64, zj: Complex64, w: Complex64) -> (Complex64, Complex64) {
+    let (a, b, c, d) = (z.re, z.im, zj.re, zj.im);
+    let (wr, wi) = (w.re, w.im);
+    // Every value here is 2 times (E, O, A) or 8 times (F, G, Y) the one in the formulas
+    // above; these powers of two are exact. The rounding pass removes them together with the 1/len of
+    // the inverse (scale 1/(8·len); for lengths 3·2^j and 5·2^j that scale is not a power of
+    // two and adds one rounding per output, which the measured errors include).
+    let (er, ei) = (a + c, b - d);
+    let (or, oi) = (b + d, c - a);
+    let (p, q) = (wr * or - wi * oi, wr * oi + wi * or);
+    // A[k] = (er + p, ei + q), A[j] = (er − p, q − ei).
+    let (akr, aki) = (er + p, ei + q);
+    let (ajr, aji) = (er - p, q - ei);
+    let (skr, ski) = (akr * akr - aki * aki, 2.0 * akr * aki);
+    let (sjr, sji) = (ajr * ajr - aji * aji, 2.0 * ajr * aji);
+    // F = (S[k] + conj S[j])/2, D = (S[k] − conj S[j])/2, G = D·conj w.
+    let (fr, fi) = (skr + sjr, ski - sji);
+    let (dr, di) = (skr - sjr, ski + sji);
+    let (gr, gi) = (dr * wr + di * wi, di * wr - dr * wi);
+    // Y[k] = F + i·G, Y[j] = conj F + i·conj G.
+    (Complex64::new(fr - gi, fi + gr), Complex64::new(fr + gi, gr - fi))
+}
+
+/// Rounds the first `n` real outputs (re, im of buf[0], re, im of buf[1], …) times `scale` to the nearest
+/// integers in `ints`, and returns the largest round-off error and the largest |rounded value|.
+///
+/// Adding and removing 1.5·2^52 rounds to nearest (exact for |y| < 2^51; ties go to even, and a tie is an error
+/// of 0.5, which is flagged anyway); the integer is then the low bits of the sum's bit pattern. `f64::round` is
+/// a library call on this target and was several times slower. If the largest value reaches `Y_LIMIT` the
+/// integers may be wrong; the caller then discards the square. (Digits are finite and below 2^30, so no output
+/// can be NaN or infinite.)
+pub(crate) fn round_scalar(buf: &[Complex64], n: usize, scale: f64, ints: &mut [i64]) -> (f64, f64) {
+    let magic_bits = ROUND_MAGIC.to_bits() as i64;
+    // The largest error and size are kept in four lanes so the maxima do not form one long dependency chain.
+    let mut el = [0.0f64; 4];
+    let mut yl = [0.0f64; 4];
+    let mut one = |y: f64, l: usize, v: &mut i64| {
+        let t = y + ROUND_MAGIC;
+        let r = t - ROUND_MAGIC;
+        let e = (y - r).abs();
+        let a = r.abs();
+        el[l] = if e > el[l] { e } else { el[l] };
+        yl[l] = if a > yl[l] { a } else { yl[l] };
+        *v = t.to_bits() as i64 - magic_bits;
+    };
+    for (i, (c, v)) in buf[..n / 2].iter().zip(ints[..n].as_chunks_mut::<2>().0).enumerate() {
+        one(c.re * scale, 2 * (i % 2), &mut v[0]);
+        one(c.im * scale, 2 * (i % 2) + 1, &mut v[1]);
+    }
+    (el[0].max(el[1]).max(el[2].max(el[3])), yl[0].max(yl[1]).max(yl[2].max(yl[3])))
+}
+
+/// Carries the rounded coefficients into b-bit digits (each in [0, 2^b)) packed into u64 limbs, zeroing the
+/// limbs above. Returns whether the final carry was zero (it must be, since 0 ≤ x² < 2^(n·b)).
+///
+/// One carry chain; digits are packed two at a time, which took the pass from 3.3 to 2.6 µs at 10,000 digits
+/// (7 Dec 2026, T17). Three other forms were measured slower than the one-digit loop (3.2 µs there): four
+/// interleaved segments with a carry fix-up (4.5), branch-free packing (6.5) and a separate carry pass then
+/// packing (7.9).
+pub(crate) fn carry_scalar(vals: &[i64], b: u32, limbs: &mut [u64]) -> bool {
+    assert!(vals.len().is_multiple_of(2));
+    let mask = (1i64 << b) - 1;
+    let b2 = 2 * b;
+    let mut carry: i64 = 0;
+    let mut acc: u64 = 0;
+    let mut acc_bits = 0u32;
+    let mut li = 0usize;
+    // Two digits at a time: d0 | d1·2^b has 2·b <= 60 bits, so the packing branch runs half as often.
+    for p in vals.as_chunks::<2>().0 {
+        let v = p[0].wrapping_add(carry);
+        carry = v >> b;
+        let d0 = (v & mask) as u64;
+        let v = p[1].wrapping_add(carry);
+        carry = v >> b;
+        let d = d0 | (((v & mask) as u64) << b);
+        acc |= d << acc_bits;
+        if acc_bits + b2 >= 64 {
+            // Here acc_bits ≥ 64 − 2b > 0, so the shift 64 − acc_bits is in 1..=2b.
+            limbs[li] = acc;
+            li += 1;
+            acc = d >> (64 - acc_bits);
+            acc_bits = acc_bits + b2 - 64;
+        } else {
+            acc_bits += b2;
+        }
+    }
+    if acc_bits > 0 {
+        limbs[li] = acc;
+        li += 1;
+    }
+    limbs[li..].fill(0);
+    carry == 0
+}
+
+/// The stages of one squaring, one call each, for `step_breakdown` (proof.rs) to time them apart.
+#[cfg(test)]
+impl FftSquarer {
+    pub(crate) fn stage_load(&mut self, x: &[u64]) {
+        simd::load(simd_in_use(), x, self.nd, self.layout.digit_bits, &mut self.buf);
+    }
+    pub(crate) fn stage_forward(&mut self) {
+        self.t.forward(&mut self.buf);
+    }
+    pub(crate) fn stage_spectrum(&mut self) {
+        simd::spectrum(simd_in_use(), &mut self.buf, &self.tw);
+    }
+    pub(crate) fn stage_inverse(&mut self) {
+        self.t.inverse(&mut self.buf);
+    }
+    pub(crate) fn stage_round(&mut self) -> (f64, f64) {
+        let scale = 0.125 / self.layout.len as f64;
+        simd::round(simd_in_use(), &self.buf, self.n_out, scale, &mut self.ints)
+    }
+    pub(crate) fn stage_carry(&mut self) -> bool {
+        carry_scalar(&self.ints[..self.n_out], self.layout.digit_bits, &mut self.limbs)
     }
 }
 
@@ -722,6 +939,107 @@ mod tests {
         }
     }
 
+    fn same_c(a: &[Complex64], b: &[Complex64]) -> bool {
+        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.re.to_bits() == y.re.to_bits() && x.im.to_bits() == y.im.to_bits())
+    }
+
+    /// Every chunk 2^(b−1) − 1: every balanced digit at its largest value, no carries. Cut to n bits.
+    fn all_max_digits(n: u64, b: u32) -> Integer {
+        let c = (Integer::from(1) << (b - 1)) - 1u32;
+        let mut x = Integer::new();
+        let mut pos = 0u32;
+        while (pos as u64) < n {
+            x += Integer::from(&c << pos);
+            pos += b;
+        }
+        x.keep_bits_mut(n as u32);
+        x
+    }
+
+    /// T17: each vector pass against the scalar pass, at every table length, on random and edge inputs:
+    /// bit-identical digits, spectrum, rounded integers, round-off error and largest output.
+    #[test]
+    fn simd_passes_match_scalar() {
+        let levels = simd::available();
+        println!("vector levels on this CPU: {levels:?}");
+        let mut rng = Rng(171);
+        let mut checked = 0;
+        for l in LAYOUTS {
+            let bits = l.capacity_bits();
+            let b = l.digit_bits;
+            let sq0 = FftSquarer::new(bits).unwrap();
+            let (len, nd, n_out) = (l.len, sq0.nd, sq0.n_out);
+            let mut t = RustFft::new(len);
+            let mut inputs: Vec<(String, Integer)> = edges(bits, b);
+            inputs.push(("all-max digits".into(), all_max_digits(bits, b)));
+            for i in 0..4 {
+                inputs.push((format!("random {i}"), if i % 2 == 0 { rng.full(bits) } else { rng.below_pow2(bits) }));
+            }
+            let scale = 0.125 / len as f64;
+            for (name, x) in inputs {
+                let what = format!("{name}, {l:?}");
+                let mut xl = vec![0u64; sq0.input_limbs()];
+                x.write_digits(&mut xl, Order::Lsf);
+                let garbage = Complex64::new(f64::NAN, 1e300);
+                let mut want = vec![garbage; len];
+                load_scalar(&xl, nd, b, &mut want);
+                let mut z = want.clone();
+                t.forward(&mut z);
+                let mut ws = z.clone();
+                spectrum_scalar(&mut ws, &sq0.tw);
+                let mut y = ws.clone();
+                t.inverse(&mut y);
+                let mut wi = vec![0i64; 2 * len];
+                let wr = round_scalar(&y, n_out, scale, &mut wi);
+                // A random spectrum (not from digits) and outputs near ties and near the size guard.
+                let zr: Vec<Complex64> = (0..len)
+                    .map(|_| Complex64::new((rng.next() as i64 >> 11) as f64, (rng.next() as i64 >> 13) as f64))
+                    .collect();
+                let mut wsr = zr.clone();
+                spectrum_scalar(&mut wsr, &sq0.tw);
+                let yr: Vec<Complex64> = (0..len)
+                    .map(|i| {
+                        let v = (rng.next() >> 15) as f64 / scale;
+                        let f = [0.5, -0.5, 0.25, 0.49999, 2.0f64.powi(49) - 1.0, -(2.0f64.powi(49))][i % 6];
+                        Complex64::new((v + f) * if i % 3 == 0 { -1.0 } else { 1.0 }, f / scale)
+                    })
+                    .collect();
+                for &lv in &levels {
+                    let mut got = vec![garbage; len];
+                    simd::load(lv, &xl, nd, b, &mut got);
+                    assert!(same_c(&got, &want), "load {lv:?}: {what}");
+                    let mut gs = z.clone();
+                    simd::spectrum(lv, &mut gs, &sq0.tw);
+                    assert!(same_c(&gs, &ws), "spectrum {lv:?}: {what}");
+                    let mut gsr = zr.clone();
+                    simd::spectrum(lv, &mut gsr, &sq0.tw);
+                    assert!(same_c(&gsr, &wsr), "spectrum (random) {lv:?}: {what}");
+                    for n in [n_out, 2 * len, 2, 6, 10] {
+                        let mut wi2 = vec![0i64; 2 * len];
+                        let wr2 = round_scalar(&y, n, scale, &mut wi2);
+                        let mut gi = vec![-7i64; 2 * len];
+                        let gr = simd::round(lv, &y, n, scale, &mut gi);
+                        assert_eq!(gi[..n], wi2[..n], "round {lv:?} n {n}: {what}");
+                        assert_eq!((gr.0.to_bits(), gr.1.to_bits()), (wr2.0.to_bits(), wr2.1.to_bits()), "round checks {lv:?}: {what}");
+                        let mut wi3 = vec![0i64; 2 * len];
+                        let wr3 = round_scalar(&yr, n, scale, &mut wi3);
+                        let gr3 = simd::round(lv, &yr, n, scale, &mut gi);
+                        assert_eq!(gi[..n], wi3[..n], "round (ties) {lv:?} n {n}: {what}");
+                        assert_eq!((gr3.0.to_bits(), gr3.1.to_bits()), (wr3.0.to_bits(), wr3.1.to_bits()), "round (ties) checks {lv:?}: {what}");
+                    }
+                    let gr = simd::round(lv, &y, n_out, scale, &mut vec![0i64; 2 * len]);
+                    assert_eq!((gr.0.to_bits(), gr.1.to_bits()), (wr.0.to_bits(), wr.1.to_bits()));
+                    checked += 1;
+                }
+                let _ = &wi;
+            }
+        }
+        println!("{checked} input sets checked against the scalar passes");
+        if is_x86_feature_detected!("avx2") {
+            assert!(checked > 0, "AVX2 present but no vector level tested");
+        }
+    }
+
     #[test]
     fn fftsq_layout_for_capacity() {
         for w in LAYOUTS.windows(2) {
@@ -820,3 +1138,4 @@ mod tests {
         }
     }
 }
+

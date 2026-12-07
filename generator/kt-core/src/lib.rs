@@ -1,3 +1,5 @@
+#![deny(unsafe_code)]
+
 pub mod family;
 pub mod fftsq;
 pub mod modp;
