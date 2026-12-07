@@ -117,4 +117,8 @@
   - Median squaring time against GMP: 1.6 against 1.1 µs at 1,000 digits, 5.1 against 6.2 at 3,000, 20.7 against
     32.0 at 10,000, 59 against 150 at 30,000, 156 against 427 at 70,000. Below 10,000 digits the scalar steps around
     the transforms (spectrum, rounding, carry) cost more than the transforms.
-
+- Stage 2C Task 1 review fixes: `square_checked` reports the three checks (round-off, output size, carry)
+  separately. New tests show the round-off check catching errors on its own: natural (digit size 21 at length
+  65,536, errors 0.31-0.34 below the size guard) and injected (±0.6 on one coefficient gives a wrong square that
+  only the round-off check sees). The layout table now needs the 0.1 rule under two seeds; length 64 drops from
+  23 to 22 bits. The margin test uses a third seed. T15 pass mark amended (see TESTS.md).

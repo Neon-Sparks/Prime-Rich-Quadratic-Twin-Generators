@@ -1,4 +1,3 @@
-
 //! Squaring of large non-negative integers with a floating-point FFT.
 //!
 //! The number is cut into balanced digits of `b` bits (each in [−2^(b−1), 2^(b−1))), zero-padded to
@@ -52,47 +51,49 @@ pub fn table_lengths() -> Vec<usize> {
 }
 
 /// The layout table: for each length the largest digit size b whose largest round-off error over
-/// 1,000 random full-size inputs was below 0.1.
+/// 1,000 random full-size inputs was below 0.1 under both of two independent seed streams (the
+/// measurement seed and a check seed).
 ///
-/// Measured 7 Dec 2026 (i5-11400F, rustfft 6.4.1, `fftsq_measure_layouts`, one seed per length
-/// and digit size, which `fftsq_layout_error_margin` repeats); largest error at the chosen b and
-/// at b + 1:
-/// - len     64: b 23 (0.0977), b 24 (0.5)
-/// - len     80: b 22 (0.0273), b 23 (0.125)
-/// - len     96: b 22 (0.0527), b 23 (0.2188)
-/// - len    128: b 22 (0.0391), b 23 (0.1328)
-/// - len    160: b 22 (0.0547), b 23 (0.1641)
-/// - len    192: b 22 (0.0859), b 23 (0.2969)
-/// - len    256: b 22 (0.0625), b 23 (0.25)
-/// - len    320: b 22 (0.0781), b 23 (0.25)
-/// - len    384: b 21 (0.0234), b 22 (0.1094)
-/// - len    512: b 22 (0.0781), b 23 (0.5)
-/// - len    640: b 21 (0.0312), b 22 (0.125)
-/// - len    768: b 21 (0.0527), b 22 (0.25)
-/// - len   1024: b 21 (0.0352), b 22 (0.1406)
-/// - len   1280: b 21 (0.0469), b 22 (0.1562)
-/// - len   1536: b 21 (0.082), b 22 (0.2734)
-/// - len   2048: b 21 (0.0625), b 22 (0.2188)
-/// - len   2560: b 21 (0.0625), b 22 (0.25)
-/// - len   3072: b 20 (0.0273), b 21 (0.1406)
-/// - len   4096: b 21 (0.0781), b 22 (0.25)
-/// - len   5120: b 20 (0.0273), b 21 (0.1094)
-/// - len   6144: b 20 (0.043), b 21 (0.1719)
-/// - len   8192: b 20 (0.0352), b 21 (0.1562)
-/// - len  10240: b 20 (0.041), b 21 (0.1719)
-/// - len  12288: b 20 (0.0811), b 21 (0.2552)
-/// - len  16384: b 20 (0.0469), b 21 (0.1875)
-/// - len  20480: b 20 (0.0625), b 21 (0.2344)
-/// - len  24576: b 19 (0.0283), b 20 (0.1133)
-/// - len  32768: b 20 (0.0781), b 21 (0.25)
-/// - len  40960: b 20 (0.0938), b 21 (0.25)
-/// - len  49152: b 19 (0.0391), b 20 (0.1562)
-/// - len  65536: b 19 (0.0312), b 20 (0.125)
-/// - len  81920: b 19 (0.0332), b 20 (0.125)
-/// - len  98304: b 19 (0.0781), b 20 (0.25)
-/// - len 131072: b 19 (0.0469), b 20 (0.1875)
+/// Measured 7 Dec 2026 (i5-11400F, rustfft 6.4.1, `fftsq_measure_layouts`); largest error at the
+/// chosen b and at b + 1, as (measurement seed / check seed). The first table (one seed) had
+/// b 23 at length 64; the check seed gave 0.1094 there, so it is now 22. `fftsq_layout_error_margin`
+/// re-measures every entry with a third, independent seed.
+/// - len     64: b 22 (0.0234 / 0.0234), b 23 (0.0977 / 0.1094)
+/// - len     80: b 22 (0.0312 / 0.0312), b 23 (0.1250 / 0.1250)
+/// - len     96: b 22 (0.0527 / 0.0508), b 23 (0.2188 / 0.1875)
+/// - len    128: b 22 (0.0391 / 0.0332), b 23 (0.1328 / 0.1562)
+/// - len    160: b 22 (0.0547 / 0.0391), b 23 (0.1641 / 0.1875)
+/// - len    192: b 22 (0.0859 / 0.0781), b 23 (0.2969 / 0.2500)
+/// - len    256: b 22 (0.0625 / 0.0625), b 23 (0.2500 / 0.5000)
+/// - len    320: b 22 (0.0781 / 0.0693), b 23 (0.2500 / 0.2500)
+/// - len    384: b 21 (0.0234 / 0.0264), b 22 (0.1094 / 0.0977)
+/// - len    512: b 22 (0.0781 / 0.0781), b 23 (0.5000 / 0.2500)
+/// - len    640: b 21 (0.0312 / 0.0273), b 22 (0.1250 / 0.1250)
+/// - len    768: b 21 (0.0527 / 0.0679), b 22 (0.2500 / 0.2261)
+/// - len   1024: b 21 (0.0352 / 0.0332), b 22 (0.1406 / 0.1562)
+/// - len   1280: b 21 (0.0469 / 0.0469), b 22 (0.1562 / 0.1562)
+/// - len   1536: b 21 (0.0820 / 0.0859), b 22 (0.2734 / 0.2578)
+/// - len   2048: b 21 (0.0625 / 0.0625), b 22 (0.2188 / 0.2188)
+/// - len   2560: b 21 (0.0625 / 0.0664), b 22 (0.2500 / 0.2500)
+/// - len   3072: b 20 (0.0273 / 0.0312), b 21 (0.1406 / 0.1211)
+/// - len   4096: b 21 (0.0781 / 0.0781), b 22 (0.2500 / 0.2500)
+/// - len   5120: b 20 (0.0273 / 0.0254), b 21 (0.1094 / 0.1094)
+/// - len   6144: b 20 (0.0430 / 0.0439), b 21 (0.1719 / 0.1797)
+/// - len   8192: b 20 (0.0352 / 0.0312), b 21 (0.1562 / 0.1260)
+/// - len  10240: b 20 (0.0410 / 0.0391), b 21 (0.1719 / 0.1562)
+/// - len  12288: b 20 (0.0811 / 0.0820), b 21 (0.2552 / 0.2847)
+/// - len  16384: b 20 (0.0469 / 0.0469), b 21 (0.1875 / 0.2031)
+/// - len  20480: b 20 (0.0625 / 0.0625), b 21 (0.2344 / 0.2500)
+/// - len  24576: b 19 (0.0283 / 0.0276), b 20 (0.1133 / 0.1133)
+/// - len  32768: b 20 (0.0781 / 0.0781), b 21 (0.2500 / 0.2500)
+/// - len  40960: b 20 (0.0938 / 0.0938), b 21 (0.2500 / 0.2500)
+/// - len  49152: b 19 (0.0391 / 0.0410), b 20 (0.1562 / 0.1641)
+/// - len  65536: b 19 (0.0312 / 0.0352), b 20 (0.1250 / 0.1133)
+/// - len  81920: b 19 (0.0332 / 0.0352), b 20 (0.1250 / 0.1562)
+/// - len  98304: b 19 (0.0781 / 0.0742), b 20 (0.2500 / 0.2578)
+/// - len 131072: b 19 (0.0469 / 0.0469), b 20 (0.1875 / 0.1875)
 pub const LAYOUTS: &[Layout] = &[
-    Layout { len: 64, digit_bits: 23 },
+    Layout { len: 64, digit_bits: 22 },
     Layout { len: 80, digit_bits: 22 },
     Layout { len: 96, digit_bits: 22 },
     Layout { len: 128, digit_bits: 22 },
@@ -145,6 +146,7 @@ pub const Y_LIMIT: f64 = (1u64 << 49) as f64;
 const ROUND_MAGIC: f64 = 6755399441055744.0; // 1.5 · 2^52
 
 /// A complex FFT of fixed length. `inverse` is unscaled, like rustfft's.
+#[allow(clippy::len_without_is_empty)] // a transform always has a fixed, non-zero length
 pub trait Transform: Send {
     fn len(&self) -> usize;
     fn forward(&mut self, buf: &mut [Complex64]);
@@ -180,6 +182,29 @@ impl Transform for RustFft {
     }
 }
 
+/// The three checks of one squaring, kept apart so tests can see which one fired.
+#[derive(Clone, Copy, Debug)]
+pub struct SquareCheck {
+    /// Largest round-off error max |y − round(y)| over all output coefficients.
+    pub round_err: f64,
+    /// Largest rounded output coefficient |round(y)|.
+    pub max_output: f64,
+    /// Whether the output carry ended at zero (it must, since 0 ≤ x² < 2^(2·len·b)).
+    pub carry_ok: bool,
+}
+
+impl SquareCheck {
+    /// The error `square` reports: 0.5 if the size guard (`Y_LIMIT`) or the carry check fired,
+    /// else the round-off error.
+    pub fn error(&self) -> f64 {
+        if self.max_output >= Y_LIMIT || !self.carry_ok {
+            0.5
+        } else {
+            self.round_err
+        }
+    }
+}
+
 /// Squares numbers below 2^bits with a fixed layout and transform.
 pub struct FftSquarer {
     layout: Layout,
@@ -192,6 +217,9 @@ pub struct FftSquarer {
     /// Balanced input digits (2·len) and rounded output coefficients (2·len).
     digits: Vec<f64>,
     ints: Vec<i64>,
+    /// Test hook: adds `delta` to output coefficient `index` (in output units) before rounding.
+    #[cfg(test)]
+    perturb: Option<(usize, f64)>,
 }
 
 impl FftSquarer {
@@ -211,8 +239,10 @@ impl FftSquarer {
         Ok(s)
     }
 
-    /// Any layout (used to measure the table and to test oversized digits); accepts inputs up
-    /// to the layout's capacity.
+    /// Any layout (used to measure the table, to test oversized digits, and by other
+    /// transforms); accepts inputs up to the layout's capacity. Only the layouts in `LAYOUTS`
+    /// have a measured error margin; for any other layout the margin is unknown and only the
+    /// per-squaring checks protect the result.
     pub fn with_layout(layout: Layout, t: Box<dyn Transform>) -> Result<FftSquarer, String> {
         let len = layout.len;
         if len < 4 || !len.is_multiple_of(2) {
@@ -241,6 +271,8 @@ impl FftSquarer {
             limbs: vec![0; out_limbs],
             digits: vec![0.0; 2 * len],
             ints: vec![0; 2 * len],
+            #[cfg(test)]
+            perturb: None,
         })
     }
 
@@ -254,6 +286,11 @@ impl FftSquarer {
     /// rounding went wrong), so the caller discards `out`. `out` is exact whenever the returned
     /// error is at most 0.25 (the caller's threshold).
     pub fn square(&mut self, x: &Integer, out: &mut Integer) -> f64 {
+        self.square_checked(x, out).error()
+    }
+
+    /// Like `square`, returning the three checks separately.
+    pub fn square_checked(&mut self, x: &Integer, out: &mut Integer) -> SquareCheck {
         assert!(
             *x >= 0 && x.significant_bits() as u64 <= self.bits,
             "fftsq: input must satisfy 0 <= x < 2^{}",
@@ -265,14 +302,19 @@ impl FftSquarer {
         self.t.forward(&mut self.buf);
         self.square_spectrum();
         self.t.inverse(&mut self.buf);
-        let (e, carry_ok) = self.carry(0.125 / len as f64, b);
+        #[cfg(test)]
+        if let Some((i, delta)) = self.perturb {
+            let d = delta * 8.0 * len as f64;
+            if i % 2 == 0 {
+                self.buf[i / 2].re += d;
+            } else {
+                self.buf[i / 2].im += d;
+            }
+        }
+        let check = self.carry(0.125 / len as f64, b);
         let used = self.used_limbs();
         out.assign_digits(&self.limbs[..used], Order::Lsf);
-        if carry_ok {
-            e
-        } else {
-            0.5
-        }
+        check
     }
 
     /// Splits the limbs into balanced b-bit digits and packs digit 2k + i·digit 2k+1 into buf[k].
@@ -353,7 +395,9 @@ impl FftSquarer {
         let (a, b, c, d) = (z.re, z.im, zj.re, zj.im);
         let (wr, wi) = (w.re, w.im);
         // Every value here is 2 times (E, O, A) or 8 times (F, G, Y) the one in the formulas
-        // above; the powers of two are exact and are removed in `carry` (scale 1/(8·len)).
+        // above; these powers of two are exact. `carry` removes them together with the 1/len of
+        // the inverse (scale 1/(8·len); for lengths 3·2^j and 5·2^j that scale is not a power of
+        // two and adds one rounding per output, which the measured errors include).
         let (er, ei) = (a + c, b - d);
         let (or, oi) = (b + d, c - a);
         let (p, q) = (wr * or - wi * oi, wr * oi + wi * or);
@@ -371,9 +415,9 @@ impl FftSquarer {
     }
 
     /// Rounds the 2·len real outputs (scaled by `scale`), carries them into b-bit digits written
-    /// as u64 limbs. Returns the largest round-off error (0.5 if an output reached `Y_LIMIT`) and
-    /// whether the final carry was zero.
-    fn carry(&mut self, scale: f64, b: u32) -> (f64, bool) {
+    /// as u64 limbs. Returns the largest round-off error, the largest output and whether the
+    /// final carry was zero.
+    fn carry(&mut self, scale: f64, b: u32) -> SquareCheck {
         let mask = (1i64 << b) - 1;
         let magic_bits = ROUND_MAGIC.to_bits() as i64;
         // Pass 1: round. Adding and removing 1.5·2^52 rounds to nearest (exact for |y| < 2^51;
@@ -396,14 +440,11 @@ impl FftSquarer {
                 v[l] = t.to_bits() as i64 - magic_bits;
             }
         }
-        let mut emax = el[0].max(el[1]).max(el[2].max(el[3]));
+        let emax = el[0].max(el[1]).max(el[2].max(el[3]));
+        // If ymax ≥ Y_LIMIT the integers above may be wrong; the carry still runs so `out` gets
+        // some value, which the caller discards. (Digits are finite and below 2^30, so no output
+        // can be NaN or infinite.)
         let ymax = yl[0].max(yl[1]).max(yl[2].max(yl[3]));
-        if ymax >= Y_LIMIT {
-            // The integers above may then be wrong; the carry still runs so `out` gets some
-            // value, which the caller discards. (Digits are finite and below 2^30, so no output
-            // can be NaN or infinite.)
-            emax = 0.5;
-        }
         // Pass 2: carry into b-bit digits (each in [0, 2^b)) and pack them into u64 limbs.
         let mut carry: i64 = 0;
         let mut acc: u64 = 0;
@@ -432,7 +473,7 @@ impl FftSquarer {
         for l in &mut limbs[li..] {
             *l = 0;
         }
-        (emax, carry == 0)
+        SquareCheck { round_err: emax, max_output: ymax, carry_ok: carry == 0 }
     }
 
     fn used_limbs(&self) -> usize {
@@ -478,9 +519,20 @@ mod tests {
         }
     }
 
-    /// The seed of the measurement for one length and digit size, so the margin test repeats it.
+    /// The measurement seed for one length and digit size.
     fn seed_for(l: Layout) -> u64 {
         20_261_207_000 + 100 * l.len as u64 + l.digit_bits as u64
+    }
+
+    /// The check seed: a second stream, independent of `seed_for`. The table needs both
+    /// below 0.1, and `fftsq_layout_error_margin` re-measures with a third, `margin_seed`.
+    fn check_seed(l: Layout) -> u64 {
+        Rng(0xC4EC_0000_0000 + 100 * l.len as u64 + l.digit_bits as u64).next()
+    }
+
+    /// The margin test's seed, independent of both seeds that set the table.
+    fn margin_seed(l: Layout) -> u64 {
+        Rng(0x3A26_1000_0000 + 100 * l.len as u64 + l.digit_bits as u64).next()
     }
 
     const SIZES: [u64; 9] = [64, 1_000, 3_300, 10_000, 22_000, 33_300, 55_000, 100_000, 250_000];
@@ -549,20 +601,28 @@ mod tests {
             let l = layout_for(bits).unwrap();
             sizes.push(l.capacity_bits());
         }
-        let mut flagged = 0;
+        let (mut flagged, mut flagged_exact, mut flagged_bad_carry) = (0, 0, 0);
         for &bits in &sizes {
-            // Table layout: the square is exact, or the error is above 0.25 (the caller then
-            // falls back to GMP). A wrong square with a small error fails.
+            // Table layout: the square is exact and unflagged, or it is flagged, and then the size
+            // guard must have fired (output ≥ 2^49). Behind the guard the rounding is unreliable,
+            // so the square may be wrong and the carry may not end at zero; neither is asserted
+            // there, but both are counted. An unflagged wrong square, or a flag raised by the
+            // round-off or carry check while the outputs were below 2^49, fails.
             let mut sq = FftSquarer::new(bits).unwrap();
             let l = sq.layout();
             let mut out = Integer::new();
             for (name, x) in edges(bits, l.digit_bits) {
-                let e = sq.square(&x, &mut out);
-                if e > 0.25 {
+                let c = sq.square_checked(&x, &mut out);
+                let what = format!("{name} at {bits} bits, {l:?}, {c:?}");
+                let exact = out == Integer::from(x.square_ref());
+                if c.error() > 0.25 {
                     flagged += 1;
-                    println!("{name} at {bits} bits, {l:?}: flagged (error {e})");
+                    assert!(c.max_output >= Y_LIMIT, "{what}: flagged, but not by the size guard");
+                    flagged_exact += exact as usize;
+                    flagged_bad_carry += !c.carry_ok as usize;
+                    println!("{what}: flagged by the size guard, square exact: {exact}");
                 } else {
-                    assert!(out == Integer::from(x.square_ref()), "{name} at {bits} bits, {l:?}: wrong square, error {e}");
+                    assert!(c.carry_ok && exact, "{what}: unflagged but wrong");
                 }
             }
             // Same length, digits 4 bits smaller: every edge square must be exact and unflagged,
@@ -574,39 +634,92 @@ mod tests {
                 check(&mut sq, &x, &format!("{name} at {} bits, {small:?}", x.significant_bits()));
             }
         }
-        println!("{flagged} edge inputs flagged at table layouts");
+        println!(
+            "{flagged} edge inputs flagged at table layouts, all by the size guard; {flagged_exact} still exact, {flagged_bad_carry} with a non-zero final carry"
+        );
     }
 
     #[test]
     fn fftsq_layout_error_margin() {
+        // Seeds independent of both measurement streams, so this test can find a marginal entry.
         for l in LAYOUTS {
-            let mut rng = Rng(seed_for(*l));
+            let mut rng = Rng(margin_seed(*l));
             let bits = l.capacity_bits();
             let mut sq = FftSquarer::new(bits).unwrap();
             assert_eq!(sq.layout(), *l);
             let mut out = Integer::new();
-            let mut emax = 0.0f64;
+            let (mut emax, mut ymax) = (0.0f64, 0.0f64);
             for _ in 0..1000 {
                 let x = rng.full(bits);
-                emax = emax.max(sq.square(&x, &mut out));
+                let c = sq.square_checked(&x, &mut out);
+                // No random input trips the size guard or the carry check.
+                assert!(c.max_output < Y_LIMIT && c.carry_ok, "layout {l:?}: {c:?}");
+                emax = emax.max(c.round_err);
+                ymax = ymax.max(c.max_output);
             }
-            println!("len {:6} b {:2}: largest error {emax:.4}", l.len, l.digit_bits);
+            println!("len {:6} b {:2}: largest error {emax:.4}, largest output 2^{:.2}", l.len, l.digit_bits, ymax.log2());
             assert!(emax < 0.1, "layout {l:?}: largest error {emax}");
+            // The round-off measurement is not stuck at zero.
+            assert!(emax > 0.0, "layout {l:?}: round-off error is exactly 0");
         }
     }
 
     #[test]
-    fn fftsq_oversized_digits_are_caught() {
+    fn fftsq_oversized_digits_are_caught_by_size_guard() {
+        // Table digit size + 3 at length 65,536: outputs near 2^51, where the round-off error can
+        // no longer be read; the size guard must fire.
         let mut rng = Rng(3);
         let base = *LAYOUTS.iter().find(|l| l.len == 1 << 16).unwrap();
         let big = Layout { len: base.len, digit_bits: base.digit_bits + 3 };
         let mut sq = FftSquarer::with_layout(big, Box::new(RustFft::new(big.len))).unwrap();
-        let bits = big.capacity_bits();
         let mut out = Integer::new();
+        let x = rng.full(big.capacity_bits());
+        let c = sq.square_checked(&x, &mut out);
+        println!("oversized layout {big:?}: {c:?}");
+        assert!(c.max_output >= Y_LIMIT, "size guard did not fire: {c:?}");
+        assert!(c.error() > 0.25);
+    }
+
+    #[test]
+    fn fftsq_oversized_digits_are_caught_by_round_off() {
+        // Table digit size + 2 at length 65,536, inputs at 85% of the capacity: outputs stay
+        // near 2^48.8, below the size guard, and the carry ends at zero, so only the round-off
+        // measurement can flag these squarings. Each must report a round-off error above 0.25.
+        let mut rng = Rng(99);
+        let base = *LAYOUTS.iter().find(|l| l.len == 1 << 16).unwrap();
+        let big = Layout { len: base.len, digit_bits: base.digit_bits + 2 };
+        let mut sq = FftSquarer::with_layout(big, Box::new(RustFft::new(big.len))).unwrap();
+        let bits = big.capacity_bits() * 85 / 100;
+        let mut out = Integer::new();
+        for _ in 0..8 {
+            let x = rng.full(bits);
+            let c = sq.square_checked(&x, &mut out);
+            println!("layout {big:?}, {bits} bits: {c:?}");
+            assert!(c.max_output < Y_LIMIT && c.carry_ok, "another check fired: {c:?}");
+            assert!(c.round_err > 0.25 && c.error() > 0.25, "round-off not caught: {c:?}");
+        }
+    }
+
+    #[test]
+    fn fftsq_wrong_rounding_is_caught_by_round_off() {
+        // A controlled error injected into one output coefficient at a table layout (10,000
+        // digits). +0.6 makes that coefficient round to the wrong integer: the square is wrong,
+        // the carry still ends at zero and the output stays small, so only the round-off
+        // measurement shows it. +0.3 rounds correctly but must still be flagged.
+        let mut rng = Rng(5);
+        let bits = 33_220;
         let x = rng.full(bits);
-        let e = sq.square(&x, &mut out);
-        println!("oversized layout {big:?}: error {e:.4}");
-        assert!(e > 0.25, "oversized digits not caught: error {e}");
+        let want = Integer::from(x.square_ref());
+        let mut out = Integer::new();
+        for (delta, exact) in [(0.6, false), (-0.6, false), (0.3, true)] {
+            let mut sq = FftSquarer::new(bits).unwrap();
+            sq.perturb = Some((1_001, delta));
+            let c = sq.square_checked(&x, &mut out);
+            println!("perturbation {delta}: {c:?}");
+            assert_eq!(out == want, exact, "perturbation {delta}");
+            assert!(c.max_output < Y_LIMIT && c.carry_ok, "another check fired: {c:?}");
+            assert!(c.round_err > 0.25 && c.error() > 0.25, "perturbation {delta} not caught: {c:?}");
+        }
     }
 
     #[test]
@@ -637,28 +750,33 @@ mod tests {
     #[test]
     #[ignore]
     fn fftsq_measure_layouts() {
+        // Largest error over 1,000 random full-size inputs for one layout and seed.
+        fn largest(l: Layout, seed: u64) -> f64 {
+            let mut rng = Rng(seed);
+            let mut sq = FftSquarer::with_layout(l, Box::new(RustFft::new(l.len))).unwrap();
+            let bits = l.capacity_bits();
+            let mut out = Integer::new();
+            let mut emax = 0.0f64;
+            for _ in 0..1000 {
+                let x = rng.full(bits);
+                emax = emax.max(sq.square(&x, &mut out));
+                if emax >= 0.25 {
+                    break;
+                }
+            }
+            emax
+        }
         for len in table_lengths() {
             let mut line = format!("len {len:6}:");
             let mut best = 0;
-            for b in 12..=26u32 {
+            for b in 16..=26u32 {
                 let l = Layout { len, digit_bits: b };
-                let mut rng = Rng(seed_for(l));
-                let mut sq = FftSquarer::with_layout(l, Box::new(RustFft::new(len))).unwrap();
-                let bits = l.capacity_bits();
-                let mut out = Integer::new();
-                let mut emax = 0.0f64;
-                for _ in 0..1000 {
-                    let x = rng.full(bits);
-                    emax = emax.max(sq.square(&x, &mut out));
-                    if emax >= 0.25 {
-                        break;
-                    }
-                }
-                if emax < 0.1 {
+                let (e1, e2) = (largest(l, seed_for(l)), largest(l, check_seed(l)));
+                line += &format!(" b{b}={e1:.4}/{e2:.4}");
+                if e1 < 0.1 && e2 < 0.1 {
                     best = b;
-                    line += &format!(" b{b}={emax:.4}");
                 } else {
-                    line += &format!(" b{b}={emax:.4} -> chosen b {best}");
+                    line += &format!(" -> chosen b {best}");
                     break;
                 }
             }

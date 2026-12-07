@@ -531,20 +531,37 @@ Format: each test is written here before it runs. Each entry has:
 - **Pass mark:** every test passes and the squares equal GMP's on every input.
 - **Prediction:** the largest error at the chosen digit sizes is 0.01-0.08. rustfft squaring at 10,000 digits
   (33,300 bits) takes 13-18 µs, against GMP's 32 µs.
-- **Result:** PASS (7 Dec 2026), `cargo test -p kt-core --release fftsq`: 5 passed, 2 ignored (measure, timing).
-  - Every square equals GMP's: 450 random inputs, and every edge input that was not flagged.
-  - **Largest error at the chosen digit sizes: 0.023-0.098** (prediction 0.01-0.08; four lengths are above 0.08:
-    64, 192, 1,536 and 40,960). On the random test it was 0.002-0.063.
+- **Result:** PASS (7 Dec 2026, after review fixes), `cargo test -p kt-core --release fftsq`: 7 passed, 2 ignored
+  (measure, timing).
+  - **Pass mark amended after the run.** The pass mark written before the run was "squares equal GMP's on every
+    input". The first run showed that some edge inputs give outputs too large for the round-off check to be read
+    (below). Those squarings are now flagged by a size guard and sent to GMP, and a flagged result is never used.
+    The amended pass mark: every unflagged square equals GMP's; every flagged edge input was flagged by the size
+    guard (not by the round-off or carry check with small outputs); and every edge input squared exactly at
+    digits 4 bits smaller. Changed because the original mark cannot hold at the measured digit sizes, and an
+    exact square is not needed from a squaring the caller throws away.
+  - Every unflagged square equals GMP's: 450 random inputs and 89 of 126 edge inputs at table layouts, plus
+    all edge inputs at 4-bit-smaller digits.
+  - **Largest error at the chosen digit sizes: 0.023-0.094** (prediction 0.01-0.08), measured under two
+    independent seeds and re-measured by `fftsq_layout_error_margin` with a third; above 0.08 at lengths 192,
+    1,536, 12,288 and 40,960. On the random test it was 0.0006-0.063. No random input reached the size guard
+    (largest output 2^47.6).
   - **Finding: structured inputs exceed the random-input margin.** At the table digit sizes, inputs whose digits all
     sit near the same extreme value give output coefficients up to n·2^(2b−2), close to 2^52, where an f64 no longer
-    shows a wrong rounding. `square` therefore also reports error 0.5 when any output reaches 2^49, so the caller
-    falls back to GMP. 43 of 126 edge inputs at table layouts were flagged this way: (2^n − 1)/3, the all-extreme
-    digits and the chunks-all-2^(b−1) input at most sizes. None was a wrong square with a small error. The same
-    edge inputs at 4 bits smaller digits are all exact and unflagged, so the carry and the balanced-digit borrow
-    are tested at every size, including the largest input each layout allows.
-  - `oversized_digits_are_caught`: digit size 22 (table 19) at length 65,536 gives error 0.5.
-  - A second, independent seed for all 34 lengths also stayed below 0.1 everywhere. An earlier seed gave 0.125
-    at length 64 (b = 23): the margin there is one step of the f64 spacing.
+    shows a wrong rounding. `square` therefore also reports error 0.5 when any output reaches 2^49 (size guard).
+    37 of 126 edge inputs at table layouts were flagged, all by the size guard: (2^n − 1)/3, the all-extreme
+    digits and the chunks-all-2^(b−1) input at most sizes. 16 of them were still exact; 13 had a non-zero final
+    carry.
+  - **The three checks fire separately:**
+    - Size guard: digit size 22 (table 19) at length 65,536 gives outputs near 2^51 (`..._caught_by_size_guard`).
+    - Round-off: digit size 21 at length 65,536, inputs at 85% of capacity, gives errors 0.31-0.34 with outputs
+      near 2^48.8 and a correct carry (`..._caught_by_round_off`).
+    - Round-off on a wrong square: an error of ±0.6 injected into one output coefficient at 10,000 digits gives a
+      wrong square with a correct carry and small outputs; the round-off check reports about 0.4
+      (`fftsq_wrong_rounding_is_caught_by_round_off`).
+  - **Layout table re-measured with two seeds.** The first table (one seed) had digit size 23 at length 64; an
+    independent seed gave 0.125 there, and the check seed of the new measurement 0.109. It is now 22; every
+    other entry is unchanged.
   - **Timing** (median of 1,000, same x, i5-11400F; `fftsq_timing`):
 
     | digits | layout (len, b) | fftsq µs | GMP µs | GMP / fftsq |
