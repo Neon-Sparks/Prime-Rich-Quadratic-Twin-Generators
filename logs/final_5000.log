@@ -1,0 +1,126 @@
+=== final_5000 start 2026-12-07T06:20:31Z
+[final_5000] record mode: K odd in [1037676792078, 1039676792078) (1000000000 odd K of 40 bits), m = 16568, pairs of 5000-5000 digits
+[final_5000] reduce auto resolved to fft
+[final_5000] t_test = 0.106259 s (median of [0.1061126, 0.106259, 0.1071491])
+[final_5000] sieve 3 .. 65536: removed 993236156 in 30.701 s (3.709e-7 thread-s per removed pair), 6763844 survivors, f = 1.506e-1
+[final_5000] sieve 65536 .. 131072: removed 771408 in 2.461 s (3.829e-5 thread-s per removed pair), 5992436 survivors, f = 1.506e-1
+[final_5000] sieve 131072 .. 262144: removed 646434 in 2.722 s (5.053e-5 thread-s per removed pair), 5346002 survivors, f = 1.506e-1
+[final_5000] sieve 262144 .. 524288: removed 548733 in 2.846 s (6.224e-5 thread-s per removed pair), 4797269 survivors, f = 1.506e-1
+[final_5000] sieve 524288 .. 1048576: removed 466995 in 1.827 s (4.696e-5 thread-s per removed pair), 4330274 survivors, f = 1.506e-1
+[final_5000] sieve 1048576 .. 2097152: removed 402213 in 1.243 s (3.708e-5 thread-s per removed pair), 3928061 survivors, f = 1.506e-1
+[final_5000] sieve 2097152 .. 4194304: removed 348530 in 0.803 s (2.766e-5 thread-s per removed pair), 3579531 survivors, f = 1.506e-1
+[final_5000] sieve 4194304 .. 8388608: removed 305219 in 0.649 s (2.552e-5 thread-s per removed pair), 3274312 survivors, f = 1.506e-1
+[final_5000] sieve 8388608 .. 16777216: removed 266556 in 0.616 s (2.775e-5 thread-s per removed pair), 3007756 survivors, f = 1.506e-1
+[final_5000] sieve 16777216 .. 33554432: removed 235461 in 0.574 s (2.925e-5 thread-s per removed pair), 2772295 survivors, f = 1.505e-1
+[final_5000] sieve 33554432 .. 67108864: removed 209062 in 0.598 s (3.435e-5 thread-s per removed pair), 2563233 survivors, f = 1.505e-1
+[final_5000] sieve 67108864 .. 134217728: removed 185297 in 0.745 s (4.826e-5 thread-s per removed pair), 2377936 survivors, f = 1.505e-1
+[final_5000] sieve 134217728 .. 268435456: removed 166806 in 0.714 s (5.136e-5 thread-s per removed pair), 2211130 survivors, f = 1.505e-1
+[final_5000] sieve 268435456 .. 536870912: removed 150407 in 0.766 s (6.110e-5 thread-s per removed pair), 2060723 survivors, f = 1.505e-1
+[final_5000] sieve 536870912 .. 1073741824: removed 135205 in 0.852 s (7.565e-5 thread-s per removed pair), 1925518 survivors, f = 1.505e-1
+[final_5000] sieve 1073741824 .. 2147483648: removed 121579 in 1.284 s (1.267e-4 thread-s per removed pair), 1803939 survivors, f = 1.505e-1
+[final_5000] sieve 2147483648 .. 4294967296: removed 111029 in 1.889 s (2.041e-4 thread-s per removed pair), 1692910 survivors, f = 1.505e-1
+[final_5000] sieve 4294967296 .. 8589934592: removed 100815 in 3.121 s (3.715e-4 thread-s per removed pair), 1592095 survivors, f = 1.504e-1
+[final_5000] sieve 8589934592 .. 17179869184: removed 92025 in 5.264 s (6.864e-4 thread-s per removed pair), 1500070 survivors, f = 1.504e-1
+[final_5000] sieve 17179869184 .. 34359738368: removed 84207 in 10.282 s (1.465e-3 thread-s per removed pair), 1415863 survivors, f = 1.504e-1
+[final_5000] sieve 34359738368 .. 68719476736: removed 77489 in 23.819 s (3.689e-3 thread-s per removed pair), 1338374 survivors, f = 1.504e-1
+[final_5000] sieve 68719476736 .. 137438953472: removed 71325 in 45.462 s (7.649e-3 thread-s per removed pair), 1267049 survivors, f = 1.504e-1
+[final_5000] sieve 137438953472 .. 274877906944: removed 65727 in 85.778 s (1.566e-2 thread-s per removed pair), 1201322 survivors, f = 1.504e-1
+[final_5000] sieve 274877906944 .. 549755813888: removed 61308 in 165.299 s (3.235e-2 thread-s per removed pair), 1140014 survivors, f = 1.504e-1
+[final_5000] depth 549755813888: 1140014 survivors of 1000000000, expected 57166 tests per twin
+[final_5000] tests 1129 (-1) / 11 (+1), 37.0 tests/s, -1 primes 11, twins 0, expected time to next twin ~1546.0 s, to the target of 3 twins ~4638.0 s
+[final_5000] tests 2258 (-1) / 18 (+1), 37.2 tests/s, -1 primes 18, twins 0, expected time to next twin ~1534.8 s, to the target of 3 twins ~4604.4 s
+[final_5000] tests 4516 (-1) / 27 (+1), 37.5 tests/s, -1 primes 27, twins 0, expected time to next twin ~1526.4 s, to the target of 3 twins ~4579.1 s
+[final_5000] tests 6774 (-1) / 30 (+1), 37.5 tests/s, -1 primes 30, twins 0, expected time to next twin ~1522.9 s, to the target of 3 twins ~4568.6 s
+[final_5000] tests 7903 (-1) / 33 (+1), 37.4 tests/s, -1 primes 33, twins 0, expected time to next twin ~1528.6 s, to the target of 3 twins ~4585.7 s
+[final_5000] tests 10161 (-1) / 39 (+1), 37.4 tests/s, -1 primes 39, twins 0, expected time to next twin ~1528.7 s, to the target of 3 twins ~4586.1 s
+[final_5000] tests 11290 (-1) / 43 (+1), 37.3 tests/s, -1 primes 43, twins 0, expected time to next twin ~1531.2 s, to the target of 3 twins ~4593.7 s
+[final_5000] tests 12419 (-1) / 45 (+1), 37.3 tests/s, -1 primes 45, twins 0, expected time to next twin ~1534.3 s, to the target of 3 twins ~4602.8 s
+[final_5000] tests 13548 (-1) / 48 (+1), 37.2 tests/s, -1 primes 48, twins 0, expected time to next twin ~1537.3 s, to the target of 3 twins ~4611.8 s
+[final_5000] tests 15806 (-1) / 57 (+1), 37.2 tests/s, -1 primes 57, twins 0, expected time to next twin ~1535.2 s, to the target of 3 twins ~4605.6 s
+[final_5000] tests 16935 (-1) / 61 (+1), 37.2 tests/s, -1 primes 61, twins 0, expected time to next twin ~1535.8 s, to the target of 3 twins ~4607.4 s
+[final_5000] tests 18064 (-1) / 61 (+1), 37.2 tests/s, -1 primes 61, twins 0, expected time to next twin ~1538.0 s, to the target of 3 twins ~4614.1 s
+[final_5000] tests 19193 (-1) / 65 (+1), 36.9 tests/s, -1 primes 65, twins 0, expected time to next twin ~1550.3 s, to the target of 3 twins ~4650.8 s
+[final_5000] tests 20322 (-1) / 71 (+1), 36.9 tests/s, -1 primes 71, twins 0, expected time to next twin ~1551.3 s, to the target of 3 twins ~4653.8 s
+[final_5000] twin proven: 1037982114183*2^16568 -/+ 1 (5000 digits)
+[final_5000] tests 21451 (-1) / 77 (+1), 36.8 tests/s, -1 primes 77, twins 1, expected time to next twin ~1554.4 s, to the target of 3 twins ~3108.8 s
+[final_5000] tests 22580 (-1) / 81 (+1), 36.7 tests/s, -1 primes 81, twins 1, expected time to next twin ~1556.5 s, to the target of 3 twins ~3113.1 s
+[final_5000] tests 23709 (-1) / 87 (+1), 36.8 tests/s, -1 primes 87, twins 1, expected time to next twin ~1555.2 s, to the target of 3 twins ~3110.5 s
+[final_5000] tests 24838 (-1) / 96 (+1), 36.7 tests/s, -1 primes 96, twins 1, expected time to next twin ~1556.8 s, to the target of 3 twins ~3113.7 s
+[final_5000] tests 27096 (-1) / 99 (+1), 36.8 tests/s, -1 primes 99, twins 1, expected time to next twin ~1552.1 s, to the target of 3 twins ~3104.2 s
+[final_5000] tests 28225 (-1) / 106 (+1), 36.9 tests/s, -1 primes 106, twins 1, expected time to next twin ~1551.1 s, to the target of 3 twins ~3102.2 s
+[final_5000] tests 30483 (-1) / 115 (+1), 36.9 tests/s, -1 primes 115, twins 1, expected time to next twin ~1548.2 s, to the target of 3 twins ~3096.5 s
+[final_5000] tests 32741 (-1) / 122 (+1), 37.0 tests/s, -1 primes 122, twins 1, expected time to next twin ~1545.8 s, to the target of 3 twins ~3091.6 s
+[final_5000] tests 34999 (-1) / 136 (+1), 37.0 tests/s, -1 primes 136, twins 1, expected time to next twin ~1544.2 s, to the target of 3 twins ~3088.4 s
+[final_5000] tests 36128 (-1) / 143 (+1), 37.0 tests/s, -1 primes 143, twins 1, expected time to next twin ~1543.6 s, to the target of 3 twins ~3087.1 s
+[final_5000] tests 37257 (-1) / 150 (+1), 37.0 tests/s, -1 primes 150, twins 1, expected time to next twin ~1545.1 s, to the target of 3 twins ~3090.1 s
+[final_5000] tests 39515 (-1) / 159 (+1), 37.0 tests/s, -1 primes 159, twins 1, expected time to next twin ~1543.4 s, to the target of 3 twins ~3086.8 s
+[final_5000] tests 40644 (-1) / 163 (+1), 37.1 tests/s, -1 primes 163, twins 1, expected time to next twin ~1542.8 s, to the target of 3 twins ~3085.6 s
+[final_5000] tests 42902 (-1) / 173 (+1), 37.1 tests/s, -1 primes 173, twins 1, expected time to next twin ~1541.5 s, to the target of 3 twins ~3083.1 s
+[final_5000] tests 45160 (-1) / 183 (+1), 37.1 tests/s, -1 primes 183, twins 1, expected time to next twin ~1540.2 s, to the target of 3 twins ~3080.4 s
+[final_5000] tests 46289 (-1) / 187 (+1), 37.1 tests/s, -1 primes 187, twins 1, expected time to next twin ~1539.7 s, to the target of 3 twins ~3079.4 s
+[final_5000] tests 47418 (-1) / 193 (+1), 37.1 tests/s, -1 primes 193, twins 1, expected time to next twin ~1539.3 s, to the target of 3 twins ~3078.5 s
+[final_5000] tests 48547 (-1) / 200 (+1), 37.1 tests/s, -1 primes 200, twins 1, expected time to next twin ~1539.2 s, to the target of 3 twins ~3078.4 s
+[final_5000] tests 50805 (-1) / 208 (+1), 37.2 tests/s, -1 primes 208, twins 1, expected time to next twin ~1538.1 s, to the target of 3 twins ~3076.2 s
+[final_5000] tests 51934 (-1) / 211 (+1), 37.1 tests/s, -1 primes 211, twins 1, expected time to next twin ~1542.2 s, to the target of 3 twins ~3084.3 s
+[final_5000] tests 54192 (-1) / 224 (+1), 37.1 tests/s, -1 primes 224, twins 1, expected time to next twin ~1540.9 s, to the target of 3 twins ~3081.9 s
+[final_5000] tests 55321 (-1) / 232 (+1), 37.1 tests/s, -1 primes 232, twins 1, expected time to next twin ~1540.6 s, to the target of 3 twins ~3081.3 s
+[final_5000] tests 57579 (-1) / 241 (+1), 37.0 tests/s, -1 primes 241, twins 1, expected time to next twin ~1543.1 s, to the target of 3 twins ~3086.3 s
+[final_5000] tests 59837 (-1) / 247 (+1), 37.1 tests/s, -1 primes 247, twins 1, expected time to next twin ~1542.1 s, to the target of 3 twins ~3084.2 s
+[final_5000] tests 60966 (-1) / 252 (+1), 37.1 tests/s, -1 primes 252, twins 1, expected time to next twin ~1541.7 s, to the target of 3 twins ~3083.4 s
+[final_5000] tests 63224 (-1) / 258 (+1), 37.1 tests/s, -1 primes 258, twins 1, expected time to next twin ~1540.6 s, to the target of 3 twins ~3081.1 s
+[final_5000] tests 64353 (-1) / 264 (+1), 37.1 tests/s, -1 primes 264, twins 1, expected time to next twin ~1540.2 s, to the target of 3 twins ~3080.4 s
+[final_5000] tests 66611 (-1) / 268 (+1), 37.0 tests/s, -1 primes 268, twins 1, expected time to next twin ~1543.1 s, to the target of 3 twins ~3086.2 s
+[final_5000] tests 68869 (-1) / 275 (+1), 37.1 tests/s, -1 primes 275, twins 1, expected time to next twin ~1541.8 s, to the target of 3 twins ~3083.7 s
+[final_5000] tests 69998 (-1) / 282 (+1), 37.1 tests/s, -1 primes 282, twins 1, expected time to next twin ~1541.5 s, to the target of 3 twins ~3083.1 s
+[final_5000] tests 71127 (-1) / 287 (+1), 37.1 tests/s, -1 primes 287, twins 1, expected time to next twin ~1541.2 s, to the target of 3 twins ~3082.4 s
+[final_5000] tests 72256 (-1) / 293 (+1), 37.1 tests/s, -1 primes 293, twins 1, expected time to next twin ~1540.9 s, to the target of 3 twins ~3081.7 s
+[final_5000] tests 73385 (-1) / 298 (+1), 37.1 tests/s, -1 primes 298, twins 1, expected time to next twin ~1540.6 s, to the target of 3 twins ~3081.3 s
+[final_5000] tests 74514 (-1) / 305 (+1), 37.1 tests/s, -1 primes 305, twins 1, expected time to next twin ~1540.6 s, to the target of 3 twins ~3081.2 s
+[final_5000] tests 75643 (-1) / 312 (+1), 37.1 tests/s, -1 primes 312, twins 1, expected time to next twin ~1540.5 s, to the target of 3 twins ~3081.0 s
+[final_5000] tests 77901 (-1) / 322 (+1), 37.1 tests/s, -1 primes 322, twins 1, expected time to next twin ~1539.8 s, to the target of 3 twins ~3079.6 s
+[final_5000] tests 79030 (-1) / 326 (+1), 37.1 tests/s, -1 primes 326, twins 1, expected time to next twin ~1539.6 s, to the target of 3 twins ~3079.2 s
+[final_5000] tests 81288 (-1) / 333 (+1), 37.1 tests/s, -1 primes 333, twins 1, expected time to next twin ~1541.9 s, to the target of 3 twins ~3083.7 s
+[final_5000] tests 83546 (-1) / 341 (+1), 37.1 tests/s, -1 primes 341, twins 1, expected time to next twin ~1540.8 s, to the target of 3 twins ~3081.6 s
+[final_5000] tests 85804 (-1) / 349 (+1), 37.1 tests/s, -1 primes 349, twins 1, expected time to next twin ~1540.2 s, to the target of 3 twins ~3080.3 s
+[final_5000] tests 88062 (-1) / 355 (+1), 37.1 tests/s, -1 primes 355, twins 1, expected time to next twin ~1539.3 s, to the target of 3 twins ~3078.6 s
+[final_5000] tests 90320 (-1) / 363 (+1), 37.2 tests/s, -1 primes 363, twins 1, expected time to next twin ~1538.8 s, to the target of 3 twins ~3077.5 s
+[final_5000] tests 92578 (-1) / 372 (+1), 37.2 tests/s, -1 primes 372, twins 1, expected time to next twin ~1538.3 s, to the target of 3 twins ~3076.6 s
+[final_5000] tests 94836 (-1) / 376 (+1), 37.2 tests/s, -1 primes 376, twins 1, expected time to next twin ~1537.6 s, to the target of 3 twins ~3075.2 s
+[final_5000] tests 95965 (-1) / 382 (+1), 37.2 tests/s, -1 primes 382, twins 1, expected time to next twin ~1537.5 s, to the target of 3 twins ~3075.0 s
+[final_5000] tests 97094 (-1) / 388 (+1), 37.2 tests/s, -1 primes 388, twins 1, expected time to next twin ~1537.4 s, to the target of 3 twins ~3074.9 s
+[final_5000] tests 99352 (-1) / 397 (+1), 37.2 tests/s, -1 primes 397, twins 1, expected time to next twin ~1536.9 s, to the target of 3 twins ~3073.9 s
+[final_5000] twin proven: 1039605699423*2^16568 -/+ 1 (5000 digits)
+[final_5000] tests 101610 (-1) / 403 (+1), 37.2 tests/s, -1 primes 403, twins 2, expected time to next twin ~1537.1 s, to the target of 3 twins ~1537.1 s
+[final_5000] tests 103868 (-1) / 411 (+1), 37.2 tests/s, -1 primes 411, twins 2, expected time to next twin ~1538.6 s, to the target of 3 twins ~1538.6 s
+[final_5000] tests 106126 (-1) / 423 (+1), 37.2 tests/s, -1 primes 423, twins 2, expected time to next twin ~1538.3 s, to the target of 3 twins ~1538.3 s
+[final_5000] tests 107255 (-1) / 429 (+1), 37.2 tests/s, -1 primes 429, twins 2, expected time to next twin ~1538.1 s, to the target of 3 twins ~1538.1 s
+[final_5000] tests 108384 (-1) / 434 (+1), 37.2 tests/s, -1 primes 434, twins 2, expected time to next twin ~1537.9 s, to the target of 3 twins ~1537.9 s
+[final_5000] tests 110642 (-1) / 445 (+1), 37.2 tests/s, -1 primes 445, twins 2, expected time to next twin ~1537.5 s, to the target of 3 twins ~1537.5 s
+[final_5000] tests 111771 (-1) / 450 (+1), 37.2 tests/s, -1 primes 450, twins 2, expected time to next twin ~1537.3 s, to the target of 3 twins ~1537.3 s
+[final_5000] tests 114029 (-1) / 458 (+1), 37.2 tests/s, -1 primes 458, twins 2, expected time to next twin ~1536.8 s, to the target of 3 twins ~1536.8 s
+[final_5000] tests 116287 (-1) / 468 (+1), 37.2 tests/s, -1 primes 468, twins 2, expected time to next twin ~1536.5 s, to the target of 3 twins ~1536.5 s
+[final_5000] tests 117416 (-1) / 474 (+1), 37.2 tests/s, -1 primes 474, twins 2, expected time to next twin ~1536.3 s, to the target of 3 twins ~1536.3 s
+[final_5000] tests 119674 (-1) / 483 (+1), 37.2 tests/s, -1 primes 483, twins 2, expected time to next twin ~1535.9 s, to the target of 3 twins ~1535.9 s
+[final_5000] tests 120803 (-1) / 487 (+1), 37.2 tests/s, -1 primes 487, twins 2, expected time to next twin ~1535.8 s, to the target of 3 twins ~1535.8 s
+[final_5000] tests 123061 (-1) / 495 (+1), 37.2 tests/s, -1 primes 495, twins 2, expected time to next twin ~1535.5 s, to the target of 3 twins ~1535.5 s
+[final_5000] tests 125319 (-1) / 503 (+1), 37.2 tests/s, -1 primes 503, twins 2, expected time to next twin ~1535.1 s, to the target of 3 twins ~1535.1 s
+[final_5000] tests 127577 (-1) / 509 (+1), 37.2 tests/s, -1 primes 509, twins 2, expected time to next twin ~1534.8 s, to the target of 3 twins ~1534.8 s
+[final_5000] tests 129835 (-1) / 513 (+1), 37.2 tests/s, -1 primes 513, twins 2, expected time to next twin ~1536.1 s, to the target of 3 twins ~1536.1 s
+[final_5000] tests 132093 (-1) / 520 (+1), 37.2 tests/s, -1 primes 520, twins 2, expected time to next twin ~1535.5 s, to the target of 3 twins ~1535.5 s
+[final_5000] tests 133222 (-1) / 525 (+1), 37.2 tests/s, -1 primes 525, twins 2, expected time to next twin ~1535.6 s, to the target of 3 twins ~1535.6 s
+[final_5000] tests 134351 (-1) / 529 (+1), 37.2 tests/s, -1 primes 529, twins 2, expected time to next twin ~1535.7 s, to the target of 3 twins ~1535.7 s
+[final_5000] tests 136609 (-1) / 537 (+1), 37.2 tests/s, -1 primes 537, twins 2, expected time to next twin ~1535.2 s, to the target of 3 twins ~1535.2 s
+[final_5000] tests 138867 (-1) / 541 (+1), 37.2 tests/s, -1 primes 541, twins 2, expected time to next twin ~1534.8 s, to the target of 3 twins ~1534.8 s
+[final_5000] tests 139996 (-1) / 548 (+1), 37.2 tests/s, -1 primes 548, twins 2, expected time to next twin ~1534.8 s, to the target of 3 twins ~1534.8 s
+[final_5000] tests 141125 (-1) / 558 (+1), 37.2 tests/s, -1 primes 558, twins 2, expected time to next twin ~1534.8 s, to the target of 3 twins ~1534.8 s
+[final_5000] tests 142254 (-1) / 563 (+1), 37.2 tests/s, -1 primes 563, twins 2, expected time to next twin ~1534.7 s, to the target of 3 twins ~1534.7 s
+[final_5000] twin proven: 1038364958103*2^16568 -/+ 1 (5000 digits)
+[final_5000] tests 143547 (-1) / 569 (+1), 37.0 tests/s, -1 primes 569, twins 3, expected time to next twin ~1545.3 s, to the target of 3 twins ~0.0 s
+[final_5000] tests 143547 (-1) / 569 (+1), 37.0 tests/s, -1 primes 569, twins 3, expected time to next twin ~1545.3 s, to the target of 3 twins ~0.0 s
+[final_5000] stopped: twins target reached; total 4271.44 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\final_5000.json
+final_5000: 3 twins, 143547 -1 tests, 569 +1 tests, 569 -1 primes, depth 549755813888, 4271.44 s
+fft: 0 fallbacks, largest error 0.0469, 1432 spot checks, 0 disagreements, 566 +1 checks, 0 disagreements
+  1037982114183*2^16568 -/+ 1  (5000 digits, proven): certs/final_5000_1037982114183_16568.cert
+  1039605699423*2^16568 -/+ 1  (5000 digits, proven): certs/final_5000_1039605699423_16568.cert
+  1038364958103*2^16568 -/+ 1  (5000 digits, proven): certs/final_5000_1038364958103_16568.cert
+=== end 2026-12-07T07:31:43Z exit 0

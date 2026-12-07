@@ -4,7 +4,8 @@
 Reads results/stage2/c2_simd_*.json (T20), results/stage2/c2_lvl_*.json (T21), logs/c2_t20.log (performance
 counter and one-thread `kt time`), logs/cal_time.log (T12b/T13 GMP timings), logs/s2c_time_rustfft.log (T16),
 logs/s2c_time_step.log (T17), logs/c2_t18.log (T18) and results/stage2/{cal_thr12,c2_thr12,cal_rec_3000}.json.
-Writes report/figures/paper_simd_levels.png and report/figures/paper_speed_ladder.png.
+Also results/stage2/final_5000.json (T22). Writes report/figures/paper_simd_levels.png,
+report/figures/paper_speed_ladder.png and report/figures/paper_final_5000.png.
 Measured values are drawn as data; model outputs are drawn and labelled as predictions.
 """
 import re
@@ -159,10 +160,44 @@ def fig_ladder(plt):
     return stages, preds, eff
 
 
+def fig_final(plt):
+    """T22: twins found against −1 tests in the final 5,000-digit hunt, with the model's expectation."""
+    import math
+    r = c.load("final_5000")
+    e = r["expected_tests_per_twin"]
+    n = r["tests_minus"]
+    idx = sorted(t["index"] for t in r["twins"])
+    fig, ax = plt.subplots(figsize=(8, 4.4), dpi=130)
+    xs = [0] + [i for i in idx for _ in (0, 1)] + [n]
+    ys = [0] + [v for k in range(len(idx)) for v in (k, k + 1)] + [len(idx)]
+    grid = [n * j / 200 for j in range(201)]
+    ax.plot(grid, [x / e for x in grid], "--", color=GREY, lw=1.5, label=f"expected (model): one twin per {e:,.0f} tests")
+    lo = [max(0.0, x / e - 1.645 * math.sqrt(x / e)) for x in grid]
+    hi = [x / e + 1.645 * math.sqrt(x / e) for x in grid]
+    ax.fill_between(grid, lo, hi, color=GREY, alpha=0.15, lw=0, label="about 90% range (model)")
+    ax.plot(xs, ys, color=BLUE, lw=2.2, label="twins found (measured)")
+    for k, i in enumerate(idx):
+        ax.plot([i], [k + 1], "o", color=ORANGE, ms=7, zorder=3)
+        ax.annotate(f"twin {k + 1}: test {i:,}", (i, k + 1), textcoords="offset points", xytext=(-8, 8), ha="right",
+                    fontsize=8, color=ORANGE)
+    ax.set_xlabel("−1 tests done")
+    ax.set_ylabel("proven twins found")
+    ax.set_title("Final 5,000-digit hunt (T22): 3 proven twins in 71 minutes, 12 threads", fontsize=11)
+    ax.set_xlim(0, n * 1.02)
+    ax.set_ylim(0, 4.6)
+    ax.set_yticks(range(5))
+    ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v:,.0f}"))
+    ax.legend(frameon=False, fontsize=8, loc="upper left")
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(FIG / "paper_final_5000.png")
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     plt = c._plt()
     fig_simd(plt)
+    fig_final(plt)
     stages, preds, eff = fig_ladder(plt)
     for (name, t, _), p in zip(stages, preds):
         print(f"{name.replace(chr(10), ' '):45s} {t:.3f} s  {p:.1f} h")

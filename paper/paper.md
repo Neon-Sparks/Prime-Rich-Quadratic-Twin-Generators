@@ -28,8 +28,8 @@ digits in pre-registered calibration runs; every certificate re-checks. A deep s
 high-C2 k: the Stage 1 table k gives 4.6 to 57 times more twins per range of candidates, but about the same time
 per twin. With the current software the predicted time per twin on the whole PC (a hunt for 20 twins) is 2.5 minutes at 3,000 digits,
 20.6 minutes at 5,000 and 5.6 hours at 10,000 digits. Every test was written down with a prediction before it ran;
-we report which predictions were met and which were missed. The final 5,000-digit hunt (T22) is reported in
-Section 6.2.
+we report which predictions were met and which were missed. The final pre-registered hunt found and proved three
+twin prime pairs of exactly 5,000 digits in 71 minutes, among them 1037982114183·2^16568 ± 1 (Section 6.2).
 
 ---
 
@@ -748,7 +748,7 @@ test (a lock file) is a different symptom and remains unexplained (`LOG.md`, 7 D
 | T19 Montgomery | PASS | reduction 0.63 µs against ≤ 0.6 and step 13.76 µs against 12.5–13.5: **just missed**; ratio 2.63 against 2.6–2.8: met |
 | T20 vector level | PASS | 12-thread AVX2 −2.7% to +3.8% (−3% to +8%): met; one-thread AVX2 penalty 8–17% (3–8%) and scalar slowdown 45–54% on one thread (15–30%): **missed**; counter gap 4.2–8.0 points (0–5) and scalar slowdown 21–28% on 12 threads (10–25%): **missed** at 3,000 digits |
 | T21 size rule | PASS | +1.4% at 5,000 digits (−3 to +3%) and +1.0–1.1% at 10,000–20,000 (1–6%): met; a size D* from which AVX2 wins (predicted 10,000): **missed**, none exists |
-| T22 final hunt | running | see Section 6.2 |
+| T22 final hunt | PASS | depth 2^39 against 2^37–2^40, and 3 twins in 71 min against about 62 (90% range 17 min–2.2 h): met; throughput 3.9 effective threads against the model's 4.77: lower than modelled |
 
 Of the misses, most are speed predictions that were optimistic about how much a change would gain (T15, T16, T17,
 T19) or about thread scaling (T13, T18). No correctness prediction was missed: every test of exactness, every
@@ -790,32 +790,48 @@ cal_rec_1000 and cal_rec_1000_generic share the seed and the K range (but not th
 | 592378088043 | 6,602 | 2,000 | cal_rec_2000 | 12,072 | 21 | 5 | `results/stage2/certs/cal_rec_2000_592378088043_6602.cert` |
 | 592482643137 | 9,924 | 3,000 | cal_rec_3000 | 94,148 | 11 | 5 | `results/stage2/certs/cal_rec_3000_592482643137_9924.cert` |
 
-The largest proven twins of this release before the final hunt have 3,000 digits: 592482643137·2^9924 ± 1 (T13),
+Before the final hunt (Section 6.2), the largest proven twins of this release had 3,000 digits: 592482643137·2^9924 ± 1 (T13),
 724550707533·2^9924 ± 1 and 725088417153·2^9924 ± 1 (T18). The calibrations also found ten 299-digit twins at m = 954
 (cal_rec_300) and 264 family-mode twins of about 300 digits in T14 (certificates in `results/stage2/certs/`).
 
 ### 6.2 Final 5,000-digit hunt (T22)
-
-> **PLACEHOLDER — T22 IS RUNNING AT THE TIME OF WRITING. The author will fill in this section from
-> `results/stage2/final_5000.json`, `logs/final_5000.log` and the certificates. Nothing in this section is a result
-> yet.**
 
 Pre-registered run (`TESTS.md`, T22): `kt hunt record --digits 5000 --twins 3 --minutes 150 --seed 4 --reduce auto
 --tag final_5000` (12 threads, K of 40 bits, automatic depth capped at 2^40, AVX-512 passes, build 38e6854). Pass
 mark: every twin "proven" and every certificate re-checks OK; zero FFT fallbacks, zero spot-check and +1 re-check
 disagreements; `auto` resolves to fft; −1 primes found against expected within |z| < 3. Prediction: automatic depth
 2^37–2^40; about 20.6 minutes per twin, so 3 twins in about 62 minutes of expected time (90% between about 17 minutes
-and 2.2 hours; the 150-minute cap ends the run with fewer twins in about 10% of cases).
+and 2.2 hours).
 
-| K | m | digits | time found | certificate file |
-|---|---|---|---|---|
-| _to be filled_ | _to be filled_ | _to be filled_ | _to be filled_ | _to be filled_ |
-| _to be filled_ | _to be filled_ | _to be filled_ | _to be filled_ | _to be filled_ |
-| _to be filled_ | _to be filled_ | _to be filled_ | _to be filled_ | _to be filled_ |
+**Result: PASS.** Three twin prime pairs of exactly 5,000 digits, each proven (LLR on the −1 side, Proth on the +1
+side) and each certificate re-checked OK by `software/recheck_cert.py`. With m = 16568 = 2·8284 each pair is
+kn² ± 1 with k = K and n = 2^8284.
 
-Run summary (to be filled): depth chosen ___; −1 tests ___; −1 primes ___ (expected ___); twins ___; wall time ___;
-FFT fallbacks ___; largest error ___; spot checks ___ (disagreements ___); +1 checks ___ (disagreements ___);
-certificates re-checked ___. Pass mark: ___. Prediction met or missed: ___.
+| K | m | digits | test no. | found after | LLR x | Proth a | certificate |
+|---|---|---|---|---|---|---|---|
+| 1037982114183 | 16,568 | 5,000 | 20,578 | 16.2 min | 3 | 11 | `results/stage2/certs/final_5000_1037982114183_16568.cert` |
+| 1039605699423 | 16,568 | 5,000 | 100,743 | 52.0 min | 3 | 7 | `results/stage2/certs/final_5000_1039605699423_16568.cert` |
+| 1038364958103 | 16,568 | 5,000 | 143,546 | 71.2 min | 3 | 7 | `results/stage2/certs/final_5000_1038364958103_16568.cert` |
+
+"Found after" is the certificate's `found` time minus the run's start (06:20:31 UTC, `logs/final_5000.log`).
+
+![Final 5,000-digit hunt: twins found against tests done](../report/figures/paper_final_5000.png)
+
+*Figure: T22, proven twins found (measured, blue steps) against −1 tests done, with the model's expected count (one
+twin per 57,166 tests, dashed) and an approximate 90% range (Poisson, shaded). `software/paper_figures.py`.*
+
+Run summary (`results/stage2/final_5000.json`, `logs/final_5000.log`): automatic depth 2^39 (5.5·10¹¹; 1,140,014
+survivors of 10⁹ odd K; 57,166 −1 tests expected per twin); 143,547 −1 tests (0.84 times the expected count for three
+twins, its 45.9% point); 569 −1 primes against 600.4 expected (z = −1.28); 3 twins against 2.38 expected from the
+−1 primes; wall time 4,271 s (71.2 minutes: sieve 391 s, tests 3,880 s), so **23.7 minutes per twin**; 37.0 −1 tests
+per second; `auto` resolved to fft; 0 FFT fallbacks, largest round-off error 0.0469; 1,432 spot checks and 566 +1
+re-checks, 0 disagreements; 3 of 3 certificates re-checked OK.
+
+Against the prediction: depth 2^39 (predicted 2^37–2^40: met); 71 minutes for 3 twins (predicted about 62 minutes,
+inside the stated 17-minute to 2.2-hour range: met), though the run needed fewer tests than expected, so the gap is
+in throughput, not luck: 37.0 tests/s against about 45 implied by the model (0.106 s per test on one thread, 4.77
+effective threads from T18), that is 3.9 effective threads at 5,000 digits. Lower thread scaling of the FFT chain at
+larger sizes, first seen in T18, is the main open speed question after this release.
 
 ### 6.3 Timing table (measured)
 
@@ -832,7 +848,7 @@ of one to three twins scatter widely by chance (percentile column).
 | 2,000 | c2_rec_2000 (T18) | fft | 2^33 | 2 | 15,664 (34.7%) | 70.7 s | 35.4 s |
 | 3,000 | cal_rec_3000 (T13) | GMP special | 2^35 | 1 | 94,148 (97.5%) | 23.9 min | 23.9 min |
 | 3,000 | c2_rec_3000 (T18) | fft | 2^35 | 2 | 24,703 (25.2%) | 253.7 s | 2.1 min |
-| 5,000 | final_5000 (T22) | fft | _to be filled_ | _to be filled_ | _to be filled_ | _to be filled_ | _to be filled_ |
+| 5,000 | final_5000 (T22) | fft | 2^39 | 3 | 143,547 (45.9%) | 71.2 min | 23.7 min |
 
 One test, one thread (`kt time`, K = 2^40 − 1, median of 3; T19 and, at 5,000 and 10,000 digits, T18):
 

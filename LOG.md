@@ -239,3 +239,10 @@ It also showed three T20 ranges in TESTS.md were slightly too narrow (computed b
 a counter gap of 4.2-8.0 points (was 4.4-8.0), scalar 21-28% slower on 12 threads (was 22-28%) and 45-54% slower on
 one thread (was 47-54%); the verdicts against the predictions are unchanged. The C2 wording in `results/kt_record.md`
 now matches the code ((1/4) × product over all primes, p = 2 included).
+
+## 7 Dec 2026: T22, three proven 5,000-digit twins (first release)
+
+The final 5,000-digit hunt passed: 1037982114183·2^16568 ± 1, 1039605699423·2^16568 ± 1 and
+1038364958103·2^16568 ± 1, each proven and re-checked, in 71.2 minutes (23.7 per twin; predicted about 62 for three).
+Fewer tests than expected were needed, but throughput was 3.9 effective threads instead of T18's 4.77: thread scaling
+of the FFT chain falls with size, the main open speed question. Results added to the paper, README, TESTS and tracker.

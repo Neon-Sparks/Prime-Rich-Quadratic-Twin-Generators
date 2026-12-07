@@ -1080,3 +1080,15 @@ Format: each test is written here before it runs. Each entry has:
   in about 62 minutes of expected time (the number of −1 tests to the third twin is a Gamma(3) variable: 90% between
   about 0.27 and 2.1 times the expected count, so 17 minutes to 2.2 hours; the 150-minute cap ends the run with fewer
   twins in about 10% of cases).
+- **Result** (7 Dec 2026, `logs/final_5000.log`, `results/stage2/final_5000.json`): **PASS.** Three twins of exactly
+  5,000 digits, all "proven", all three certificates re-checked OK: 1037982114183·2^16568 ± 1 (test 20,578, found after
+  16.2 min), 1039605699423·2^16568 ± 1 (test 100,743, 52.0 min), 1038364958103·2^16568 ± 1 (test 143,546, 71.2 min).
+  Auto resolved to fft; 0 FFT fallbacks (largest error 0.0469); 1,432 spot checks and 566 +1 re-checks, 0
+  disagreements. Depth 2^39 (1,140,014 survivors of 10⁹ odd K; 57,166 −1 tests expected per twin); 143,547 −1 tests
+  (0.84 of the expected count for 3 twins, 45.9% point); −1 primes 569 against 600.4 expected (z = −1.28); twins 3
+  against 2.38 expected from the −1 primes. Wall time 4,271 s (sieve 391 s, tests 3,880 s): 23.7 minutes per twin;
+  37.0 −1 tests/s.
+  - Against the prediction: depth 2^39 (2^37-2^40: met); 71.2 min for 3 twins (about 62 min, 90% range 17 min to
+    2.2 h: met). The run needed fewer tests than expected, so it was slower than the model per test: 37.0 tests/s
+    against about 45 from 0.106 s per test and T18's 4.77 effective threads, that is 3.9 effective threads at 5,000
+    digits. The thread scaling of the FFT chain falls with size; it is the main open speed question.

@@ -46,13 +46,14 @@ One test of a 10,000-digit number went from about 4 seconds to under half a seco
 ## What we found
 
 - The program found and proved twin primes of about 300 up to 3,000 digits in its calibration runs, and every certificate
-  re-checks. A final hunt at 5,000 digits was running when this was written; its result is added to the paper.
+  re-checks. In the final hunt it found and proved three twin prime pairs of exactly 5,000 digits in
+  71 minutes on one desktop PC, for example 1037982114183 × 2^16568 − 1 and + 1.
 - A high-scoring k gives many more twins in the same stretch of candidates (4.6 to 57 times more than random k in
   our test), but once the sieve is deep, the time per twin is about the same for any k. So for record-size twins the
   best k matters less than a deep sieve and fast arithmetic.
 - With the current software on one desktop PC, the expected time per twin (in a hunt for 20 twins) is about 2.5 minutes at 3,000
   digits, about 21 minutes at 5,000 digits and about 5.6 hours at 10,000 digits. These are predictions from measured
-  parts, not yet measured hunts at 5,000 and 10,000 digits.
+  parts; the final 5,000-digit hunt measured about 24 minutes per twin.
 
 ## How we kept ourselves honest
 

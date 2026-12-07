@@ -18,6 +18,20 @@ This project asks two questions about twin primes of the form kn² ± 1:
   `LOG.md` (dated findings), `report/PAPER_TRACKER.md` (results and where the evidence is).
 - **Related work:** `research/prior_work.md` and `research/stage2_*.md`.
 
+## Headline results (first release)
+
+- **Best k for 1–75 digits:** the squarefree k with the largest twin constant C2 at each size; C2 rises from 1.67
+  (k = 3) to about 27 at 75 digits. Table below and in `results/kt_record.md`.
+- **Proven 5,000-digit twin primes** (T22, 3 pairs in 71 minutes on one desktop PC, i5-11400F, 12 threads):
+  1037982114183·2^16568 ± 1, 1039605699423·2^16568 ± 1 and 1038364958103·2^16568 ± 1. Certificates in
+  `results/stage2/certs/final_5000_*.cert`, each re-checked by `software/recheck_cert.py`.
+- **Speed:** one 10,000-digit proof test takes 0.44 s with our own FFT arithmetic, against 1.18 s with GMP and the
+  special-form reduction (2.66×). Predicted time per twin: about 2.5 min at 3,000 digits, 21 min at 5,000 (24 min
+  measured in T22) and 5.6 h at 10,000 digits.
+- **What the best k buys:** a high-C2 k gives 4.6 to 57 times more twins per range of candidates (T14), but after a
+  deep sieve the time per twin is about the same for any k; speed for large twins comes from the special form, fast
+  arithmetic and sieve depth.
+
 ## Quick start
 
 ```
