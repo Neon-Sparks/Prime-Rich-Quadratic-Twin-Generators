@@ -1498,7 +1498,7 @@ mod tests {
         let exact = Target { mode: ModeSpec::Record { k_bits: 40, k_count: None, exact: true }, digits: 300, seed: 1 };
         let mut cfg = config(exact, "exact_resume", &results, 2);
         cfg.max_tests = Some(4);
-        let err = hunt(&cfg, &AtomicBool::new(false)).err().expect("resume with another sizing rule is refused");
+        let err = hunt(&cfg, &AtomicBool::new(false)).expect_err("resume with another sizing rule is refused");
         assert!(err.contains("exact_digits"), "{err}");
         let _ = std::fs::remove_dir_all(&results);
     }

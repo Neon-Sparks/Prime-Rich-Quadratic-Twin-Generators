@@ -11,10 +11,10 @@ const CHUNK_PRIMES: usize = 1 << 20;
 /// Largest r with r*r <= n.
 fn isqrt(n: u64) -> u64 {
     let mut r = (n as f64).sqrt() as u64;
-    while r.checked_mul(r).map_or(true, |x| x > n) {
+    while r.checked_mul(r).is_none_or(|x| x > n) {
         r -= 1;
     }
-    while (r + 1).checked_mul(r + 1).map_or(false, |x| x <= n) {
+    while (r + 1).checked_mul(r + 1).is_some_and(|x| x <= n) {
         r += 1;
     }
     r
@@ -70,7 +70,7 @@ impl PrimeChunks {
     /// Sieve the odd numbers of [first, first + 2*SEG_ODDS) cut at hi (first is odd); append primes to out.
     fn sieve_segment(&mut self, first: u64, out: &mut Vec<u64>) -> u64 {
         let end = first.saturating_add(2 * SEG_ODDS).min(self.hi); // exclusive
-        let count = ((end - first + 1) / 2) as usize; // odd numbers first, first+2, ... < end
+        let count = (end - first).div_ceil(2) as usize; // odd numbers first, first+2, ... < end
         let seg = &mut self.seg[..count];
         seg.fill(1);
         for &p in &self.base {

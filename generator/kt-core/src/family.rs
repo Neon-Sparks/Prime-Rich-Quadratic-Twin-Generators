@@ -175,7 +175,7 @@ mod tests {
         for kb in [20u32, 40, 62] {
             for d in 50u64..400 {
                 let m = record_sizing_exact(d, kb).unwrap();
-                assert!(m >= 2 && m % 2 == 0, "digits {d}, k_bits {kb}: m = {m}");
+                assert!(m >= 2 && m.is_multiple_of(2), "digits {d}, k_bits {kb}: m = {m}");
                 let lo = (Integer::from(1u32) << (kb - 1)) + 1u32;
                 let hi = (Integer::from(1u32) << kb) - 1u32;
                 for k in [&lo, &hi] {

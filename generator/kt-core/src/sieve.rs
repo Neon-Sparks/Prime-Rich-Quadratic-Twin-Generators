@@ -97,6 +97,7 @@ impl Mont {
     }
 
     #[inline(always)]
+    #[allow(clippy::wrong_self_convention)]
     fn from_m(&self, a: u64) -> u64 {
         self.redc(a as u128)
     }
@@ -144,7 +145,7 @@ impl Mont {
         }
         let mut c = self.pow_m(self.to_m(z), q);
         let mut t = self.pow_m(am, q);
-        let mut r = self.pow_m(am, (q + 1) / 2);
+        let mut r = self.pow_m(am, q.div_ceil(2));
         let mut m = s;
         while t != self.one {
             let mut i = 0;
@@ -173,7 +174,7 @@ impl Mont {
 /// Bitset with `n` candidates, all set; the bits past n stay zero.
 fn full_bits(n: u64) -> Vec<u64> {
     let mut bits = vec![u64::MAX; n.div_ceil(64) as usize];
-    if n % 64 != 0 {
+    if !n.is_multiple_of(64) {
         *bits.last_mut().unwrap() = (1u64 << (n % 64)) - 1;
     }
     bits
@@ -320,7 +321,7 @@ impl Sieve for RecordSieve {
         let n_min_minus_1 = (Integer::from(first) << self.m) - 1u32;
         run_stage(&mut self.bits, &mut self.depth, &n_min_minus_1, b, threads, |p, bits| {
             let mt = Mont::new(p);
-            let r = mt.pow((p + 1) / 2, m); // 2^(−m) mod p
+            let r = mt.pow(p.div_ceil(2), m); // 2^(−m) mod p
             let f = first % p;
             for root in [r, p - r] {
                 // first + 2i ≡ root (mod p)  ⇔  i ≡ (root − first)/2.
@@ -412,7 +413,7 @@ fn limbs_mod(limbs: &[u64], p: u64) -> u64 {
 impl Sieve for FamilySieve {
     fn sieve_to(&mut self, b: u64, threads: usize) -> Result<StageStats> {
         let (c_lo, n, e) = (self.c_lo, self.c_hi - self.c_lo, self.e as u64);
-        let n_min_minus_1 = (Integer::from(&self.k * c_lo) * c_lo << (2 * self.e)) - 1u32;
+        let n_min_minus_1 = ((Integer::from(&self.k * c_lo) * c_lo) << (2 * self.e)) - 1u32;
         let limbs: Vec<u64> = self.k.to_digits::<u64>(Order::Lsf);
         run_stage(&mut self.bits, &mut self.depth, &n_min_minus_1, b, threads, |p, bits| {
             let km = limbs_mod(&limbs, p);
@@ -597,8 +598,9 @@ impl Reader {
         }
         let len = usize::try_from(count).ok().and_then(|c| c.checked_mul(8)).ok_or("checkpoint: bad length")?;
         let raw = self.take(len)?;
+        #[allow(clippy::chunks_exact_to_as_chunks)]
         let bits: Vec<u64> = raw.chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().unwrap())).collect();
-        if n % 64 != 0 && bits.last().unwrap() >> (n % 64) != 0 {
+        if !n.is_multiple_of(64) && bits.last().unwrap() >> (n % 64) != 0 {
             return Err("checkpoint: bits set beyond the range".into());
         }
         if self.pos != self.data.len() {
@@ -721,7 +723,7 @@ mod tests {
             let st = s.sieve_to(b, 4).unwrap();
             let cands: Vec<u64> = (lo..hi).collect();
             let kk = k.clone();
-            let want = reference(&cands, move |c| Integer::from(&kk * c) * c << (2 * e), b);
+            let want = reference(&cands, move |c| (Integer::from(&kk * c) * c) << (2 * e), b);
             assert_eq!(st.removed as usize, cands.len() - want.len(), "family k={k} e={e} [{lo},{hi}) removed");
             assert_eq!(s.survivors(), want, "family k={k} e={e} [{lo},{hi})");
         }

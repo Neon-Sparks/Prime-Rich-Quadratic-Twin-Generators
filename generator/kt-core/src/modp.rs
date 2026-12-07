@@ -41,7 +41,7 @@ pub fn jacobi_u64(mut a: u64, mut n: u64) -> i32 {
     a %= n;
     let mut t = 1;
     while a != 0 {
-        while a % 2 == 0 {
+        while a.is_multiple_of(2) {
             a /= 2;
             if matches!(n % 8, 3 | 5) {
                 t = -t;
@@ -80,7 +80,7 @@ pub fn sqrt_mod(a: u64, p: u64) -> Option<u64> {
     }
     let (mut m, mut c) = (s, powmod(z, q, p));
     let mut t = powmod(a, q, p);
-    let mut r = powmod(a, (q + 1) / 2, p);
+    let mut r = powmod(a, q.div_ceil(2), p);
     while t != 1 {
         let mut i = 0;
         let mut tt = t;
