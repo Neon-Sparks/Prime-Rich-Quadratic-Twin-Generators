@@ -205,3 +205,9 @@ re-checks an fft twin with GMP before printing "twin primes". (8) An error from 
 the session. New tests (TESTS.md T15, T16 notes): all seen to fail first, all pass; full suite 66 passed, 8 ignored;
 clippy has no new warnings. No slowdown measurable at 10,000 digits (`kt time --reduce fft` 0.442-0.462 s against
 0.443-0.459 s for the build before, same session).
+
+## 7 Dec 2026: plan 2C merged into main
+
+`stage2c` merged into main as 39ac84f with the author's OK. The full suite passes on main: kt-core 63 passed and
+8 ignored, kt-cli 3 passed. The branch and the plan's working folder are deleted. Next plan: whole-PC throughput with
+AVX2 forced against AVX-512 (all-core clock), then the GPU sieve (2B) and batched GPU tests (2D).
