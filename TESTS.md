@@ -1108,6 +1108,10 @@ Format: each test is written here before it runs. Each entry has:
   m = 16,568; 10,000 digits, m = 33,176; 20,000 digits, m = 66,396) the first 20 odd K ≥ 10^12 for which neither
   K·2^m − 1 nor K·2^m + 1 has a prime factor below 10^6 (as a hunt's candidates have none). They are expected to be
   composite on both sides, but whatever a side is, all programs must say the same. Plus the three T22 twins.
+  *Amended 7 Dec 2026, before any timed run at 10,000 or 20,000 digits:* with m = 33,176 a K just above 10^12 gives
+  9,999 digits (exactly 10,000 digits needs K ≥ 1,068,719,790,627), so the rule is "the first 20 odd K ≥ max(10^12,
+  the smallest K for which K·2^m has exactly the stated digits)". The lists at 5,000 and 20,000 digits do not change.
+  (The same fact means the earlier "10,000-digit" timing hunts ran on 9,999-digit numbers, see LOG.md.)
 - **Change for the measurement:** a subcommand `kt bench --file F --side minus|plus --reduce R` that runs the LLR or
   Proth test on every "K m" line of a file and prints the verdict and seconds of each (the same `llr_with_stats` and
   `proth_with_stats` calls as `kt time`); `kt` had no way to test a list in one process.
@@ -1170,3 +1174,32 @@ Format: each test is written here before it runs. Each entry has:
   round, carry, reduce, −2 fix), K = 2^40 − 1, best of 3 rounds, scalar and vector passes.
 - **Prediction:** at 10,000 digits with AVX-512 passes the stage sum is 13.5-14.2 µs (T19: 13.76) with forward +
   inverse 7.2-8.0 µs; forward + inverse is 50-60% of the step at all three sizes.
+
+## T32: spike, transform layouts for an own squaring transform (V2 roadmap, Phase 3)
+
+- **Name:** T32. Written 7 Dec 2026 while T27 was still running, before the spike program was compiled or run. It
+  is brought forward (ahead of T30) because T27's 5,000- and 10,000-digit results already show the gwnum programs
+  2.2-2.7× ahead, so the own transform decides whether the finer rustfft length table of T30 is worth making.
+- **Program:** `generator/kt-spike` (`cargo run --release -p kt-spike`), a throwaway benchmark, not used by `kt`;
+  log `logs/t32_spike.log`. One squaring = weight, forward transform, pointwise square, inverse transform, unweight,
+  on random balanced 21-bit digits, in the "right-angle" form (digits packed two per complex value and weighted so
+  that a cyclic complex transform of length L gives the negacyclic product of 2L digits; a number with more than L
+  digits wraps, which the wrap-around recovery C4 of the roadmap would undo). No digit split, rounding, carry or
+  reduction: those are outside the spike. Layouts:
+  - `rustfft`: the present library, same weights, plain pointwise square (the yardstick);
+  - `sectioned`: one number per thread, AVX-512; vector p, lane l holds digit l·L/8 + p; a length-8 transform inside
+    each vector, a twist, then 8 length-L/8 transforms side by side in the lanes (this is the roadmap's
+    "horizontal" layout in a form where a later carry pass can run 8 chains side by side);
+  - `vertical8`, `vertical4`: 8 (AVX-512) or 4 (AVX2) numbers per thread, one per lane.
+  Own passes are radix 4, with one radix-2 or radix-3 pass where the length needs it, depth-first above 16 KB.
+- **Sizes:** 3,000 digits (475 digits of 21 bits; L = 512), 5,000 digits (791; L = 768 with wrap, and 1,024),
+  10,000 digits (1,582; L = 1,536 with wrap, and 2,048). Threads at once: 1, 6, 12 (not pinned). µs per squaring
+  per number, median of 3 rounds, mean over the threads.
+- **Pass mark:** every layout's outputs are within 0.2 of the exact negacyclic product (integer arithmetic) at
+  every size and length.
+- **Go/stop rule** (roadmap, made exact here): at 10,000 digits on 6 threads, take the best own layout at its best
+  length and rustfft at L = 2,048 (the length `kt` uses now). **Go** (build the own transform, T33) if rustfft's
+  time ÷ the own time ≥ 1.3; otherwise stop, record a negative result and keep rustfft (then do T30).
+- **Prediction** (estimates from operation counts): one thread at 10,000 digits: rustfft at 2,048 takes 8-9.5 µs;
+  `sectioned` 2.5-4 µs at 1,536 and 3.5-5 µs at 2,048; `vertical8` 2.5-4.5 µs and `vertical4` 3.5-6 µs per number
+  at 1,536. Six threads: every figure 1.3-1.8× higher. Ratio for the rule: 2-3×, so "go".
