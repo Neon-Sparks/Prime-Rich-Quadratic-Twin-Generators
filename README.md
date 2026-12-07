@@ -15,7 +15,8 @@ The Rust generator lives in `generator/` (workspace `kt-core`, `kt-cli`) and nee
 parts use GMP through the `rug` crate.
 
 1. Install Rust with rustup and the GNU toolchain: `rustup toolchain install stable-x86_64-pc-windows-gnu`.
-   `generator/rust-toolchain.toml` selects it.
+   `generator/rust-toolchain.toml` selects it. Rust 1.89 or newer is needed (the AVX-512 intrinsics
+   are stable from 1.89; `rust-version` in the Cargo.toml files); the channel stays `stable`.
 2. Install MSYS2 (`C:\msys64`) and, in an MSYS2 shell, the packages: `pacman -S diffutils m4 make mingw-w64-x86_64-gcc`.
 3. Put the compiler and shell tools on the PATH before building: `C:\msys64\mingw64\bin` and `C:\msys64\usr\bin`
    (and `%USERPROFILE%\.cargo\bin` for cargo).
@@ -133,21 +134,27 @@ described below (Stage 2C); a GPU sieve and batched GPU tests come next.
 
 ### Squaring options (Stage 2C)
 
-`kt time`, `kt test` and `kt hunt` take `--reduce special|generic|fft|auto`:
+`kt time`, `kt test`, `kt sieve` and `kt hunt` take `--reduce special|generic|fft|auto` (`kt sieve` uses it only to
+time a test for `--to auto`, resolving `auto` as a new hunt would, so its depth matches the hunt's):
 
 - `special`: GMP squaring, then the reduction that uses K·2^m ≡ ±1.
 - `generic`: GMP squaring and GMP's general reduction.
 - `fft`: our own floating-point FFT squaring, with a division-free Montgomery reduction (R = 2^m) on the raw limbs
   for K < 2^64 (the residue is carried as x·2^m mod N; the special reduction for larger K). A square whose
-  round-off error is above 0.25 is thrown away and done again with GMP (counted as a fallback). The passes around
+  round-off error is above 0.25, or that fails the size guard, the carry check or the check that the unused outputs
+  are zero, is thrown away and done again with GMP (counted as a fallback). The passes around
   the transform use AVX-512 or AVX2 when the CPU has them (chosen at run time; same results as the plain code).
 - `auto` (default): times both `special` and `fft` at the size and uses the faster. A hunt resolves it once for a
   new tag and stores the choice in the record (`reduce_resolved`); a resume must use the same method, and `auto`
-  keeps the stored one without timing again.
+  keeps the stored one without timing again. The timing runs on one thread; the FFT chain gains less from extra
+  threads than `special` (T18: 4.77 against 5.18 effective threads on 6 cores / 12 threads), so near the
+  ~700-digit crossover a many-thread hunt may run faster with `--reduce special` than with what `auto` picked.
 
 With `fft`, `kt hunt` re-tests about 1 in N of the −1 composites with `special` (`--spot-check N`, default 100;
-`0` turns it off). A disagreement stops the hunt with an error naming K and m. The record counts `fft_fallbacks`,
-`max_fft_error`, `spot_checks` and `spot_disagreements`.
+`0` turns it off), and every +1 composite that follows a prime −1 side (always; these are rare, and each could be a
+lost twin). A disagreement stops the hunt with an error naming K and m. The record counts `fft_fallbacks`,
+`max_fft_error`, `spot_checks`, `spot_disagreements`, `plus_checks` and `plus_disagreements`. `kt test` without
+`--cert` re-checks an `fft` twin with GMP (the certificate checked in memory) before printing "twin primes".
 
 One LLR test, one thread (`kt time`; `logs/s2c_time_mont.log`, 5,000 and 10,000 digits from `logs/c2_t18.log`):
 

@@ -188,3 +188,20 @@ twins match the model (z = +0.03 and −0.67). Whole-PC throughput at 3,000 digi
 the AVX-512 clock reduction with all cores loaded, and shared L2/L3 between hyper-threads. One test is 2.66× faster
 than GMP at 10,000 digits; the predicted time per twin there falls from 13.8 h to 5.6 h (depth capped at 2^40, so a
 deeper GPU sieve is the next lever). Tables `results/stage2/calibration_2c.md`, figure `report/figures/s2c_speedup.png`.
+
+## 7 Dec 2026: final review of plan 2C, fix wave
+
+Eight findings of the whole-branch review fixed before merging `stage2c`. (1) Minimum Rust pinned:
+`rust-version = "1.89"` in both Cargo.toml files (the review said 1.88; clippy's MSRV check showed the AVX-512
+intrinsics in `fftsq/simd.rs` are stable only from 1.89), stated in the README; the channel stays stable. (2) Wording:
+fft is FFT squaring then Montgomery reduction for K < 2^64 (special reduction for larger K) in the CLI help, the
+`Reduce::Fft` doc and spec §6.3, which also records the re-scope (no own AVX-512 transform; 2.66× measured at 10,000
+digits, so the 3× target was not met). (3) With fft, every +1 composite after a prime −1 side is re-tested with
+special; a disagreement stops the hunt (new record counters `plus_checks`, `plus_disagreements`, serde default).
+(4) FFT outputs above the carried ones must round to zero, otherwise the square is redone with GMP. (5) README:
+auto times on one thread, so near the ~700-digit crossover a many-thread hunt may favour special. (6) `kt sieve
+--reduce` (default auto) times the automatic depth with the method a hunt would use. (7) `kt test` without `--cert`
+re-checks an fft twin with GMP before printing "twin primes". (8) An error from a test inside the hunt now records
+the session. New tests (TESTS.md T15, T16 notes): all seen to fail first, all pass; full suite 66 passed, 8 ignored;
+clippy has no new warnings. No slowdown measurable at 10,000 digits (`kt time --reduce fft` 0.442-0.462 s against
+0.443-0.459 s for the build before, same session).

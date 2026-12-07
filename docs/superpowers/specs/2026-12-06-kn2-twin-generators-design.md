@@ -329,8 +329,9 @@ then the special reduction). The squaring is over 90% of a test. Measured option
 
 Approach (Claude's call; the author asked for the fastest possible and left the how):
 1. A squaring module in kt-core: a zero-padded, real-input complex double FFT with balanced digits, the digit size per
-   transform length chosen from measured round-off error, then a carry back to an exact integer and the existing
-   special-form reduction. First with rustfft as the transform (correctness and the first 2x), then an own AVX-512
+   transform length chosen from measured round-off error, then a carry back to an exact integer and a reduction mod
+   K·2^m ± 1 (as built: Montgomery reduction with R = 2^m on the raw limbs for K < 2^64, the special-form reduction for
+   larger K). First with rustfft as the transform (correctness and the first 2x), then an own AVX-512
    transform behind the same interface (rustfft stays as the reference it is tested against).
 2. Safety, because a floating-point error could silently turn a prime into "composite" and lose a twin:
    - every squaring checks its largest round-off error; above 0.25 that squaring is redone exactly with GMP and counted;
@@ -344,6 +345,9 @@ Approach (Claude's call; the author asked for the fastest possible and left the 
 Success: a 10k-digit test at least 2x faster than the special GMP path with rustfft, and 3x with the AVX-512
 transform, verdicts identical to GMP on every tested number; calibration repeated at 1,000-3,000 digits and timing at
 5,000 and 10,000 digits.
+(Re-scoped during plan 2C, recorded 7 Dec 2026: the own AVX-512 transform was not written; rustfft stays the
+transform, with AVX-512/AVX2 passes around it and Montgomery reduction for K < 2^64. Measured: 2.66x at 10,000 digits
+(0.44 s against 1.18 s, T19/T18), so the 2x target was met and the 3x target was not.)
 
 ## 7. Paper and publication
 Build script in `report/` (docx-js, as before) reading the result files. Sections: abstract; objectives; mathematical background; derivation of the
