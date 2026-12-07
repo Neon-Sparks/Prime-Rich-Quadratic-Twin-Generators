@@ -44,6 +44,7 @@ Every stage adds its results here, with where the evidence lives. Keep it curren
 | 2C | Re-calibration (whole program, `--reduce auto`): 7 twins proven at 1k-3k digits, all certificates re-checked, 0 fallbacks, 0 spot-check disagreements, pooled counts match the model; 128.6 tests/s at 3k (GMP 72.5; predicted 140-175, missed: 4.77 effective threads against 5.18) | TESTS.md T18, `results/stage2/calibration_2c.md`, `report/figures/s2c_speedup.png` |
 | 2C | Negative results: fusing the reduction into the carry pass 24% slower; segmented carry slower | TESTS.md T17, T19 |
 | 2C | Bug found and fixed: serde_json without `float_roundtrip` read 11% of timing values back 1 ulp off (records) | LOG.md 7 Dec, test `record_floats_round_trip_exactly` |
+| 2C+ | Vector level on the whole PC (`KT_SIMD`): AVX-512 lowers the all-core clock (performance counter 4-8 points lower); on 12 threads AVX2 is 2-3% slower at 3,000 digits but 3-4% faster at 10,000, while on one thread AVX-512 is 8-17% faster; plain code 22-28% slower on 12 threads. AVX-512 kept as default (pre-registered rule); size rule tested in T21 | TESTS.md T20, `logs/c2_t20.log`, `results/stage2/c2_simd_*.json` |
 
 ## Estimates (to be replaced by measurements)
 

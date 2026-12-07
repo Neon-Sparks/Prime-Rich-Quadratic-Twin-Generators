@@ -211,3 +211,14 @@ clippy has no new warnings. No slowdown measurable at 10,000 digits (`kt time --
 `stage2c` merged into main as 39ac84f with the author's OK. The full suite passes on main: kt-core 63 passed and
 8 ignored, kt-cli 3 passed. The branch and the plan's working folder are deleted. Next plan: whole-PC throughput with
 AVX2 forced against AVX-512 (all-core clock), then the GPU sieve (2B) and batched GPU tests (2D).
+
+## 7 Dec 2026: T20, AVX2 against AVX-512 on the whole PC
+
+New `KT_SIMD` switch (auto, avx512, avx2, scalar; 38e6854) picks the vector level of the FFT passes per run; hunt
+sessions record it. T20 (12 threads, two rounds): AVX2 against AVX-512 −2.7% and −1.6% at 3,000 digits, +3.3% and
++3.8% at 10,000; on one thread AVX-512 is 8-17% faster. The processor performance counter is 4.4-8.0 points lower with
+AVX-512, so the all-core clock drop is real, and it outweighs AVX-512's speed on many threads at 10,000 digits.
+By the pre-registered rule AVX-512 stays the default. T21 (pre-registered after T20) measures 5,000, 10,000 and
+20,000 digits with larger samples to decide a size-based default for multi-thread hunts. Also seen: at 10,000
+digits most of a 2^30 CPU sieve (61 s) is clearing about 10⁹ bits for small primes; the GPU sieve plan (2B, spec
+§6.4, `docs/superpowers/plans/2026-12-07-stage2b-gpu-sieve.md`) therefore puts the bitset on the card as well.

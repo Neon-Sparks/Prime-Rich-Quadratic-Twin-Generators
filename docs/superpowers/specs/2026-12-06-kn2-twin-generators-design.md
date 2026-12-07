@@ -337,6 +337,8 @@ Approach (Claude's call; the author asked for the fastest possible and left the 
    - every squaring checks its largest round-off error; above 0.25 that squaring is redone exactly with GMP and counted;
    - the digit size keeps the measured largest error far below that (target under 0.1 on random inputs);
    - a fixed share of −1 composites (default 1 in 100) is re-tested with GMP; any disagreement stops the hunt;
+   - every +1 composite that follows a prime −1 side is re-tested with GMP (added in the final review of plan 2C;
+     these are rare and each could be a lost twin); any disagreement stops the hunt;
    - certificates are still verified with GMP and re-checked by recheck_cert.py, so no false twin can be "proven".
 3. `--reduce fft` joins `special` and `generic`; `auto` picks the fastest measured at the size (the default).
 4. Rejected for now: an IFMA 52-bit integer NTT (exact, but a second large transform to write; revisit if the double
@@ -348,6 +350,54 @@ transform, verdicts identical to GMP on every tested number; calibration repeate
 (Re-scoped during plan 2C, recorded 7 Dec 2026: the own AVX-512 transform was not written; rustfft stays the
 transform, with AVX-512/AVX2 passes around it and Montgomery reduction for K < 2^64. Measured: 2.66x at 10,000 digits
 (0.44 s against 1.18 s, T19/T18), so the 2x target was met and the 3x target was not.)
+
+### 6.4 Plan 2B: deep GPU sieve running alongside the CPU tests (Claude's calls, 7 Dec 2026)
+
+Why: after plan 2C a 10,000-digit twin is predicted at 5.6 h, and at that size the hunt is sieve-limited. The CPU
+sieve (about 6.8·10⁷ primes/s, T13) stops at the cap 2^40 ≈ 1.1·10¹², while the best depth for one twin is about
+2·10¹³ to 8·10¹³ and for many twins at one m about 10¹⁵ (`research/stage2_novel_ideas.md` §4a: one prime p removes
+about 2T/p of the T candidates tested, so the best depth is about 2·T·t_test·rate). Estimated gain: about 1.35x per
+twin at 10,000 digits for one twin, 1.55x for 20 twins at one m, about 1.8–2.0x at 70,000 digits.
+
+Approaches considered:
+- **A. GPU sieve stage, then test (chosen as the first step).** A CUDA kernel takes the record sieve from its CPU depth
+  to a deeper bound before or while the tests run. Simple to check against the CPU sieve, reusable file per m.
+- **B. GPU sieve running during the CPU tests (chosen as the second step).** The GPU keeps deepening one big pool
+  while the CPU cores test; struck K leave the untested queue. The GPU is otherwise idle during tests, so its sieve time
+  is free; the depth seen by the tests rises as the hunt goes on.
+- C. Batched GPU tests (plan 2D) instead: the largest single multiplier at 70,000 digits but high effort and risk; it
+  comes after 2B, since a deep sieve helps every testing method.
+- Rejected: shipping the primes from the CPU (10¹⁵ needs about 3·10¹³ primes, far too many to transfer); an OpenCL
+  path (the PC has an NVIDIA card and CUDA 13.5; CUDA is what the design names).
+
+Design (Claude's calls):
+1. **Kernel.** Each block takes a segment of [B0, B1), finds its primes with a segmented sieve of Eratosthenes in
+   shared memory (base primes up to √B1 made once on the CPU and copied to the card; 3.2·10⁸ is enough for 10¹⁷),
+   then for each prime p computes r = 2^(−m) mod p as ((p+1)/2)^m with 64-bit Montgomery arithmetic, and the
+   two indices of odd K it strikes: K ≡ r (p | N − 1) and K ≡ −r (p | N + 1). A hit (p, K) inside the K range is
+   appended to a buffer (atomic counter). For p larger than the range most primes hit nothing, so the output is small.
+   Primes smaller than the range strike many K each; for those the bitset itself lives on the card (one bit per
+   odd K: 125 MB for the 10⁹ odd K of a 10,000-digit hunt, well inside the 12 GB) and is cleared there with atomic AND,
+   since on the CPU this memory-bound part takes most of the sieve time (T20: 61 s of a 2^30 sieve at 10,000 digits
+   was clearing about 10⁹ bits). For these primes the card returns each prime's r and the CPU recomputes and compares
+   every one (one exponentiation per prime, cheap below 10⁹); the strike pattern itself is tested bit for bit against
+   the CPU sieve.
+2. **Host.** Rust through the CUDA driver API (`cudarc`), behind a cargo feature `cuda`; the kernel source is
+   compiled to PTX by nvcc when available and the PTX is committed, so a build without nvcc still runs on a card.
+   Without the feature or without a card the program behaves exactly as now.
+3. **Safety, because a wrong strike could silently remove a twin:** every hit of a prime above the range is checked on the CPU
+   ((K·2^m ∓ 1) mod p = 0 with exact arithmetic) before its bit is cleared, and a hit that fails stops the sieve with
+   an error. A sieve only removes candidates, so a missed hit costs time, never a twin; a test compares the GPU and CPU
+   sieves bit for bit on ranges both can reach, and the GPU prime counts against known π(x).
+4. **Record and resume.** The sieve file per tag keeps its depth as now; GPU stages are recorded as stages with
+   their own time and rate. `kt sieve --gpu` and `kt hunt --gpu` (with `--gpu-depth`, default: the best depth from the
+   measured rates); the GPU's rate replaces the CPU's in the depth rule when the GPU is used.
+5. **Step B (during tests):** a GPU thread deepens the shared sieve in stages; the hunt's untested queue is filtered
+   by the newest bitset whenever a batch is taken. Results (twins, proofs) do not depend on timing; only which K
+   are tested does, and every record states the depth each test saw (the depth at its batch).
+Success: GPU survivors identical to the CPU sieve wherever both run; every hit verified; a measured GPU rate (the
+estimate is 1–4·10⁹ primes/s); and a re-calibration whose time per twin at 5,000 and 10,000 digits beats the plan 2C
+prediction (20.6 min and 5.6 h) by at least 1.25x.
 
 ## 7. Paper and publication
 Build script in `report/` (docx-js, as before) reading the result files. Sections: abstract; objectives; mathematical background; derivation of the
