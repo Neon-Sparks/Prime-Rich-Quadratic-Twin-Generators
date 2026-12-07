@@ -1057,3 +1057,17 @@ Format: each test is written here before it runs. Each entry has:
   exists, `KT_SIMD=auto` uses AVX2 for hunts with 2 or more threads whose numbers have at least D* digits (AVX-512
   otherwise, and always for one thread); if not, nothing changes.
 - **Prediction:** AVX2 ahead by 1-6% at 10,000 and 20,000 digits, between −3% and +3% at 5,000; so D* = 10,000.
+
+## T22: final 5,000-digit hunt for the first release (`kt hunt record --digits 5000`, whole program)
+
+- **Name:** T22. Written 7 Dec 2026 before the run. The author re-scoped the first release to 5,000 digits (the GPU
+  sieve, plan 2B, and 10,000-digit twins come after the release, renumbered T23-T26 in the 2B plan).
+- **Run:** `kt hunt record --digits 5000 --twins 3 --minutes 150 --seed 4 --reduce auto --tag final_5000` (12
+  threads, K of 40 bits, automatic depth capped at 2^40, AVX-512 passes, the T18 build plus `KT_SIMD`, 38e6854);
+  `logs/final_5000.log`. Every certificate re-checked with `python software/recheck_cert.py`.
+- **Pass mark:** every twin "proven" and every certificate re-checks OK; zero FFT fallbacks, zero spot-check and +1
+  re-check disagreements; auto resolves to fft; −1 primes found against expected within |z| < 3.
+- **Prediction** (T18 model from measured parts): automatic depth 2^37-2^40; about 20.6 minutes per twin, so 3 twins
+  in about 62 minutes of expected time (the number of −1 tests to the third twin is a Gamma(3) variable: 90% between
+  about 0.27 and 2.1 times the expected count, so 17 minutes to 2.2 hours; the 150-minute cap ends the run with fewer
+  twins in about 10% of cases).
