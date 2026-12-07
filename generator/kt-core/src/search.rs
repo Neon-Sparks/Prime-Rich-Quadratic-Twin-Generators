@@ -38,13 +38,19 @@
 //! `next_index` and refuses if the settings differ (mode, k / k_bits, digits, m / e, range, seed, depth rule,
 //! resolved reduction; threads, batch, spot checks and the stop conditions may change).
 //!
-//! **Reduction.** `--reduce special|generic|fft|auto`. `auto` is resolved once, for a new tag, by
+//! **Reduction.** `--reduce special|generic|fft|vfft|auto`. `auto` is resolved once, for a new tag, by
 //! [`resolve_auto`] on the first candidate (Special or Fft) and stored as `reduce_resolved` next to the `reduce`
 //! asked for; the tests then use the resolved method. A resume compares `reduce_resolved`: `--reduce auto` keeps
 //! the stored method (no new timing, so a resume never changes it), an explicit method must equal it. A record
 //! written before `reduce_resolved` existed resolves to its `reduce` (and one without `reduce` to generic).
 //!
-//! **Spot checks** (resolved Fft only). With `--spot-check N` (default 100; 0 disables) a −1 test at test-order
+//! **Groups** (resolved Vfft). A worker tests the −1 sides of 8 survivors at once (4 with AVX2; see
+//! [`crate::proof::llr_batch`]), consecutive in test order, so the record is the same as with any other reduction.
+//! A batch is rounded up to a whole number of groups (the default batch to a whole number of groups per thread);
+//! only a test cap or the end of the survivors leaves a part group. The +1 side of a −1 prime is tested with
+//! Special at once (it is rare and would run alone in a group), so a Vfft hunt makes no +1 re-checks.
+//!
+//! **Spot checks** (resolved Fft or Vfft). With `--spot-check N` (default 100; 0 disables) a −1 test at test-order
 //! position i ≡ 0 (mod N) that Fft found composite is tested again with Special in the same worker, so about 1 in N
 //! of the −1 composites is re-tested; positions do not depend on threads or batch size. A disagreement saves the
 //! record (status "error: …", `spot_disagreements` counted; the disputed position is not counted as tested, so a
@@ -57,8 +63,8 @@
 
 use crate::family::{family_sizing, record_sizing, record_sizing_exact, Form, Result};
 use crate::proof::{
-    llr_with, llr_with_stats, proth_with, proth_with_stats, resolve_auto, utc_now, verify_certificate, ArithStats,
-    Certificate, LlrResult, ProthResult, Reduce,
+    llr_batch, llr_with, llr_with_stats, proth_batch, proth_with, proth_with_stats, resolve_auto, utc_now,
+    verify_certificate, vfft_lanes, ArithStats, Certificate, LlrResult, ProthResult, Reduce,
 };
 use crate::sieve::{FamilySieve, RecordSieve, Sieve, StageStats};
 use rayon::prelude::*;
@@ -435,24 +441,70 @@ fn free_of_3_and_5(n: &Integer) -> bool {
     n.mod_u(3) != 0 && n.mod_u(5) != 0
 }
 
+/// Numbers a worker tests at once with a resolved `reduce`: the lanes of the vertical chain for Vfft, else 1.
+pub fn group_of(reduce: Reduce) -> usize {
+    if reduce == Reduce::Vfft {
+        vfft_lanes().unwrap_or(1)
+    } else {
+        1
+    }
+}
+
+/// Seconds per number of the −1 tests of `forms` on one thread: one group for Vfft, else one test after another.
+fn time_minus(forms: &[Form], reduce: Reduce) -> Result<(f64, ArithStats)> {
+    let t = Instant::now();
+    let mut stats = ArithStats::default();
+    if reduce == Reduce::Vfft {
+        llr_batch(forms)?.iter().for_each(|(_, st)| stats.add(st));
+    } else {
+        for f in forms {
+            stats.add(&llr_with_stats(f, reduce)?.1);
+        }
+    }
+    Ok((t.elapsed().as_secs_f64() / forms.len() as f64, stats))
+}
+
+/// As [`time_minus`], for the +1 tests.
+fn time_plus(forms: &[Form], reduce: Reduce) -> Result<(f64, ArithStats)> {
+    let t = Instant::now();
+    let mut stats = ArithStats::default();
+    if reduce == Reduce::Vfft {
+        proth_batch(forms)?.iter().for_each(|(_, st)| stats.add(st));
+    } else {
+        for f in forms {
+            stats.add(&proth_with_stats(f, reduce)?.1);
+        }
+    }
+    Ok((t.elapsed().as_secs_f64() / forms.len() as f64, stats))
+}
+
 /// Single-thread seconds of `count` LLR tests (with reduction `reduce`, which must be resolved) on the first
 /// candidates of the range whose −1 side has no factor 3 or 5 (those end at once and would not measure a test).
+/// With Vfft each figure is the seconds per number of one full group ([`group_of`]), as a hunt runs them.
 pub fn measure_llr(plan: &Plan, count: usize, reduce: Reduce) -> Result<Vec<f64>> {
+    let group = group_of(reduce);
     let mut out = Vec::new();
+    let mut forms = Vec::new();
     for i in 0..plan.candidates.min(100_000) {
         let form = plan.form_of(plan.candidate(i))?;
         if !free_of_3_and_5(&((form.k.clone() << form.m) - 1u32)) {
             continue;
         }
-        let t = Instant::now();
-        llr_with(&form, reduce)?;
-        out.push(t.elapsed().as_secs_f64());
-        if out.len() == count {
-            return Ok(out);
+        forms.push(form);
+        if forms.len() == group {
+            out.push(time_minus(&forms, reduce)?.0);
+            forms.clear();
+            if out.len() == count {
+                return Ok(out);
+            }
         }
     }
     if out.is_empty() {
-        return Err("no candidate to time the LLR test on".into());
+        // Fewer candidates than one group: time the part group there is.
+        if forms.is_empty() {
+            return Err("no candidate to time the LLR test on".into());
+        }
+        out.push(time_minus(&forms, reduce)?.0);
     }
     Ok(out)
 }
@@ -627,7 +679,8 @@ pub fn sieve_only(
     })
 }
 
-/// `kt time`: the form used and the single-thread seconds of 3 LLR and 3 Proth tests at a size.
+/// `kt time`: the forms used and the single-thread seconds of 3 LLR and 3 Proth tests at a size. With Vfft the
+/// tests run in 3 full groups and each figure is the seconds per number of a group.
 pub struct TimeReport {
     pub forms: Vec<Form>,
     pub llr: Vec<f64>,
@@ -650,7 +703,7 @@ impl TimeReport {
 /// Time 3 LLR and 3 Proth tests on numbers of `digits` digits. Without `k`: K = 2^40 − 1, 2^40 − 3, … at the
 /// record-mode m for 40-bit K. With `k`: K = k normalised, K + 2, K + 4, … at the smallest m giving `digits`
 /// digits. Only forms whose two sides have no factor 3 or 5 are timed. `reduce` chooses the reduction; `auto` is
-/// resolved on the first such form (not timed).
+/// resolved on the first such form (not timed). With Vfft, 3 full groups of such forms are timed ([`group_of`]).
 pub fn time_size(k: Option<&Integer>, digits: u64, reduce: Reduce) -> Result<TimeReport> {
     let (mut kk, m, step): (Integer, u32, i32) = match k {
         None => ((Integer::from(1u32) << 40u32) - 1u32, record_sizing(digits, 40), -2),
@@ -676,16 +729,17 @@ pub fn time_size(k: Option<&Integer>, digits: u64, reduce: Reduce) -> Result<Tim
             if rep.reduce == Reduce::Auto {
                 rep.reduce = resolve_auto(&form);
             }
-            let t = Instant::now();
-            let (_, sl) = llr_with_stats(&form, rep.reduce)?;
-            rep.llr.push(t.elapsed().as_secs_f64());
-            let t = Instant::now();
-            let (_, sp) = proth_with_stats(&form, rep.reduce)?;
-            rep.proth.push(t.elapsed().as_secs_f64());
-            rep.stats.add(&sl);
-            rep.stats.add(&sp);
             rep.forms.push(form);
-            if rep.forms.len() == 3 {
+            let group = group_of(rep.reduce);
+            if rep.forms.len() == 3 * group {
+                for g in rep.forms.chunks(group) {
+                    let (tl, sl) = time_minus(g, rep.reduce)?;
+                    let (tp, sp) = time_plus(g, rep.reduce)?;
+                    rep.llr.push(tl);
+                    rep.proth.push(tp);
+                    rep.stats.add(&sl);
+                    rep.stats.add(&sp);
+                }
                 return Ok(rep);
             }
         }
@@ -938,7 +992,8 @@ pub struct HuntConfig {
     /// Reduction of the Proth and LLR squarings; Auto is resolved for a new tag (stored in the settings; a resume
     /// must resolve to the same method).
     pub reduce: Reduce,
-    /// With a resolved Fft: re-test with Special the −1 composites at test positions i ≡ 0 (mod N); 0 disables.
+    /// With a resolved Fft or Vfft: re-test with Special the −1 composites at test positions i ≡ 0 (mod N); 0
+    /// disables.
     pub spot_check: u64,
     pub progress_secs: f64,
     pub checkpoint_secs: f64,
@@ -949,13 +1004,15 @@ pub struct HuntConfig {
     pub fault: Option<(u64, Fault)>,
 }
 
-/// A test-only fault (see `HuntConfig::fault`): flip the Fft −1 verdict, flip the Fft +1 verdict, or make the test
-/// return an error.
+/// A test-only fault (see `HuntConfig::fault`): flip the −1 verdict of the fast method, flip its +1 verdict, make
+/// the test return an error, or raise the stop request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
     FlipMinus,
     FlipPlus,
     Error,
+    /// Raise the stop request once this position has been tested (as Ctrl+C would).
+    Stop,
 }
 
 impl HuntConfig {
@@ -1008,33 +1065,75 @@ fn test_one(
 ) -> Result<Outcome> {
     let t = Instant::now();
     let form = plan.form_of(cand)?;
-    let fault = fault.and_then(|(i, f)| (i == idx).then_some(f));
-    if cfg!(test) && fault == Some(Fault::Error) {
+    if cfg!(test) && fault == Some((idx, Fault::Error)) {
         return Err(format!("test fault: error at position {idx}"));
     }
-    let (mut l, mut stats) = llr_with_stats(&form, reduce)?;
+    let (l, stats) = llr_with_stats(&form, reduce)?;
+    after_minus(&form, idx, reduce, (l, stats, t.elapsed().as_secs_f64()), spot, fault)
+}
+
+/// Test the candidates at the test-order positions `idx0`, `idx0 + 1`, … as one group of a resolved Vfft: their
+/// −1 sides side by side in the vertical chain, then each as in [`test_one`] (the group's time is shared equally).
+/// One result per candidate, in order; an error of the group as a whole is the result of each of them.
+fn test_group(plan: &Plan, cands: &[u64], idx0: u64, spot: u64, fault: Option<(u64, Fault)>) -> Vec<Result<Outcome>> {
+    let t = Instant::now();
+    let forms: Result<Vec<Form>> = cands.iter().map(|&c| plan.form_of(c)).collect();
+    let (forms, minus) = match forms.and_then(|fs| llr_batch(&fs).map(|r| (fs, r))) {
+        Ok(x) => x,
+        Err(e) => return cands.iter().map(|_| Err(e.clone())).collect(),
+    };
+    let share = t.elapsed().as_secs_f64() / cands.len() as f64;
+    forms
+        .iter()
+        .zip(minus)
+        .enumerate()
+        .map(|(j, (form, (l, stats)))| {
+            let idx = idx0 + j as u64;
+            if cfg!(test) && fault == Some((idx, Fault::Error)) {
+                return Err(format!("test fault: error at position {idx}"));
+            }
+            after_minus(form, idx, Reduce::Vfft, (l, stats, share), spot, fault)
+        })
+        .collect()
+}
+
+/// What follows the −1 test (`minus`: its result, counts and seconds) of the candidate at position `idx`: the
+/// spot check of a −1 composite (Fft and Vfft), and for a −1 prime the +1 test: with `reduce`, and for Fft again
+/// with Special if composite; for Vfft with Special at once.
+fn after_minus(
+    form: &Form,
+    idx: u64,
+    reduce: Reduce,
+    minus: (LlrResult, ArithStats, f64),
+    spot: u64,
+    fault: Option<(u64, Fault)>,
+) -> Result<Outcome> {
+    let t = Instant::now();
+    let (mut l, mut stats, minus_seconds) = minus;
+    let fault = fault.and_then(|(i, f)| (i == idx).then_some(f));
     if cfg!(test) && fault == Some(Fault::FlipMinus) {
         l.prime = !l.prime;
     }
     let mut o =
         Outcome { minus: l.prime, x: l.x, plus: false, base: 0, seconds: 0.0, stats, spot: None, plus_check: None };
-    if reduce == Reduce::Fft && spot > 0 && !l.prime && idx.is_multiple_of(spot) {
-        o.spot = Some((l, llr_with(&form, Reduce::Special)?));
+    if matches!(reduce, Reduce::Fft | Reduce::Vfft) && spot > 0 && !l.prime && idx.is_multiple_of(spot) {
+        o.spot = Some((l, llr_with(form, Reduce::Special)?));
     }
     if l.prime {
-        let (mut p, sp) = proth_with_stats(&form, reduce)?;
+        let plus_reduce = if reduce == Reduce::Vfft { Reduce::Special } else { reduce };
+        let (mut p, sp) = proth_with_stats(form, plus_reduce)?;
         if cfg!(test) && fault == Some(Fault::FlipPlus) {
             p.prime = !p.prime;
         }
         if reduce == Reduce::Fft && !p.prime {
-            o.plus_check = Some((p, proth_with(&form, Reduce::Special)?));
+            o.plus_check = Some((p, proth_with(form, Reduce::Special)?));
         }
         o.plus = p.prime;
         o.base = p.base;
         stats.add(&sp);
         o.stats = stats;
     }
-    o.seconds = t.elapsed().as_secs_f64();
+    o.seconds = minus_seconds + t.elapsed().as_secs_f64();
     Ok(o)
 }
 
@@ -1260,12 +1359,13 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
     rec.threads = cfg.threads;
     rec.twins_target = cfg.twins;
     let reduce = Reduce::parse(&rec.settings.reduce_resolved)?;
-    let spot = if reduce == Reduce::Fft { cfg.spot_check } else { 0 };
-    let simd = if reduce == Reduce::Fft {
-        format!("{:?}", crate::fftsq::simd_chosen()).to_ascii_lowercase()
-    } else {
-        String::new()
-    };
+    let float = matches!(reduce, Reduce::Fft | Reduce::Vfft);
+    let spot = if float { cfg.spot_check } else { 0 };
+    let simd = if float { format!("{:?}", crate::fftsq::simd_chosen()).to_ascii_lowercase() } else { String::new() };
+    let group = group_of(reduce);
+    if reduce == Reduce::Vfft && !crate::proof::vfft_available(&plan.form_of(plan.candidate(0))?) {
+        say(&format!("[{}] the vfft chain does not take this size or K: its tests run as fft, one at a time", cfg.tag));
+    }
     #[cfg(test)]
     let fault = cfg.fault;
     #[cfg(not(test))]
@@ -1278,7 +1378,12 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
     }
     permute(&mut order, rec.settings.seed);
 
-    let batch = cfg.batch.unwrap_or_else(|| auto_batch(cfg.threads, rec.t_test));
+    // Whole groups per batch; the default batch a whole number of groups per thread, so that the workers end a
+    // batch together.
+    let batch = match cfg.batch {
+        Some(b) => b.next_multiple_of(group),
+        None => auto_batch(cfg.threads, rec.t_test).next_multiple_of(group * cfg.threads),
+    };
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(cfg.threads)
         .build()
@@ -1334,11 +1439,19 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
             end = end.min(start + (mx - rec.tests_minus) as usize);
         }
         let outs: Vec<Result<Outcome>> = pool.install(|| {
-            order[start..end]
-                .par_iter()
-                .enumerate()
-                .map(|(j, &c)| test_one(&plan, c, (start + j) as u64, reduce, spot, fault))
-                .collect()
+            if reduce == Reduce::Vfft {
+                order[start..end]
+                    .par_chunks(group)
+                    .enumerate()
+                    .flat_map_iter(|(g, cs)| test_group(&plan, cs, (start + g * group) as u64, spot, fault))
+                    .collect()
+            } else {
+                order[start..end]
+                    .par_iter()
+                    .enumerate()
+                    .map(|(j, &c)| test_one(&plan, c, (start + j) as u64, reduce, spot, fault))
+                    .collect()
+            }
         });
         for (j, out) in outs.into_iter().enumerate() {
             let idx = start + j;
@@ -1353,9 +1466,15 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
                     rec.spot_disagreements += 1;
                     let form = plan.form_of(order[idx])?;
                     let e = format!(
-                        "spot check disagreement at K={} m={} (position {idx}): K*2^m-1 with fft: prime={} x={}; \
+                        "spot check disagreement at K={} m={} (position {idx}): K*2^m-1 with {}: prime={} x={}; \
                          with special: prime={} x={}; hunt stopped",
-                        form.k, form.m, f.prime, f.x, sp.prime, sp.x
+                        form.k,
+                        form.m,
+                        reduce.name(),
+                        f.prime,
+                        f.x,
+                        sp.prime,
+                        sp.x
                     );
                     return Err(fail(&mut rec, e));
                 }
@@ -1408,6 +1527,9 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
                     break;
                 }
             }
+        }
+        if cfg!(test) && matches!(fault, Some((i, Fault::Stop)) if rec.next_index > i) {
+            stop.store(true, Ordering::SeqCst);
         }
         if last_prog.elapsed().as_secs_f64() >= cfg.progress_secs {
             say(&progress_line(&rec, rec.tests_minus - tests0, tl0.elapsed().as_secs_f64()));
@@ -1947,6 +2069,160 @@ mod tests {
         assert!(rec.sessions[0].stop.starts_with("error: test fault"), "{}", rec.sessions[0].stop);
         assert_eq!(rec.sessions[0].tests_minus, 5);
         std::fs::remove_dir_all(&results).ok();
+    }
+
+    fn twin_key(r: &HuntRecord) -> Vec<(String, u32, u64)> {
+        r.twins.iter().map(|t| (t.k.clone(), t.m, t.index)).collect()
+    }
+
+    fn hunt_counts(r: &HuntRecord) -> (u64, u64, u64, u64) {
+        (r.tests_minus, r.tests_plus, r.minus_primes, r.next_index)
+    }
+
+    /// T33, pass mark (iv): a 300-digit hunt with `Reduce::Vfft` gives the same twins, −1 primes and test counts
+    /// as with Special, for test caps around the lane count and for 1, 2 and 4 threads; and a whole hunt to two
+    /// twins gives the same proven twins.
+    #[test]
+    fn vfft_hunt_matches_special() {
+        let Some(w) = vfft_lanes() else { return };
+        let results = temp_results("vfft");
+        let stop = AtomicBool::new(false);
+        for max in [1u64, 7, 8, 9, 200] {
+            let mut sp = config(record_target(1), &format!("sp{max}"), &results, 4);
+            sp.twins = None;
+            sp.max_tests = Some(max);
+            let a = hunt(&sp, &stop).unwrap();
+            assert_eq!((a.settings.reduce_resolved.as_str(), a.tests_minus), ("special", max));
+            for threads in [1usize, 2, 4] {
+                let mut v = config(record_target(1), &format!("v{max}_{threads}"), &results, threads);
+                v.reduce = Reduce::Vfft;
+                v.twins = None;
+                v.max_tests = Some(max);
+                let b = hunt(&v, &stop).unwrap();
+                assert_eq!(b.settings.reduce_resolved, "vfft");
+                assert_eq!(hunt_counts(&b), hunt_counts(&a), "cap {max}, {threads} threads");
+                assert_eq!(twin_key(&b), twin_key(&a), "cap {max}, {threads} threads");
+                assert_eq!(b.status, "test cap");
+                assert_eq!((b.fft_fallbacks, b.plus_checks, b.spot_disagreements), (0, 0, 0));
+                assert!(b.max_fft_error > 0.0 && b.max_fft_error < 0.25, "{}", b.max_fft_error);
+                assert_eq!(b.sessions[0].batch % w, 0, "a batch is a whole number of groups");
+                assert!(!b.sessions[0].simd.is_empty());
+            }
+        }
+        let mut whole = config(record_target(7), "whole", &results, 4);
+        whole.twins = Some(2);
+        let a = hunt(&whole, &stop).unwrap();
+        let mut v = config(record_target(7), "vwhole", &results, 4);
+        v.twins = Some(2);
+        v.reduce = Reduce::Vfft;
+        let b = hunt(&v, &stop).unwrap();
+        assert_eq!(b.twins.len(), 2);
+        assert_eq!((hunt_counts(&b), twin_key(&b)), (hunt_counts(&a), twin_key(&a)));
+        assert_eq!(b.fft_fallbacks, 0);
+        assert_eq!(check_json_twins(&results, "vwhole"), 2);
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// T33: the reduction is a stored setting (an fft tag is not resumed with vfft, nor the reverse), and a stop
+    /// request ends a vfft hunt after a whole batch of whole groups; the resumed hunt equals an uninterrupted one.
+    #[test]
+    fn vfft_resume_and_stop() {
+        let Some(w) = vfft_lanes() else { return };
+        let results = temp_results("vfftstop");
+        let stop = AtomicBool::new(false);
+        let mut f = config(record_target(7), "f", &results, 2);
+        f.reduce = Reduce::Fft;
+        f.twins = Some(2);
+        f.max_tests = Some(10);
+        assert_eq!(hunt(&f, &stop).unwrap().tests_minus, 10);
+        f.reduce = Reduce::Vfft;
+        f.max_tests = Some(20);
+        let err = hunt(&f, &stop).unwrap_err();
+        assert!(err.contains("reduce"), "{err}");
+
+        let mut whole = config(record_target(7), "whole", &results, 4);
+        whole.twins = Some(2);
+        let a = hunt(&whole, &stop).unwrap();
+        assert!(a.tests_minus > 50);
+        // A stop request raised when position 20 has been tested: the hunt ends with the batch that holds it.
+        let mut v = config(record_target(7), "v", &results, 2);
+        v.reduce = Reduce::Vfft;
+        v.twins = Some(2);
+        v.batch = Some(12);
+        v.fault = Some((20, Fault::Stop));
+        let stopped = AtomicBool::new(false);
+        let b1 = hunt(&v, &stopped).unwrap();
+        let batch = 12usize.next_multiple_of(w) as u64;
+        let want = (20 / batch + 1) * batch;
+        assert_eq!(b1.status, "interrupted");
+        assert_eq!(b1.sessions[0].batch as u64, batch, "the batch is rounded up to whole groups");
+        assert_eq!((b1.next_index, b1.tests_minus), (want, want));
+        assert_eq!(read_record(&results.join("v.json")).unwrap(), b1);
+        v.fault = None;
+        v.batch = None;
+        v.threads = 3;
+        let b = hunt(&v, &stop).unwrap();
+        assert_eq!((hunt_counts(&b), twin_key(&b)), (hunt_counts(&a), twin_key(&a)));
+        assert_eq!(b.sessions.len(), 2);
+        assert_eq!(check_json_twins(&results, "v"), 2);
+        // The reverse: a vfft tag is not resumed with fft.
+        v.reduce = Reduce::Fft;
+        let err = hunt(&v, &stop).unwrap_err();
+        assert!(err.contains("reduce"), "{err}");
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// T33: a vfft hunt spot-checks −1 composites with Special as an fft hunt does; a flipped −1 verdict stops
+    /// the hunt; an error inside a group is recorded at its position.
+    #[test]
+    fn vfft_spot_check_and_faults() {
+        if vfft_lanes().is_none() {
+            return;
+        }
+        let results = temp_results("vfftspot");
+        let stop = AtomicBool::new(false);
+        let mut clean = config(record_target(1), "clean", &results, 4);
+        clean.reduce = Reduce::Vfft;
+        clean.spot_check = 1;
+        let a = hunt(&clean, &stop).unwrap();
+        assert_eq!(a.twins.len(), 1);
+        assert_eq!((a.spot_disagreements, a.plus_checks, a.fft_fallbacks), (0, 0, 0));
+        assert!(a.spot_checks > 0 && a.spot_checks <= a.tests_minus - a.minus_primes, "{}", a.spot_checks);
+        assert_eq!(a.sessions[0].spot_check, 1);
+        let tw = &a.twins[0];
+        let mut bad = config(record_target(1), "fault", &results, 4);
+        bad.reduce = Reduce::Vfft;
+        bad.spot_check = 1;
+        bad.fault = Some((tw.index, Fault::FlipMinus));
+        let err = hunt(&bad, &stop).unwrap_err();
+        assert!(err.contains(&format!("K={} m={}", tw.k, tw.m)), "{err}");
+        assert!(err.contains("with vfft: prime=false") && err.contains("with special: prime=true"), "{err}");
+        let rec = read_record(&results.join("fault.json")).unwrap();
+        assert_eq!((rec.spot_disagreements, rec.next_index, rec.tests_minus), (1, tw.index, tw.index));
+        let mut e = config(record_target(1), "err", &results, 2);
+        e.reduce = Reduce::Vfft;
+        e.twins = None;
+        e.max_tests = Some(30);
+        e.fault = Some((5, Fault::Error));
+        let err = hunt(&e, &stop).unwrap_err();
+        assert!(err.contains("test fault: error at position 5"), "{err}");
+        let rec = read_record(&results.join("err.json")).unwrap();
+        assert_eq!((rec.next_index, rec.tests_minus), (5, 5));
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// T33: the test time of a vfft hunt is per number of a full group, so it is below a single fft test's.
+    #[test]
+    fn vfft_test_time_is_per_number() {
+        let Some(w) = vfft_lanes() else { return };
+        let plan = plan(&Target { mode: ModeSpec::Record { k_bits: 40, k_count: None, exact: false }, digits: 2000, seed: 1 })
+            .unwrap();
+        let v = median(&measure_llr(&plan, 3, Reduce::Vfft).unwrap());
+        let f = median(&measure_llr(&plan, 3, Reduce::Fft).unwrap());
+        assert!(v < f, "vfft {v} s per number in groups of {w}, fft {f} s");
+        let rep = time_size(None, 2000, Reduce::Vfft).unwrap();
+        assert_eq!((rep.llr.len(), rep.proth.len(), rep.forms.len()), (3, 3, 3 * w));
+        assert!(rep.llr_median() < f && rep.stats.fft_squarings > 0 && rep.stats.fft_fallbacks == 0);
     }
 
     #[test]

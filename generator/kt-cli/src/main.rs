@@ -3,8 +3,8 @@
 use clap::{Args, Parser, Subcommand};
 use kt_core::family::Form;
 use kt_core::proof::{
-    llr_with, llr_with_stats, proth_with, proth_with_stats, resolve_auto, verify_certificate, ArithStats,
-    Certificate, LlrResult, ProthResult, Reduce,
+    llr_batch, llr_with, llr_with_stats, proth_batch, proth_with, proth_with_stats, resolve_auto,
+    verify_certificate, vfft_lanes, ArithStats, Certificate, LlrResult, ProthResult, Reduce,
 };
 use kt_core::search::{self, DepthRule, HuntConfig, ModeSpec, Need, Target};
 use rug::Integer;
@@ -34,8 +34,9 @@ enum Cmd {
         #[arg(long)]
         k: Option<String>,
         /// Squaring and reduction: special (GMP squaring, K*2^m = -/+1 mod N), generic (GMP), fft (own FFT
-        /// squaring, then Montgomery reduction for K < 2^64, special reduction for larger K) or auto (default: the
-        /// faster of special and fft at this size, timed on one thread).
+        /// squaring, then Montgomery reduction for K < 2^64, special reduction for larger K), vfft (8 numbers at
+        /// once in digit form with AVX-512, 4 with AVX2; the seconds printed are per number of a full group) or
+        /// auto (default: the faster of special and fft at this size, timed on one thread).
         #[arg(long, value_parser = parse_reduce, default_value = "auto")]
         reduce: Reduce,
     },
@@ -48,7 +49,7 @@ enum Cmd {
         /// On a twin, write the certificate here (it is re-read and re-checked).
         #[arg(long)]
         cert: Option<PathBuf>,
-        /// Squaring and reduction: special, generic, fft or auto (default; see `kt time --help`). Without --cert,
+        /// Squaring and reduction: special, generic, fft, vfft or auto (default; see `kt time --help`). Without --cert,
         /// a twin found with fft is re-checked with GMP (certificate checked in memory) before it is reported.
         #[arg(long, value_parser = parse_reduce, default_value = "auto")]
         reduce: Reduce,
@@ -62,8 +63,9 @@ enum Cmd {
         /// minus: the LLR test of K*2^M - 1; plus: the Proth test of K*2^M + 1.
         #[arg(long, value_parser = parse_side)]
         side: Side,
-        /// Squaring and reduction: special, generic, fft or auto (see `kt time --help`; auto is resolved on the
-        /// first pair).
+        /// Squaring and reduction: special, generic, fft, vfft or auto (see `kt time --help`; auto is resolved on
+        /// the first pair). With vfft the pairs are tested in groups of 8 in file order (4 with AVX2) and the
+        /// seconds of a pair are its group's seconds per number.
         #[arg(long, value_parser = parse_reduce, default_value = "fft")]
         reduce: Reduce,
     },
@@ -179,12 +181,13 @@ struct HuntOpts {
     #[arg(long)]
     batch: Option<usize>,
     /// Squaring and reduction: special (GMP squaring, K*2^m = -/+1 mod N), generic (GMP), fft (own FFT squaring,
-    /// then Montgomery reduction for K < 2^64, special reduction for larger K) or auto (default: the faster of
-    /// special and fft on one thread, chosen once for a new tag). Stored in the
+    /// then Montgomery reduction for K < 2^64, special reduction for larger K), vfft (each thread tests 8
+    /// candidates at once in digit form with AVX-512, 4 with AVX2; the +1 side with special) or auto (default: the
+    /// faster of special and fft on one thread, chosen once for a new tag). Stored in the
     /// record; a resumed tag must use the same method (auto keeps the stored one without timing again).
     #[arg(long, value_parser = parse_reduce, default_value = "auto")]
     reduce: Reduce,
-    /// With fft: test again with special about 1 in N of the -1 composites (those at test positions divisible by
+    /// With fft or vfft: test again with special about 1 in N of the -1 composites (those at test positions divisible by
     /// N); a disagreement stops the hunt. 0 turns spot checks off. (Every +1 composite after a prime -1 side is
     /// re-tested with special whatever N is.)
     #[arg(long, value_parser = parse_u64, default_value = "100")]
@@ -299,7 +302,10 @@ fn cmd_time(digits: u64, k: Option<String>, reduce: Reduce) -> Result<(), String
     println!("{} digits: K = {} (and {} more K), m = {}, {how}", f.digits(), f.k, rep.forms.len() - 1, f.m);
     println!("LLR   median {:.6} s  ({:?})", rep.llr_median(), rep.llr);
     println!("Proth median {:.6} s  ({:?})", rep.proth_median(), rep.proth);
-    if rep.reduce == Reduce::Fft {
+    if rep.reduce == Reduce::Vfft {
+        println!("vfft: groups of {} numbers on one thread; the seconds are per number", search::group_of(rep.reduce));
+    }
+    if matches!(rep.reduce, Reduce::Fft | Reduce::Vfft) {
         println!("vector level of the FFT passes: {:?} (KT_SIMD)", kt_core::fftsq::simd_chosen());
         let s = &rep.stats;
         println!("FFT squarings {}, fallbacks {}, largest error {:.4}", s.fft_squarings, s.fft_fallbacks, s.max_error);
@@ -330,35 +336,60 @@ fn read_pairs(text: &str) -> Result<Vec<Form>, String> {
     Ok(forms)
 }
 
+/// The tests of `kt bench` on one thread, in file order: (prime, seconds) per pair and the summed counts. With a
+/// resolved Vfft the pairs are tested in groups of the file's order (8, or 4 with AVX2; the last group may be a
+/// part group, which takes as long as a full one) and a pair's seconds are its group's seconds per number.
+fn bench_run(forms: &[Form], side: Side, reduce: Reduce) -> Result<(Vec<(bool, f64)>, ArithStats), String> {
+    let mut stats = ArithStats::default();
+    let mut out = Vec::new();
+    let group = if reduce == Reduce::Vfft { vfft_lanes().unwrap_or(1) } else { 1 };
+    for g in forms.chunks(group) {
+        let t = std::time::Instant::now();
+        let verdicts: Vec<(bool, ArithStats)> = match (reduce, side) {
+            (Reduce::Vfft, Side::Minus) => llr_batch(g)?.into_iter().map(|(r, st)| (r.prime, st)).collect(),
+            (Reduce::Vfft, Side::Plus) => proth_batch(g)?.into_iter().map(|(r, st)| (r.prime, st)).collect(),
+            (_, Side::Minus) => vec![llr_with_stats(&g[0], reduce).map(|(r, st)| (r.prime, st))?],
+            (_, Side::Plus) => vec![proth_with_stats(&g[0], reduce).map(|(r, st)| (r.prime, st))?],
+        };
+        let secs = t.elapsed().as_secs_f64() / g.len() as f64;
+        for (prime, st) in verdicts {
+            stats.add(&st);
+            out.push((prime, secs));
+        }
+    }
+    Ok((out, stats))
+}
+
 fn cmd_bench(file: &Path, side: Side, reduce: Reduce) -> Result<(), String> {
     let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
     let forms = read_pairs(&text)?;
     let reduce = if reduce == Reduce::Auto { resolve_auto(&forms[0]) } else { reduce };
-    let mut stats = ArithStats::default();
-    let mut total = 0.0;
-    let mut primes = 0u32;
     let sign = if side == Side::Minus { "-1" } else { "+1" };
-    for form in &forms {
-        let t = std::time::Instant::now();
-        let (prime, st) = match side {
-            Side::Minus => llr_with_stats(form, reduce).map(|(r, st)| (r.prime, st))?,
-            Side::Plus => proth_with_stats(form, reduce).map(|(r, st)| (r.prime, st))?,
-        };
-        let secs = t.elapsed().as_secs_f64();
-        total += secs;
-        primes += u32::from(prime);
-        stats.add(&st);
-        println!("{} {} {sign} {} {secs:.6}", form.k, form.m, if prime { "prime" } else { "composite" });
+    let (out, stats) = bench_run(&forms, side, reduce)?;
+    for (form, (prime, secs)) in forms.iter().zip(&out) {
+        println!("{} {} {sign} {} {secs:.6}", form.k, form.m, if *prime { "prime" } else { "composite" });
     }
+    let total: f64 = out.iter().map(|o| o.1).sum();
     println!(
-        "bench: {} tests ({sign}, {} reduction), {primes} prime, {total:.6} s in tests, {:.6} s per test",
+        "bench: {} tests ({sign}, {} reduction), {} prime, {total:.6} s in tests, {:.6} s per test",
         forms.len(),
         reduce.name(),
+        out.iter().filter(|o| o.0).count(),
         total / forms.len() as f64
     );
-    if reduce == Reduce::Fft {
+    if reduce == Reduce::Vfft {
+        let w = vfft_lanes().unwrap_or(1);
         println!(
-            "fft: {:?} passes, {} squarings, {} fallbacks, largest error {:.4}",
+            "vfft: groups of {w} in file order, {} full and a last group of {} (a part group takes as long as a \
+             full one); seconds are per number of a group",
+            forms.len() / w,
+            forms.len() % w
+        );
+    }
+    if matches!(reduce, Reduce::Fft | Reduce::Vfft) {
+        println!(
+            "{}: {:?} passes, {} squarings, {} fallbacks, largest error {:.4}",
+            reduce.name(),
             kt_core::fftsq::simd_chosen(),
             stats.fft_squarings,
             stats.fft_fallbacks,
@@ -409,11 +440,13 @@ fn pair_verdict(
             search::prove_twin(form, p.base, l.x, secs, path)?;
             format!("verdict: twin primes, proven; certificate {} written and re-checked", path.display())
         }
-        None if reduce == Reduce::Fft => {
+        None if matches!(reduce, Reduce::Fft | Reduce::Vfft) => {
             if !verify_certificate(&Certificate::new(form, p.base, l.x, secs)) {
                 return Err(format!(
-                    "fft found K*2^m -/+ 1 prime (a = {}, x = {}) but the GMP re-check of that certificate failed",
-                    p.base, l.x
+                    "{} found K*2^m -/+ 1 prime (a = {}, x = {}) but the GMP re-check of that certificate failed",
+                    reduce.name(),
+                    p.base,
+                    l.x
                 ));
             }
             "verdict: twin primes, re-checked with GMP (certificate checked in memory; none written, use --cert FILE)"
@@ -479,9 +512,10 @@ fn cmd_hunt(t: Target, o: &HuntOpts, default_tag: String) -> Result<(), String> 
         rec.depth,
         rec.total_seconds
     );
-    if rec.settings.reduce_resolved == Reduce::Fft.name() {
+    if [Reduce::Fft.name(), Reduce::Vfft.name()].contains(&rec.settings.reduce_resolved.as_str()) {
         println!(
-            "fft: {} fallbacks, largest error {:.4}, {} spot checks, {} disagreements, {} +1 checks, {} disagreements",
+            "{}: {} fallbacks, largest error {:.4}, {} spot checks, {} disagreements, {} +1 checks, {} disagreements",
+            rec.settings.reduce_resolved,
             rec.fft_fallbacks,
             rec.max_fft_error,
             rec.spot_checks,
@@ -555,6 +589,36 @@ mod tests {
         assert!(e.is_err() || !e.as_ref().unwrap().starts_with("verdict: twin primes"), "{e:?}");
     }
 
+    /// T33: `kt bench --reduce vfft` tests the file's pairs in groups; verdicts as with Special, in file order,
+    /// and `kt test --reduce vfft` re-checks a twin with GMP as it does for fft.
+    #[test]
+    fn bench_and_test_with_vfft() {
+        let twin = Form::normalise(parse_int("592339604955").unwrap(), 954).unwrap();
+        if !kt_core::proof::vfft_available(&twin) {
+            return;
+        }
+        let mut forms = vec![twin.clone()];
+        forms.extend((1..11u32).map(|i| Form::normalise(parse_int("592339604955").unwrap() + 6 * i, 954).unwrap()));
+        for side in [Side::Minus, Side::Plus] {
+            let (v, st) = bench_run(&forms, side, Reduce::Vfft).unwrap();
+            let (s, _) = bench_run(&forms, side, Reduce::Special).unwrap();
+            assert_eq!(v.len(), forms.len());
+            assert_eq!(v.iter().map(|r| r.0).collect::<Vec<_>>(), s.iter().map(|r| r.0).collect::<Vec<_>>());
+            assert!(v[0].0, "the first pair is a twin");
+            assert!(v.iter().all(|r| r.1 > 0.0));
+            assert!(st.fft_squarings > 0 && st.fft_fallbacks == 0);
+        }
+        let l = llr_with(&twin, Reduce::Vfft).unwrap();
+        let p = proth_with(&twin, Reduce::Vfft).unwrap();
+        let v = pair_verdict(&twin, l, p, 0.0, None, Reduce::Vfft).unwrap();
+        assert!(v.starts_with("verdict: twin primes") && v.contains("re-checked with GMP"), "{v}");
+        let ok = Cli::try_parse_from(["kt", "bench", "--file", "f.txt", "--side", "plus", "--reduce", "vfft"]).unwrap();
+        match ok.cmd {
+            Cmd::Bench { side, reduce, .. } => assert_eq!((side, reduce), (Side::Plus, Reduce::Vfft)),
+            _ => unreachable!(),
+        }
+    }
+
     /// T27: the bench file format and the side option.
     #[test]
     fn bench_file_and_side_parse() {
@@ -595,8 +659,13 @@ mod tests {
     /// T16: `--reduce fft|auto` and `--spot-check N` parse (default 100).
     #[test]
     fn reduce_and_spot_check_options() {
-        let all =
-            [("special", Reduce::Special), ("generic", Reduce::Generic), ("fft", Reduce::Fft), ("auto", Reduce::Auto)];
+        let all = [
+            ("special", Reduce::Special),
+            ("generic", Reduce::Generic),
+            ("fft", Reduce::Fft),
+            ("vfft", Reduce::Vfft),
+            ("auto", Reduce::Auto),
+        ];
         for (name, want) in all {
             assert_eq!(parse_reduce(name), Ok(want));
             assert_eq!(want.name(), name);

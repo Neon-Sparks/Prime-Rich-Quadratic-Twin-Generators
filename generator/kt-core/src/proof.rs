@@ -1064,6 +1064,12 @@ pub fn vfft_available(form: &Form) -> bool {
         && vsq::vlayout_for(form.m, form.k.significant_bits()).is_some()
 }
 
+/// Numbers per group of `Reduce::Vfft` on this CPU: 8 with AVX-512, 4 with AVX2 and FMA; `None` if it has neither
+/// (or `KT_SIMD` rules them out), and then `Reduce::Vfft` cannot run.
+pub fn vfft_lanes() -> Option<usize> {
+    vsq::lanes(fftsq::simd_in_use())
+}
+
 /// LLR tests of many forms with `Reduce::Vfft`: forms of one m run side by side in the vertical chain, as many
 /// per group as the vector level has lanes (8 or 4). The result of form i is at index i, and the verdicts and
 /// x are those of [`llr_with_stats`] with any other reduction.
