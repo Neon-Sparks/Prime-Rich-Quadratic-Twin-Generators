@@ -322,3 +322,24 @@ Ranked by (expected speed-up) ÷ (effort). Factors are against our current singl
 - Checked on this PC with Rust `is_x86_feature_detected!`: avx2, fma, avx512f, avx512dq, avx512vl, **avx512ifma**, avx512vbmi, bmi2 and adx are all present. IFMA (52-bit integer multiply-add) makes an exact integer NTT on the CPU a real option alongside a double-precision FFT.
 - Items 1 and 2 of the ranked list are already in `kt hunt`: one candidate per thread through rayon, and the −1 side is tested first (the +1 side only when −1 is prime). The calibration's 6-vs-12-thread measurement settles the hyper-threading question.
 - Measured linear special-form reduction (prototype): 3.5× at 10,000 digits. This is Task 5b of plan 2A.
+- Spike, 7 Dec 2026 (throwaway, not in the repo). The `rustfft` 6 crate (AVX2/FMA, no AVX-512) was timed on an idle
+  machine, one thread, for one forward transform, a pointwise square and one inverse transform of complex f64 data:
+
+  | complex length | µs |
+  |---|---|
+  | 1,024 | 4.6 |
+  | 1,536 | 8.2 |
+  | 2,048 | 12.2 |
+  | 2,304 | 12.8 |
+  | 2,560 | 13.6 |
+  | 3,072 | 18.1 |
+  | 4,096 | 22.0 |
+  | 6,144 | 36.7 |
+  | 8,192 | 49.3 |
+
+  - A 10,000-digit number is 33.2k bits. A zero-padded square with 16 to 18-bit balanced digits, packed two real
+    values per complex value, needs a complex length of about 2,048 to 2,304.
+  - That costs about 12-13 µs plus about 2-3 µs of packing and carries, so about 15 µs per squaring against GMP's
+    32 µs: **about 2x from an off-the-shelf FFT**.
+  - The research estimate for a gwnum-class AVX-512 transform is 8-12 µs. A hand-written AVX-512 FFT (or an IFMA
+    integer NTT) is the larger prize, and rustfft is the fallback and the reference to check against.
