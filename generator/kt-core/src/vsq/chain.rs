@@ -226,6 +226,11 @@ impl VChain {
         self.failed[lane]
     }
 
+    /// Whether every lane in use has failed (nothing is left to compute).
+    pub fn all_failed(&self) -> bool {
+        self.failed[..self.used].iter().all(|&f| f)
+    }
+
     /// The lane's counts: steps taken while it was not failed (the failing step included) and the largest
     /// round-off error among its accepted squares. `fft_fallbacks` is left at zero (the caller counts the
     /// repeated test).
@@ -830,6 +835,42 @@ mod tests {
         for &l in VLAYOUTS {
             let e = layout_error(level, l, 200, seed_for(l, 3));
             assert!(e < 0.1, "layout {l:?}: largest error {e}");
+        }
+    }
+
+    /// µs per LLR step per number on one thread (median of 3 rounds), per vector level (T33).
+    /// `cargo test -p kt-core --release vsq_step_time -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn vsq_step_time() {
+        for (level, w) in levels() {
+            for m in [9924u32, 16568, 33178, 66398] {
+                let mut rng = Rng(1);
+                let fs = forms(&mut rng, w, m, 40);
+                let mut ch = VChain::new(&fs, true, level).unwrap();
+                for (lane, f) in fs.iter().enumerate() {
+                    ch.set(lane, &random_below(&mut rng, &modulus(f, true)));
+                }
+                let steps = 40_000_000 / m as usize;
+                for _ in 0..steps / 10 {
+                    ch.square_sub2();
+                }
+                let mut rounds = [0.0f64; 3];
+                for r in rounds.iter_mut() {
+                    let t = std::time::Instant::now();
+                    for _ in 0..steps {
+                        ch.square_sub2();
+                    }
+                    *r = t.elapsed().as_secs_f64() / steps as f64 / w as f64 * 1e6;
+                }
+                rounds.sort_by(|a, b| a.partial_cmp(b).unwrap());
+                assert!((0..w).all(|lane| !ch.failed(lane)));
+                let (l, g) = (ch.layout(), geometry(ch.layout(), m, 40).unwrap());
+                println!(
+                    "{level:?} m {m}: length {} b {} digits {} wrap {}: {:.3} µs per step per number ({} lanes)",
+                    l.len, l.digit_bits, g.nd, g.wrap, rounds[1], w
+                );
+            }
         }
     }
 

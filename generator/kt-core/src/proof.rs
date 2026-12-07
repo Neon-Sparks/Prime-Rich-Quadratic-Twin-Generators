@@ -35,6 +35,8 @@
 
 use crate::family::{Form, Result};
 use crate::fftsq::{self, FftSquarer};
+use crate::vsq::{self, VChain};
+use std::collections::BTreeMap;
 use rug::{Assign, Integer};
 use std::cmp::Ordering;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -74,6 +76,11 @@ pub enum Reduce {
     /// [`FFT_MAX_ERROR`] (or that fails a guard, carry or zero check, reported as 0.5) is thrown away and redone with
     /// GMP (a fallback).
     Fft,
+    /// Our own transform in the "vertical" layout ([`crate::vsq`]): a thread tests several numbers of one m at
+    /// once, their residues kept as digits from start to end ([`llr_batch`], [`proth_batch`]). Needs AVX-512 or
+    /// AVX2 with FMA. A number whose check fails in the chain is tested again with `Special` (a fallback); a
+    /// number the chain does not take (see [`vfft_available`]) is tested as with `Fft`.
+    Vfft,
     /// Special or Fft, whichever is faster at the size; the caller must resolve it with [`resolve_auto`] first
     /// (the tests refuse `Auto`).
     Auto,
@@ -85,6 +92,7 @@ impl Reduce {
             Reduce::Special => "special",
             Reduce::Generic => "generic",
             Reduce::Fft => "fft",
+            Reduce::Vfft => "vfft",
             Reduce::Auto => "auto",
         }
     }
@@ -94,8 +102,9 @@ impl Reduce {
             "special" => Ok(Reduce::Special),
             "generic" => Ok(Reduce::Generic),
             "fft" => Ok(Reduce::Fft),
+            "vfft" => Ok(Reduce::Vfft),
             "auto" => Ok(Reduce::Auto),
-            _ => Err(format!("unknown reduction {s:?} (special, generic, fft or auto)")),
+            _ => Err(format!("unknown reduction {s:?} (special, generic, fft, vfft or auto)")),
         }
     }
 }
@@ -104,6 +113,9 @@ impl Reduce {
 /// accepted FFT squares (those at most [`FFT_MAX_ERROR`]); a square above it, including the 0.5 that `FftSquarer`
 /// reports when its output-size guard or carry check fires, is not a round-off measurement: it is redone with GMP
 /// and only counted in `fft_fallbacks`. All zero for the other reductions.
+///
+/// With `Reduce::Vfft` a failed check ends the number's chain: `fft_squarings` counts its steps up to and
+/// including the failed one, and `fft_fallbacks` is 1 for a number that was then tested again with Special.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ArithStats {
     pub fft_squarings: u64,
@@ -128,6 +140,9 @@ thread_local! {
     /// Test-only override of [`FFT_MAX_ERROR`] for the calling thread (`fallback_path_is_exact` sets 0.0 to force
     /// every FFT square to fall back to GMP).
     static FFT_THRESHOLD: std::cell::Cell<f64> = const { std::cell::Cell::new(FFT_MAX_ERROR) };
+    /// Test-only: (lane, step) at which the batch tests of the calling thread inject a round-off fault into
+    /// their chain (`vfft_fault_falls_back`).
+    static VFFT_FAULT: std::cell::Cell<Option<(usize, u32)>> = const { std::cell::Cell::new(None) };
 }
 
 /// Reduction modulo N = K·2^m − 1 (`minus`) or N = K·2^m + 1, K odd, 1 <= K < 2^m, without a general division.
@@ -288,22 +303,45 @@ pub fn proth_with_stats(form: &Form, reduce: Reduce) -> Result<(ProthResult, Ari
     refuse_auto(reduce)?;
     let q = plus_of(form);
     let mut stats = ArithStats::default();
-    if has_3_or_5(&q) {
+    let Some(a) = proth_base(form, &q)? else {
         return Ok((ProthResult { prime: false, base: 0 }, stats));
-    }
-    if q.is_perfect_square() {
-        return Ok((ProthResult { prime: false, base: 0 }, stats));
-    }
-    let a = (3..SEARCH_LIMIT)
-        .find(|&a| proth_base_ok(a, &q))
-        .ok_or_else(|| format!("no Proth base below {SEARCH_LIMIT} for K={} m={}", form.k, form.m))?;
+    };
     let prime = match reduce {
         Reduce::Special => proth_power_special(form, a),
         Reduce::Generic => proth_power(&q, a),
         Reduce::Fft => proth_power_fft(form, a, &mut stats)?,
+        Reduce::Vfft => {
+            let (prime, _, st) = vfft_side(std::slice::from_ref(form), Side::Plus)?.remove(0);
+            stats = st;
+            prime
+        }
         Reduce::Auto => unreachable!("refused above"),
     };
     Ok((ProthResult { prime, base: a }, stats))
+}
+
+/// The Proth base of Q = K·2^m + 1: `None` if Q is composite without a test (a factor 3 or 5, or a perfect
+/// square), else the smallest a >= 3 with (a/Q) = −1.
+fn proth_base(form: &Form, q: &Integer) -> Result<Option<u32>> {
+    if has_3_or_5(q) || q.is_perfect_square() {
+        return Ok(None);
+    }
+    (3..SEARCH_LIMIT)
+        .find(|&a| proth_base_ok(a, q))
+        .map(Some)
+        .ok_or_else(|| format!("no Proth base below {SEARCH_LIMIT} for K={} m={}", form.k, form.m))
+}
+
+/// The LLR start value of P = K·2^m − 1: `None` if P is composite without a test (a factor 3 or 5), else the
+/// smallest x >= 3 with ((x−2)/P) = 1 and ((x+2)/P) = −1.
+fn llr_x(form: &Form, p: &Integer) -> Result<Option<u32>> {
+    if has_3_or_5(p) {
+        return Ok(None);
+    }
+    (3..SEARCH_LIMIT)
+        .find(|&x| llr_x_ok(x, p))
+        .map(Some)
+        .ok_or_else(|| format!("no LLR start value below {SEARCH_LIMIT} for K={} m={}", form.k, form.m))
 }
 
 fn refuse_auto(reduce: Reduce) -> Result<()> {
@@ -998,19 +1036,166 @@ pub fn llr_with_stats(form: &Form, reduce: Reduce) -> Result<(LlrResult, ArithSt
     refuse_auto(reduce)?;
     let p = minus_of(form);
     let mut stats = ArithStats::default();
-    if has_3_or_5(&p) {
+    let Some(x) = llr_x(form, &p)? else {
         return Ok((LlrResult { prime: false, x: 0 }, stats));
-    }
-    let x = (3..SEARCH_LIMIT)
-        .find(|&x| llr_x_ok(x, &p))
-        .ok_or_else(|| format!("no LLR start value below {SEARCH_LIMIT} for K={} m={}", form.k, form.m))?;
+    };
     let prime = match reduce {
         Reduce::Special => llr_chain_special(form, x),
         Reduce::Generic => llr_chain(&form.k, form.m, &p, x),
         Reduce::Fft => llr_chain_fft(form, x, &mut stats)?,
+        Reduce::Vfft => {
+            let (prime, _, st) = vfft_side(std::slice::from_ref(form), Side::Minus)?.remove(0);
+            stats = st;
+            prime
+        }
         Reduce::Auto => unreachable!("refused above"),
     };
     Ok((LlrResult { prime, x }, stats))
+}
+
+/// Whether the vertical chain of `Reduce::Vfft` takes this form on this CPU: a vector level with a kernel
+/// (AVX-512, or AVX2 with FMA), K odd, positive and below 2^m, and a layout that holds the number (K·2^e of at
+/// most 61 bits, where e is what m leaves over a whole number of digits; m of at least a few digits; not above
+/// the layout table). The batch tests answer for other forms too, by the one-number chains.
+pub fn vfft_available(form: &Form) -> bool {
+    vsq::lanes(fftsq::simd_in_use()).is_some()
+        && form.check_proth_range().is_ok()
+        && form.k.to_u64().is_some()
+        && vsq::vlayout_for(form.m, form.k.significant_bits()).is_some()
+}
+
+/// LLR tests of many forms with `Reduce::Vfft`: forms of one m run side by side in the vertical chain, as many
+/// per group as the vector level has lanes (8 or 4). The result of form i is at index i, and the verdicts and
+/// x are those of [`llr_with_stats`] with any other reduction.
+///
+/// A form whose chain failed a check is tested again with Special (`fft_fallbacks` = 1 in its counts). A form the
+/// chain does not take ([`vfft_available`]) is tested by the one-number FFT chain, or with Special above that
+/// chain's table. Error if a form is outside the LLR range (as [`llr_with_stats`]) or the CPU has no vector
+/// level for the chain.
+pub fn llr_batch(forms: &[Form]) -> Result<Vec<(LlrResult, ArithStats)>> {
+    Ok(vfft_side(forms, Side::Minus)?.into_iter().map(|(prime, x, st)| (LlrResult { prime, x }, st)).collect())
+}
+
+/// Proth tests of many forms with `Reduce::Vfft`; see [`llr_batch`].
+pub fn proth_batch(forms: &[Form]) -> Result<Vec<(ProthResult, ArithStats)>> {
+    Ok(vfft_side(forms, Side::Plus)?.into_iter().map(|(prime, base, st)| (ProthResult { prime, base }, st)).collect())
+}
+
+/// The side of the pair a batch tests: K·2^m − 1 by LLR or K·2^m + 1 by Proth.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Minus,
+    Plus,
+}
+
+impl Side {
+    /// The range checks of the one-number test, then `None` if the number is composite without a chain, else
+    /// the x or a of the test and the chain's start residue (V_K(x, 1) or a^K).
+    fn start(self, form: &Form) -> Result<Option<(u32, Integer)>> {
+        form.check_proth_range()?;
+        match self {
+            Side::Minus => {
+                if form.m < 2 {
+                    return Err(format!("LLR needs m >= 2 (m = {})", form.m));
+                }
+                let p = minus_of(form);
+                Ok(llr_x(form, &p)?.map(|x| (x, lucas_v(&form.k, x, &p))))
+            }
+            Side::Plus => {
+                let q = plus_of(form);
+                Ok(proth_base(form, &q)?
+                    .map(|a| (a, Integer::from(a).pow_mod(&form.k, &q).expect("positive exponent"))))
+            }
+        }
+    }
+
+    /// Squarings after the start residue: m − 2 LLR steps, or m − 1 for Proth.
+    fn steps(self, m: u32) -> u32 {
+        match self {
+            Side::Minus => m - 2,
+            Side::Plus => m - 1,
+        }
+    }
+
+    /// The whole chain with Special, from the x or a already found.
+    fn special(self, form: &Form, tag: u32) -> bool {
+        match self {
+            Side::Minus => llr_chain_special(form, tag),
+            Side::Plus => proth_power_special(form, tag),
+        }
+    }
+
+    /// The chain of a form the vertical chain does not take: the one-number FFT chain, or Special above its table.
+    fn single(self, form: &Form, tag: u32) -> (bool, ArithStats) {
+        let mut stats = ArithStats::default();
+        let fft = match self {
+            Side::Minus => llr_chain_fft(form, tag, &mut stats),
+            Side::Plus => proth_power_fft(form, tag, &mut stats),
+        };
+        match fft {
+            Ok(prime) => (prime, stats),
+            Err(_) => (self.special(form, tag), ArithStats::default()),
+        }
+    }
+}
+
+/// One side's tests of `forms` on the vertical chain: per form (prime, the x or a used (0 if none), counts).
+fn vfft_side(forms: &[Form], side: Side) -> Result<Vec<(bool, u32, ArithStats)>> {
+    let level = fftsq::simd_in_use();
+    let w = vsq::lanes(level)
+        .ok_or("reduce vfft needs AVX-512, or AVX2 with FMA, which this CPU or KT_SIMD setting lacks (use fft)")?;
+    let mut out: Vec<Option<(bool, u32, ArithStats)>> = vec![None; forms.len()];
+    // The forms that run in the chain, by m, in the order given: (index, x or a, start residue).
+    let mut by_m: BTreeMap<u32, Vec<(usize, u32, Integer)>> = BTreeMap::new();
+    for (i, f) in forms.iter().enumerate() {
+        match side.start(f)? {
+            None => out[i] = Some((false, 0, ArithStats::default())),
+            Some((tag, start)) if vfft_available(f) => by_m.entry(f.m).or_default().push((i, tag, start)),
+            Some((tag, _)) => {
+                let (prime, stats) = side.single(f, tag);
+                out[i] = Some((prime, tag, stats));
+            }
+        }
+    }
+    for (m, members) in by_m {
+        for group in members.chunks(w) {
+            let fs: Vec<Form> = group.iter().map(|&(i, ..)| forms[i].clone()).collect();
+            let mut ch = VChain::new(&fs, side == Side::Minus, level)?;
+            for (lane, (_, _, start)) in group.iter().enumerate() {
+                ch.set(lane, start);
+            }
+            for _step in 0..side.steps(m) {
+                #[cfg(test)]
+                if let Some((lane, at)) = VFFT_FAULT.with(|t| t.get()) {
+                    if at == _step && lane < group.len() {
+                        ch.inject(lane, 5, 0.4);
+                    }
+                }
+                match side {
+                    Side::Minus => ch.square_sub2(),
+                    Side::Plus => ch.square(),
+                }
+                if ch.all_failed() {
+                    break;
+                }
+            }
+            for (lane, &(i, tag, _)) in group.iter().enumerate() {
+                let mut stats = ch.stats(lane);
+                let prime = if ch.failed(lane) {
+                    stats.fft_fallbacks = 1;
+                    side.special(&forms[i], tag)
+                } else {
+                    let end = ch.get(lane);
+                    match side {
+                        Side::Minus => end.cmp0() == Ordering::Equal,
+                        Side::Plus => end == Integer::from(ch.modulus(lane) - 1u32),
+                    }
+                };
+                out[i] = Some((prime, tag, stats));
+            }
+        }
+    }
+    Ok(out.into_iter().map(|o| o.expect("every form was answered")).collect())
 }
 
 /// A proof that K·2^m − 1 (LLR) and K·2^m + 1 (Proth) are both prime. Text format `kt-cert-1`.
@@ -1415,13 +1600,12 @@ mod tests {
         matches!(FftChain::new(f, minus_side).unwrap().red, ChainMod::Mont(_))
     }
 
-    /// T16: the BPSW-checked K lists of `results/stage2/checks/` and 200 seeded K per m, Fft against Special.
-    /// cargo test -p kt-core --release fft_verdicts_match_special -- --nocapture
-    #[test]
-    fn fft_verdicts_match_special() {
-        use rayon::prelude::*;
-        // (m, K, expected verdicts (−1, +1) if known).
-        type Case = (u32, u64, Option<(bool, bool)>);
+    /// (m, K, expected verdicts (−1, +1) if known).
+    type Case = (u32, u64, Option<(bool, bool)>);
+
+    /// The 878 forms of the verdict tests: the BPSW-checked K lists of `results/stage2/checks/` (the first
+    /// `listed` cases, 78 of them) and 200 seeded 40-bit K per m with no factor 3 or 5 on either side.
+    fn verdict_cases() -> (Vec<Case>, usize) {
         let mut cases: Vec<Case> = Vec::new();
         for (m, ks) in [(954u32, &TWINS_M954[..]), (3280, &TWINS_M3280[..]), (6602, &TWINS_M6602[..])] {
             cases.extend(ks.iter().map(|&k| (m, k, Some((true, true)))));
@@ -1429,12 +1613,6 @@ mod tests {
         cases.extend(ROWS_M9924.iter().map(|&(k, mi, pl)| (9924, k, Some((mi, pl)))));
         let listed = cases.len();
         assert_eq!(listed, 36 + 7 + 2 + 33);
-        // T19: these K are below 2^64, so both sides run the Montgomery chain.
-        for &(m, k, _) in &cases {
-            for minus_side in [true, false] {
-                assert!(uses_mont(&form(k, m), minus_side), "K={k} m={m}: not the Montgomery chain");
-            }
-        }
         let mut rng = Rng(20261207);
         for m in [954u32, 3280, 6602, 9924] {
             let mut n = 0;
@@ -1446,6 +1624,21 @@ mod tests {
                     cases.push((m, k, None));
                     n += 1;
                 }
+            }
+        }
+        (cases, listed)
+    }
+
+    /// T16: the BPSW-checked K lists of `results/stage2/checks/` and 200 seeded K per m, Fft against Special.
+    /// cargo test -p kt-core --release fft_verdicts_match_special -- --nocapture
+    #[test]
+    fn fft_verdicts_match_special() {
+        use rayon::prelude::*;
+        let (cases, listed) = verdict_cases();
+        // T19: these K are below 2^64, so both sides run the Montgomery chain.
+        for &(m, k, _) in &cases {
+            for minus_side in [true, false] {
+                assert!(uses_mont(&form(k, m), minus_side), "K={k} m={m}: not the Montgomery chain");
             }
         }
         let out: Vec<((bool, bool), ArithStats)> =
@@ -1471,6 +1664,255 @@ mod tests {
         );
         assert_eq!(stats.fft_fallbacks, 0, "fallbacks on random inputs at table sizes");
         assert!(stats.max_error > 0.0 && stats.max_error < FFT_MAX_ERROR);
+    }
+
+    /// Whether this CPU can run the vertical chain at the level in use; prints a note if not.
+    fn vfft_here() -> bool {
+        let ok = crate::vsq::lanes(fftsq::simd_in_use()).is_some();
+        if !ok {
+            eprintln!("vfft tests: no vector level for the vertical chain on this CPU; only the refusal is checked");
+            assert!(llr_batch(&[form(TWINS_M954[0], 954)]).is_err());
+            assert!(proth_batch(&[form(TWINS_M954[0], 954)]).is_err());
+            assert!(!vfft_available(&form(TWINS_M954[0], 954)));
+        }
+        ok
+    }
+
+    /// What `vfft_against_special` returns: verdicts (−1, +1), summed counts, squarings of the whole chains.
+    type Compared = (Vec<(bool, bool)>, ArithStats, u64);
+
+    /// Both sides of every form by the batch tests and by Special: equal verdicts, equal x and a. Returns the
+    /// verdicts (−1, +1), the summed counts of the batch tests, and the squarings the whole chains take (m − 2 for
+    /// each −1 side and m − 1 for each +1 side that has no factor 3 or 5, so that a chain is run at all).
+    fn vfft_against_special(fs: &[Form]) -> Compared {
+        let (lb, pb) = (llr_batch(fs).unwrap(), proth_batch(fs).unwrap());
+        assert_eq!((lb.len(), pb.len()), (fs.len(), fs.len()));
+        let mut stats = ArithStats::default();
+        let mut verdicts = Vec::new();
+        let mut whole = 0u64;
+        for (f, ((l, sl), (p, sp))) in fs.iter().zip(lb.iter().zip(&pb)) {
+            let ls = llr_with(f, Reduce::Special).unwrap();
+            let ps = proth_with(f, Reduce::Special).unwrap();
+            assert_eq!(*l, ls, "LLR vfft vs special, K={} m={}", f.k, f.m);
+            assert_eq!(*p, ps, "Proth vfft vs special, K={} m={}", f.k, f.m);
+            stats.add(sl);
+            stats.add(sp);
+            whole += if ls.x != 0 { u64::from(f.m - 2) } else { 0 } + if ps.base != 0 { u64::from(f.m - 1) } else { 0 };
+            verdicts.push((ls.prime, ps.prime));
+        }
+        (verdicts, stats, whole)
+    }
+
+    /// T33: the 878 forms of `fft_verdicts_match_special` through the batch tests, in batches of 19 of one m (two
+    /// full groups of 8 and a part group with AVX-512): every verdict, x and a equal to Special's, no fallback.
+    /// cargo test -p kt-core --release vfft_verdicts_match_special -- --nocapture
+    #[test]
+    fn vfft_verdicts_match_special() {
+        use rayon::prelude::*;
+        if !vfft_here() {
+            return;
+        }
+        let (cases, listed) = verdict_cases();
+        let mut batches: Vec<Vec<Case>> = Vec::new();
+        for m in [954u32, 3280, 6602, 9924] {
+            let of_m: Vec<Case> = cases.iter().copied().filter(|c| c.0 == m).collect();
+            batches.extend(of_m.chunks(19).map(|c| c.to_vec()));
+        }
+        assert_eq!(batches.iter().map(|b| b.len()).sum::<usize>(), cases.len());
+        let out: Vec<Compared> = batches
+            .par_iter()
+            .map(|b| vfft_against_special(&b.iter().map(|&(m, k, _)| form(k, m)).collect::<Vec<_>>()))
+            .collect();
+        let mut stats = ArithStats::default();
+        let (mut minus_primes, mut plus_primes, mut squarings) = (0, 0, 0u64);
+        let mut by_m: BTreeMap<u32, f64> = BTreeMap::new();
+        for (b, (verdicts, st, whole)) in batches.iter().zip(&out) {
+            let e = by_m.entry(b[0].0).or_default();
+            *e = e.max(st.max_error);
+            squarings += whole;
+            for (&(m, k, want), got) in b.iter().zip(verdicts) {
+                if let Some(w) = want {
+                    assert_eq!(*got, w, "K={k} m={m}: verdicts differ from the BPSW-checked file");
+                }
+                minus_primes += got.0 as u32;
+                plus_primes += got.1 as u32;
+            }
+            stats.add(st);
+        }
+        println!(
+            "vfft_verdicts_match_special: {} forms ({listed} listed), {minus_primes} -1 primes, {plus_primes} +1 \
+             primes, {} squarings, {} fallbacks, largest error {:.4}",
+            cases.len(),
+            stats.fft_squarings,
+            stats.fft_fallbacks,
+            stats.max_error
+        );
+        assert_eq!(stats.fft_fallbacks, 0, "fallbacks on random inputs at table sizes");
+        println!("  largest error by m: {by_m:?}");
+        assert_eq!(stats.fft_squarings, squarings, "every form ran its whole chain in digit form");
+        // Over millions of squarings the largest error is above what 1,000 squarings show when the layout table
+        // is measured (0.125 against 0.094 at length 512 with 22-bit digits): still half the threshold.
+        assert!(stats.max_error > 0.0 && stats.max_error < 0.2, "largest error {}", stats.max_error);
+    }
+
+    /// The three 5,000-digit twins of the final hunt (T22), in one batch with five other K: the twins are proven
+    /// on both sides, and every verdict equals Special's.
+    #[test]
+    fn vfft_known_twins() {
+        if !vfft_here() {
+            return;
+        }
+        let twins = [1037982114183u64, 1039605699423, 1038364958103];
+        let ks = [twins[0], twins[0] + 6, twins[1], twins[1] + 30, twins[1] + 36, twins[2], twins[2] - 6, 1037982114189];
+        let fs: Vec<Form> = ks.iter().map(|&k| form(k, 16568)).collect();
+        assert_eq!(fs[0].digits(), 5000);
+        let (lb, pb) = (llr_batch(&fs).unwrap(), proth_batch(&fs).unwrap());
+        for (i, f) in fs.iter().enumerate() {
+            let twin = twins.contains(&ks[i]);
+            if twin {
+                assert!(lb[i].0.prime && pb[i].0.prime, "twin K={} not proven", f.k);
+                let c = Certificate::new(f, pb[i].0.base, lb[i].0.x, 0.0);
+                assert!(verify_certificate(&c), "certificate of K={} does not verify", f.k);
+            } else {
+                assert_eq!(lb[i].0, llr_with(f, Reduce::Special).unwrap(), "K={}", f.k);
+                assert_eq!(pb[i].0, proth_with(f, Reduce::Special).unwrap(), "K={}", f.k);
+                assert!(!(lb[i].0.prime && pb[i].0.prime), "K={}: an unknown twin?", f.k);
+            }
+            assert_eq!((lb[i].1.fft_fallbacks, pb[i].1.fft_fallbacks), (0, 0));
+        }
+        // The small twins of `known_twins` are below the chain's smallest size: `Vfft` still answers (by the
+        // one-number FFT chain), with the same verdicts.
+        assert!(!vfft_available(&form(3, 12)));
+        let a = twins_in(odd_ks(1 << 10).collect(), &[12, 14], &[Reduce::Vfft]);
+        assert!(a > 5, "too few twins found: {a}");
+    }
+
+    /// Mixed twins and non-twins at 300 digits, for the group-size and fault tests: 36 twin K, each followed by
+    /// K + 6 and K + 12.
+    fn mixed_m954(count: usize) -> Vec<Form> {
+        let fs: Vec<Form> = TWINS_M954.iter().flat_map(|&k| [k, k + 6, k + 12]).map(|k| form(k, 954)).collect();
+        fs[..count].to_vec()
+    }
+
+    /// Any number of forms: one, a part group, a full group, one more, and several groups. Order is kept.
+    #[test]
+    fn vfft_group_sizes() {
+        if !vfft_here() {
+            return;
+        }
+        for count in [1usize, 3, 4, 5, 7, 8, 9, 17] {
+            let (verdicts, st, whole) = vfft_against_special(&mixed_m954(count));
+            assert_eq!(st.fft_squarings, whole, "{count} forms");
+            assert_eq!(verdicts.len(), count);
+            assert!(verdicts[0].0 && verdicts[0].1, "the first K is a twin");
+            assert_eq!(st.fft_fallbacks, 0);
+        }
+        assert!(llr_batch(&[]).unwrap().is_empty() && proth_batch(&[]).unwrap().is_empty());
+        // One form through the usual entry points.
+        let f = form(TWINS_M954[5], 954);
+        let (l, sl) = llr_with_stats(&f, Reduce::Vfft).unwrap();
+        let (p, sp) = proth_with_stats(&f, Reduce::Vfft).unwrap();
+        assert!(l.prime && p.prime);
+        assert_eq!((sl.fft_squarings, sp.fft_squarings), (952, 953));
+    }
+
+    /// Different m in one call, K too large for the chain, an m too small for it, and numbers with a factor 3 or
+    /// 5: every form is answered as Special answers it, in the order given.
+    #[test]
+    fn vfft_mixed_forms() {
+        if !vfft_here() {
+            return;
+        }
+        let big = (1u64 << 61) | 12345;
+        let fs = vec![
+            form(TWINS_M954[0], 954),
+            form(TWINS_M3280[0], 3280),
+            form(big, 954),
+            form(TWINS_M954[1] + 6, 954),
+            form(3, 12),
+            form(TWINS_M3280[1], 3280),
+            form(7, 954),
+            form(TWINS_M954[2], 954),
+            form(5, 3280),
+        ];
+        assert!(vfft_available(&fs[0]) && !vfft_available(&fs[2]) && !vfft_available(&fs[4]));
+        let (verdicts, st, _) = vfft_against_special(&fs);
+        for i in [0, 1, 5, 7] {
+            assert!(verdicts[i].0 && verdicts[i].1, "form {i} is a known twin");
+        }
+        assert!(!verdicts[6].0 && !verdicts[8].1, "3 divides 7·2^954 − 1 and 5·2^3280 + 1");
+        assert_eq!(st.fft_fallbacks, 0, "a form the chain does not take is not a fallback");
+        // Forms outside the Proth range are an error, as in the one-number tests.
+        assert!(llr_batch(&[form(4, 954)]).is_err() && proth_batch(&[form(4, 954)]).is_err());
+        assert!(llr_batch(&[form(3, 1)]).is_err());
+    }
+
+    /// A fault in one lane in the middle of a chain: that form is tested again with Special, its verdict is right
+    /// and its counts show one fallback; the others are untouched.
+    #[test]
+    fn vfft_fault_falls_back() {
+        if !vfft_here() {
+            return;
+        }
+        let fs = mixed_m954(12);
+        let want_l: Vec<LlrResult> = fs.iter().map(|f| llr_with(f, Reduce::Special).unwrap()).collect();
+        let want_p: Vec<ProthResult> = fs.iter().map(|f| proth_with(f, Reduce::Special).unwrap()).collect();
+        for lane in [0usize, 3] {
+            VFFT_FAULT.with(|t| t.set(Some((lane, 400))));
+            let (lb, pb) = (llr_batch(&fs), proth_batch(&fs));
+            VFFT_FAULT.with(|t| t.set(None));
+            let (lb, pb) = (lb.unwrap(), pb.unwrap());
+            // A side with a factor 3 or 5 (x or a = 0) runs no chain and is in no lane; the others fill the lanes
+            // in order, group after group, and the test fault hits that lane of every group.
+            let w = vsq::lanes(fftsq::simd_in_use()).unwrap();
+            let chains_l: Vec<usize> = (0..fs.len()).filter(|&i| want_l[i].x != 0).collect();
+            let chains_p: Vec<usize> = (0..fs.len()).filter(|&i| want_p[i].base != 0).collect();
+            let hit = |chains: &[usize], i: usize| chains.iter().position(|&c| c == i).is_some_and(|at| at % w == lane);
+            assert!(chains_l.len() > lane && chains_p.len() > lane);
+            for i in 0..fs.len() {
+                let (hit_l, hit_p) = (hit(&chains_l, i), hit(&chains_p, i));
+                assert_eq!((lb[i].0, pb[i].0), (want_l[i], want_p[i]), "form {i}, fault in lane {lane}");
+                assert_eq!(lb[i].1.fft_fallbacks, u64::from(hit_l), "form {i}, fault in lane {lane}");
+                assert_eq!(pb[i].1.fft_fallbacks, u64::from(hit_p), "form {i}, fault in lane {lane}");
+                let (chain_l, chain_p) = (if want_l[i].x == 0 { 0 } else { 952 }, if want_p[i].base == 0 { 0 } else { 953 });
+                assert_eq!(lb[i].1.fft_squarings, if hit_l { 401 } else { chain_l }, "form {i}, lane {lane}");
+                assert_eq!(pb[i].1.fft_squarings, if hit_p { 401 } else { chain_p }, "form {i}, lane {lane}");
+            }
+        }
+    }
+
+    /// With the threshold at zero every lane fails at its first step: every form falls back, verdicts unchanged.
+    #[test]
+    fn vfft_all_lanes_fail() {
+        if !vfft_here() {
+            return;
+        }
+        let fs = mixed_m954(18);
+        let want: Vec<LlrResult> = fs.iter().map(|f| llr_with(f, Reduce::Special).unwrap()).collect();
+        assert!(want.iter().filter(|w| w.x != 0).count() > 8, "more than one group of chains");
+        FFT_THRESHOLD.with(|t| t.set(0.0));
+        let got = llr_batch(&fs);
+        FFT_THRESHOLD.with(|t| t.set(FFT_MAX_ERROR));
+        for ((l, st), w) in got.unwrap().iter().zip(&want) {
+            assert_eq!(l, w);
+            // A number with a factor 3 or 5 (x = 0) runs no chain.
+            let n = u64::from(w.x != 0);
+            assert_eq!((st.fft_squarings, st.fft_fallbacks, st.max_error), (n, n, 0.0));
+        }
+    }
+
+    #[test]
+    fn vfft_name_and_availability() {
+        assert_eq!(Reduce::parse("vfft"), Ok(Reduce::Vfft));
+        assert_eq!(Reduce::Vfft.name(), "vfft");
+        assert!(Reduce::parse("vft").unwrap_err().contains("vfft"));
+        if vfft_here() {
+            for m in [954u32, 3280, 16568, 33178, 66398] {
+                assert!(vfft_available(&form((1 << 39) + 1, m)), "m {m}");
+            }
+            assert!(!vfft_available(&form((1 << 62) + 1, 954)), "K of 63 bits");
+            assert!(!vfft_available(&form(4, 954)), "even K");
+        }
     }
 
     /// T16: every FFT square forced to fall back (threshold 0.0) on a 1,000-digit twin and a 1,000-digit
