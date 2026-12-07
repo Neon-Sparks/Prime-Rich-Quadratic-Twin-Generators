@@ -1092,3 +1092,81 @@ Format: each test is written here before it runs. Each entry has:
     2.2 h: met). The run needed fewer tests than expected, so it was slower than the model per test: 37.0 tests/s
     against about 45 from 0.106 s per test and T18's 4.77 effective threads, that is 3.9 effective threads at 5,000
     digits. The thread scaling of the FFT chain falls with size; it is the main open speed question.
+
+## T27: yardstick, `kt` against PRST and PFGW on the same candidates and PC (V2 roadmap, Phase 0)
+
+- **Name:** T27. Written 7 Dec 2026 before the measurement runs. The first comparison of this program with
+  established ones. PRST 14.0 and PFGW 4.1.9 (gwnum 31.6) are yardsticks only: they were already on this PC, are run
+  from where they are with a scratch folder as their working folder, and nothing of theirs enters the results
+  except the timings and verdicts below. Their locations are given to the script in the environment variables
+  `KT_PRST` and `KT_PFGW`.
+- **Disclosure:** to learn how the two programs take input and report results, each was run once on a few
+  5,000-digit numbers before this text was written. Those runs showed PFGW's test taking about 0.04 s at 5,000 digits
+  (kt: 0.105 s), so the size of the gap at 5,000 digits was already roughly known. The prediction below is the one
+  written in the roadmap before any run, kept unchanged; nothing was run at 10,000 or 20,000 digits.
+- **Candidates** (`software/t27_candidates.py`, written to `results/stage2/t27/`): for each size (5,000 digits,
+  m = 16,568; 10,000 digits, m = 33,176; 20,000 digits, m = 66,396) the first 20 odd K ≥ 10^12 for which neither
+  K·2^m − 1 nor K·2^m + 1 has a prime factor below 10^6 (as a hunt's candidates have none). They are expected to be
+  composite on both sides, but whatever a side is, all programs must say the same. Plus the three T22 twins.
+- **Change for the measurement:** a subcommand `kt bench --file F --side minus|plus --reduce R` that runs the LLR or
+  Proth test on every "K m" line of a file and prints the verdict and seconds of each (the same `llr_with_stats` and
+  `proth_with_stats` calls as `kt time`); `kt` had no way to test a list in one process.
+- **Tests timed.** −1 side: kt LLR (`--reduce fft`, AVX-512 passes); PRST default (it names the test it uses);
+  PFGW `-f0` (Fermat test, base 3). +1 side: kt Proth; PRST default; PFGW `-f0`. On the three twins, proofs:
+  kt LLR and Proth, PRST default, PFGW `-tp` (−1) and `-t` (+1). One extra row, one copy only: PRST `-fermat` on the
+  −1 side (a checked Fermat chain is what T31 plans for kt).
+- **Runs** (`software/t27_yardstick.py`, log `logs/t27_yardstick.log`, record `results/stage2/t27_yardstick.json`):
+  a run is one process per copy working through the 20 candidates of one size and side, one thread per process;
+  seconds per test = wall time of the process ÷ 20 (so program start and per-number set-up are included, for all
+  three alike). One copy: 3 rounds. 6 copies and 12 copies started together, not pinned: 2 rounds each; whole-PC
+  rate = copies × 20 ÷ wall time until the last copy ends. Within a round the programs take turns (kt, PRST, PFGW).
+  PC otherwise idle.
+- **Pass mark:** all three programs give the same verdict (prime or composite) on every candidate and side, the
+  three twins are prime on both sides in every program, and kt has zero FFT fallbacks. The timings are a
+  measurement with no pass mark.
+- **Prediction** (roadmap, an estimate made before any run): the gwnum programs are 1.3-2.2× faster than kt per test
+  on one thread at 10,000 digits.
+- **Decision rule** (roadmap, fixed): take, for each program, its best −1-side whole-PC rate at 10,000 digits over
+  the 6- and 12-copy settings (median of the rounds). If kt's is more than 1.5× below the best gwnum program's, the
+  own transform (Phase 3) comes before the GPU sieve (Phase 2); otherwise Phase 2 first.
+
+## T28: clock, power and thread count under load at 10,000 digits (V2 roadmap, Phase 0)
+
+- **Name:** T28. Written 7 Dec 2026 before any T28 run.
+- **Why:** under 12 threads the performance counter read 130-156 against 162 when lightly loaded, and the whole PC
+  delivers only about 4 one-thread equivalents from 6 cores. If the board holds the processor to a power limit, the
+  thread count and the vector level matter little and work per joule is what counts.
+- **Runs** (`logs/t28.ps1`, samples `logs/t28_<setting>.csv`, summary `software/t28_summary.py` →
+  `results/stage2/t28_summary.json`), release build, PC otherwise idle, each `kt hunt record --digits 10000
+  --depth 2^30 --minutes 10 --seed 2 --reduce fft --tag t28_<setting>`, 60 s of idle sampling before the first run
+  and 60 s of rest between runs:
+  - `t12`: 12 threads, no affinity mask;
+  - `t6mask`: 6 threads, process affinity mask on one logical processor of each core;
+  - `t6free`: 6 threads, no mask.
+  The roadmap also asked for 12 threads "pinned": with 12 threads on 12 logical processors a process mask changes
+  nothing and kt cannot pin single threads, so that setting is left out.
+  Sampled once a second with Windows performance counters (no install needed): `% Processor Performance`,
+  `% Performance Limit` and `Performance Limit Flags` of `Processor Information(_Total)`, package power
+  `Energy Meter(RAPL_Package0_PKG)\Power`, and the `Thermal Zone Information` temperatures (reported, but an ACPI
+  zone on a desktop board may not be the processor's temperature).
+- **Reported:** for each setting, the counter and the package power over time (first 30 s, 30-60 s, each later
+  minute), −1 tests/s from the record (tests ÷ test seconds), and joules per test (mean package power in the test
+  phase ÷ tests/s). A step down in power or clock after the first 30-60 s means a power limit; a slow fall means heat.
+- **Pass mark** (correctness only): 0 fallbacks, 0 spot-check and 0 +1 re-check disagreements; every run ends
+  normally.
+- **Decision rule (fixed now):** the default thread count for V2 hunts at this size is the setting with the highest
+  tests/s; a lead under 3% counts as a tie and the tie goes to 12 threads (the present default). A power limit or
+  heat that holds the PC back is reported to the author; changing BIOS settings or cooling is the author's decision.
+- **Prediction** (roadmap): the clock under load is 5-20% below the lightly loaded 4.2 GHz (counter 130-154 against
+  162); 12 threads within ±10% of 6 masked threads. Added now: package power settles at 60-70 W after at most 60 s
+  in all three settings (a 65 W long-term limit held by the board).
+
+## T29: where a step goes now, at 5,000, 10,000 and 20,000 digits (V2 roadmap, Phase 0)
+
+- **Name:** T29. Written 7 Dec 2026 before the run. A measurement, no pass mark.
+- **Run:** `cargo test -p kt-core --release step_breakdown -- --ignored --nocapture` on the release build, PC
+  otherwise idle, with 5,000 and 20,000 digits added to the sizes of the measurement (1,000, 3,000, 10,000 and
+  30,000 stay); log `logs/t29_step_breakdown.log`. µs per LLR step by stage (load, forward, spectrum, inverse,
+  round, carry, reduce, −2 fix), K = 2^40 − 1, best of 3 rounds, scalar and vector passes.
+- **Prediction:** at 10,000 digits with AVX-512 passes the stage sum is 13.5-14.2 µs (T19: 13.76) with forward +
+  inverse 7.2-8.0 µs; forward + inverse is 50-60% of the step at all three sizes.
