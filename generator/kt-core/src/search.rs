@@ -933,7 +933,7 @@ impl TagLock {
                 Ok(TagLock(path))
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(format!(
-                "lock file {} exists: another run of tag {tag} may be going. If no other run is going, delete that                  file and start again",
+                "lock file {} exists: another run of tag {tag} may be going. If no other run is going, delete that file and start again",
                 path.display()
             )),
             Err(e) => Err(format!("{}: {e}", path.display())),
@@ -944,15 +944,18 @@ impl TagLock {
 impl Drop for TagLock {
     fn drop(&mut self) {
         // Retry for about 2 s if Windows refuses for a moment; a lock that still cannot be removed is reported.
+        let mut last = None;
         for _ in 0..40 {
             match std::fs::remove_file(&self.0) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    last = Some(e);
                     std::thread::sleep(std::time::Duration::from_millis(50))
                 }
                 _ => return,
             }
         }
-        eprintln!("kt: could not remove the lock file {}; delete it by hand", self.0.display());
+        let why = last.map(|e| e.to_string()).unwrap_or_default();
+        eprintln!("kt: could not remove the lock file {} ({why}); delete it by hand", self.0.display());
     }
 }
 

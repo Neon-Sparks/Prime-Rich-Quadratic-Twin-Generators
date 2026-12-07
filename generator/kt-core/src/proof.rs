@@ -43,7 +43,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const SEARCH_LIMIT: u32 = 1_000_000;
 
 /// Outcome of the Proth test on K·2^m + 1 = Q. `base` is the a used: the smallest integer a >= 3 with
-/// (a/Q) = −1. It is often 3 or 5 but can be larger (7 to 43 in the Stage 2 certificates). For a twin with
+/// (a/Q) = −1. It is often 3 or 5 but can be larger (5 to 53 in the 810 calibration certificates, 5 most often). For a twin with
 /// m >= 2 and Q > 5, 3 | K, so Q ≡ 1 (mod 12), (3/Q) = 1 and a >= 5. `base` is 0 when Q was found composite
 /// without a test: divisible by 3 or 5, or a perfect square.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
