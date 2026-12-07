@@ -136,3 +136,9 @@
     ms; 3,000: 71 / 62 ms; 5,000: 245 / 205 ms; 10,000: 1.17 / 0.83 s (1.41× faster; Proth the same). The predicted
     2-2.5× at 10,000 digits was missed; below about 2,500 digits fft is slower, and auto picks special there.
     Log: `logs/s2c_time_rustfft.log`.
+- Stage 2C Task 2 review fixes: `auto` is now the default `--reduce` of `kt time`, `kt test` and `kt hunt` (library
+  callers keep `Reduce::default()` = special); an `auto` resume reuses the stored `reduce_resolved` without timing
+  again (test `resume_with_auto_reuses_stored_resolved`); the LLR step loop is one helper shared by the special and
+  fft chains and by `resolve_auto`'s timing; the spot-check error prints both results. Auto picks special at 2,000
+  digits and fft at 5,000. Tracked: the existing timing-based test `auto_depth_rule` failed once
+  (`quick.depth <= all.depth`) while the new heavy tests ran in parallel; it passes alone and in the full runs.

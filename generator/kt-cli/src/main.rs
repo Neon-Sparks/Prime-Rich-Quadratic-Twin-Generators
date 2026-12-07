@@ -31,8 +31,8 @@ enum Cmd {
         #[arg(long)]
         k: Option<String>,
         /// Squaring and reduction: special (GMP squaring, K*2^m = -/+1 mod N), generic (GMP), fft (own FFT
-        /// squaring, then special) or auto (the faster of special and fft at this size).
-        #[arg(long, value_parser = parse_reduce, default_value = "special")]
+        /// squaring, then special) or auto (default: the faster of special and fft at this size).
+        #[arg(long, value_parser = parse_reduce, default_value = "auto")]
         reduce: Reduce,
     },
     /// Prove or disprove one pair K*2^M -/+ 1.
@@ -44,8 +44,8 @@ enum Cmd {
         /// On a twin, write the certificate here (it is re-read and re-checked).
         #[arg(long)]
         cert: Option<PathBuf>,
-        /// Squaring and reduction: special, generic, fft or auto (see `kt time --help`).
-        #[arg(long, value_parser = parse_reduce, default_value = "special")]
+        /// Squaring and reduction: special, generic, fft or auto (default; see `kt time --help`).
+        #[arg(long, value_parser = parse_reduce, default_value = "auto")]
         reduce: Reduce,
     },
     /// Run only the sieve and print its stages.
@@ -152,9 +152,9 @@ struct HuntOpts {
     #[arg(long)]
     batch: Option<usize>,
     /// Squaring and reduction: special (GMP squaring, K*2^m = -/+1 mod N), generic (GMP), fft (own FFT squaring,
-    /// then special) or auto (the faster of special and fft, chosen once for a new tag). Stored in the record; a
-    /// resumed tag must use the same method (auto keeps the stored one).
-    #[arg(long, value_parser = parse_reduce, default_value = "special")]
+    /// then special) or auto (default: the faster of special and fft, chosen once for a new tag). Stored in the
+    /// record; a resumed tag must use the same method (auto keeps the stored one without timing again).
+    #[arg(long, value_parser = parse_reduce, default_value = "auto")]
     reduce: Reduce,
     /// With fft: test again with special about 1 in N of the -1 composites (those at test positions divisible by
     /// N); a disagreement stops the hunt. 0 turns spot checks off.
@@ -410,7 +410,8 @@ mod tests {
     /// T16: `--reduce fft|auto` and `--spot-check N` parse (default 100).
     #[test]
     fn reduce_and_spot_check_options() {
-        let all = [("special", Reduce::Special), ("generic", Reduce::Generic), ("fft", Reduce::Fft), ("auto", Reduce::Auto)];
+        let all =
+            [("special", Reduce::Special), ("generic", Reduce::Generic), ("fft", Reduce::Fft), ("auto", Reduce::Auto)];
         for (name, want) in all {
             assert_eq!(parse_reduce(name), Ok(want));
             assert_eq!(want.name(), name);
@@ -424,10 +425,17 @@ mod tests {
                 _ => unreachable!(),
             }
         };
-        assert_eq!(hunt(&[]), (Reduce::Special, 100));
+        assert_eq!(hunt(&[]), (Reduce::Auto, 100));
+        assert_eq!(hunt(&["--reduce", "special"]), (Reduce::Special, 100));
         assert_eq!(hunt(&["--reduce", "fft", "--spot-check", "0"]), (Reduce::Fft, 0));
         assert_eq!(hunt(&["--reduce", "auto", "--spot-check", "25"]), (Reduce::Auto, 25));
         for sub in [vec!["kt", "time", "--digits", "300"], vec!["kt", "test", "--k", "3", "--m", "2"]] {
+            // Default auto on time and test too.
+            let r = match Cli::try_parse_from(sub.clone()).unwrap().cmd {
+                Cmd::Time { reduce, .. } | Cmd::Test { reduce, .. } => reduce,
+                _ => unreachable!(),
+            };
+            assert_eq!(r, Reduce::Auto);
             let mut a = sub.clone();
             a.extend(["--reduce", "fft"]);
             assert!(Cli::try_parse_from(a).is_ok());

@@ -135,12 +135,13 @@ FFT on the CPU, batched GPU tests) comes next.
 
 `kt time`, `kt test` and `kt hunt` take `--reduce special|generic|fft|auto`:
 
-- `special` (default): GMP squaring, then the reduction that uses K·2^m ≡ ±1.
+- `special`: GMP squaring, then the reduction that uses K·2^m ≡ ±1.
 - `generic`: GMP squaring and GMP's general reduction.
 - `fft`: our own floating-point FFT squaring, then the special reduction. A square whose round-off error is above
   0.25 is thrown away and done again with GMP (counted as a fallback).
-- `auto`: times both `special` and `fft` at the size and uses the faster. A hunt resolves it once for a new tag and
-  stores the choice in the record (`reduce_resolved`); a resume must use the same method, and `auto` keeps it.
+- `auto` (default): times both `special` and `fft` at the size and uses the faster. A hunt resolves it once for a
+  new tag and stores the choice in the record (`reduce_resolved`); a resume must use the same method, and `auto`
+  keeps the stored one without timing again.
 
 With `fft`, `kt hunt` re-tests about 1 in N of the −1 composites with `special` (`--spot-check N`, default 100;
 `0` turns it off). A disagreement stops the hunt with an error naming K and m. The record counts `fft_fallbacks`,

@@ -129,3 +129,13 @@ $ kt time --digits 10000 --reduce auto
 LLR   median 0.825854 s  ([0.8246579, 0.8262867, 0.8258537])
 Proth median 0.825810 s  ([0.8249302, 0.82581, 0.8259702])
 FFT squarings 199047, fallbacks 0, largest error 0.0625
+## auto at 2,000 and 5,000 digits (added in Task 2 fix round 1, 2026-12-07T02:36:32Z)
+$ kt time --digits 2000 --reduce auto
+2000 digits: K = 1099511627775 (and 2 more K), m = 6602, special reduction (auto)
+LLR   median 0.025927 s  ([0.0259269, 0.0255274, 0.026767])
+Proth median 0.025672 s  ([0.0264571, 0.0256723, 0.0253853])
+$ kt time --digits 5000 --reduce auto
+5000 digits: K = 1099511627775 (and 2 more K), m = 16568, fft reduction (auto)
+LLR   median 0.203499 s  ([0.2048131, 0.2034992, 0.2031659])
+Proth median 0.202914 s  ([0.2040072, 0.2029143, 0.2027581])
+FFT squarings 99399, fallbacks 0, largest error 0.0312

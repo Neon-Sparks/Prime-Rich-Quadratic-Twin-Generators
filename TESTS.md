@@ -638,9 +638,9 @@ Format: each test is written here before it runs. Each entry has:
     |---|---|---|---|---|---|---|---|---|
     | 300 | 954 | 0.00037 | 0.00078 | 0.48 | 0.00031 | 0.00079 | 0.39 | special |
     | 1,000 | 3,280 | 0.0047 | 0.0066 | 0.72 | 0.0046 | 0.0066 | 0.70 | special |
-    | 2,000 | 6,602 | 0.0257 | 0.0270 | 0.95 | 0.0254 | 0.0265 | 0.96 | - |
+    | 2,000 | 6,602 | 0.0257 | 0.0270 | 0.95 | 0.0254 | 0.0265 | 0.96 | special |
     | 3,000 | 9,924 | 0.0710 | 0.0616 | 1.15 | 0.0703 | 0.0605 | 1.16 | fft |
-    | 5,000 | 16,568 | 0.245 | 0.205 | 1.20 | 0.244 | 0.203 | 1.21 | - |
+    | 5,000 | 16,568 | 0.245 | 0.205 | 1.20 | 0.244 | 0.203 | 1.21 | fft |
     | 10,000 | 33,176 | 1.171 | 0.832 | 1.41 | 1.170 | 0.832 | 1.41 | fft |
 
     **Prediction missed:** 1.41× at 10,000 digits (predicted 2-2.5×) and 0.72× at 1,000 (predicted 1-1.3×). The
@@ -648,3 +648,7 @@ Format: each test is written here before it runs. Each entry has:
     `u − 2` step and the copy cost the same in both. Below about 2,500 digits fft is slower: the scalar code around
     the transform (T15) and, likely, building the squarer for every test (planning the transform; not measured
     separately) cost more than GMP's squaring there. Zero fallbacks in all 36 timed tests (largest error 0.019-0.094).
+    The auto picks at 2,000 and 5,000 digits were added in the review fix round (7 Dec 2026, same log); auto picked
+    special at 300-2,000 digits and fft from 3,000 up. Also in that round: `auto` became the default of `kt time`,
+    `kt test` and `kt hunt`; new test `resume_with_auto_reuses_stored_resolved` (an `auto` resume takes the stored
+    method as it stands, without timing again).

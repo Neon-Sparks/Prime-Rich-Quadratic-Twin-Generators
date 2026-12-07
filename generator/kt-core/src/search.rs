@@ -55,7 +55,7 @@
 use crate::family::{family_sizing, record_sizing, Form, Result};
 use crate::proof::{
     llr_with, llr_with_stats, proth_with_stats, resolve_auto, utc_now, verify_certificate, ArithStats, Certificate,
-    Reduce,
+    LlrResult, Reduce,
 };
 use crate::sieve::{FamilySieve, RecordSieve, Sieve, StageStats};
 use rayon::prelude::*;
@@ -940,8 +940,8 @@ struct Outcome {
     base: u32,
     seconds: f64,
     stats: ArithStats,
-    /// Spot check made: whether Special gave the same −1 result.
-    spot_agrees: Option<bool>,
+    /// Spot check made: the −1 results of Fft and of Special.
+    spot: Option<(LlrResult, LlrResult)>,
 }
 
 /// Test the candidate at test-order position `idx`: LLR, then Proth if the −1 side is prime; with a resolved Fft
@@ -958,9 +958,9 @@ fn test_one(plan: &Plan, cand: u64, idx: u64, reduce: Reduce, spot: u64, fault: 
     }
     #[cfg(not(test))]
     let _ = fault;
-    let mut o = Outcome { minus: l.prime, x: l.x, plus: false, base: 0, seconds: 0.0, stats, spot_agrees: None };
+    let mut o = Outcome { minus: l.prime, x: l.x, plus: false, base: 0, seconds: 0.0, stats, spot: None };
     if reduce == Reduce::Fft && spot > 0 && !l.prime && idx.is_multiple_of(spot) {
-        o.spot_agrees = Some(llr_with(&form, Reduce::Special)? == l);
+        o.spot = Some((l, llr_with(&form, Reduce::Special)?));
     }
     if l.prime {
         let (p, sp) = proth_with_stats(&form, reduce)?;
@@ -1260,16 +1260,16 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
                     return Err(e);
                 }
             };
-            if let Some(agrees) = out.spot_agrees {
+            if let Some((f, sp)) = out.spot {
                 rec.spot_checks += 1;
-                if !agrees {
+                if f != sp {
                     // This position is not counted as tested (next_index stays on it), so a resume tests it again.
                     rec.spot_disagreements += 1;
                     let form = plan.form_of(order[idx])?;
                     let e = format!(
-                        "spot check disagreement at K={} m={} (position {idx}): fft found K*2^m-1 composite, \
-                         special does not; hunt stopped",
-                        form.k, form.m
+                        "spot check disagreement at K={} m={} (position {idx}): K*2^m-1 with fft: prime={} x={}; \
+                         with special: prime={} x={}; hunt stopped",
+                        form.k, form.m, f.prime, f.x, sp.prime, sp.x
                     );
                     rec.sessions.push(Session {
                         started_utc: started_utc.clone(),
@@ -1668,6 +1668,36 @@ mod tests {
         std::fs::remove_dir_all(&results).ok();
     }
 
+    /// T16 (review fix): a resume asked with `auto` reuses the stored `reduce_resolved` without timing again. The
+    /// stored value is changed by hand to the other method; an `auto` resume must take it as it stands.
+    #[test]
+    fn resume_with_auto_reuses_stored_resolved() {
+        let results = temp_results("autoreuse");
+        let stop = AtomicBool::new(false);
+        let mut cfg = config(record_target(13), "reuse", &results, 2);
+        cfg.reduce = Reduce::Auto;
+        cfg.twins = None;
+        cfg.max_tests = Some(10);
+        let a = hunt(&cfg, &stop).unwrap();
+        let first = Reduce::parse(&a.settings.reduce_resolved).unwrap();
+        let other = if first == Reduce::Fft { Reduce::Special } else { Reduce::Fft };
+        let path = results.join("reuse.json");
+        let mut v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        v["settings"]["reduce_resolved"] = serde_json::Value::from(other.name());
+        std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+        for (n, want) in [(20u64, other), (30, other)] {
+            cfg.max_tests = Some(n);
+            let r = hunt(&cfg, &stop).unwrap();
+            assert_eq!((r.tests_minus, r.settings.reduce_resolved.as_str()), (n, want.name()));
+            assert_eq!(r.settings.reduce, "auto");
+        }
+        // The method first chosen, now given explicitly, no longer matches the stored one: refused.
+        cfg.reduce = first;
+        cfg.max_tests = Some(40);
+        assert!(hunt(&cfg, &stop).unwrap_err().contains("reduce_resolved"));
+        std::fs::remove_dir_all(&results).ok();
+    }
+
     /// T16: an Fft hunt spot-checks −1 composites with Special; a flipped Fft verdict (test-only fault) stops the
     /// hunt with an error naming K and m.
     #[test]
@@ -1693,6 +1723,7 @@ mod tests {
         bad.fault_flip = Some(tw.index);
         let err = hunt(&bad, &stop).unwrap_err();
         assert!(err.contains(&format!("K={} m={}", tw.k, tw.m)), "{err}");
+        assert!(err.contains("with fft: prime=false") && err.contains("with special: prime=true"), "{err}");
         let rec = read_record(&results.join("fault.json")).unwrap();
         assert_eq!(rec.spot_disagreements, 1);
         assert!(rec.status.starts_with("error: spot check"), "{}", rec.status);

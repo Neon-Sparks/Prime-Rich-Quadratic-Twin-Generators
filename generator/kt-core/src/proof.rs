@@ -356,18 +356,25 @@ fn llr_chain(k: &Integer, m: u32, p: &Integer, x: u32) -> bool {
     u.cmp0() == Ordering::Equal
 }
 
+/// `n` LLR steps u ← u² − 2 mod P from 0 <= u < P: `square` sets u ← u² (unreduced), then −2, the fix-up for
+/// u = 0 or 1, and the special reduction. Shared by the Special and Fft chains and by [`resolve_auto`]'s timing,
+/// so the timed loop is the real one.
+fn llr_steps(u: &mut Integer, n: u32, red: &mut SpecialMod, mut square: impl FnMut(&mut Integer)) {
+    for _ in 0..n {
+        square(u);
+        *u -= 2u32;
+        if u.cmp0() == Ordering::Less {
+            *u += red.modulus(); // only when u was 0 or 1; then u is in [0, P)
+        }
+        red.reduce(u);
+    }
+}
+
 /// The same chain with [`SpecialMod`] (the start value V_K(x, 1), O(log K) steps, keeps GMP `%`).
 fn llr_chain_special(form: &Form, x: u32) -> bool {
     let mut red = SpecialMod::new(form, true);
     let mut u = lucas_v(&form.k, x, red.modulus());
-    for _ in 0..form.m - 2 {
-        u.square_mut();
-        u -= 2u32;
-        if u.cmp0() == Ordering::Less {
-            u += red.modulus(); // only when u was 0 or 1; then u is in [0, P)
-        }
-        red.reduce(&mut u);
-    }
+    llr_steps(&mut u, form.m - 2, &mut red, |u| u.square_mut());
     u.cmp0() == Ordering::Equal
 }
 
@@ -383,10 +390,9 @@ fn fft_threshold() -> f64 {
     }
 }
 
-/// Squaring of residues mod N with [`FftSquarer`], falling back to GMP, followed by the special reduction. One per
-/// test (each test builds its own, so threads share nothing).
+/// Squaring of residues mod N with [`FftSquarer`], falling back to GMP. One per test (each test builds its own, so
+/// threads share nothing); the reduction is a separate [`SpecialMod`].
 struct FftChain {
-    red: SpecialMod,
     sq: FftSquarer,
     out: Integer,
     threshold: f64,
@@ -394,13 +400,11 @@ struct FftChain {
 }
 
 impl FftChain {
-    /// Error if N is above the FFT layout table.
-    fn new(form: &Form, minus: bool) -> Result<FftChain> {
-        let red = SpecialMod::new(form, minus);
-        let sq = FftSquarer::new(red.modulus().significant_bits() as u64)?;
-        let cap = (2 * red.modulus().significant_bits() + 64) as usize;
-        let out = Integer::with_capacity(cap);
-        Ok(FftChain { red, sq, out, threshold: fft_threshold(), stats: ArithStats::default() })
+    /// For residues mod `n`. Error if `n` is above the FFT layout table.
+    fn new(n: &Integer) -> Result<FftChain> {
+        let sq = FftSquarer::new(n.significant_bits() as u64)?;
+        let out = Integer::with_capacity((2 * n.significant_bits() + 64) as usize);
+        Ok(FftChain { sq, out, threshold: fft_threshold(), stats: ArithStats::default() })
     }
 
     /// u ← u² (not reduced). Requires 0 <= u < N, so u < 2^bits(N) as `FftSquarer` needs.
@@ -421,28 +425,23 @@ impl FftChain {
 /// The Proth power with FFT squaring: r = a^K mod Q (GMP `pow_mod`), then m − 1 FFT squarings, each reduced by
 /// [`SpecialMod`].
 fn proth_power_fft(form: &Form, a: u32, stats: &mut ArithStats) -> Result<bool> {
-    let mut ch = FftChain::new(form, false)?;
-    let mut r = Integer::from(a).pow_mod(&form.k, ch.red.modulus()).expect("positive exponent");
+    let mut red = SpecialMod::new(form, false);
+    let mut ch = FftChain::new(red.modulus())?;
+    let mut r = Integer::from(a).pow_mod(&form.k, red.modulus()).expect("positive exponent");
     for _ in 0..form.m - 1 {
         ch.square(&mut r);
-        ch.red.reduce(&mut r);
+        red.reduce(&mut r);
     }
     stats.add(&ch.stats);
-    Ok(r == Integer::from(ch.red.modulus() - 1u32))
+    Ok(r == Integer::from(red.modulus() - 1u32))
 }
 
 /// The LLR chain with FFT squaring (the start value V_K(x, 1) stays on GMP).
 fn llr_chain_fft(form: &Form, x: u32, stats: &mut ArithStats) -> Result<bool> {
-    let mut ch = FftChain::new(form, true)?;
-    let mut u = lucas_v(&form.k, x, ch.red.modulus());
-    for _ in 0..form.m - 2 {
-        ch.square(&mut u);
-        u -= 2u32;
-        if u.cmp0() == Ordering::Less {
-            u += ch.red.modulus(); // only when u was 0 or 1; then u is in [0, P)
-        }
-        ch.red.reduce(&mut u);
-    }
+    let mut red = SpecialMod::new(form, true);
+    let mut ch = FftChain::new(red.modulus())?;
+    let mut u = lucas_v(&form.k, x, red.modulus());
+    llr_steps(&mut u, form.m - 2, &mut red, |u| ch.square(u));
     stats.add(&ch.stats);
     Ok(u.cmp0() == Ordering::Equal)
 }
@@ -462,37 +461,23 @@ pub fn resolve_auto(form: &Form) -> Reduce {
     if form.check_proth_range().is_err() || form.m < 3 {
         return Reduce::Special;
     }
+    let mut red = SpecialMod::new(form, true);
     let t = Instant::now();
-    let Ok(mut ch) = FftChain::new(form, true) else {
+    let Ok(mut ch) = FftChain::new(red.modulus()) else {
         return Reduce::Special;
     };
     let build = t.elapsed().as_secs_f64();
-    let mut red = SpecialMod::new(form, true);
     let u0 = lucas_v(&form.k, 3, red.modulus());
     let iters = AUTO_ITERS.min(form.m - 2);
     let (mut best_s, mut best_f) = (f64::INFINITY, f64::INFINITY);
     for _ in 0..3 {
         let mut u = u0.clone();
         let t = Instant::now();
-        for _ in 0..iters {
-            u.square_mut();
-            u -= 2u32;
-            if u.cmp0() == Ordering::Less {
-                u += red.modulus();
-            }
-            red.reduce(&mut u);
-        }
+        llr_steps(&mut u, iters, &mut red, |u| u.square_mut());
         best_s = best_s.min(t.elapsed().as_secs_f64());
         let mut u = u0.clone();
         let t = Instant::now();
-        for _ in 0..iters {
-            ch.square(&mut u);
-            u -= 2u32;
-            if u.cmp0() == Ordering::Less {
-                u += ch.red.modulus();
-            }
-            ch.red.reduce(&mut u);
-        }
+        llr_steps(&mut u, iters, &mut red, |u| ch.square(u));
         best_f = best_f.min(t.elapsed().as_secs_f64());
     }
     let steps = f64::from(form.m) / f64::from(iters);
