@@ -6,7 +6,7 @@
 
 **Architecture:** A new module `kt-core/src/fftsq.rs` squares a non-negative integer of up to about 250,000 bits.
 - The number is split into balanced digits, zero-padded, packed as real input of a complex double FFT, squared pointwise, transformed back, rounded and carried into an exact `rug::Integer`. The existing `SpecialMod` then reduces it.
-- The transform sits behind a small trait: first `rustfft`, then faster passes around it (Task 3) and possibly an own AVX-512 transform or vertical SIMD across candidates (Task 3b), tested against rustfft and GMP.
+- The transform sits behind a small trait: first `rustfft`, then faster passes around it (Task 3) and a division-free Montgomery reduction (Task 3b), tested against rustfft and GMP; an own transform or vertical SIMD across candidates is left to a later plan.
 - `proof.rs` gains `Reduce::Fft` and `Reduce::Auto`. Every squaring checks its round-off error and falls back to GMP when the error is too large.
 - The hunt re-tests a share of −1 composites with GMP and stops on any disagreement.
 
@@ -35,7 +35,7 @@
 2. **An FFT result that looks fine but is wrong** (error just under 0.5, so rounding goes the wrong way silently). → Task 1 test `layout_error_margin` (largest measured error < 0.1 at every table length), and `oversized_digits_are_caught` (a deliberately too-large digit size must give e > 0.25 on random input, so the check is live).
 3. **A prime reported composite at real size** (a lost twin). → Task 2 test `fft_verdicts_match_special` on the BPSW-checked K lists (m = 954, 3,280, 9,924, from `results/stage2/checks/`), and the hunt's spot checks.
 4. **Different results from a resumed hunt that resolves `auto` differently.** → Task 2 test `resume_refuses_changed_resolved_reduce`.
-5. **The AVX-512 path on a CPU without AVX-512.** It must fall back to rustfft, not crash. → Task 3 test `chain_without_simd_matches` and Task 3b test `transform_falls_back_without_avx512` (forced through a test-only override).
+5. **The AVX-512 path on a CPU without AVX-512.** It must fall back to rustfft, not crash. → Task 3 test `chain_without_simd_matches` (forced through a test-only override); an own transform, if built later, needs `transform_falls_back_without_avx512`.
 
 ---
 
@@ -131,9 +131,25 @@
 - [ ] **Step 6: Run the full suite, then `kt time` at 300, 1k, 2k, 3k, 5k and 10k (special, fft, auto).** Log to `logs/s2c_time_step.log`; record in T17 and LOG.md.
 - [ ] **Step 7: Commit.**
 
-### Task 3b: own transform and/or vertical SIMD across candidates (scoped after Task 3)
+### Task 3b: division-free reduction (Montgomery with R = 2^m), fused into the carry sweep
 
-Written into this plan by the controller from Task 3's `step_breakdown`. Candidates: an own radix-4 AVX-512 transform blocked for L2; 4-8 candidates per thread in SIMD lanes (same m, same layout: every pass, including carries, is lane-parallel). Review Focus 5 (no-AVX-512 CPU falls back) applies.
+**Why (controller ruling from Task 3's `step_breakdown`, 10,000 digits, 15.17 µs per step):** load 0.86, forward 3.90, spectrum 1.23, inverse 3.86, round about 0.7, carry 2.59, reduce 2.25 µs. The reduction divides the high part H (about m + 80 bits, about 520 limbs) by K, the costliest scalar pass left after the carry. The special form makes Montgomery reduction with R = 2^m free of division:
+- −1 side, N = K·2^m − 1: N ≡ −1 (mod 2^m), so N' = 1 and REDC(H·2^m + L) = H + K·L.
+- +1 side, N = K·2^m + 1: N ≡ 1 (mod 2^m), so N' = −1 and REDC(H·2^m + L) = H − K·L + N.
+REDC(T) ≡ T·2^(−m) (mod N), so the loop runs on z = x·2^m mod N. One step is z ← REDC(z²) − c, with c = 2·2^m mod N for LLR and c = 0 for Proth. A multiply-by-K pass (mul_1) replaces the long division; the result is brought below 2N with one quotient estimate from the top limbs, q·N = (q·K)·2^m ∓ q, which touches O(1) limbs plus a borrow chain. An own transform and vertical SIMD across candidates are deferred to a later plan: on this CPU AVX-512 has AVX2's peak, and the GPU plans (2B sieve, 2D batched tests) are the larger multipliers.
+
+**Files:** `generator/kt-core/src/proof.rs` (a `MontMod` beside `LimbMod`; `FftChain` uses it for K < 2^64), `generator/kt-core/src/fftsq/mod.rs` only if fusing needs a hook on the carry output, `TESTS.md` (T19 first), `LOG.md`.
+
+**Interfaces:**
+- Consumes: `FftChain`, `LimbMod`, `llr_steps`, `square_limbs`, `out_limbs_mut`, `step_breakdown` (Task 3).
+- Produces: `MontMod::{new(form, plus: bool), to_mont(&Integer) -> Vec<u64>, from_mont(&[u64]) -> Integer, redc(&mut [u64])}`. LLR start: z0 = lucas_v · 2^m mod N (GMP, once). Proth start: z0 = a^K · 2^m mod N (GMP, once). Final checks: LLR z ≡ 0; Proth z ≡ −2^m (mod N). Verdicts and returned values (`x`, `a`) unchanged.
+
+- [ ] **Step 1: Write TESTS.md T19.** Pass marks: for every step of a 1,000-digit LLR and Proth, from_mont(z) equals Special's x (both signs); verdicts and x equal to Special on every Task 2 list; `redc` equals GMP's T·2^(−m) mod N on 10,000 random T < N² per sign, for K = 1, 3, 5, 40-bit and 63-bit and m on both sides of multiples of 64; zero fallbacks on random inputs; `injected_faults_fall_back_in_chain` still passes. Prediction: reduce 2.25 → at most 0.6 µs; 10k step 15.2 → 12.5-13.5 µs; LLR special/fft 2.6-2.8× at 10k.
+- [ ] **Step 2: Write the failing tests** `mont_redc_matches_gmp`, `mont_chain_matches_special_each_step`, and extend `fft_verdicts_match_special` to run the Montgomery chain.
+- [ ] **Step 3: Implement `MontMod` (unfused first), switch `FftChain` to it, re-run `step_breakdown`.**
+- [ ] **Step 4: Fuse:** compute H ± K·L in the carry sweep (L's limbs are written first, so H's limbs can be combined as they are produced) and keep it only if `step_breakdown` shows a gain.
+- [ ] **Step 5: Full suite; `kt time` at 300, 700, 1k, 3k, 10k (special, fft).** Log `logs/s2c_time_mont.log`; record in T19 and LOG.md.
+- [ ] **Step 6: Commit.**
 
 ### Task 4: re-calibration with fast squaring (run by the controller)
 
