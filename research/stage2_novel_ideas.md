@@ -259,3 +259,29 @@ Ranks 1 + 2 + 4 together come to about 2–2.5x at 10k digits and about 2–2.5x
 - IFMA (vpmadd52) latency and throughput measured on Rocket Lake.
 - The genefer22 CPU transform details (README silent).
 - TwinGen's own documentation (underbakke.com refused the connection).
+
+## Measured on this PC, 7 Dec 2026 (controller micro-benchmark, throwaway)
+One radix-2 butterfly pass over split real/imaginary f64 arrays with an FMA complex twiddle multiply. Single thread,
+ns per butterfly; the AVX2 code uses 4-wide vectors, the AVX-512 code 8-wide.
+
+| complex length | working set | AVX2 | AVX-512 | AVX-512 gain |
+|---|---|---|---|---|
+| 2,048 | 48 KB | 0.654 | 0.429 | 1.52x |
+| 4,096 | 96 KB | 0.588 | 0.478 | 1.23x |
+| 18,432 (8 lanes × 2,304) | 432 KB | 0.656 | 0.567 | 1.16x |
+| 65,536 | 1.5 MB | 0.856 | 0.844 | 1.01x |
+
+- On this one-FMA-unit chip, AVX-512 still gains 1.2-1.5x while the data sits in L1/L2, because it halves the load,
+  store and instruction counts.
+- The gain vanishes once the data falls out of L2.
+- So the in-cache passes and blocking decide the speed. The "1.1-1.2x" estimate above is slightly pessimistic for
+  in-cache work.
+- The 8-lane design (§3a) keeps a 10k-digit batch at about 430 KB, close to the 512 KB L2; 4 lanes may be the better
+  point at 10k digits.
+
+### Compiler flag check (7 Dec 2026)
+
+Building with `-C target-cpu=native` (AVX-512 enabled for the compiler) did not speed up the rustfft squaring:
+25.5-25.8 µs per 10,000-digit square against 23.5-23.6 µs for the normal build, run side by side twice
+(30k digits: 68.9 against 64.0-64.6 µs). The compiler does not vectorise the scalar parts by itself, so the
+gain has to come from hand-written SIMD (vertical SIMD across candidates, Task 3).
