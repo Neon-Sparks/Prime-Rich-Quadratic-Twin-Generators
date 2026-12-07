@@ -1016,3 +1016,44 @@ Format: each test is written here before it runs. Each entry has:
   slower and take about a quarter of the step); 12 threads, AVX2 between 3% slower and 8% faster than AVX-512; the
   performance counter lower with AVX-512 than with AVX2 by 0-5 points. Scalar 15-30% slower than AVX-512 on one
   thread and 10-25% slower on 12 threads.
+- **Result** (7 Dec 2026, `logs/c2_t20.log`, records `results/stage2/c2_simd_*.json`): **PASS** on the pass mark
+  (0 fallbacks, 0 spot-check and 0 +1 re-check disagreements in all 12 hunts, every run ended normally). Decision rule:
+  **AVX-512 stays the default** (AVX2 was slower at 3,000 digits).
+
+  | digits | level | 12-thread −1 tests/s (round 1, 2) | one-thread LLR (`kt time`, round 1, 2) | perf counter mean (round 1, 2) |
+  |---|---|---|---|---|
+  | 3,000 | AVX-512 | 130.9, 128.8 | 31.6, 31.4 ms | 131.6, 129.6 |
+  | 3,000 | AVX2 | 127.4, 126.7 | 35.2, 36.9 ms | 136.4, 137.6 |
+  | 3,000 | scalar | 93.9, 97.0 | 48.5, 48.3 ms | 137.2, 136.1 |
+  | 10,000 | AVX-512 | 9.39, 9.32 | 0.463, 0.453 s | 151.6, 151.8 |
+  | 10,000 | AVX2 | 9.70, 9.67 | 0.498, 0.516 s | 156.0, 156.0 |
+  | 10,000 | scalar | 7.32, 7.35 | 0.686, 0.658 s | 153.8, 153.8 |
+
+  - AVX2 against AVX-512 on 12 threads: −2.7% and −1.6% at 3,000 digits, **+3.3% and +3.8% at 10,000 digits**. So the
+    all-core clock effect is real and grows with size: the counter (which also covers the sieve phase of each run) is
+    4.4-8.0 points lower with AVX-512, and the effective threads (12-thread rate × one-thread time) are 4.1 (AVX-512)
+    against 4.6 (AVX2) at 3,000 digits and 4.3 against 4.9 at 10,000.
+  - Against the predictions: one thread, AVX2 11-17% slower at 3,000 and 8-12% at 10,000 (predicted 3-8%: missed,
+    the passes matter more than estimated); 12 threads, AVX2 −2.7% to +3.8% (predicted −3% to +8%: met); counter lower
+    with AVX-512 by 4.4-8.0 points (predicted 0-5: missed at 3,000 digits); scalar 47-54% slower on one thread
+    (predicted 15-30%: missed) and 22-28% slower on 12 threads (predicted 10-25%: missed at 3,000 digits).
+  - Sample sizes are small at 10,000 digits (240 tests, about 25 s of testing per run), so a size-dependent default
+    is checked separately in T21 rather than read off this table.
+  - One performance-counter sample failed once (`Get-Counter` error 800007d6, avx2 3k round 2); the mean is over the
+    other samples.
+
+## T21: size-dependent vector level for multi-thread hunts (AVX2 against AVX-512 at 5,000-20,000 digits)
+
+- **Name:** T21. Written 7 Dec 2026 after T20, before any T21 run. T20's fixed rule kept AVX-512 as the default, but
+  AVX2 led by 3.3-3.8% at 10,000 digits on small samples; this test decides, on larger samples, whether multi-thread
+  hunts at large sizes should use AVX2.
+- **Runs** (`logs/c2_t21.sh`, `logs/c2_t21.log`; release build of 38e6854, PC otherwise idle), 12 threads, `--seed 2
+  --reduce fft`, two rounds, level order avx512, avx2 in round 1 and avx2, avx512 in round 2:
+  - 5,000 digits, `--depth 2^28 --max-tests 1200`; 10,000 digits, `--depth 2^30 --max-tests 1200`; 20,000 digits,
+    `--depth 2^30 --max-tests 300`. Tags `c2_lvl_L_D_r`. Rate = −1 tests / test seconds from the record.
+- **Pass mark:** 0 fallbacks and 0 disagreements in every record; every run ends normally.
+- **Decision rule (fixed now):** AVX2 wins at a size if its 12-thread rate is at least 2% above AVX-512's in both
+  rounds. Let D* be the smallest measured size from which AVX2 wins at that size and every larger measured size. If D*
+  exists, `KT_SIMD=auto` uses AVX2 for hunts with 2 or more threads whose numbers have at least D* digits (AVX-512
+  otherwise, and always for one thread); if not, nothing changes.
+- **Prediction:** AVX2 ahead by 1-6% at 10,000 and 20,000 digits, between −3% and +3% at 5,000; so D* = 10,000.

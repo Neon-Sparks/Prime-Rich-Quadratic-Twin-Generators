@@ -1,0 +1,204 @@
+=== hunt avx512 3k round 1 2026-12-07T05:39:39Z
+[c2_simd_avx512_3k_1] record mode: K odd in [724449556458, 725172106548) (361275045 odd K of 40 bits), m = 9924, pairs of 3000-3000 digits
+[c2_simd_avx512_3k_1] t_test = 0.032295 s (median of [0.0344342, 0.032295, 0.031384])
+[c2_simd_avx512_3k_1] sieve 3 .. 67108864: removed 360348464 in 14.955 s (4.980e-7 thread-s per removed pair), 926581 survivors
+[c2_simd_avx512_3k_1] depth 67108864: 926581 survivors of 361275045, expected 46292 tests per twin
+[c2_simd_avx512_3k_1] tests 3000 (-1) / 16 (+1), 130.9 tests/s, -1 primes 16, twins 0, expected time to next twin ~353.7 s
+[c2_simd_avx512_3k_1] stopped: test cap; total 38.16 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\c2_simd_avx512_3k_1.json
+c2_simd_avx512_3k_1: 0 twins, 3000 -1 tests, 16 +1 tests, 16 -1 primes, depth 67108864, 38.16 s
+fft: 0 fallbacks, largest error 0.1250, 29 spot checks, 0 disagreements, 16 +1 checks, 0 disagreements
+perf counter: n=35 mean=131.6 min=111.5 max=168.5
+=== hunt avx512 10k round 1 2026-12-07T05:40:19Z
+[c2_simd_avx512_10k_1] record mode: K odd in [724043092004, 726043092004) (1000000000 odd K of 40 bits), m = 33176, pairs of 9999-9999 digits
+[c2_simd_avx512_10k_1] t_test = 0.467553 s (median of [0.4733404, 0.4675532, 0.4667654])
+[c2_simd_avx512_10k_1] sieve 3 .. 1073741824: removed 998074161 in 61.434 s (7.386e-7 thread-s per removed pair), 1925839 survivors
+[c2_simd_avx512_10k_1] depth 1073741824: 1925839 survivors of 1000000000, expected 386432 tests per twin
+[c2_simd_avx512_10k_1] tests 240 (-1) / 0 (+1), 9.4 tests/s, -1 primes 0, twins 0, expected time to next twin ~41148.2 s
+[c2_simd_avx512_10k_1] stopped: test cap; total 88.89 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\c2_simd_avx512_10k_1.json
+c2_simd_avx512_10k_1: 0 twins, 240 -1 tests, 0 +1 tests, 0 -1 primes, depth 1073741824, 88.89 s
+fft: 0 fallbacks, largest error 0.0625, 3 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+perf counter: n=84 mean=151.6 min=105.1 max=168.7
+== time avx512 3000 round 1 2026-12-07T05:41:48Z
+3000 digits: K = 1099511627775 (and 2 more K), m = 9924, fft reduction
+LLR   median 0.031648 s  ([0.0316551, 0.031271, 0.0316477])
+Proth median 0.031619 s  ([0.0315021, 0.0319724, 0.0316193])
+vector level of the FFT passes: Avx512 (KT_SIMD)
+FFT squarings 59535, fallbacks 0, largest error 0.0938
+== time avx512 10000 round 1 2026-12-07T05:41:49Z
+10000 digits: K = 1099511627775 (and 2 more K), m = 33176, fft reduction
+LLR   median 0.463481 s  ([0.4651301, 0.4634398, 0.4634807])
+Proth median 0.471388 s  ([0.4713977, 0.4695586, 0.4713884])
+vector level of the FFT passes: Avx512 (KT_SIMD)
+FFT squarings 199047, fallbacks 0, largest error 0.0625
+=== hunt avx2 3k round 1 2026-12-07T05:41:52Z
+[c2_simd_avx2_3k_1] record mode: K odd in [724449556458, 725172106548) (361275045 odd K of 40 bits), m = 9924, pairs of 3000-3000 digits
+[c2_simd_avx2_3k_1] t_test = 0.041953 s (median of [0.0464769, 0.0419531, 0.041694])
+[c2_simd_avx2_3k_1] sieve 3 .. 67108864: removed 360348464 in 14.665 s (4.884e-7 thread-s per removed pair), 926581 survivors
+[c2_simd_avx2_3k_1] depth 67108864: 926581 survivors of 361275045, expected 46292 tests per twin
+[c2_simd_avx2_3k_1] tests 3000 (-1) / 16 (+1), 127.4 tests/s, -1 primes 16, twins 0, expected time to next twin ~363.5 s
+[c2_simd_avx2_3k_1] stopped: test cap; total 38.54 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\c2_simd_avx2_3k_1.json
+c2_simd_avx2_3k_1: 0 twins, 3000 -1 tests, 16 +1 tests, 16 -1 primes, depth 67108864, 38.54 s
+fft: 0 fallbacks, largest error 0.1250, 29 spot checks, 0 disagreements, 16 +1 checks, 0 disagreements
+perf counter: n=36 mean=136.4 min=109.7 max=168.6
+=== hunt avx2 10k round 1 2026-12-07T05:42:31Z
+[c2_simd_avx2_10k_1] record mode: K odd in [724043092004, 726043092004) (1000000000 odd K of 40 bits), m = 33176, pairs of 9999-9999 digits
+[c2_simd_avx2_10k_1] t_test = 0.522570 s (median of [0.5278507, 0.5225698, 0.5203623])
+[c2_simd_avx2_10k_1] sieve 3 .. 1073741824: removed 998074161 in 61.084 s (7.344e-7 thread-s per removed pair), 1925839 survivors
+[c2_simd_avx2_10k_1] depth 1073741824: 1925839 survivors of 1000000000, expected 386432 tests per twin
+[c2_simd_avx2_10k_1] tests 240 (-1) / 0 (+1), 9.7 tests/s, -1 primes 0, twins 0, expected time to next twin ~39836.1 s
+[c2_simd_avx2_10k_1] stopped: test cap; total 87.89 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\c2_simd_avx2_10k_1.json
+c2_simd_avx2_10k_1: 0 twins, 240 -1 tests, 0 +1 tests, 0 -1 primes, depth 1073741824, 87.89 s
+fft: 0 fallbacks, largest error 0.0625, 3 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+perf counter: n=83 mean=156.0 min=116.0 max=168.7
+== time avx2 3000 round 1 2026-12-07T05:44:00Z
+3000 digits: K = 1099511627775 (and 2 more K), m = 9924, fft reduction
+LLR   median 0.035209 s  ([0.0352399, 0.0347975, 0.0352095])
+Proth median 0.034692 s  ([0.0346921, 0.0346374, 0.0349935])
+vector level of the FFT passes: Avx2 (KT_SIMD)
+FFT squarings 59535, fallbacks 0, largest error 0.0938
+== time avx2 10000 round 1 2026-12-07T05:44:00Z
+10000 digits: K = 1099511627775 (and 2 more K), m = 33176, fft reduction
+LLR   median 0.498177 s  ([0.5004201, 0.4981772, 0.4977326])
+Proth median 0.502117 s  ([0.5026507, 0.5021172, 0.5014064])
+vector level of the FFT passes: Avx2 (KT_SIMD)
+FFT squarings 199047, fallbacks 0, largest error 0.0625
+=== hunt scalar 3k round 1 2026-12-07T05:44:03Z
+[c2_simd_scalar_3k_1] record mode: K odd in [724449556458, 725172106548) (361275045 odd K of 40 bits), m = 9924, pairs of 3000-3000 digits
+[c2_simd_scalar_3k_1] t_test = 0.049038 s (median of [0.0539253, 0.0490377, 0.0489083])
+[c2_simd_scalar_3k_1] sieve 3 .. 67108864: removed 360348464 in 14.586 s (4.857e-7 thread-s per removed pair), 926581 survivors
+[c2_simd_scalar_3k_1] depth 67108864: 926581 survivors of 361275045, expected 46292 tests per twin
+[c2_simd_scalar_3k_1] tests 3000 (-1) / 16 (+1), 93.9 tests/s, -1 primes 16, twins 0, expected time to next twin ~493.1 s
+[c2_simd_scalar_3k_1] tests 3000 (-1) / 16 (+1), 93.9 tests/s, -1 primes 16, twins 0, expected time to next twin ~493.2 s
+[c2_simd_scalar_3k_1] stopped: test cap; total 46.88 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\c2_simd_scalar_3k_1.json
+c2_simd_scalar_3k_1: 0 twins, 3000 -1 tests, 16 +1 tests, 16 -1 primes, depth 67108864, 46.88 s
+fft: 0 fallbacks, largest error 0.1250, 29 spot checks, 0 disagreements, 16 +1 checks, 0 disagreements
+perf counter: n=44 mean=137.2 min=114.0 max=168.6
+=== hunt scalar 10k round 1 2026-12-07T05:44:51Z
+[c2_simd_scalar_10k_1] record mode: K odd in [724043092004, 726043092004) (1000000000 odd K of 40 bits), m = 33176, pairs of 9999-9999 digits
+[c2_simd_scalar_10k_1] t_test = 0.685145 s (median of [0.6884664, 0.6827735, 0.6851449])
+[c2_simd_scalar_10k_1] sieve 3 .. 1073741824: removed 998074161 in 60.885 s (7.320e-7 thread-s per removed pair), 1925839 survivors
+[c2_simd_scalar_10k_1] depth 1073741824: 1925839 survivors of 1000000000, expected 386432 tests per twin
+[c2_simd_scalar_10k_1] tests 240 (-1) / 0 (+1), 7.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~52775.7 s
+[c2_simd_scalar_10k_1] tests 240 (-1) / 0 (+1), 7.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~52780.5 s
+[c2_simd_scalar_10k_1] stopped: test cap; total 96.22 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\c2_simd_scalar_10k_1.json
+c2_simd_scalar_10k_1: 0 twins, 240 -1 tests, 0 +1 tests, 0 -1 primes, depth 1073741824, 96.22 s
+fft: 0 fallbacks, largest error 0.0625, 3 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+perf counter: n=91 mean=153.8 min=113.2 max=168.7
+== time scalar 3000 round 1 2026-12-07T05:46:28Z
+3000 digits: K = 1099511627775 (and 2 more K), m = 9924, fft reduction
+LLR   median 0.048463 s  ([0.048509, 0.0483822, 0.0484628])
+Proth median 0.047933 s  ([0.0483019, 0.0479328, 0.0478371])
+vector level of the FFT passes: Scalar (KT_SIMD)
+FFT squarings 59535, fallbacks 0, largest error 0.0938
+== time scalar 10000 round 1 2026-12-07T05:46:28Z
+10000 digits: K = 1099511627775 (and 2 more K), m = 33176, fft reduction
+LLR   median 0.686472 s  ([0.6862771, 0.6864715, 0.6895306])
+Proth median 0.683451 s  ([0.683009, 0.6872575, 0.6834508])
+vector level of the FFT passes: Scalar (KT_SIMD)
+FFT squarings 199047, fallbacks 0, largest error 0.0625
+=== hunt scalar 3k round 2 2026-12-07T05:46:32Z
+[c2_simd_scalar_3k_2] record mode: K odd in [724449556458, 725172106548) (361275045 odd K of 40 bits), m = 9924, pairs of 3000-3000 digits
+[c2_simd_scalar_3k_2] t_test = 0.048667 s (median of [0.0563319, 0.0486667, 0.0485891])
+[c2_simd_scalar_3k_2] sieve 3 .. 67108864: removed 360348464 in 14.617 s (4.868e-7 thread-s per removed pair), 926581 survivors
+[c2_simd_scalar_3k_2] depth 67108864: 926581 survivors of 361275045, expected 46292 tests per twin
+[c2_simd_scalar_3k_2] tests 3000 (-1) / 16 (+1), 97.0 tests/s, -1 primes 16, twins 0, expected time to next twin ~477.3 s
+[c2_simd_scalar_3k_2] tests 3000 (-1) / 16 (+1), 97.0 tests/s, -1 primes 16, twins 0, expected time to next twin ~477.4 s
+[c2_simd_scalar_3k_2] stopped: test cap; total 45.90 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\c2_simd_scalar_3k_2.json
+c2_simd_scalar_3k_2: 0 twins, 3000 -1 tests, 16 +1 tests, 16 -1 primes, depth 67108864, 45.90 s
+fft: 0 fallbacks, largest error 0.1250, 29 spot checks, 0 disagreements, 16 +1 checks, 0 disagreements
+perf counter: n=43 mean=136.1 min=114.3 max=168.6
+=== hunt scalar 10k round 2 2026-12-07T05:47:19Z
+[c2_simd_scalar_10k_2] record mode: K odd in [724043092004, 726043092004) (1000000000 odd K of 40 bits), m = 33176, pairs of 9999-9999 digits
+[c2_simd_scalar_10k_2] t_test = 0.690721 s (median of [0.6973488, 0.6892791, 0.6907207])
+[c2_simd_scalar_10k_2] sieve 3 .. 1073741824: removed 998074161 in 60.924 s (7.325e-7 thread-s per removed pair), 1925839 survivors
+[c2_simd_scalar_10k_2] depth 1073741824: 1925839 survivors of 1000000000, expected 386432 tests per twin
+[c2_simd_scalar_10k_2] tests 240 (-1) / 0 (+1), 7.4 tests/s, -1 primes 0, twins 0, expected time to next twin ~52566.2 s
+[c2_simd_scalar_10k_2] tests 240 (-1) / 0 (+1), 7.4 tests/s, -1 primes 0, twins 0, expected time to next twin ~52570.9 s
+[c2_simd_scalar_10k_2] stopped: test cap; total 96.15 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\c2_simd_scalar_10k_2.json
+c2_simd_scalar_10k_2: 0 twins, 240 -1 tests, 0 +1 tests, 0 -1 primes, depth 1073741824, 96.15 s
+fft: 0 fallbacks, largest error 0.0625, 3 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+perf counter: n=91 mean=153.8 min=113.1 max=168.8
+== time scalar 3000 round 2 2026-12-07T05:48:55Z
+3000 digits: K = 1099511627775 (and 2 more K), m = 9924, fft reduction
+LLR   median 0.048251 s  ([0.0482508, 0.0482933, 0.0478396])
+Proth median 0.048838 s  ([0.0483121, 0.0488382, 0.048918])
+vector level of the FFT passes: Scalar (KT_SIMD)
+FFT squarings 59535, fallbacks 0, largest error 0.0938
+== time scalar 10000 round 2 2026-12-07T05:48:56Z
+10000 digits: K = 1099511627775 (and 2 more K), m = 33176, fft reduction
+LLR   median 0.658027 s  ([0.6635057, 0.6570917, 0.6580269])
+Proth median 0.665386 s  ([0.6653859, 0.662296, 0.6666253])
+vector level of the FFT passes: Scalar (KT_SIMD)
+FFT squarings 199047, fallbacks 0, largest error 0.0625
+=== hunt avx2 3k round 2 2026-12-07T05:49:00Z
+[c2_simd_avx2_3k_2] record mode: K odd in [724449556458, 725172106548) (361275045 odd K of 40 bits), m = 9924, pairs of 3000-3000 digits
+[c2_simd_avx2_3k_2] t_test = 0.037349 s (median of [0.0404662, 0.037349, 0.0362565])
+[c2_simd_avx2_3k_2] sieve 3 .. 67108864: removed 360348464 in 14.669 s (4.885e-7 thread-s per removed pair), 926581 survivors
+[c2_simd_avx2_3k_2] depth 67108864: 926581 survivors of 361275045, expected 46292 tests per twin
+Get-Counter : Internal performance counter API call failed. Error: 800007d6.
+At line:1 char:78
++ ... e) { $s += (Get-Counter '\Processor Information(_Total)\% Processor P ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidResult: (:) [Get-Counter], Exception
+    + FullyQualifiedErrorId : CounterApiError,Microsoft.PowerShell.Commands.GetCounterCommand
+ 
+[c2_simd_avx2_3k_2] tests 3000 (-1) / 16 (+1), 126.7 tests/s, -1 primes 16, twins 0, expected time to next twin ~365.4 s
+[c2_simd_avx2_3k_2] stopped: test cap; total 38.66 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\c2_simd_avx2_3k_2.json
+c2_simd_avx2_3k_2: 0 twins, 3000 -1 tests, 16 +1 tests, 16 -1 primes, depth 67108864, 38.66 s
+fft: 0 fallbacks, largest error 0.1250, 29 spot checks, 0 disagreements, 16 +1 checks, 0 disagreements
+perf counter: n=34 mean=137.6 min=110.3 max=168.6
+=== hunt avx2 10k round 2 2026-12-07T05:49:39Z
+[c2_simd_avx2_10k_2] record mode: K odd in [724043092004, 726043092004) (1000000000 odd K of 40 bits), m = 33176, pairs of 9999-9999 digits
+[c2_simd_avx2_10k_2] t_test = 0.522160 s (median of [0.5276273, 0.5221604, 0.5220781])
+[c2_simd_avx2_10k_2] sieve 3 .. 1073741824: removed 998074161 in 60.883 s (7.320e-7 thread-s per removed pair), 1925839 survivors
+[c2_simd_avx2_10k_2] depth 1073741824: 1925839 survivors of 1000000000, expected 386432 tests per twin
+[c2_simd_avx2_10k_2] tests 240 (-1) / 0 (+1), 9.7 tests/s, -1 primes 0, twins 0, expected time to next twin ~39953.2 s
+[c2_simd_avx2_10k_2] stopped: test cap; total 87.77 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\c2_simd_avx2_10k_2.json
+c2_simd_avx2_10k_2: 0 twins, 240 -1 tests, 0 +1 tests, 0 -1 primes, depth 1073741824, 87.77 s
+fft: 0 fallbacks, largest error 0.0625, 3 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+perf counter: n=83 mean=156.0 min=125.0 max=168.8
+== time avx2 3000 round 2 2026-12-07T05:51:07Z
+3000 digits: K = 1099511627775 (and 2 more K), m = 9924, fft reduction
+LLR   median 0.036869 s  ([0.0372995, 0.036869, 0.0365699])
+Proth median 0.036101 s  ([0.0360383, 0.0365382, 0.0361005])
+vector level of the FFT passes: Avx2 (KT_SIMD)
+FFT squarings 59535, fallbacks 0, largest error 0.0938
+== time avx2 10000 round 2 2026-12-07T05:51:08Z
+10000 digits: K = 1099511627775 (and 2 more K), m = 33176, fft reduction
+LLR   median 0.516175 s  ([0.5179085, 0.5161753, 0.5160831])
+Proth median 0.524057 s  ([0.5240573, 0.5258837, 0.5235952])
+vector level of the FFT passes: Avx2 (KT_SIMD)
+FFT squarings 199047, fallbacks 0, largest error 0.0625
+=== hunt avx512 3k round 2 2026-12-07T05:51:11Z
+[c2_simd_avx512_3k_2] record mode: K odd in [724449556458, 725172106548) (361275045 odd K of 40 bits), m = 9924, pairs of 3000-3000 digits
+[c2_simd_avx512_3k_2] t_test = 0.032072 s (median of [0.0369759, 0.0320721, 0.0309486])
+[c2_simd_avx512_3k_2] sieve 3 .. 67108864: removed 360348464 in 14.704 s (4.897e-7 thread-s per removed pair), 926581 survivors
+[c2_simd_avx512_3k_2] depth 67108864: 926581 survivors of 361275045, expected 46292 tests per twin
+[c2_simd_avx512_3k_2] tests 3000 (-1) / 16 (+1), 128.8 tests/s, -1 primes 16, twins 0, expected time to next twin ~359.5 s
+[c2_simd_avx512_3k_2] stopped: test cap; total 38.29 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\c2_simd_avx512_3k_2.json
+c2_simd_avx512_3k_2: 0 twins, 3000 -1 tests, 16 +1 tests, 16 -1 primes, depth 67108864, 38.29 s
+fft: 0 fallbacks, largest error 0.1250, 29 spot checks, 0 disagreements, 16 +1 checks, 0 disagreements
+perf counter: n=35 mean=129.6 min=103.3 max=168.6
+=== hunt avx512 10k round 2 2026-12-07T05:51:49Z
+[c2_simd_avx512_10k_2] record mode: K odd in [724043092004, 726043092004) (1000000000 odd K of 40 bits), m = 33176, pairs of 9999-9999 digits
+[c2_simd_avx512_10k_2] t_test = 0.446807 s (median of [0.4546254, 0.4460424, 0.4468073])
+[c2_simd_avx512_10k_2] sieve 3 .. 1073741824: removed 998074161 in 60.967 s (7.330e-7 thread-s per removed pair), 1925839 survivors
+[c2_simd_avx512_10k_2] depth 1073741824: 1925839 survivors of 1000000000, expected 386432 tests per twin
+[c2_simd_avx512_10k_2] tests 240 (-1) / 0 (+1), 9.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~41461.5 s
+[c2_simd_avx512_10k_2] stopped: test cap; total 88.56 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\c2_simd_avx512_10k_2.json
+c2_simd_avx512_10k_2: 0 twins, 240 -1 tests, 0 +1 tests, 0 -1 primes, depth 1073741824, 88.56 s
+fft: 0 fallbacks, largest error 0.0625, 3 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+perf counter: n=83 mean=151.8 min=108.0 max=168.7
+== time avx512 3000 round 2 2026-12-07T05:53:18Z
+3000 digits: K = 1099511627775 (and 2 more K), m = 9924, fft reduction
+LLR   median 0.031402 s  ([0.0315179, 0.0312876, 0.0314017])
+Proth median 0.031759 s  ([0.0317948, 0.0316421, 0.0317591])
+vector level of the FFT passes: Avx512 (KT_SIMD)
+FFT squarings 59535, fallbacks 0, largest error 0.0938
+== time avx512 10000 round 2 2026-12-07T05:53:18Z
+10000 digits: K = 1099511627775 (and 2 more K), m = 33176, fft reduction
+LLR   median 0.452601 s  ([0.4518806, 0.452979, 0.4526012])
+Proth median 0.445369 s  ([0.4453689, 0.4446735, 0.4455629])
+vector level of the FFT passes: Avx512 (KT_SIMD)
+FFT squarings 199047, fallbacks 0, largest error 0.0625
+=== done 2026-12-07T05:53:21Z
