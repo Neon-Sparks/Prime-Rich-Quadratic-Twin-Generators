@@ -69,8 +69,10 @@ pub enum Reduce {
     Special,
     /// GMP's general `%` (and `pow_mod` for Proth).
     Generic,
-    /// Squaring with our own floating-point FFT ([`FftSquarer`]), then [`SpecialMod`]. A square whose error is
-    /// above [`FFT_MAX_ERROR`] is thrown away and redone with GMP (a fallback).
+    /// Squaring with our own floating-point FFT ([`FftSquarer`]) in an `FftChain`, then Montgomery reduction with
+    /// R = 2^m (`MontMod`) for K < 2^64, or [`SpecialMod`] for larger K. A square whose error is above
+    /// [`FFT_MAX_ERROR`] (or that fails a guard, carry or zero check, reported as 0.5) is thrown away and redone with
+    /// GMP (a fallback).
     Fft,
     /// Special or Fft, whichever is faster at the size; the caller must resolve it with [`resolve_auto`] first
     /// (the tests refuse `Auto`).

@@ -581,6 +581,19 @@ Format: each test is written here before it runs. Each entry has:
     real-FFT spectrum step (5.0 µs), the rounding and carry (6.0 µs) and the digit split (2.8 µs) are plain
     scalar code (this build targets baseline x86-64, without AVX).
 
+- **Added after the final review, 7 Dec 2026** (written before the test ran). The outputs from `n_out` up to
+  2·len are rounded and round-off checked, but were never checked to be zero; a wrong rounding to ±1 there (with
+  small round-off) went unseen. Now a non-zero rounded value there is a failed square, reported as error 0.5 like
+  the carry check, so the caller redoes it with GMP. Test `fftsq_unused_outputs_must_be_zero`: at 10,000 digits
+  (33,220 bits), +1.0 and −1.0 injected into the last output (above `n_out`) at every SIMD level available; the
+  square stays exact and the round-off error below 0.25, and `error()` must be 0.5 (it was the round-off error
+  before the fix). Pass mark: 0.5 at every level, for both signs. Timing: `kt time --digits 10000 --reduce fft`
+  is compared with the 0.443 s of T19; any slowdown is reported.
+  - **Result: PASS** (7 Dec 2026). Before the fix the test failed (Scalar +1: error 0.039, not 0.5); after it, 0.5
+    at every level for both signs, the square exact. The other fftsq tests still pass (no edge or random input
+    trips the new check). Timing at 10,000 digits, five alternating rounds against the build before the fix in the
+    same session: LLR median 0.442-0.462 s (0.443-0.459 s before); no slowdown measurable above the ±3% noise.
+
 ## T16: FFT squaring in the tests, CLI and hunt (`proof.rs`, `search.rs`, `kt --reduce fft|auto`)
 
 - **Name:** T16, `Reduce::Fft` and `Reduce::Auto`. Written 7 Dec 2026 before any run.
@@ -652,6 +665,34 @@ Format: each test is written here before it runs. Each entry has:
     special at 300-2,000 digits and fft from 3,000 up. Also in that round: `auto` became the default of `kt time`,
     `kt test` and `kt hunt`; new test `resume_with_auto_reuses_stored_resolved` (an `auto` resume takes the stored
     method as it stands, without timing again).
+
+- **Added after the final review, 7 Dec 2026** (written before these tests ran):
+  - Finding 3, `plus_side_checked_with_special` (`search.rs`): with a resolved Fft, EVERY +1 composite (Proth
+    composite after a prime −1 side) is tested again with Special, whatever `--spot-check` says (they are rare: one
+    per −1 prime that is not a twin). New record counters `plus_checks` and `plus_disagreements` (serde default 0,
+    so old records resume). A clean Fft hunt: `plus_checks` = −1 primes − twins, 0 disagreements. With a test-only
+    fault flipping the Fft Proth verdict of the twin to composite (and `--spot-check 0`): the hunt stops with an
+    error naming K and m ("plus-side check disagreement"), `plus_disagreements` = 1, the position left untested and
+    a session recorded. Pass mark: all of these hold.
+  - Finding 6, `sieve_auto_depth_uses_resolved_reduce` (`search.rs`): `sieve_only` takes a reduction and, under
+    automatic depth, resolves `auto` on the first candidate as `hunt` does and times with the resolved method;
+    the report states the method. Pass mark: with `auto` the report's method equals `resolve_auto` on the first
+    candidate (not `auto`); with `fft` it is `fft`. `kt sieve` gets `--reduce` (default auto); the CLI test
+    `reduce_and_spot_check_options` also checks that `kt sieve` parses it with default auto.
+  - Finding 7, `test_verdict_rechecks_fft_twin` (`kt-cli`): `kt test` without `--cert` on a twin found with fft
+    builds the certificate in memory and runs `verify_certificate` (GMP) before printing "twin primes", and says
+    "re-checked with GMP". Pass mark: on a 300-digit twin with fft, the verdict text says re-checked; with special
+    it keeps the old text.
+  - Finding 8, `test_error_records_session` (`search.rs`): when a test returns an error inside the hunt, the record
+    gets a session (stop "error: …") as on a disagreement. A test-only fault makes the test at one position return
+    an error. Pass mark: the hunt returns that error and the saved record has one session whose stop starts with
+    "error:".
+  - **Result: PASS** (7 Dec 2026), each seen to fail first: `plus_side_checked_with_special` (plus_checks 0, want 2,
+    before the check existed), `test_error_records_session` (no session recorded), `sieve_auto_depth_uses_resolved_reduce`
+    (did not compile: `sieve_only` took no reduction), `test_verdict_rechecks_fft_twin` (fft verdict without
+    "re-checked with GMP"). After the fixes: the clean Fft hunt at seed 1 made 2 +1 checks with 0 disagreements;
+    the flipped twin stopped the hunt naming K = 592339604955, m = 954. Full suite `cargo test --release`: 66 passed
+    (63 kt-core, 3 kt-cli), 8 ignored.
 
 ## T17: fast step pipeline around the transform (`fftsq.rs`, `fftsq/simd`, `proof.rs` `FftChain`)
 

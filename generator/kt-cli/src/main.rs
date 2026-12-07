@@ -2,10 +2,12 @@
 
 use clap::{Args, Parser, Subcommand};
 use kt_core::family::Form;
-use kt_core::proof::{llr_with, proth_with, resolve_auto, Reduce};
+use kt_core::proof::{
+    llr_with, proth_with, resolve_auto, verify_certificate, Certificate, LlrResult, ProthResult, Reduce,
+};
 use kt_core::search::{self, DepthRule, HuntConfig, ModeSpec, Need, Target};
 use rug::Integer;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -31,7 +33,8 @@ enum Cmd {
         #[arg(long)]
         k: Option<String>,
         /// Squaring and reduction: special (GMP squaring, K*2^m = -/+1 mod N), generic (GMP), fft (own FFT
-        /// squaring, then special) or auto (default: the faster of special and fft at this size).
+        /// squaring, then Montgomery reduction for K < 2^64, special reduction for larger K) or auto (default: the
+        /// faster of special and fft at this size, timed on one thread).
         #[arg(long, value_parser = parse_reduce, default_value = "auto")]
         reduce: Reduce,
     },
@@ -44,7 +47,8 @@ enum Cmd {
         /// On a twin, write the certificate here (it is re-read and re-checked).
         #[arg(long)]
         cert: Option<PathBuf>,
-        /// Squaring and reduction: special, generic, fft or auto (default; see `kt time --help`).
+        /// Squaring and reduction: special, generic, fft or auto (default; see `kt time --help`). Without --cert,
+        /// a twin found with fft is re-checked with GMP (certificate checked in memory) before it is reported.
         #[arg(long, value_parser = parse_reduce, default_value = "auto")]
         reduce: Reduce,
     },
@@ -105,6 +109,10 @@ struct SieveOpts {
     /// Under auto, with no --twins: the hunt's time budget in minutes.
     #[arg(long)]
     minutes: Option<f64>,
+    /// Under auto: the reduction the test time is measured with, as in `kt hunt --reduce` (default auto, resolved
+    /// on the first candidate as a new hunt tag would be), so the depth matches a hunt at the same size.
+    #[arg(long, value_parser = parse_reduce, default_value = "auto")]
+    reduce: Reduce,
 }
 
 #[derive(Subcommand)]
@@ -152,12 +160,14 @@ struct HuntOpts {
     #[arg(long)]
     batch: Option<usize>,
     /// Squaring and reduction: special (GMP squaring, K*2^m = -/+1 mod N), generic (GMP), fft (own FFT squaring,
-    /// then special) or auto (default: the faster of special and fft, chosen once for a new tag). Stored in the
+    /// then Montgomery reduction for K < 2^64, special reduction for larger K) or auto (default: the faster of
+    /// special and fft on one thread, chosen once for a new tag). Stored in the
     /// record; a resumed tag must use the same method (auto keeps the stored one without timing again).
     #[arg(long, value_parser = parse_reduce, default_value = "auto")]
     reduce: Reduce,
     /// With fft: test again with special about 1 in N of the -1 composites (those at test positions divisible by
-    /// N); a disagreement stops the hunt. 0 turns spot checks off.
+    /// N); a disagreement stops the hunt. 0 turns spot checks off. (Every +1 composite after a prime -1 side is
+    /// re-tested with special whatever N is.)
     #[arg(long, value_parser = parse_u64, default_value = "100")]
     spot_check: u64,
 }
@@ -281,18 +291,41 @@ fn cmd_test(k: &str, m: u32, cert: Option<PathBuf>, reduce: Reduce) -> Result<()
     println!("K = {}, m = {} ({} digits)", form.k, form.m, form.digits());
     println!("K*2^m-1: {} (LLR, x = {})", if l.prime { "prime" } else { "composite" }, l.x);
     println!("K*2^m+1: {} (Proth, a = {})", if p.prime { "prime" } else { "composite" }, p.base);
-    if l.prime && p.prime {
-        match cert {
-            Some(path) => {
-                search::prove_twin(&form, p.base, l.x, secs, &path)?;
-                println!("verdict: twin primes, proven; certificate {} written and re-checked", path.display());
-            }
-            None => println!("verdict: twin primes (both tests passed; no certificate written, use --cert FILE)"),
-        }
-    } else {
-        println!("verdict: not a twin pair");
-    }
+    println!("{}", pair_verdict(&form, l, p, secs, cert.as_deref(), reduce)?);
     Ok(())
+}
+
+/// The verdict line of `kt test`. On a twin with `cert`, the certificate is written, read back and re-checked. On a
+/// twin found with fft and no `cert`, the certificate is built in memory and re-checked with GMP
+/// (`verify_certificate`) before the pair is called twin primes; a failed re-check is an error.
+fn pair_verdict(
+    form: &Form,
+    l: LlrResult,
+    p: ProthResult,
+    secs: f64,
+    cert: Option<&Path>,
+    reduce: Reduce,
+) -> Result<String, String> {
+    if !(l.prime && p.prime) {
+        return Ok("verdict: not a twin pair".into());
+    }
+    Ok(match cert {
+        Some(path) => {
+            search::prove_twin(form, p.base, l.x, secs, path)?;
+            format!("verdict: twin primes, proven; certificate {} written and re-checked", path.display())
+        }
+        None if reduce == Reduce::Fft => {
+            if !verify_certificate(&Certificate::new(form, p.base, l.x, secs)) {
+                return Err(format!(
+                    "fft found K*2^m -/+ 1 prime (a = {}, x = {}) but the GMP re-check of that certificate failed",
+                    p.base, l.x
+                ));
+            }
+            "verdict: twin primes, re-checked with GMP (certificate checked in memory; none written, use --cert FILE)"
+                .into()
+        }
+        None => "verdict: twin primes (both tests passed; no certificate written, use --cert FILE)".into(),
+    })
 }
 
 fn cmd_sieve(t: Target, o: &SieveOpts) -> Result<(), String> {
@@ -304,9 +337,10 @@ fn cmd_sieve(t: Target, o: &SieveOpts) -> Result<(), String> {
         (None, Some(x)) => Need::Seconds(x * 60.0),
         (None, None) => Need::All,
     };
-    let rep = search::sieve_only(&t, o.to, threads, need, &mut |s| println!("{}", s.line()))?;
-    if !rep.t_samples.is_empty() {
-        println!("t_test = {:.6} s (median of {:?})", rep.t_test, rep.t_samples);
+    let rep = search::sieve_only(&t, o.to, threads, need, o.reduce, &mut |s| println!("{}", s.line()))?;
+    if let Some(r) = rep.reduce {
+        let how = if o.reduce == Reduce::Auto { format!("{} (auto)", r.name()) } else { r.name().to_string() };
+        println!("t_test = {:.6} s with {how} reduction (median of {:?})", rep.t_test, rep.t_samples);
     }
     println!(
         "depth {}: {} survivors of {} ({} threads), expected {:.1} tests per twin",
@@ -352,8 +386,13 @@ fn cmd_hunt(t: Target, o: &HuntOpts, default_tag: String) -> Result<(), String> 
     );
     if rec.settings.reduce_resolved == Reduce::Fft.name() {
         println!(
-            "fft: {} fallbacks, largest error {:.4}, {} spot checks, {} disagreements",
-            rec.fft_fallbacks, rec.max_fft_error, rec.spot_checks, rec.spot_disagreements
+            "fft: {} fallbacks, largest error {:.4}, {} spot checks, {} disagreements, {} +1 checks, {} disagreements",
+            rec.fft_fallbacks,
+            rec.max_fft_error,
+            rec.spot_checks,
+            rec.spot_disagreements,
+            rec.plus_checks,
+            rec.plus_disagreements
         );
     }
     for tw in &rec.twins {
@@ -390,6 +429,32 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// T16 (added after the final review, finding 7): `kt test` without --cert re-checks an fft twin with GMP
+    /// (`verify_certificate` on the certificate built in memory) before calling it twin primes.
+    #[test]
+    fn test_verdict_rechecks_fft_twin() {
+        // A 299-digit twin found by the hunt tests (seed 1).
+        let form = Form::normalise(parse_int("592339604955").unwrap(), 954).unwrap();
+        for reduce in [Reduce::Fft, Reduce::Special] {
+            let l = llr_with(&form, reduce).unwrap();
+            let p = proth_with(&form, reduce).unwrap();
+            assert!(l.prime && p.prime);
+            let v = pair_verdict(&form, l, p, 0.0, None, reduce).unwrap();
+            println!("{reduce:?}: {v}");
+            if reduce == Reduce::Fft {
+                assert!(v.starts_with("verdict: twin primes") && v.contains("re-checked with GMP"), "{v}");
+            } else {
+                assert!(v.starts_with("verdict: twin primes") && !v.contains("re-checked"), "{v}");
+            }
+        }
+        // A wrong base from fft would fail the GMP re-check.
+        let l = llr_with(&form, Reduce::Fft).unwrap();
+        let p = proth_with(&form, Reduce::Fft).unwrap();
+        let bad = ProthResult { prime: true, base: p.base + 1 };
+        let e = pair_verdict(&form, l, bad, 0.0, None, Reduce::Fft);
+        assert!(e.is_err() || !e.as_ref().unwrap().starts_with("verdict: twin primes"), "{e:?}");
+    }
 
     #[test]
     fn twins_zero_is_refused() {
@@ -429,6 +494,17 @@ mod tests {
         assert_eq!(hunt(&["--reduce", "special"]), (Reduce::Special, 100));
         assert_eq!(hunt(&["--reduce", "fft", "--spot-check", "0"]), (Reduce::Fft, 0));
         assert_eq!(hunt(&["--reduce", "auto", "--spot-check", "25"]), (Reduce::Auto, 25));
+        // kt sieve takes --reduce too (default auto), so its automatic depth matches a hunt's.
+        let sieve = |extra: &[&str]| {
+            let mut args = vec!["kt", "sieve", "record", "--digits", "300", "--to", "auto"];
+            args.extend_from_slice(extra);
+            match Cli::try_parse_from(args).unwrap().cmd {
+                Cmd::Sieve { mode: SieveMode::Record { o, .. } } => o.reduce,
+                _ => unreachable!(),
+            }
+        };
+        assert_eq!(sieve(&[]), Reduce::Auto);
+        assert_eq!(sieve(&["--reduce", "fft"]), Reduce::Fft);
         for sub in [vec!["kt", "time", "--digits", "300"], vec!["kt", "test", "--k", "3", "--m", "2"]] {
             // Default auto on time and test too.
             let r = match Cli::try_parse_from(sub.clone()).unwrap().cmd {

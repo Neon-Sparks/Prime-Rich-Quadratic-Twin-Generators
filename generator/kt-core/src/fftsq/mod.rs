@@ -203,13 +203,16 @@ pub struct SquareCheck {
     pub max_output: f64,
     /// Whether the output carry ended at zero (it must, since 0 ≤ x² < 2^(2·len·b)).
     pub carry_ok: bool,
+    /// Whether every rounded output above the carried ones (from `n_out` to 2·len) is zero (it must be: x² has
+    /// fewer digits; a non-zero value there means the transform went wrong).
+    pub tail_zero: bool,
 }
 
 impl SquareCheck {
-    /// The error `square` reports: 0.5 if the size guard (`Y_LIMIT`) or the carry check fired,
-    /// else the round-off error.
+    /// The error `square` reports: 0.5 if the size guard (`Y_LIMIT`), the carry check or the zero check of the
+    /// unused outputs fired, else the round-off error.
     pub fn error(&self) -> f64 {
-        if self.max_output >= Y_LIMIT || !self.carry_ok {
+        if self.max_output >= Y_LIMIT || !self.carry_ok || !self.tail_zero {
             0.5
         } else {
             self.round_err
@@ -407,9 +410,9 @@ impl FftSquarer {
 
     /// Sets `out = x²` and returns the largest round-off error max |y − round(y)| over all output
     /// coefficients. Requires 0 ≤ x < 2^bits (panics otherwise). Returns 0.5 when an output
-    /// coefficient reached `Y_LIMIT`, or when the carry does not end at zero (only possible when
-    /// rounding went wrong), so the caller discards `out`. `out` is exact whenever the returned
-    /// error is at most 0.25 (the caller's threshold).
+    /// coefficient reached `Y_LIMIT`, when the carry does not end at zero, or when an output above the
+    /// carried ones is not zero (both only possible when rounding went wrong), so the caller discards
+    /// `out`. `out` is exact whenever the returned error is at most 0.25 (the caller's threshold).
     pub fn square(&mut self, x: &Integer, out: &mut Integer) -> f64 {
         self.square_checked(x, out).error()
     }
@@ -449,10 +452,14 @@ impl FftSquarer {
         #[cfg(test)]
         self.apply_perturb();
         let scale = 0.125 / self.layout.len as f64;
-        // Every output is rounded and checked; only the first n_out can be non-zero and are carried.
-        let (emax, ymax) = simd::round(level, &self.buf, 2 * self.layout.len, scale, &mut self.ints);
+        // Every output is rounded and checked; only the first n_out can be non-zero and are carried, the rest
+        // must round to zero.
+        let n = 2 * self.layout.len;
+        let (emax, ymax) = simd::round(level, &self.buf, n, scale, &mut self.ints);
         let carry_ok = carry_scalar(&self.ints[..self.n_out], b, &mut self.limbs);
-        SquareCheck { round_err: emax, max_output: ymax, carry_ok }
+        // An OR over the tail, with no early exit, so it can vectorise.
+        let tail_zero = self.ints[self.n_out..n].iter().fold(0i64, |a, &v| a | v) == 0;
+        SquareCheck { round_err: emax, max_output: ymax, carry_ok, tail_zero }
     }
 
     /// The square from the last `square_limbs` (or `square_checked`), little-endian, zero-padded to a fixed length
@@ -973,6 +980,36 @@ mod tests {
             assert!(out == want);
             assert!(c.round_err > 0.25 && c.error() > 0.25, "{level:?}: unused output not checked: {c:?}");
         }
+    }
+
+    /// T15 (added after the final review): the outputs above `n_out` must round to zero. A ±1 put on the last one
+    /// rounds cleanly (small round-off) and leaves the square exact, but a non-zero value there means the transform
+    /// went wrong, so the square must be reported as failed (error 0.5) at every SIMD level.
+    #[test]
+    fn fftsq_unused_outputs_must_be_zero() {
+        let mut rng = Rng(7);
+        let bits = 33_220;
+        let x = rng.full(bits);
+        let want = Integer::from(x.square_ref());
+        let mut out = Integer::new();
+        let mut sq = FftSquarer::new(bits).unwrap();
+        let last = 2 * sq.layout().len - 1;
+        assert!(last >= sq.n_out, "the last output must lie above the carried ones");
+        for level in std::iter::once(Simd::Scalar).chain(simd::available()) {
+            for delta in [1.0, -1.0] {
+                force_level(Some(level));
+                sq.perturb = Some((last, delta));
+                let c = sq.square_checked(&x, &mut out);
+                force_level(None);
+                println!("{level:?} {delta:+}: {c:?}");
+                assert!(out == want);
+                assert!(c.round_err <= 0.25 && c.max_output < Y_LIMIT && c.carry_ok, "{level:?}: {c:?}");
+                assert_eq!(c.error(), 0.5, "{level:?} {delta:+}: non-zero unused output not flagged: {c:?}");
+            }
+        }
+        sq.perturb = None;
+        let c = sq.square_checked(&x, &mut out);
+        assert!(out == want && c.error() <= 0.25, "{c:?}");
     }
 
     fn same_c(a: &[Complex64], b: &[Complex64]) -> bool {
