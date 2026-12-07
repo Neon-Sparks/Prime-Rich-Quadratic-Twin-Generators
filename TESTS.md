@@ -511,3 +511,475 @@ Format: each test is written here before it runs. Each entry has:
   - **Finding:** at the automatic depth every k costs about the same per twin: 412 tests and 0.05 s for the table k,
     396-553 tests and 0.05-0.07 s for the random k. A deep sieve removes a poor k's hopeless candidates cheaply, so
     the table k's advantage is twins per range of c, not time per twin.
+
+## T15: own FFT squaring, rustfft transform (`generator/kt-core/src/fftsq.rs`)
+
+- **Name:** T15, FFT squaring module with the rustfft transform. Written 7 Dec 2026 before any run.
+- **What it checks:** that `FftSquarer::square` gives exactly GMP's square, and that its round-off check is live.
+  The tests are in `fftsq.rs` (`cargo test -p kt-core --release fftsq`):
+  - `square_matches_gmp_random`: 50 seeded random x at each of 64, 1,000, 3,300, 10,000, 22,000, 33,300, 55,000,
+    100,000 and 250,000 bits; the square equals GMP's and the error is below 0.25.
+  - `square_matches_gmp_edges`: x = 0, 1, 2^n − 1, 2^(n−1), (2^n − 1)/3 (alternating bits) and a number whose
+    balanced digits are all at the negative extreme, at the same sizes and at the largest size each layout allows.
+  - `layout_error_margin`: for every length in the layout table, 1,000 random full-size inputs give a largest error
+    below 0.1.
+  - `oversized_digits_are_caught`: a digit size 3 bits too large at a large length gives an error above 0.25.
+  - `layout_for_capacity`: every table entry holds the square of its full-size input, the lengths increase, and
+    `layout_for(bits)` picks the smallest length that fits.
+  - Timing (`fftsq_timing`, ignored by default): median of 1,000 squarings at 1,000, 3,000, 10,000, 30,000 and 70,000
+    digits, against GMP `square_ref` on the same x.
+  - (7 Dec 2026, added after review: every test name now starts with `fftsq_`. `oversized_digits_are_caught` was
+    split in two, `fftsq_oversized_digits_are_caught_by_size_guard` and `fftsq_oversized_digits_are_caught_by_round_off`,
+    and `fftsq_wrong_rounding_is_caught_by_round_off` was added (an error injected into one output coefficient). The
+    layout table rule became: largest error below 0.1 under two independent seeds (measurement and check), and
+    `fftsq_layout_error_margin` re-measures with a third seed.)
+- **Pass mark:** every test passes and the squares equal GMP's on every input.
+- **Prediction:** the largest error at the chosen digit sizes is 0.01-0.08. rustfft squaring at 10,000 digits
+  (33,300 bits) takes 13-18 µs, against GMP's 32 µs.
+- **Result:** PASS (7 Dec 2026, after review fixes), `cargo test -p kt-core --release fftsq`: 7 passed, 2 ignored
+  (measure, timing).
+  - **Pass mark amended after the run.** The pass mark written before the run was "squares equal GMP's on every
+    input". The first run showed that some edge inputs give outputs too large for the round-off check to be read
+    (below). Those squarings are now flagged by a size guard and sent to GMP, and a flagged result is never used.
+    The amended pass mark: every unflagged square equals GMP's; every flagged edge input was flagged by the size
+    guard (not by the round-off or carry check with small outputs); and every edge input squared exactly at
+    digits 4 bits smaller. Changed because the original mark cannot hold at the measured digit sizes, and an
+    exact square is not needed from a squaring the caller throws away.
+  - Every unflagged square equals GMP's: 450 random inputs and 89 of 126 edge inputs at table layouts, plus
+    all edge inputs at 4-bit-smaller digits.
+  - **Largest error at the chosen digit sizes: 0.023-0.094** (prediction 0.01-0.08), measured under two
+    independent seeds and re-measured by `fftsq_layout_error_margin` with a third; above 0.08 at lengths 192,
+    1,536, 12,288 and 40,960. On the random test it was 0.0006-0.063. No random input reached the size guard
+    (largest output 2^47.6).
+  - **Finding: structured inputs exceed the random-input margin.** At the table digit sizes, inputs whose digits all
+    sit near the same extreme value give output coefficients up to n·2^(2b−2), close to 2^52, where an f64 no longer
+    shows a wrong rounding. `square` therefore also reports error 0.5 when any output reaches 2^49 (size guard).
+    37 of 126 edge inputs at table layouts were flagged, all by the size guard: (2^n − 1)/3, the all-extreme
+    digits and the chunks-all-2^(b−1) input at most sizes. 16 of them were still exact; 13 had a non-zero final
+    carry.
+  - **The three checks fire separately:**
+    - Size guard: digit size 22 (table 19) at length 65,536 gives outputs near 2^51 (`..._caught_by_size_guard`).
+    - Round-off: digit size 21 at length 65,536, inputs at 85% of capacity, gives errors 0.31-0.34 with outputs
+      near 2^48.8 and a correct carry (`..._caught_by_round_off`).
+    - Round-off on a wrong square: an error of ±0.6 injected into one output coefficient at 10,000 digits gives a
+      wrong square with a correct carry and small outputs; the round-off check reports about 0.4
+      (`fftsq_wrong_rounding_is_caught_by_round_off`).
+  - **Layout table re-measured with two seeds.** The first table (one seed) had digit size 23 at length 64; an
+    independent seed gave 0.125 there, and the check seed of the new measurement 0.109. It is now 22; every
+    other entry is unchanged.
+  - **Timing** (median of 1,000, same x, i5-11400F; `fftsq_timing`):
+
+    | digits | layout (len, b) | fftsq µs | GMP µs | GMP / fftsq |
+    |---|---|---|---|---|
+    | 1,000 | 160, 22 | 1.6 | 1.1 | 0.69 |
+    | 3,000 | 512, 22 | 5.1 | 6.2 | 1.22 |
+    | 10,000 | 2,048, 21 | 20.7 | 32.0 | 1.55 |
+    | 30,000 | 5,120, 20 | 59.3 | 150 | 2.53 |
+    | 70,000 | 12,288, 20 | 156 | 427 | 2.74 |
+
+    At 10,000 digits the prediction (13-18 µs) was missed: 20.7 µs. The two transforms take 7.1 µs; the
+    real-FFT spectrum step (5.0 µs), the rounding and carry (6.0 µs) and the digit split (2.8 µs) are plain
+    scalar code (this build targets baseline x86-64, without AVX).
+
+- **Added after the final review, 7 Dec 2026** (written before the test ran). The outputs from `n_out` up to
+  2·len are rounded and round-off checked, but were never checked to be zero; a wrong rounding to ±1 there (with
+  small round-off) went unseen. Now a non-zero rounded value there is a failed square, reported as error 0.5 like
+  the carry check, so the caller redoes it with GMP. Test `fftsq_unused_outputs_must_be_zero`: at 10,000 digits
+  (33,220 bits), +1.0 and −1.0 injected into the last output (above `n_out`) at every SIMD level available; the
+  square stays exact and the round-off error below 0.25, and `error()` must be 0.5 (it was the round-off error
+  before the fix). Pass mark: 0.5 at every level, for both signs. Timing: `kt time --digits 10000 --reduce fft`
+  is compared with the 0.443 s of T19; any slowdown is reported.
+  - **Result: PASS** (7 Dec 2026). Before the fix the test failed (Scalar +1: error 0.039, not 0.5); after it, 0.5
+    at every level for both signs, the square exact. The other fftsq tests still pass (no edge or random input
+    trips the new check). Timing at 10,000 digits, five alternating rounds against the build before the fix in the
+    same session: LLR median 0.442-0.462 s (0.443-0.459 s before); no slowdown measurable above the ±3% noise.
+
+## T16: FFT squaring in the tests, CLI and hunt (`proof.rs`, `search.rs`, `kt --reduce fft|auto`)
+
+- **Name:** T16, `Reduce::Fft` and `Reduce::Auto`. Written 7 Dec 2026 before any run.
+- **What it checks:** that the Proth and LLR tests with FFT squaring (`FftSquarer` from T15, then `SpecialMod` as
+  before; a square with error above 0.25 is thrown away and redone with GMP, counted as a fallback) give the same
+  verdicts, Proth base a and LLR start x as the special reduction, and that the hunt stores and guards the choice.
+  The LLR start value V_K(x, 1) and Proth's a^K stay on GMP. Tests (`cargo test --release`):
+  - `fft_verdicts_match_special` (`proof.rs`): every twin K in `results/stage2/checks/twinrate_m954.json` (36),
+    `twinrate_m3280.json` (7) and `twinrate_m6602.json` (2), and all 33 K in `proofs_m9924.json` (primes on one side
+    and composites), at their m; plus 200 seeded K per m (both sides free of 3 and 5, so both tests run in full).
+    Both sides with Fft and Special: equal verdicts and equal x and a. Fallbacks are counted.
+  - `fft_known_twins` (`proof.rs`): the known-twin cases of `known_twins` (m = 12-20) on Fft. The BPSW tests of
+    T11/T12b (`proth_matches_bpsw`, `llr_matches_bpsw`, `llr_matches_bpsw_3_divides_k`, `small_m_matches_bpsw`) also
+    run on Fft.
+  - `fallback_path_is_exact` (`proof.rs`): a test-only threshold of 0.0 forces every FFT square to fall back, on
+    a 1,000-digit twin (m = 3,280); verdicts unchanged and `fft_fallbacks == fft_squarings`.
+  - `auto_resolves_and_is_stored` (`search.rs`): a tiny hunt with `reduce = auto` stores `"reduce": "auto"` and
+    `reduce_resolved` = `special` or `fft`; passing `Auto` straight to `llr_with` / `proth_with` is an error.
+  - `resume_refuses_changed_resolved_reduce` (`search.rs`): resuming the tag with the other method is refused,
+    naming `reduce_resolved`; resuming with `auto` or the stored method goes on; a record written before these
+    fields existed still resumes.
+  - `spot_check_disagreement_stops` (`search.rs`): with `--spot-check 1`, a test-only fault flips the Fft verdict
+    of one −1 prime; the special re-test disagrees and the hunt stops with an error naming K and m.
+  - `reduce_and_spot_check_options` (`kt-cli`): `--reduce fft|auto` and `--spot-check N` parse.
+- **Pass mark:** identical verdicts to Special on every listed number; zero spot-check disagreements (outside the
+  fault-injection test); zero fallbacks on random inputs at table sizes (the listed and seeded K).
+- **Prediction:** `kt time` with fft is 2-2.5 times faster than special at 10,000 digits, and 1-1.3 times at 1,000.
+  (This prediction was written in the plan before Task 1's timing, which measured 1.55× per square at 10,000 digits,
+  20.7 µs against GMP's 32.0 µs, so a smaller whole-test gain is likely.)
+- **Result:** PASS on the pass mark; the speed prediction was missed (7 Dec 2026). `cargo test --release`
+  (workspace): 50 passed (48 kt-core, 2 kt-cli), 7 ignored, warning-free.
+  - `fft_verdicts_match_special`: 878 forms (78 listed, 800 seeded), at m = 954, 3,280, 6,602 and 9,924. Fft and
+    Special gave the same verdicts, x and a on every one, and every listed verdict matched its file (all 45 listed
+    twins proven on both sides; the 33 rows at m = 9,924 as BPSW said). 8,888,996 FFT squarings, **zero
+    fallbacks**, largest accepted error 0.125. That is above T15's 0.1 table margin (measured on 1,000 random
+    inputs a length) but half the 0.25 threshold; it is the tail of 8.9 million squarings. Run time about 15 s in
+    release (in parallel), so no part was split off.
+  - `fft_known_twins` and the four BPSW tests also on Fft: zero disagreements.
+  - `fallback_path_is_exact`: with the test threshold 0.0, a 1,000-digit twin (592401700203·2^3280 ± 1) and a
+    non-twin give the Special verdicts with `fft_fallbacks == fft_squarings` (3,278 for LLR, 3,279 for Proth); with
+    the normal threshold, 0 fallbacks.
+  - `auto_resolves_and_is_stored`, `resume_refuses_changed_resolved_reduce` (an old-format record still resumes;
+    the other method is refused with `reduce_resolved: stored …, asked …`), `spot_check_disagreement_stops` (clean
+    run with `--spot-check 1`: 0 disagreements; with the fault, the hunt stops naming K and m, and the disputed position is left untested so a resume tests
+    it again) and
+    `reduce_and_spot_check_options` pass. `fft_refuses_above_table_and_auto_is_refused`: Fft above the table is an
+    error, not a panic, and auto picks special there.
+  - Seen to fail first: the proof tests against a stub Fft (9 failed, "fft not implemented yet"). The search tests
+    were written in the same pass as the hunt code; each was then seen to fail with that code switched off (no spot
+    check, resolved method not compared, `auto` stored as resolved).
+  - **Timing** (`kt time`, one thread, K = 2^40 − 1, median of 3 tests, second of two rounds;
+    `logs/s2c_time_rustfft.log`). Ratio = special / fft (above 1: fft faster):
+
+    | digits | m | LLR special s | LLR fft s | LLR ratio | Proth special s | Proth fft s | Proth ratio | auto picks |
+    |---|---|---|---|---|---|---|---|---|
+    | 300 | 954 | 0.00037 | 0.00078 | 0.48 | 0.00031 | 0.00079 | 0.39 | special |
+    | 1,000 | 3,280 | 0.0047 | 0.0066 | 0.72 | 0.0046 | 0.0066 | 0.70 | special |
+    | 2,000 | 6,602 | 0.0257 | 0.0270 | 0.95 | 0.0254 | 0.0265 | 0.96 | special |
+    | 3,000 | 9,924 | 0.0710 | 0.0616 | 1.15 | 0.0703 | 0.0605 | 1.16 | fft |
+    | 5,000 | 16,568 | 0.245 | 0.205 | 1.20 | 0.244 | 0.203 | 1.21 | fft |
+    | 10,000 | 33,176 | 1.171 | 0.832 | 1.41 | 1.170 | 0.832 | 1.41 | fft |
+
+    **Prediction missed:** 1.41× at 10,000 digits (predicted 2-2.5×) and 0.72× at 1,000 (predicted 1-1.3×). The
+    whole-test gain (1.41×) is a little below the per-square gain of T15 (1.55×), because the reduction, the
+    `u − 2` step and the copy cost the same in both. Below about 2,500 digits fft is slower: the scalar code around
+    the transform (T15) and, likely, building the squarer for every test (planning the transform; not measured
+    separately) cost more than GMP's squaring there. Zero fallbacks in all 36 timed tests (largest error 0.019-0.094).
+    The auto picks at 2,000 and 5,000 digits were added in the review fix round (7 Dec 2026, same log); auto picked
+    special at 300-2,000 digits and fft from 3,000 up. Also in that round: `auto` became the default of `kt time`,
+    `kt test` and `kt hunt`; new test `resume_with_auto_reuses_stored_resolved` (an `auto` resume takes the stored
+    method as it stands, without timing again).
+
+- **Added after the final review, 7 Dec 2026** (written before these tests ran):
+  - Finding 3, `plus_side_checked_with_special` (`search.rs`): with a resolved Fft, EVERY +1 composite (Proth
+    composite after a prime −1 side) is tested again with Special, whatever `--spot-check` says (they are rare: one
+    per −1 prime that is not a twin). New record counters `plus_checks` and `plus_disagreements` (serde default 0,
+    so old records resume). A clean Fft hunt: `plus_checks` = −1 primes − twins, 0 disagreements. With a test-only
+    fault flipping the Fft Proth verdict of the twin to composite (and `--spot-check 0`): the hunt stops with an
+    error naming K and m ("plus-side check disagreement"), `plus_disagreements` = 1, the position left untested and
+    a session recorded. Pass mark: all of these hold.
+  - Finding 6, `sieve_auto_depth_uses_resolved_reduce` (`search.rs`): `sieve_only` takes a reduction and, under
+    automatic depth, resolves `auto` on the first candidate as `hunt` does and times with the resolved method;
+    the report states the method. Pass mark: with `auto` the report's method equals `resolve_auto` on the first
+    candidate (not `auto`); with `fft` it is `fft`. `kt sieve` gets `--reduce` (default auto); the CLI test
+    `reduce_and_spot_check_options` also checks that `kt sieve` parses it with default auto.
+  - Finding 7, `test_verdict_rechecks_fft_twin` (`kt-cli`): `kt test` without `--cert` on a twin found with fft
+    builds the certificate in memory and runs `verify_certificate` (GMP) before printing "twin primes", and says
+    "re-checked with GMP". Pass mark: on a 300-digit twin with fft, the verdict text says re-checked; with special
+    it keeps the old text.
+  - Finding 8, `test_error_records_session` (`search.rs`): when a test returns an error inside the hunt, the record
+    gets a session (stop "error: …") as on a disagreement. A test-only fault makes the test at one position return
+    an error. Pass mark: the hunt returns that error and the saved record has one session whose stop starts with
+    "error:".
+  - **Result: PASS** (7 Dec 2026), each seen to fail first: `plus_side_checked_with_special` (plus_checks 0, want 2,
+    before the check existed), `test_error_records_session` (no session recorded), `sieve_auto_depth_uses_resolved_reduce`
+    (did not compile: `sieve_only` took no reduction), `test_verdict_rechecks_fft_twin` (fft verdict without
+    "re-checked with GMP"). After the fixes: the clean Fft hunt at seed 1 made 2 +1 checks with 0 disagreements;
+    the flipped twin stopped the hunt naming K = 592339604955, m = 954. Full suite `cargo test --release`: 66 passed
+    (63 kt-core, 3 kt-cli), 8 ignored.
+
+## T17: fast step pipeline around the transform (`fftsq.rs`, `fftsq/simd`, `proof.rs` `FftChain`)
+
+- **Name:** T17, the work around the FFT in one LLR / Proth step. Written 7 Dec 2026 before any run.
+- **What it checks:** that the FFT chain keeps the residue as raw u64 limbs between steps and reduces it mod
+  K·2^m ± 1 on those limbs (no `rug::Integer` per step), that one squarer (plan, twiddles, buffers) is built per
+  thread per layout and reused across tests, and that vectorised passes (digit split, spectrum pass, rounding and
+  carry; AVX-512 or AVX2 chosen at run time, scalar otherwise) give bit-identical results to the scalar passes. The
+  fallback rule is unchanged: a square with error above 0.25 is redone with GMP from the same input and counted.
+  Tests (`cargo test --release`):
+  - `fft_verdicts_match_special` and `fallback_path_is_exact` (T16) with the new chain: same lists, same marks.
+  - `simd_passes_match_scalar` (`fftsq`): each vectorised pass against the scalar pass, at every table length,
+    on random digits and on edge digits (all at the largest and smallest balanced value, and carries that run
+    across the whole number); outputs bit-identical, including the round-off error and largest output.
+  - `chain_without_simd_matches` (`proof.rs`): with a test-only override forcing the scalar passes, the chain gives
+    the Special verdicts and x / a on a set of forms.
+  - `squarer_cache_reuses_per_thread` (`proof.rs`): a second test at the same layout on the same thread builds no
+    new squarer (counted).
+  - `limb_reduction_matches_special` (`proof.rs`): the limb reduction gives `SpecialMod`'s residue on the inputs of
+    `special_reduction_matches_generic` (K below 2^64), and the chain's residue equals Special's after every step on
+    a 1,000-digit LLR and Proth.
+  - `step_breakdown` (`proof.rs`, ignored, measurement): µs per step at 1,000, 3,000, 10,000 and 30,000 digits for
+    limbs→digits+pack, forward transform, spectrum pass, inverse transform, round+carry→limbs, reduction mod N,
+    −2 and fix-up, and any `Integer` conversion. Run before and after each change; the tables go below.
+- **Pass mark:** identical verdicts and x to Special on every Task 2 list (`fft_verdicts_match_special` with the new
+  chain); every SIMD pass bit-identical to the scalar pass on random and edge inputs at every table length; zero
+  fallbacks on random inputs; `fallback_path_is_exact` still passes.
+- **Prediction:** the 10k LLR step drops from about 25 µs to 12-15 µs (special/fft 2.3-2.9×, from 1.41×), and the
+  special/fft crossover moves from about 2,500 digits to 1,000-1,500.
+- **Measurements (`step_breakdown`, µs per LLR step, K = 2^40 − 1, best of 3 rounds, release, one thread):**
+  - Baseline (7 Dec 2026, HEAD 9334a9d code: `Integer` residue, `SpecialMod`, new squarer per test):
+
+    | digits | len | b | load | fwd | spectrum | inv | round+carry | to Integer | reduce | −2 fix | sum | untimed |
+    |---|---|---|---|---|---|---|---|---|---|---|---|---|
+    | 1,000 | 160 | 22 | 0.28 | 0.24 | 0.41 | 0.24 | 0.60 | 0.05 | 0.31 | 0.02 | 2.14 | 1.98 |
+    | 3,000 | 512 | 22 | 0.79 | 0.74 | 1.28 | 0.69 | 1.87 | 0.11 | 0.74 | 0.02 | 6.24 | 5.97 |
+    | 10,000 | 2048 | 21 | 2.77 | 3.81 | 5.05 | 3.77 | 6.85 | 0.30 | 2.21 | 0.02 | 24.77 | 24.78 |
+    | 30,000 | 5120 | 20 | 8.63 | 12.11 | 12.53 | 11.99 | 17.02 | 0.86 | 6.57 | 0.02 | 69.73 | 69.68 |
+
+    The transforms are 7.6 of 24.8 µs at 10,000 digits; the spectrum pass (5.1) and round+carry (6.9) are the
+    largest items; the `Integer` conversion is only 0.3 and the reduction 2.2.
+  - After Step 4 (residue kept as u64 limbs, own limb reduction, squarer cache, only the 2·nd + 2 output
+    coefficients that can be non-zero rounded and carried; all passes scalar):
+
+    | digits | load | fwd | spectrum | inv | round | carry | reduce | −2 fix | sum | untimed |
+    |---|---|---|---|---|---|---|---|---|---|---|
+    | 1,000 | 0.27 | 0.23 | 0.40 | 0.21 | 0.20 | 0.38 | 0.32 | 0.02 | 2.03 | 1.85 |
+    | 3,000 | 0.76 | 0.67 | 1.23 | 0.66 | 0.52 | 1.01 | 0.85 | 0.02 | 5.72 | 5.58 |
+    | 10,000 | 2.61 | 3.51 | 4.82 | 3.52 | 1.81 | 3.33 | 2.72 | 0.02 | 22.34 | 22.09 |
+    | 30,000 | 7.84 | 11.35 | 11.94 | 11.39 | 5.63 | 9.84 | 7.86 | 0.02 | 65.87 | 66.10 |
+
+    The `Integer` round trip is gone and round+carry dropped from 6.85 to 5.1 µs at 10,000 digits, but the own
+    limb reduction (2.72) was slower than GMP's `SpecialMod` (2.21): its division by K, one limb at a time, is a
+    long dependency chain.
+  - Spectrum pass and rounding vectorised (µs at 10,000 digits; scalar / AVX2 / AVX-512): spectrum 4.80 / 1.70 /
+    1.23, rounding 1.79 / 0.83 / 0.61. AVX-512 beats AVX2 by 28% and 26% on these passes, so both levels are kept
+    and AVX-512 is used when present. Step 18.07 µs (AVX-512).
+  - Carry pass in four interleaved segments with a carry fix-up: 3.41 → 4.54 µs at 10,000 digits, slower; dropped.
+    A separate micro-benchmark (`n` = 3,166, b = 21) also gave branch-free packing 6.5 µs and a separate carry pass
+    then packing 7.9 µs against 3.2 for the plain loop; both dropped.
+  - Digit split vectorised: 2.63 / 1.94 / 0.87 µs at 10,000 digits (scalar / AVX2 / AVX-512). Step 16.51 µs.
+  - Limb reduction with the division by K in four parts whose remainder chains overlap, joined with
+    C = ⌊2^(64·lp)/K⌋: 2.78 → 2.27 µs at 10,000 digits, 8.15 → 6.68 at 30,000 (a first try split the wrong length,
+    twice the limbs of hi, and was slower, 4.06; fixed). Step 15.89 µs.
+  - Carry pass packing two digits at a time: 3.34 → 2.6 µs at 10,000 digits. Step 15.3 µs.
+  - Final (7 Dec 2026, the committed code):
+
+    | digits | len | b | level | load | fwd | spectrum | inv | round | carry | reduce | −2 fix | sum | untimed |
+    |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+    | 1,000 | 160 | 22 | scalar | 0.31 | 0.22 | 0.41 | 0.22 | 0.21 | 0.29 | 0.32 | 0.02 | 1.99 | 1.83 |
+    | 1,000 | 160 | 22 | AVX2 | 0.22 | 0.23 | 0.18 | 0.22 | 0.12 | 0.29 | 0.32 | 0.02 | 1.59 | 1.44 |
+    | 1,000 | 160 | 22 | AVX-512 | 0.12 | 0.23 | 0.16 | 0.22 | 0.09 | 0.29 | 0.33 | 0.02 | 1.46 | 1.30 |
+    | 3,000 | 512 | 22 | scalar | 0.80 | 0.70 | 1.24 | 0.68 | 0.53 | 0.79 | 0.73 | 0.02 | 5.48 | 5.30 |
+    | 3,000 | 512 | 22 | AVX2 | 0.56 | 0.69 | 0.46 | 0.68 | 0.27 | 0.79 | 0.73 | 0.02 | 4.20 | 4.01 |
+    | 3,000 | 512 | 22 | AVX-512 | 0.26 | 0.69 | 0.36 | 0.66 | 0.21 | 0.80 | 0.74 | 0.02 | 3.74 | 3.59 |
+    | 10,000 | 2048 | 21 | scalar | 2.62 | 3.88 | 4.85 | 3.83 | 1.76 | 2.58 | 2.22 | 0.02 | 21.75 | 21.40 |
+    | 10,000 | 2048 | 21 | AVX2 | 1.93 | 3.85 | 1.70 | 3.85 | 0.86 | 2.57 | 2.21 | 0.02 | 16.99 | 16.67 |
+    | 10,000 | 2048 | 21 | AVX-512 | 0.86 | 3.90 | 1.23 | 3.86 | 0.64 | 2.59 | 2.25 | 0.02 | 15.36 | 15.09 |
+    | 30,000 | 5120 | 20 | scalar | 7.84 | 12.09 | 12.06 | 12.10 | 5.32 | 7.75 | 6.41 | 0.02 | 63.59 | 63.25 |
+    | 30,000 | 5120 | 20 | AVX2 | 5.91 | 12.13 | 4.15 | 12.07 | 2.55 | 7.85 | 6.37 | 0.02 | 51.05 | 50.85 |
+    | 30,000 | 5120 | 20 | AVX-512 | 2.56 | 12.33 | 3.01 | 12.23 | 1.95 | 7.97 | 6.60 | 0.02 | 46.68 | 46.05 |
+
+    At 10,000 digits the step went from 24.8 to 15.1 µs (1.64×). The two transforms are now 7.8 of the 15.1 µs;
+    of the rest, the carry pass (2.6) and the reduction (2.25) are the largest.
+- **Result:** PASS on the pass mark; the step-time prediction was missed narrowly and the crossover prediction
+  was beaten (7 Dec 2026). `cargo test --release` (workspace): 57 passed (55 kt-core, 2 kt-cli), 8 ignored,
+  warning-free.
+  - `fft_verdicts_match_special` with the new chain: the same 878 forms, same verdicts, x and a as Special,
+    8,888,996 FFT squarings, **zero fallbacks**, largest accepted error 0.1250 (the same counts and error as T16:
+    the new passes give bit-identical squares).
+  - `simd_passes_match_scalar`: AVX2 and AVX-512 (both present on the i5-11400F) against scalar at all 34 table
+    lengths, 12 input sets each (the T15 edge inputs including 2^n − 1, whose balancing carry runs across the whole
+    number, digits all at the negative extreme, chunks all 2^(b−1), all-max digits, and four random inputs), plus a
+    random spectrum and rounding inputs at exact ties (±0.5), near ties and at ±2^49: 816 sets, every digit,
+    spectrum value, rounded integer, round-off error and largest output bit-identical.
+  - `chain_without_simd_matches`: scalar forced, 12 forms (m = 954, 3,280, 9,924), Special's verdicts, x and a;
+    74,158 FFT squarings, 0 fallbacks.
+  - `squarer_cache_reuses_per_thread`: one build for the first test, none for a second LLR and a Proth at the
+    same layout, one more for another length, none when going back.
+  - `limb_reduction_matches_special`: over 10,000 inputs (asserted; K = 1, 3, 5, a 40-bit and a 64-bit K; m from 2 to 9,000; both
+    sides) give `SpecialMod`'s residue and u − 2 mod N; the chain equals Special after every one of the 3,278 LLR
+    and 3,279 Proth steps of a 1,000-digit twin. Also added: `divk_matches_u128` (the division by K with a
+    precomputed inverse, and the four-part division) and `fft_wide_k_matches_special` (K above 2^64 takes the
+    `Integer` reduction path: over 20 forms (asserted), Special's verdicts).
+  - `fallback_path_is_exact`: unchanged pass (every square redone with GMP from the same input, verdicts equal).
+  - Seen to fail first: `simd_passes_match_scalar` (the vector passes were stubs: "not implemented"); the others
+    were then checked by breaking the code on purpose: the squarer cache emptied on return (`squarer_cache…`
+    failed: 3 builds, not 1), the carry generator of the vector digit split dropped (`simd_passes…` failed on the
+    negative-extreme digits), the four-part division joined with an off-by-one (`limb_reduction…` failed at
+    K = 3, m = 3,000).
+  - **Timing** (`kt time`, one thread, K = 2^40 − 1, median of 3 tests, round 2 of two;
+    `logs/s2c_time_step.log`). Ratio = special / fft:
+
+    | digits | m | LLR special s | LLR fft s | LLR ratio | Proth special s | Proth fft s | Proth ratio | auto picks |
+    |---|---|---|---|---|---|---|---|---|
+    | 300 | 954 | 0.00035 | 0.00051 | 0.67 | 0.00030 | 0.00050 | 0.61 | special |
+    | 700 | 2,284 | 0.00203 | 0.00221 | 0.92 | 0.00189 | 0.00217 | 0.87 | special |
+    | 1,000 | 3,280 | 0.00480 | 0.00446 | 1.08 | 0.00461 | 0.00436 | 1.06 | fft |
+    | 1,500 | 4,940 | 0.0126 | 0.0091 | 1.38 | 0.0128 | 0.0091 | 1.40 | fft |
+    | 2,000 | 6,602 | 0.0258 | 0.0169 | 1.53 | 0.0254 | 0.0171 | 1.49 | fft |
+    | 3,000 | 9,924 | 0.0711 | 0.0361 | 1.97 | 0.0716 | 0.0361 | 1.98 | fft |
+    | 5,000 | 16,568 | 0.243 | 0.122 | 2.00 | 0.243 | 0.121 | 2.00 | fft |
+    | 10,000 | 33,176 | 1.173 | 0.513 | 2.29 | 1.169 | 0.516 | 2.27 | fft |
+
+    **Predictions:** the 10,000-digit step is 15.1 µs (predicted 12-15; just missed) and special/fft is 2.29
+    (predicted 2.3-2.9; just below). The crossover moved further than predicted: fft is already faster at 1,000
+    digits (1.08×) and slower at 700 (0.92×), so it lies near 850 digits (predicted 1,000-1,500). Zero fallbacks in
+    all timed tests (largest error 0.0195-0.0938). With the squarer cache, `resolve_auto` no longer adds the cost of
+    planning the transform to one test (a thread builds one squarer per length and reuses it); the rule is now
+    s_fft < s_special, and auto picks special at 300 and 700 digits and fft from 1,000 up.
+  - Review fix (7 Dec 2026, after the result above): the round-off error and the size guard again cover every
+    output coefficient, as the binding rule says: all 2·len outputs are rounded and checked, and only the 2·nd + 2
+    that can be non-zero are carried. Cost at 10,000 digits (AVX-512): rounding 0.64 → 0.79 µs, step 15.09 → 15.17
+    µs (+0.5%, so `kt time` was not run again). New tests: `fftsq_unused_outputs_are_checked` (0.3 put on the last,
+    unused output is flagged on every level, the square stays exact) and `injected_faults_fall_back_in_chain`
+    (on a 1,000-digit twin and a neighbour, a wrong rounding in a carried coefficient every 400 steps and an error
+    in an unused one every 400 steps, sent through `FftChain::square` and the limb reduction: verdicts equal
+    Special's and `fft_fallbacks` equals the number of faults). Both failed with the old rounding (only 2·nd + 2
+    outputs checked: round_err 0.039 for the unused-output fault) and pass now. Workspace: 60 passed (58 kt-core,
+    2 kt-cli), 8 ignored.
+  - Not vectorised: the carry pass (a carry chain; three other forms measured slower, above) and the limb
+    reduction (a division chain). Neither uses unsafe code. Unsafe code is only in `fftsq/simd.rs`; the crate
+    denies it everywhere else (`#![deny(unsafe_code)]`).
+
+## T18: re-calibration with fast squaring (`kt hunt record --reduce auto`, whole program)
+
+- **Name:** T18, re-calibration after plan 2C (Tasks 1-3b). Written 7 Dec 2026 before any T18 run.
+- **What it checks:** the whole program with the FFT chain (Montgomery reduction) chosen by `--reduce auto`.
+  - Hunts: `kt hunt record --digits D --twins T --minutes 30 --seed 2 --reduce auto --tag c2_rec_D` (12 threads, K of
+    40 bits, automatic depth) with D, T = 1,000, 3; 2,000, 2; 3,000, 2.
+  - Throughput at 3,000 digits, as in T13: `--depth 2^26 --max-tests 250·threads --reduce auto`, 6 and 12 threads,
+    tags `c2_thr6`, `c2_thr12`.
+  - `kt time` at 5,000 and 10,000 digits (special and fft), and a predicted time per twin at both.
+  - Every certificate re-checked with `python software/recheck_cert.py` (`xargs -n 100`).
+- **Pass mark:** every certificate re-checks OK and every pair in the JSON is "proven"; zero spot-check disagreements
+  and zero FFT fallbacks in every record; every hunt resolves auto to fft (the crossover is about 700 digits);
+  pooled over the three hunts, −1 primes found against expected and twins found against expected (given the −1
+  primes) each within |z| < 3. Per-size test counts are reported with their percentile but are not a pass mark
+  (T13 showed that at one or two twins per size they scatter widely by chance).
+- **Prediction:** (one-thread fft test times 3.93 ms at 1,000, about 13.5 ms at 2,000 and 31.5 ms at 3,000 digits
+  from T19; sieve rate 6.8·10^7 primes/s and 4.5-5.1 effective threads from T13):
+  - depths about 2^30, 2^33 and 2^35; tests per twin about 3,900, 12,800 and 25,500;
+  - time per twin about 3-4 s, 35-45 s and 2.8-3.2 minutes (T13 special: 5-10 s, 40-60 s, 3-5 minutes predicted);
+  - throughput at 3,000 digits 140-175 −1 tests/s with 12 threads (T13 special: 72.5), and 12 threads give
+    0-15% more than 6;
+  - at 10,000 digits, depth capped at 2^40: about 5.3-6 h per twin (T13 special: 14.0 h); at 5,000: about 20-23 minutes.
+- **Result:** PASS on every pass mark. Tables: `results/stage2/calibration_2c.md` (`python software/s2c_calibration.py`);
+  figure `report/figures/s2c_speedup.png`; runs `logs/c2_t18.sh`, `logs/c2_t18.log`.
+  - All 7 twin certificates re-check OK (`logs/c2_recheck.log`) and every pair is "proven". Every hunt resolved auto to
+    fft; 0 FFT fallbacks and 0 spot-check disagreements in all five records (652 spot checks in the three hunts);
+    largest accepted round-off error 0.125.
+  - Pooled −1 primes 714 against 713.1 expected (z = +0.03); twins 7 against 9.02 expected from the −1 primes
+    (z = −0.67).
+  - Hunts (12 threads): 1,000 digits, depth 2^31, 3 twins in 25,247 −1 tests (97.0% point), 29.7 s, 9.9 s per twin;
+    2,000 digits, 2^33, 2 twins in 15,664 (34.7%), 70.7 s, 35.4 s per twin; 3,000 digits, 2^35, 2 twins in 24,703
+    (25.2%), 253.7 s, 2.1 min per twin.
+  - Throughput at 3,000 digits: 117.1 −1 tests/s with 6 threads, 128.6 with 12 (T13 special: 66.3 and 72.5), so 12
+    threads give 9.8% more than 6. One-thread test time inside the hunt 36.7-37.1 ms (`kt time`: 31.5 ms); effective
+    threads 4.77 (special 5.18).
+  - `kt time`: 5,000 digits 0.244 s → 0.105 s (2.31×); 10,000 digits 1.177 s → 0.443 s (2.66×). Predicted time per
+    twin (20 twins, depth capped at 2^40): 2.5 min at 3,000, 20.6 min at 5,000 and 5.6 h at 10,000 digits (special:
+    4.9 min, 43.3 min, 13.8 h).
+  - **Against the predictions:** depths 2^31 / 2^33 / 2^35 (predicted 2^30, 2^33, 2^35: 1,000 digits one step deeper);
+    time per twin 9.9 s at 1,000 digits (predicted 3-4 s: missed, the run needed 2.3 times the expected tests, its 97%
+    point), 35.4 s at 2,000 (predicted 35-45 s: met), 2.1 min at 3,000 (predicted 2.8-3.2 min: faster than predicted,
+    a lucky 25% point); throughput 128.6 tests/s with 12 threads (predicted 140-175: **missed**; the scaling over threads
+    is lower for the FFT chain, 4.77 effective threads against 5.18 for GMP, and the in-hunt test time is 17% above
+    `kt time`'s); 12 against 6 threads +9.8% (predicted 0-15%: met); 10,000 digits 5.6 h (predicted 5.3-6 h: met);
+    5,000 digits 20.6 min (predicted 20-23 min: met).
+
+## T19: division-free reduction, Montgomery with R = 2^m (`proof.rs` `MontMod`, `FftChain`)
+
+- **Name:** T19, Montgomery reduction with R = 2^m in the FFT chain. Written 7 Dec 2026 before any run.
+- **What it checks:** that the FFT chain for K < 2^64 can run on z = x·2^m mod N and reduce each square with
+  REDC(T) = T·2^(−m) mod N, which for the special form needs no division by K: on the −1 side (N ≡ −1 mod 2^m)
+  REDC(H·2^m + L) = H + K·L, on the +1 side (N ≡ 1 mod 2^m) H − K·L + N; one multiply-by-K pass, then the value
+  is brought into [0, N) with one quotient from its top limbs (q·N = (q·K)·2^m ∓ q, O(1) limbs plus a carry
+  chain). One LLR step is z ← REDC(z²) − c with c = 2·2^m mod N; one Proth step z ← REDC(z²). Starts: LLR
+  z0 = V_K(x, 1)·2^m mod N, Proth z0 = a^K·2^m mod N (GMP, once each). Ends: LLR z = 0, Proth z ≡ −2^m (mod N).
+  The fallback rule (error above 0.25: redo that square with GMP from the same input, count it) is unchanged.
+  K ≥ 2^64 keeps the `Integer` path. Tests (`cargo test --release`):
+  - `mont_redc_matches_gmp`: `redc` against GMP's T·2^(−m) mod N on at least 10,000 random T < N² per sign, for
+    K = 1, 3, 5, a 40-bit, a 63-bit (and a 64-bit) K, and m on both sides of multiples of 64 (63, 64, 65, 127,
+    128, 129, ...) and small m; also edge T (0, N² − 1, (N − 1)², T a multiple of 2^m); `to_mont` / `from_mont`
+    round trips.
+  - `mont_chain_matches_special_each_step`: for every step of a 1,000-digit LLR and Proth (both signs), from_mont(z)
+    equals Special's x; also K = 1 (N = 2^m ± 1) chains step by step against GMP.
+  - `fft_verdicts_match_special` (T16/T17 lists) run with the Montgomery chain: same verdicts, x and a as Special.
+  - `injected_faults_fall_back_in_chain`: the faults still pass through the new reduction and fall back.
+  - `step_breakdown` (ignored, measurement) before and after; Step 4 (computing H ± K·L inside the carry sweep) is
+    kept only if it gains more than 3% of the step.
+- **Pass mark:** from_mont(z) equals Special's x after every step of a 1,000-digit LLR and Proth (both signs);
+  verdicts and x / a equal to Special on every Task 2 list; `redc` equals GMP on 10,000 random T < N² per sign for
+  the K and m above; zero fallbacks on random inputs; `injected_faults_fall_back_in_chain` still passes.
+- **Prediction:** reduce 2.25 → at most 0.6 µs per step at 10,000 digits; the 10,000-digit step 15.2 → 12.5-13.5
+  µs; LLR special/fft 2.6-2.8× at 10,000 digits (`kt time`).
+- **Measurements (`step_breakdown`, µs per LLR step, K = 2^40 − 1, best of 3 rounds, release, one thread):**
+  - Before (7 Dec 2026, HEAD 7dff03e code, `LimbMod` with the four-part division by K), re-measured:
+
+    | digits | level | load | fwd | spectrum | inv | round | carry | reduce | −2 fix | sum | untimed |
+    |---|---|---|---|---|---|---|---|---|---|---|---|
+    | 1,000 | AVX-512 | 0.13 | 0.24 | 0.18 | 0.23 | 0.10 | 0.31 | 0.33 | 0.02 | 1.52 | 1.34 |
+    | 3,000 | AVX-512 | 0.26 | 0.69 | 0.38 | 0.66 | 0.22 | 0.88 | 0.75 | 0.02 | 3.86 | 4.14 |
+    | 10,000 | AVX-512 | 0.86 | 3.89 | 1.25 | 3.89 | 0.79 | 2.56 | 2.26 | 0.02 | 15.54 | 15.27 |
+    | 30,000 | AVX-512 | 2.54 | 12.50 | 3.00 | 12.30 | 2.03 | 7.92 | 6.62 | 0.02 | 46.93 | 46.48 |
+
+  - `MontMod`, first version (indexed loop with a closure for H's limbs): reduce 0.88 µs at 10,000 digits,
+    untimed step 13.86 µs.
+  - `MontMod`, the multiply-by-K pass written with iterators (no bounds checks), the committed code; "reduce" is
+    `redc_to` straight into the residue (the copy out of the squarer's buffer is gone), "−2 fix" is z − c:
+
+    | digits | level | load | fwd | spectrum | inv | round | carry | reduce | −2 fix | sum | untimed |
+    |---|---|---|---|---|---|---|---|---|---|---|---|
+    | 1,000 | scalar | 0.30 | 0.22 | 0.41 | 0.22 | 0.21 | 0.28 | 0.10 | 0.02 | 1.78 | 1.63 |
+    | 1,000 | AVX-512 | 0.12 | 0.22 | 0.17 | 0.22 | 0.09 | 0.29 | 0.11 | 0.02 | 1.24 | 1.09 |
+    | 3,000 | scalar | 0.79 | 0.70 | 1.23 | 0.69 | 0.58 | 0.76 | 0.22 | 0.02 | 5.00 | 4.84 |
+    | 3,000 | AVX-512 | 0.26 | 0.71 | 0.37 | 0.68 | 0.22 | 0.76 | 0.23 | 0.02 | 3.23 | 3.08 |
+    | 10,000 | scalar | 2.63 | 3.84 | 4.82 | 3.84 | 2.30 | 2.50 | 0.61 | 0.02 | 20.58 | 20.25 |
+    | 10,000 | AVX-512 | 0.85 | 3.92 | 1.22 | 3.91 | 0.78 | 2.54 | 0.63 | 0.02 | 13.87 | 13.76 |
+    | 30,000 | scalar | 7.85 | 11.96 | 11.96 | 12.01 | 5.80 | 7.57 | 1.69 | 0.03 | 58.86 | 58.32 |
+    | 30,000 | AVX-512 | 2.57 | 12.23 | 3.00 | 12.12 | 1.98 | 7.79 | 1.71 | 0.03 | 41.43 | 41.31 |
+
+  - Step 4, fusing (the multiply-by-K pass done inside the carry sweep, z[i] computed as soon as limb w + i + 1 of
+    the square is written; −1 side, measured in a separate timing test, order of the two variants alternated each
+    step, results compared every step): carry + reduce at 1,000 / 3,000 / 10,000 / 30,000 digits, unfused 0.40 /
+    1.02 / 3.18 / 9.51 µs, fused 0.47 / 1.23 / 3.94 / 11.91 µs. Fused is 24% slower at 10,000 digits (the two
+    chains do not overlap; the extra work sits in the carry loop's packing branch). Dropped, with its code.
+- **Result:** PASS on the pass mark (7 Dec 2026); predictions: reduce and step just missed, ratio met.
+  `cargo test --release` (workspace): 61 passed (59 kt-core, 2 kt-cli), 8 ignored, warning-free; no new clippy
+  warning.
+  - `mont_redc_matches_gmp`: K = 1, 3, 5, 40-, 63- and 64-bit; m = 2, 3, 5, 63, 64, 65, 127, 128, 129, 191, 192,
+    193, 1,000, 3,000 (73 cases with K < 2^m): 10,950 random T < N² per sign plus 8 edge T per case, all equal to GMP's
+    T·2^(−m) mod N with every limb above N zero; to_mont and from_mont equal GMP on 20 random x per case.
+  - `mont_chain_matches_special_each_step`: from_mont(z) equals Special's x after every one of the 3,278 LLR and
+    3,279 Proth steps of a 1,000-digit twin (zero fallbacks); K = 1 with m = 64, 127, 128, 521, 640, both signs,
+    every step equal to GMP.
+  - `fft_verdicts_match_special` with the Montgomery chain (asserted for every listed form and both signs): the same
+    878 forms, verdicts, x and a as Special, 8,888,996 FFT squarings, **zero fallbacks**, largest accepted error
+    0.1250. `chain_without_simd_matches`: 12 forms, 74,158 squarings, 0 fallbacks.
+  - `injected_faults_fall_back_in_chain`: asserts the chain uses `MontMod`; passes (each fault redone with GMP,
+    verdicts equal, `fft_fallbacks` equals the faults).
+  - Seen to fail first: all four with a `MontMod` stub ("K below 2^64" / "not the Montgomery chain"). After the
+    first implementation `mont_redc_matches_gmp` caught a real bug: K = 1, m = 2, T = 3 on the −1 side (N = 3) gave
+    3, since a shortcut assumed V < 2^m implies V < N, false for N = 2^m − 1; the shortcut was removed. Mutations
+    checked afterwards: dropping the +1 side's [L ≠ 0] term fails `mont_redc…`, `mont_chain…` and
+    `fft_known_twins`; testing z > N instead of z ≥ N on the −1 side fails `mont_redc…`.
+  - `LimbMod` (with `DivK::divrem4`, `addmul_1` and the test `limb_reduction_matches_special`) was left unused and is
+    removed; `DivK` stays (MontMod divides the at most three top limbs of V by K with it; `divk_matches_u128`
+    keeps its one-limb checks). K ≥ 2^64 keeps the `Integer` path (`fft_wide_k_matches_special` passes).
+  - Review fix (7 Dec 2026, after the result above): `mont_redc_matches_gmp` also checks `MontMod::sub_c` on the
+    −1 side of every case against GMP (u − 2^(m+1)) mod N, for u = 0, 1, c − 1, c, c + 1, N − 1 and 50 random u,
+    asserting the wrap branch (u < c, about 2/K of real steps, so the chain tests practically never reach it) is
+    taken at least twice per case. Passes; with the wrap branch broken on purpose (N not added) it fails at
+    K = 1, m = 2. Also comments tying `redc_to`'s nl + 4 limb bound to `INPUT_SPARE`. No timings changed.
+  - **Timing** (`kt time`, one thread, K = 2^40 − 1, median of 3 tests, round 2 of two; `logs/s2c_time_mont.log`).
+    Ratio = special / fft:
+
+    | digits | m | LLR special s | LLR fft s | LLR ratio | Proth special s | Proth fft s | Proth ratio | auto picks |
+    |---|---|---|---|---|---|---|---|---|
+    | 300 | 954 | 0.000353 | 0.000422 | 0.84 | 0.000322 | 0.000438 | 0.74 | special |
+    | 700 | 2,284 | 0.00203 | 0.00176 | 1.15 | 0.00194 | 0.00182 | 1.06 | fft |
+    | 1,000 | 3,280 | 0.00484 | 0.00393 | 1.23 | 0.00461 | 0.00404 | 1.14 | fft |
+    | 3,000 | 9,924 | 0.0702 | 0.0315 | 2.23 | 0.0699 | 0.0321 | 2.18 | fft |
+    | 10,000 | 33,176 | 1.164 | 0.442 | 2.63 | 1.165 | 0.447 | 2.61 | fft |
+
+    **Predictions:** reduce at 10,000 digits 2.26 → 0.63 µs (predicted at most 0.6: just missed); the step 15.27 →
+    13.76 µs (predicted 12.5-13.5: just missed; `kt time`'s 0.442 s over 33,174 steps is 13.3 µs, which includes the
+    GMP start value); LLR special/fft 2.29 → 2.63× at 10,000 digits (predicted 2.6-2.8: met). Fft is now faster
+    than special from 700 digits (1.15×); the crossover is between 300 and 700 digits. Zero fallbacks in all timed
+    tests (largest error 0.0195-0.0938).

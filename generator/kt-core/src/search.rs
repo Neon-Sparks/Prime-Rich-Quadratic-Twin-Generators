@@ -36,11 +36,30 @@
 //! next index, counts and twins. It is written (atomically) after the sieve, every 60 s at a batch boundary and at
 //! exit (twin target, test cap, time cap, Ctrl+C, survivors exhausted). Running the same tag again resumes from
 //! `next_index` and refuses if the settings differ (mode, k / k_bits, digits, m / e, range, seed, depth rule,
-//! reduction (`--reduce special|generic`; a record without the field was made with the generic one);
-//! threads, batch and the stop conditions may change).
+//! resolved reduction; threads, batch, spot checks and the stop conditions may change).
+//!
+//! **Reduction.** `--reduce special|generic|fft|auto`. `auto` is resolved once, for a new tag, by
+//! [`resolve_auto`] on the first candidate (Special or Fft) and stored as `reduce_resolved` next to the `reduce`
+//! asked for; the tests then use the resolved method. A resume compares `reduce_resolved`: `--reduce auto` keeps
+//! the stored method (no new timing, so a resume never changes it), an explicit method must equal it. A record
+//! written before `reduce_resolved` existed resolves to its `reduce` (and one without `reduce` to generic).
+//!
+//! **Spot checks** (resolved Fft only). With `--spot-check N` (default 100; 0 disables) a −1 test at test-order
+//! position i ≡ 0 (mod N) that Fft found composite is tested again with Special in the same worker, so about 1 in N
+//! of the −1 composites is re-tested; positions do not depend on threads or batch size. A disagreement saves the
+//! record (status "error: …", `spot_disagreements` counted; the disputed position is not counted as tested, so a
+//! resume tests it again) and stops the hunt with an error naming K and m. Also with a resolved Fft, every +1
+//! composite (Proth composite after a prime −1 side) is tested again with Special whatever `--spot-check` says (one
+//! per −1 prime that is not a twin, so cheap; each could be a lost twin); a disagreement is handled the same way
+//! (`plus_checks`, `plus_disagreements`). Any error that stops the hunt also records the session. The
+//! record also sums `fft_fallbacks` (FFT squares redone with GMP) and keeps `max_fft_error` (largest accepted
+//! round-off error).
 
 use crate::family::{family_sizing, record_sizing, Form, Result};
-use crate::proof::{llr_with, proth_with, utc_now, verify_certificate, Certificate, Reduce};
+use crate::proof::{
+    llr_with, llr_with_stats, proth_with, proth_with_stats, resolve_auto, utc_now, verify_certificate, ArithStats,
+    Certificate, LlrResult, ProthResult, Reduce,
+};
 use crate::sieve::{FamilySieve, RecordSieve, Sieve, StageStats};
 use rayon::prelude::*;
 use rug::Integer;
@@ -300,7 +319,8 @@ impl Plan {
         matches!(self.shape, Shape::Family { .. })
     }
 
-    pub fn settings(&self, depth: &DepthRule, reduce: Reduce) -> Settings {
+    /// Settings of a hunt: `reduce` as asked, `resolved` the method the tests use (equal unless `reduce` is Auto).
+    pub fn settings(&self, depth: &DepthRule, reduce: Reduce, resolved: Reduce) -> Settings {
         let (mode, k, m, e) = match &self.shape {
             Shape::Record { m } => ("record", None, Some(*m), None),
             Shape::Family { k, e } => ("family", Some(k.to_string()), None, Some(*e)),
@@ -317,6 +337,7 @@ impl Plan {
             seed: self.seed,
             depth: depth.text(),
             reduce: reduce.name().into(),
+            reduce_resolved: resolved.name().into(),
         }
     }
 
@@ -407,8 +428,8 @@ fn free_of_3_and_5(n: &Integer) -> bool {
     n.mod_u(3) != 0 && n.mod_u(5) != 0
 }
 
-/// Single-thread seconds of `count` LLR tests (with reduction `reduce`) on the first candidates of the range whose
-/// −1 side has no factor 3 or 5 (those end at once and would not measure a test).
+/// Single-thread seconds of `count` LLR tests (with reduction `reduce`, which must be resolved) on the first
+/// candidates of the range whose −1 side has no factor 3 or 5 (those end at once and would not measure a test).
 pub fn measure_llr(plan: &Plan, count: usize, reduce: Reduce) -> Result<Vec<f64>> {
     let mut out = Vec::new();
     for i in 0..plan.candidates.min(100_000) {
@@ -558,18 +579,31 @@ pub struct SieveReport {
     pub expected_tests_per_twin: f64,
     /// ln N at the middle of the range.
     pub ln_n: f64,
+    /// The reduction the test time was measured with (automatic depth only): `reduce` as given, or for `Auto` the
+    /// method `hunt` would resolve to for a new tag (first candidate).
+    pub reduce: Option<Reduce>,
 }
 
-/// Size, time (for `Auto`) and sieve, without testing. Used by `kt sieve`.
+/// Size, time (for automatic depth) and sieve, without testing. Used by `kt sieve`. Under automatic depth the test
+/// time is measured with `reduce`, `Auto` resolved as `hunt` resolves it, so the depth matches a hunt's.
 pub fn sieve_only(
     t: &Target,
     rule: DepthRule,
     threads: usize,
     need: Need,
+    reduce: Reduce,
     log: &mut dyn FnMut(&StageRec),
 ) -> Result<SieveReport> {
     let plan = plan(t)?;
-    let t_samples = if rule == DepthRule::Auto { measure_llr(&plan, 3, Reduce::default())? } else { Vec::new() };
+    let reduce = match (rule, reduce) {
+        (DepthRule::Fixed(_), _) => None,
+        (DepthRule::Auto, Reduce::Auto) => Some(resolve_auto(&plan.form_of(plan.candidate(0))?)),
+        (DepthRule::Auto, r) => Some(r),
+    };
+    let t_samples = match reduce {
+        Some(r) => measure_llr(&plan, 3, r)?,
+        None => Vec::new(),
+    };
     let t_test = median(&t_samples);
     let mut sieve = plan.new_sieve()?;
     let stages = run_sieve(&plan, &mut sieve, &rule, threads, t_test, need, log)?;
@@ -582,6 +616,7 @@ pub fn sieve_only(
         survivors: sieve.survivors().len() as u64,
         expected_tests_per_twin: expected_tests_per_twin(plan.ln_n, depth),
         ln_n: plan.ln_n,
+        reduce,
     })
 }
 
@@ -590,6 +625,10 @@ pub struct TimeReport {
     pub forms: Vec<Form>,
     pub llr: Vec<f64>,
     pub proth: Vec<f64>,
+    /// The reduction used (`auto` resolved on the first form).
+    pub reduce: Reduce,
+    /// FFT counts of all the tests timed.
+    pub stats: ArithStats,
 }
 
 impl TimeReport {
@@ -603,7 +642,8 @@ impl TimeReport {
 
 /// Time 3 LLR and 3 Proth tests on numbers of `digits` digits. Without `k`: K = 2^40 − 1, 2^40 − 3, … at the
 /// record-mode m for 40-bit K. With `k`: K = k normalised, K + 2, K + 4, … at the smallest m giving `digits`
-/// digits. Only forms whose two sides have no factor 3 or 5 are timed. `reduce` chooses the reduction.
+/// digits. Only forms whose two sides have no factor 3 or 5 are timed. `reduce` chooses the reduction; `auto` is
+/// resolved on the first such form (not timed).
 pub fn time_size(k: Option<&Integer>, digits: u64, reduce: Reduce) -> Result<TimeReport> {
     let (mut kk, m, step): (Integer, u32, i32) = match k {
         None => ((Integer::from(1u32) << 40u32) - 1u32, record_sizing(digits, 40), -2),
@@ -616,7 +656,8 @@ pub fn time_size(k: Option<&Integer>, digits: u64, reduce: Reduce) -> Result<Tim
             (f.k, m, 2)
         }
     };
-    let mut rep = TimeReport { forms: Vec::new(), llr: Vec::new(), proth: Vec::new() };
+    let mut rep =
+        TimeReport { forms: Vec::new(), llr: Vec::new(), proth: Vec::new(), reduce, stats: ArithStats::default() };
     for _ in 0..1000 {
         if kk < 1 {
             break;
@@ -625,12 +666,17 @@ pub fn time_size(k: Option<&Integer>, digits: u64, reduce: Reduce) -> Result<Tim
         let n = form.k.clone() << m;
         if free_of_3_and_5(&(n.clone() - 1u32)) && free_of_3_and_5(&(n + 1u32)) {
             form.check_proth_range()?;
+            if rep.reduce == Reduce::Auto {
+                rep.reduce = resolve_auto(&form);
+            }
             let t = Instant::now();
-            llr_with(&form, reduce)?;
+            let (_, sl) = llr_with_stats(&form, rep.reduce)?;
             rep.llr.push(t.elapsed().as_secs_f64());
             let t = Instant::now();
-            proth_with(&form, reduce)?;
+            let (_, sp) = proth_with_stats(&form, rep.reduce)?;
             rep.proth.push(t.elapsed().as_secs_f64());
+            rep.stats.add(&sl);
+            rep.stats.add(&sp);
             rep.forms.push(form);
             if rep.forms.len() == 3 {
                 return Ok(rep);
@@ -733,10 +779,14 @@ pub struct Settings {
     pub seed: u64,
     /// "auto" or the fixed bound B.
     pub depth: String,
-    /// Reduction of the Proth and LLR squarings: "special" or "generic". Records written before the option
-    /// existed used the generic reduction.
+    /// Reduction asked for: "special", "generic", "fft" or "auto". Records written before the option existed used
+    /// the generic reduction.
     #[serde(default = "reduce_before_option")]
     pub reduce: String,
+    /// The reduction the tests use: `reduce`, or for "auto" the method chosen when the tag was made. Empty in a
+    /// record written before the field existed; `hunt` then fills in `reduce`.
+    #[serde(default)]
+    pub reduce_resolved: String,
 }
 
 fn reduce_before_option() -> String {
@@ -778,6 +828,9 @@ pub struct Session {
     /// Candidates per batch in this session.
     #[serde(default)]
     pub batch: usize,
+    /// Spot-check interval N of this session (0: none, or not an Fft hunt).
+    #[serde(default)]
+    pub spot_check: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -811,6 +864,23 @@ pub struct HuntRecord {
     pub total_seconds: f64,
     pub status: String,
     pub sessions: Vec<Session>,
+    /// FFT squares redone with GMP (error above 0.25), over all tests of all sessions.
+    #[serde(default)]
+    pub fft_fallbacks: u64,
+    /// Largest round-off error among the accepted FFT squares (0 when not an Fft hunt).
+    #[serde(default)]
+    pub max_fft_error: f64,
+    /// −1 composites found by Fft and tested again with Special, and how many of those disagreed.
+    #[serde(default)]
+    pub spot_checks: u64,
+    #[serde(default)]
+    pub spot_disagreements: u64,
+    /// +1 composites (Proth composite after a prime −1 side) found by Fft and tested again with Special (every
+    /// one), and how many of those disagreed.
+    #[serde(default)]
+    pub plus_checks: u64,
+    #[serde(default)]
+    pub plus_disagreements: u64,
 }
 
 pub fn read_record(path: &Path) -> Result<HuntRecord> {
@@ -850,11 +920,27 @@ pub struct HuntConfig {
     pub results: PathBuf,
     /// Candidates per batch; None: about 10 s of wall time, threads × 10 / t_test, within [threads, 4096].
     pub batch: Option<usize>,
-    /// Reduction of the Proth and LLR squarings (stored in the settings; a resume must use the same).
+    /// Reduction of the Proth and LLR squarings; Auto is resolved for a new tag (stored in the settings; a resume
+    /// must resolve to the same method).
     pub reduce: Reduce,
+    /// With a resolved Fft: re-test with Special the −1 composites at test positions i ≡ 0 (mod N); 0 disables.
+    pub spot_check: u64,
     pub progress_secs: f64,
     pub checkpoint_secs: f64,
     pub verbose: bool,
+    /// Test-only fault injected at one test position (`spot_check_disagreement_stops`,
+    /// `plus_side_checked_with_special`, `test_error_records_session`).
+    #[cfg(test)]
+    pub fault: Option<(u64, Fault)>,
+}
+
+/// A test-only fault (see `HuntConfig::fault`): flip the Fft −1 verdict, flip the Fft +1 verdict, or make the test
+/// return an error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    FlipMinus,
+    FlipPlus,
+    Error,
 }
 
 impl HuntConfig {
@@ -870,9 +956,12 @@ impl HuntConfig {
             results: results.to_path_buf(),
             batch: None,
             reduce: Reduce::default(),
+            spot_check: 100,
             progress_secs: 30.0,
             checkpoint_secs: 60.0,
             verbose: true,
+            #[cfg(test)]
+            fault: None,
         }
     }
 }
@@ -883,17 +972,52 @@ struct Outcome {
     plus: bool,
     base: u32,
     seconds: f64,
+    stats: ArithStats,
+    /// Spot check made: the −1 results of Fft and of Special.
+    spot: Option<(LlrResult, LlrResult)>,
+    /// +1 check made (every Proth composite after a prime −1 side, with Fft): the results of Fft and of Special.
+    plus_check: Option<(ProthResult, ProthResult)>,
 }
 
-fn test_one(plan: &Plan, cand: u64, reduce: Reduce) -> Result<Outcome> {
+/// Test the candidate at test-order position `idx`: LLR, then Proth if the −1 side is prime; with a resolved Fft
+/// and `spot` > 0, a −1 composite at a position ≡ 0 (mod spot) is tested again with Special; with a resolved Fft
+/// every +1 composite (after a prime −1 side) is tested again with Special. `fault` (tests only) is applied when its
+/// position is `idx`.
+fn test_one(
+    plan: &Plan,
+    cand: u64,
+    idx: u64,
+    reduce: Reduce,
+    spot: u64,
+    fault: Option<(u64, Fault)>,
+) -> Result<Outcome> {
     let t = Instant::now();
     let form = plan.form_of(cand)?;
-    let l = llr_with(&form, reduce)?;
-    let mut o = Outcome { minus: l.prime, x: l.x, plus: false, base: 0, seconds: 0.0 };
+    let fault = fault.and_then(|(i, f)| (i == idx).then_some(f));
+    if cfg!(test) && fault == Some(Fault::Error) {
+        return Err(format!("test fault: error at position {idx}"));
+    }
+    let (mut l, mut stats) = llr_with_stats(&form, reduce)?;
+    if cfg!(test) && fault == Some(Fault::FlipMinus) {
+        l.prime = !l.prime;
+    }
+    let mut o =
+        Outcome { minus: l.prime, x: l.x, plus: false, base: 0, seconds: 0.0, stats, spot: None, plus_check: None };
+    if reduce == Reduce::Fft && spot > 0 && !l.prime && idx.is_multiple_of(spot) {
+        o.spot = Some((l, llr_with(&form, Reduce::Special)?));
+    }
     if l.prime {
-        let p = proth_with(&form, reduce)?;
+        let (mut p, sp) = proth_with_stats(&form, reduce)?;
+        if cfg!(test) && fault == Some(Fault::FlipPlus) {
+            p.prime = !p.prime;
+        }
+        if reduce == Reduce::Fft && !p.prime {
+            o.plus_check = Some((p, proth_with(&form, Reduce::Special)?));
+        }
         o.plus = p.prime;
         o.base = p.base;
+        stats.add(&sp);
+        o.stats = stats;
     }
     o.seconds = t.elapsed().as_secs_f64();
     Ok(o)
@@ -1005,11 +1129,18 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
         }
     };
     let plan = plan(&cfg.target)?;
-    let settings = plan.settings(&cfg.depth, cfg.reduce);
     let json_path = cfg.results.join(format!("{}.json", cfg.tag));
     let certs = cfg.results.join("certs");
     let (mut rec, sieve, prior_total) = if json_path.exists() {
-        let rec = read_record(&json_path)?;
+        let mut rec = read_record(&json_path)?;
+        if rec.settings.reduce_resolved.is_empty() {
+            rec.settings.reduce_resolved = rec.settings.reduce.clone();
+        }
+        let stored = Reduce::parse(&rec.settings.reduce)?;
+        // `auto` keeps the stored method; an explicit method must equal it (compared through the settings).
+        let resolved =
+            if cfg.reduce == Reduce::Auto { Reduce::parse(&rec.settings.reduce_resolved)? } else { cfg.reduce };
+        let settings = plan.settings(&cfg.depth, stored, resolved);
         if rec.settings != settings {
             return Err(format!(
                 "tag {} exists with other settings ({}); use another tag",
@@ -1036,7 +1167,16 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
             std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
         }
         say(&format!("[{}] {}", cfg.tag, plan.describe()));
-        let t_samples = measure_llr(&plan, 3, cfg.reduce)?;
+        let resolved = match cfg.reduce {
+            Reduce::Auto => {
+                let r = resolve_auto(&plan.form_of(plan.candidate(0))?);
+                say(&format!("[{}] reduce auto resolved to {}", cfg.tag, r.name()));
+                r
+            }
+            r => r,
+        };
+        let settings = plan.settings(&cfg.depth, cfg.reduce, resolved);
+        let t_samples = measure_llr(&plan, 3, resolved)?;
         let t_test = median(&t_samples);
         say(&format!("[{}] t_test = {t_test:.6} s (median of {:?})", cfg.tag, t_samples));
         let ts = Instant::now();
@@ -1088,6 +1228,12 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
             total_seconds: t0.elapsed().as_secs_f64(),
             status: "running".into(),
             sessions: Vec::new(),
+            fft_fallbacks: 0,
+            max_fft_error: 0.0,
+            spot_checks: 0,
+            spot_disagreements: 0,
+            plus_checks: 0,
+            plus_disagreements: 0,
         };
         say(&format!(
             "[{}] depth {depth}: {survivors} survivors of {}, expected {:.0} tests per twin",
@@ -1098,6 +1244,12 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
     };
     rec.threads = cfg.threads;
     rec.twins_target = cfg.twins;
+    let reduce = Reduce::parse(&rec.settings.reduce_resolved)?;
+    let spot = if reduce == Reduce::Fft { cfg.spot_check } else { 0 };
+    #[cfg(test)]
+    let fault = cfg.fault;
+    #[cfg(not(test))]
+    let fault: Option<(u64, Fault)> = None;
 
     let mut order = sieve.survivors();
     drop(sieve);
@@ -1120,6 +1272,22 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
         rec.test_seconds = prior_test + tl0.elapsed().as_secs_f64();
         rec.total_seconds = prior_total + t0.elapsed().as_secs_f64();
         write_record(&json_path, rec)
+    };
+    // Stopping on an error: record the session, save the record with status "error: …", give back the error.
+    let fail = |rec: &mut HuntRecord, e: String| -> String {
+        rec.sessions.push(Session {
+            started_utc: started_utc.clone(),
+            threads: cfg.threads,
+            tests_minus: rec.tests_minus - tests0,
+            batch,
+            seconds: t0.elapsed().as_secs_f64(),
+            stop: format!("error: {e}"),
+            spot_check: spot,
+        });
+        match save(rec, &format!("error: {e}")) {
+            Ok(()) => e,
+            Err(se) => format!("{e} (and the record could not be saved: {se})"),
+        }
     };
     let twins_done = |rec: &HuntRecord| cfg.twins.is_some_and(|t| rec.twins.len() as u64 >= t);
 
@@ -1144,23 +1312,55 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
         if let Some(mx) = cfg.max_tests {
             end = end.min(start + (mx - rec.tests_minus) as usize);
         }
-        let outs: Vec<Result<Outcome>> =
-            pool.install(|| order[start..end].par_iter().map(|&c| test_one(&plan, c, cfg.reduce)).collect());
+        let outs: Vec<Result<Outcome>> = pool.install(|| {
+            order[start..end]
+                .par_iter()
+                .enumerate()
+                .map(|(j, &c)| test_one(&plan, c, (start + j) as u64, reduce, spot, fault))
+                .collect()
+        });
         for (j, out) in outs.into_iter().enumerate() {
             let idx = start + j;
             let out = match out {
                 Ok(o) => o,
-                Err(e) => {
-                    save(&mut rec, &format!("error: {e}"))?;
-                    return Err(e);
-                }
+                Err(e) => return Err(fail(&mut rec, e)),
             };
+            if let Some((f, sp)) = out.spot {
+                rec.spot_checks += 1;
+                if f != sp {
+                    // This position is not counted as tested (next_index stays on it), so a resume tests it again.
+                    rec.spot_disagreements += 1;
+                    let form = plan.form_of(order[idx])?;
+                    let e = format!(
+                        "spot check disagreement at K={} m={} (position {idx}): K*2^m-1 with fft: prime={} x={}; \
+                         with special: prime={} x={}; hunt stopped",
+                        form.k, form.m, f.prime, f.x, sp.prime, sp.x
+                    );
+                    return Err(fail(&mut rec, e));
+                }
+            }
+            if let Some((f, sp)) = out.plus_check {
+                rec.plus_checks += 1;
+                if f != sp {
+                    // As above: the position stays untested, so a resume tests it again.
+                    rec.plus_disagreements += 1;
+                    let form = plan.form_of(order[idx])?;
+                    let e = format!(
+                        "plus-side check disagreement at K={} m={} (position {idx}): K*2^m+1 with fft: prime={} a={}; \
+                         with special: prime={} a={}; hunt stopped",
+                        form.k, form.m, f.prime, f.base, sp.prime, sp.base
+                    );
+                    return Err(fail(&mut rec, e));
+                }
+            }
             rec.tests_minus += 1;
             if out.minus {
                 rec.minus_primes += 1;
                 rec.tests_plus += 1;
             }
             rec.next_index = idx as u64 + 1;
+            rec.fft_fallbacks += out.stats.fft_fallbacks;
+            rec.max_fft_error = rec.max_fft_error.max(out.stats.max_error);
             if out.minus && out.plus {
                 let form = plan.form_of(order[idx])?;
                 let name = format!("{}_{}_{}.cert", cfg.tag, form.k, form.m);
@@ -1204,6 +1404,7 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
         batch,
         seconds: t0.elapsed().as_secs_f64(),
         stop: reason.into(),
+        spot_check: spot,
     });
     save(&mut rec, reason)?;
     say(&progress_line(&rec, rec.tests_minus - tests0, tl0.elapsed().as_secs_f64()));
@@ -1333,6 +1534,18 @@ mod tests {
     }
 
     #[test]
+    fn record_floats_round_trip_exactly() {
+        // Records hold measured seconds; a resume compares them with what it reads back. serde_json parses
+        // f64 exactly only with its `float_roundtrip` feature (without it this value reads back 1 ulp low).
+        let x = 14.413343094678721f64;
+        let s = StageRec { from_p: 3, to_p: 5, removed: 1, seconds: x, threads: 1, thread_seconds_per_removed: Some(x),
+            survivors: 7, value_factor: Some(x) };
+        let back: StageRec = serde_json::from_str(&serde_json::to_string_pretty(&s).unwrap()).unwrap();
+        assert_eq!(back.seconds.to_bits(), x.to_bits());
+        assert_eq!(back, s);
+    }
+
+    #[test]
     fn proven_only_with_certificate() {
         let dir = temp_results("proven");
         std::fs::create_dir_all(&dir).unwrap();
@@ -1441,7 +1654,7 @@ mod tests {
     #[test]
     fn auto_depth_rule() {
         let run = |need: Need| {
-            let rep = sieve_only(&record_target(1), DepthRule::Auto, 4, need, &mut |_| {}).unwrap();
+            let rep = sieve_only(&record_target(1), DepthRule::Auto, 4, need, Reduce::Auto, &mut |_| {}).unwrap();
             check_auto(&rep, need);
             rep
         };
@@ -1455,6 +1668,235 @@ mod tests {
         assert!(one.depth <= many.depth, "1 twin {} > 20 twins {}", one.depth, many.depth);
         assert!(one.depth <= all.depth);
         assert!(quick.depth <= all.depth);
+    }
+
+    /// T16 (added after the final review, finding 6): `kt sieve` with automatic depth times the method a hunt at
+    /// the same size would use: `auto` is resolved on the first candidate, an explicit method is used as given.
+    #[test]
+    fn sieve_auto_depth_uses_resolved_reduce() {
+        let t = record_target(1);
+        let first = plan(&t).unwrap().form_of(plan(&t).unwrap().candidate(0)).unwrap();
+        let want = resolve_auto(&first);
+        let rep = sieve_only(&t, DepthRule::Auto, 4, Need::Twins(1), Reduce::Auto, &mut |_| {}).unwrap();
+        assert_eq!(rep.reduce, Some(want));
+        check_auto(&rep, Need::Twins(1));
+        let rep = sieve_only(&t, DepthRule::Auto, 4, Need::Twins(1), Reduce::Fft, &mut |_| {}).unwrap();
+        assert_eq!(rep.reduce, Some(Reduce::Fft));
+        check_auto(&rep, Need::Twins(1));
+        // A fixed depth times nothing.
+        let rep = sieve_only(&t, DepthRule::Fixed(1 << 16), 4, Need::All, Reduce::Auto, &mut |_| {}).unwrap();
+        assert_eq!((rep.reduce, rep.t_samples.len()), (None, 0));
+    }
+
+    /// T16: a tiny hunt with reduce auto stores "auto" and the method it resolved to; the tests themselves refuse
+    /// an unresolved Auto.
+    #[test]
+    fn auto_resolves_and_is_stored() {
+        let results = temp_results("auto");
+        let mut cfg = config(record_target(1), "auto", &results, 4);
+        cfg.reduce = Reduce::Auto;
+        let rec = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+        assert_eq!(rec.settings.reduce, "auto");
+        let resolved = rec.settings.reduce_resolved.as_str();
+        assert!(["special", "fft"].contains(&resolved), "{resolved}");
+        let back = read_record(&results.join("auto.json")).unwrap();
+        assert_eq!(back.settings, rec.settings);
+        let text = std::fs::read_to_string(results.join("auto.json")).unwrap();
+        assert!(text.contains("\"reduce_resolved\""), "{text}");
+        assert_eq!(rec.twins.len(), 1);
+        assert_eq!(check_json_twins(&results, "auto"), 1);
+        assert_eq!(rec.fft_fallbacks, 0);
+        let f = plan(&record_target(1)).unwrap().form_of(rec.twins[0].k.parse().unwrap()).unwrap();
+        assert!(llr_with(&f, Reduce::Auto).is_err() && crate::proof::proth_with(&f, Reduce::Auto).is_err());
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// T16: a resume must use the method the tag resolved to; `auto` keeps it; an old record still resumes.
+    #[test]
+    fn resume_refuses_changed_resolved_reduce() {
+        let results = temp_results("resolved");
+        let stop = AtomicBool::new(false);
+        let mut cfg = config(record_target(11), "res", &results, 2);
+        cfg.reduce = Reduce::Auto;
+        cfg.twins = None;
+        cfg.max_tests = Some(20);
+        let a = hunt(&cfg, &stop).unwrap();
+        assert_eq!(a.tests_minus, 20);
+        let got = Reduce::parse(&a.settings.reduce_resolved).unwrap();
+        let other = if got == Reduce::Fft { Reduce::Special } else { Reduce::Fft };
+        // Explicit other method: refused, naming reduce_resolved; nothing tested.
+        let mut c = config(record_target(11), "res", &results, 2);
+        c.twins = None;
+        c.max_tests = Some(40);
+        c.reduce = other;
+        let err = hunt(&c, &stop).unwrap_err();
+        assert!(err.contains("reduce_resolved"), "{err}");
+        assert_eq!(read_record(&results.join("res.json")).unwrap().tests_minus, 20);
+        // auto again: the stored method is kept.
+        c.reduce = Reduce::Auto;
+        let b = hunt(&c, &stop).unwrap();
+        assert_eq!((b.tests_minus, b.settings.reduce_resolved.as_str()), (40, a.settings.reduce_resolved.as_str()));
+        assert_eq!(b.settings.reduce, "auto");
+        // The stored method given explicitly: goes on.
+        c.reduce = got;
+        c.max_tests = Some(60);
+        assert_eq!(hunt(&c, &stop).unwrap().tests_minus, 60);
+        // A record written before reduce_resolved and the FFT counts existed resumes with its reduce.
+        let mut old = config(record_target(11), "old", &results, 2);
+        old.twins = None;
+        old.max_tests = Some(10);
+        hunt(&old, &stop).unwrap();
+        let path = results.join("old.json");
+        let mut v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        v["settings"].as_object_mut().unwrap().remove("reduce_resolved");
+        let keys =
+            ["fft_fallbacks", "max_fft_error", "spot_checks", "spot_disagreements", "plus_checks", "plus_disagreements"];
+        for key in keys {
+            v.as_object_mut().unwrap().remove(key);
+        }
+        for s in v["sessions"].as_array_mut().unwrap() {
+            s.as_object_mut().unwrap().remove("spot_check");
+        }
+        std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("reduce_resolved"));
+        old.max_tests = Some(20);
+        old.reduce = Reduce::Fft;
+        let err = hunt(&old, &stop).unwrap_err();
+        assert!(err.contains("reduce_resolved"), "{err}");
+        old.reduce = Reduce::Special;
+        let r = hunt(&old, &stop).unwrap();
+        assert_eq!((r.tests_minus, r.settings.reduce_resolved.as_str()), (20, "special"));
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// T16 (review fix): a resume asked with `auto` reuses the stored `reduce_resolved` without timing again. The
+    /// stored value is changed by hand to the other method; an `auto` resume must take it as it stands.
+    #[test]
+    fn resume_with_auto_reuses_stored_resolved() {
+        let results = temp_results("autoreuse");
+        let stop = AtomicBool::new(false);
+        let mut cfg = config(record_target(13), "reuse", &results, 2);
+        cfg.reduce = Reduce::Auto;
+        cfg.twins = None;
+        cfg.max_tests = Some(10);
+        let a = hunt(&cfg, &stop).unwrap();
+        let first = Reduce::parse(&a.settings.reduce_resolved).unwrap();
+        let other = if first == Reduce::Fft { Reduce::Special } else { Reduce::Fft };
+        let path = results.join("reuse.json");
+        let mut v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        v["settings"]["reduce_resolved"] = serde_json::Value::from(other.name());
+        std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+        for (n, want) in [(20u64, other), (30, other)] {
+            cfg.max_tests = Some(n);
+            let r = hunt(&cfg, &stop).unwrap();
+            assert_eq!((r.tests_minus, r.settings.reduce_resolved.as_str()), (n, want.name()));
+            assert_eq!(r.settings.reduce, "auto");
+        }
+        // The method first chosen, now given explicitly, no longer matches the stored one: refused.
+        cfg.reduce = first;
+        cfg.max_tests = Some(40);
+        assert!(hunt(&cfg, &stop).unwrap_err().contains("reduce_resolved"));
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// T16: an Fft hunt spot-checks −1 composites with Special; a flipped Fft verdict (test-only fault) stops the
+    /// hunt with an error naming K and m.
+    #[test]
+    fn spot_check_disagreement_stops() {
+        let results = temp_results("spot");
+        let stop = AtomicBool::new(false);
+        // A clean Fft hunt, every −1 composite spot-checked: no disagreement.
+        let mut clean = config(record_target(1), "clean", &results, 4);
+        clean.reduce = Reduce::Fft;
+        clean.spot_check = 1;
+        let a = hunt(&clean, &stop).unwrap();
+        assert_eq!(a.settings.reduce_resolved, "fft");
+        assert_eq!(a.twins.len(), 1);
+        assert_eq!(a.spot_disagreements, 0);
+        assert!(a.spot_checks > 0 && a.spot_checks <= a.tests_minus - a.minus_primes, "{}", a.spot_checks);
+        assert!(a.max_fft_error > 0.0 && a.fft_fallbacks == 0);
+        assert_eq!(a.sessions[0].spot_check, 1);
+        // The same hunt with the −1 verdict of the twin flipped to composite.
+        let tw = &a.twins[0];
+        let mut bad = config(record_target(1), "fault", &results, 4);
+        bad.reduce = Reduce::Fft;
+        bad.spot_check = 1;
+        bad.fault = Some((tw.index, Fault::FlipMinus));
+        let err = hunt(&bad, &stop).unwrap_err();
+        assert!(err.contains(&format!("K={} m={}", tw.k, tw.m)), "{err}");
+        assert!(err.contains("with fft: prime=false") && err.contains("with special: prime=true"), "{err}");
+        let rec = read_record(&results.join("fault.json")).unwrap();
+        assert_eq!(rec.spot_disagreements, 1);
+        assert!(rec.status.starts_with("error: spot check"), "{}", rec.status);
+        assert_eq!(rec.twins.len(), 0);
+        // The disputed position is not counted as tested: a resume would test it again.
+        assert_eq!((rec.next_index, rec.tests_minus), (tw.index, tw.index));
+        // Spot checks off: the fault goes unseen (which is why they exist).
+        let mut off = config(record_target(1), "off", &results, 4);
+        off.reduce = Reduce::Fft;
+        off.spot_check = 0;
+        off.fault = Some((tw.index, Fault::FlipMinus));
+        off.max_tests = Some(tw.index + 1);
+        let r = hunt(&off, &stop).unwrap();
+        assert_eq!((r.spot_checks, r.twins.len()), (0, 0));
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// T16 (added after the final review, finding 3): with a resolved Fft every +1 composite after a prime −1 side
+    /// is tested again with Special, whatever --spot-check says; a flipped Fft Proth verdict stops the hunt.
+    #[test]
+    fn plus_side_checked_with_special() {
+        let results = temp_results("plus");
+        let stop = AtomicBool::new(false);
+        let mut clean = config(record_target(1), "clean", &results, 4);
+        clean.reduce = Reduce::Fft;
+        clean.spot_check = 0;
+        let a = hunt(&clean, &stop).unwrap();
+        assert_eq!(a.twins.len(), 1);
+        assert_eq!(a.plus_disagreements, 0);
+        assert_eq!(a.plus_checks, a.minus_primes - a.twins.len() as u64, "{a:?}");
+        assert!(a.plus_checks > 0, "seed 1 has −1 primes that are not twins");
+        // The twin's +1 verdict flipped to composite under Fft, spot checks off: still caught.
+        let tw = &a.twins[0];
+        let mut bad = config(record_target(1), "fault", &results, 4);
+        bad.reduce = Reduce::Fft;
+        bad.spot_check = 0;
+        bad.fault = Some((tw.index, Fault::FlipPlus));
+        let err = hunt(&bad, &stop).unwrap_err();
+        assert!(err.contains("plus-side check disagreement"), "{err}");
+        assert!(err.contains(&format!("K={} m={}", tw.k, tw.m)), "{err}");
+        assert!(err.contains("with fft: prime=false") && err.contains("with special: prime=true"), "{err}");
+        let rec = read_record(&results.join("fault.json")).unwrap();
+        assert_eq!(rec.plus_disagreements, 1);
+        assert!(rec.status.starts_with("error: plus-side check"), "{}", rec.status);
+        assert_eq!((rec.next_index, rec.tests_minus, rec.twins.len()), (tw.index, tw.index, 0));
+        assert_eq!(rec.sessions.len(), 1);
+        assert!(rec.sessions[0].stop.starts_with("error: plus-side check"), "{}", rec.sessions[0].stop);
+        // Special hunts make no +1 checks.
+        let mut sp = config(record_target(1), "special", &results, 4);
+        sp.reduce = Reduce::Special;
+        let r = hunt(&sp, &stop).unwrap();
+        assert_eq!((r.plus_checks, r.twins.len()), (0, 1));
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// T16 (added after the final review, finding 8): an error from a test inside the hunt records a session.
+    #[test]
+    fn test_error_records_session() {
+        let results = temp_results("testerr");
+        let mut cfg = config(record_target(1), "err", &results, 2);
+        cfg.twins = None;
+        cfg.max_tests = Some(30);
+        cfg.fault = Some((5, Fault::Error));
+        let err = hunt(&cfg, &AtomicBool::new(false)).unwrap_err();
+        assert!(err.contains("test fault: error at position 5"), "{err}");
+        let rec = read_record(&results.join("err.json")).unwrap();
+        assert!(rec.status.starts_with("error: test fault"), "{}", rec.status);
+        assert_eq!((rec.next_index, rec.tests_minus), (5, 5));
+        assert_eq!(rec.sessions.len(), 1, "{:?}", rec.sessions);
+        assert!(rec.sessions[0].stop.starts_with("error: test fault"), "{}", rec.sessions[0].stop);
+        assert_eq!(rec.sessions[0].tests_minus, 5);
+        std::fs::remove_dir_all(&results).ok();
     }
 
     #[test]

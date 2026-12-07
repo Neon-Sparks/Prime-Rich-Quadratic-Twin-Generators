@@ -1,0 +1,141 @@
+# kt time, special vs fft (rustfft transform), 2026-12-07T02:28:23Z, branch stage2c, i5-11400F, one thread, machine otherwise idle
+# command: kt time --digits D --reduce R; two rounds, special and fft alternating at each size
+## round 1
+$ kt time --digits 300 --reduce special
+300 digits: K = 1099511627775 (and 2 more K), m = 954, special reduction
+LLR   median 0.000334 s  ([0.0003994, 0.0003341, 0.0003316])
+Proth median 0.000366 s  ([0.0003783, 0.0003657, 0.0003376])
+$ kt time --digits 300 --reduce fft
+300 digits: K = 1099511627775 (and 2 more K), m = 954, fft reduction
+LLR   median 0.000821 s  ([0.0008951, 0.0008214, 0.0007527])
+Proth median 0.000731 s  ([0.0007975, 0.0007312, 0.0007292])
+FFT squarings 5715, fallbacks 0, largest error 0.0195
+$ kt time --digits 1000 --reduce special
+1000 digits: K = 1099511627775 (and 2 more K), m = 3280, special reduction
+LLR   median 0.004732 s  ([0.0048182, 0.0046368, 0.0047316])
+Proth median 0.004584 s  ([0.0046548, 0.0045339, 0.0045839])
+$ kt time --digits 1000 --reduce fft
+1000 digits: K = 1099511627775 (and 2 more K), m = 3280, fft reduction
+LLR   median 0.006811 s  ([0.0068106, 0.0066654, 0.0068106])
+Proth median 0.006760 s  ([0.0067662, 0.0067132, 0.0067603])
+FFT squarings 19671, fallbacks 0, largest error 0.0469
+$ kt time --digits 2000 --reduce special
+2000 digits: K = 1099511627775 (and 2 more K), m = 6602, special reduction
+LLR   median 0.025895 s  ([0.0257713, 0.0259965, 0.0258947])
+Proth median 0.025407 s  ([0.0253925, 0.0254073, 0.0254333])
+$ kt time --digits 2000 --reduce fft
+2000 digits: K = 1099511627775 (and 2 more K), m = 6602, fft reduction
+LLR   median 0.026405 s  ([0.0264047, 0.0257951, 0.0279917])
+Proth median 0.025865 s  ([0.0258655, 0.0258439, 0.0259289])
+FFT squarings 39603, fallbacks 0, largest error 0.0820
+$ kt time --digits 3000 --reduce special
+3000 digits: K = 1099511627775 (and 2 more K), m = 9924, special reduction
+LLR   median 0.071255 s  ([0.070774, 0.072458, 0.0712555])
+Proth median 0.070082 s  ([0.069812, 0.0700815, 0.0701312])
+$ kt time --digits 3000 --reduce fft
+3000 digits: K = 1099511627775 (and 2 more K), m = 9924, fft reduction
+LLR   median 0.061563 s  ([0.0615632, 0.0614143, 0.0623162])
+Proth median 0.060649 s  ([0.0603363, 0.0606493, 0.0610727])
+FFT squarings 59535, fallbacks 0, largest error 0.0938
+$ kt time --digits 5000 --reduce special
+5000 digits: K = 1099511627775 (and 2 more K), m = 16568, special reduction
+LLR   median 0.245124 s  ([0.245183, 0.2448443, 0.2451236])
+Proth median 0.246485 s  ([0.2464848, 0.2435001, 0.2473606])
+$ kt time --digits 5000 --reduce fft
+5000 digits: K = 1099511627775 (and 2 more K), m = 16568, fft reduction
+LLR   median 0.204433 s  ([0.2058177, 0.203964, 0.2044332])
+Proth median 0.203857 s  ([0.2038725, 0.2035553, 0.2038572])
+FFT squarings 99399, fallbacks 0, largest error 0.0312
+$ kt time --digits 10000 --reduce special
+10000 digits: K = 1099511627775 (and 2 more K), m = 33176, special reduction
+LLR   median 1.172061 s  ([1.169448, 1.1720612, 1.1778089999999999])
+Proth median 1.174150 s  ([1.1741499, 1.175298, 1.1737517])
+$ kt time --digits 10000 --reduce fft
+10000 digits: K = 1099511627775 (and 2 more K), m = 33176, fft reduction
+LLR   median 0.835960 s  ([0.8359596, 0.8374867, 0.8333117])
+Proth median 0.839780 s  ([0.8397798, 0.8415101, 0.8384846])
+FFT squarings 199047, fallbacks 0, largest error 0.0625
+## round 2
+$ kt time --digits 300 --reduce special
+300 digits: K = 1099511627775 (and 2 more K), m = 954, special reduction
+LLR   median 0.000372 s  ([0.0003559, 0.000427, 0.0003718])
+Proth median 0.000309 s  ([0.0003524, 0.0003095, 0.0003088])
+$ kt time --digits 300 --reduce fft
+300 digits: K = 1099511627775 (and 2 more K), m = 954, fft reduction
+LLR   median 0.000776 s  ([0.0008594, 0.0007759, 0.0007585])
+Proth median 0.000789 s  ([0.0007888, 0.0008667, 0.0007312])
+FFT squarings 5715, fallbacks 0, largest error 0.0195
+$ kt time --digits 1000 --reduce special
+1000 digits: K = 1099511627775 (and 2 more K), m = 3280, special reduction
+LLR   median 0.004742 s  ([0.0048924, 0.0046576, 0.0047415])
+Proth median 0.004589 s  ([0.0045487, 0.004665, 0.0045887])
+$ kt time --digits 1000 --reduce fft
+1000 digits: K = 1099511627775 (and 2 more K), m = 3280, fft reduction
+LLR   median 0.006612 s  ([0.0067608, 0.0065321, 0.0066117])
+Proth median 0.006580 s  ([0.0065804, 0.00664, 0.0063991])
+FFT squarings 19671, fallbacks 0, largest error 0.0469
+$ kt time --digits 2000 --reduce special
+2000 digits: K = 1099511627775 (and 2 more K), m = 6602, special reduction
+LLR   median 0.025708 s  ([0.0259341, 0.0257085, 0.0254509])
+Proth median 0.025446 s  ([0.0255509, 0.0251919, 0.0254462])
+$ kt time --digits 2000 --reduce fft
+2000 digits: K = 1099511627775 (and 2 more K), m = 6602, fft reduction
+LLR   median 0.026994 s  ([0.0269942, 0.0264027, 0.0272716])
+Proth median 0.026498 s  ([0.026274, 0.0264982, 0.0280052])
+FFT squarings 39603, fallbacks 0, largest error 0.0820
+$ kt time --digits 3000 --reduce special
+3000 digits: K = 1099511627775 (and 2 more K), m = 9924, special reduction
+LLR   median 0.070958 s  ([0.0709904, 0.0707677, 0.0709585])
+Proth median 0.070279 s  ([0.0696284, 0.0705384, 0.0702794])
+$ kt time --digits 3000 --reduce fft
+3000 digits: K = 1099511627775 (and 2 more K), m = 9924, fft reduction
+LLR   median 0.061649 s  ([0.0620336, 0.0615629, 0.0616491])
+Proth median 0.060529 s  ([0.06091, 0.0605289, 0.0604656])
+FFT squarings 59535, fallbacks 0, largest error 0.0938
+$ kt time --digits 5000 --reduce special
+5000 digits: K = 1099511627775 (and 2 more K), m = 16568, special reduction
+LLR   median 0.245247 s  ([0.2512736, 0.2452472, 0.2446303])
+Proth median 0.244449 s  ([0.244449, 0.2445695, 0.2432054])
+$ kt time --digits 5000 --reduce fft
+5000 digits: K = 1099511627775 (and 2 more K), m = 16568, fft reduction
+LLR   median 0.205068 s  ([0.2065232, 0.204303, 0.2050681])
+Proth median 0.202718 s  ([0.2034517, 0.2024291, 0.2027183])
+FFT squarings 99399, fallbacks 0, largest error 0.0312
+$ kt time --digits 10000 --reduce special
+10000 digits: K = 1099511627775 (and 2 more K), m = 33176, special reduction
+LLR   median 1.170853 s  ([1.1766695, 1.170853, 1.1673727])
+Proth median 1.169830 s  ([1.1732445, 1.1678658, 1.1698299])
+$ kt time --digits 10000 --reduce fft
+10000 digits: K = 1099511627775 (and 2 more K), m = 33176, fft reduction
+LLR   median 0.832161 s  ([0.8314446, 0.8321611, 0.8326912])
+Proth median 0.832400 s  ([0.8371804, 0.8323219, 0.8323998])
+FFT squarings 199047, fallbacks 0, largest error 0.0625
+## auto (resolution check)
+$ kt time --digits 300 --reduce auto
+300 digits: K = 1099511627775 (and 2 more K), m = 954, special reduction (auto)
+LLR   median 0.000375 s  ([0.0003952, 0.0003603, 0.0003749])
+Proth median 0.000314 s  ([0.0003364, 0.0003144, 0.0003082])
+$ kt time --digits 1000 --reduce auto
+1000 digits: K = 1099511627775 (and 2 more K), m = 3280, special reduction (auto)
+LLR   median 0.004725 s  ([0.0047253, 0.0046178, 0.0047264])
+Proth median 0.004544 s  ([0.0045444, 0.0045618, 0.004526])
+$ kt time --digits 3000 --reduce auto
+3000 digits: K = 1099511627775 (and 2 more K), m = 9924, fft reduction (auto)
+LLR   median 0.062022 s  ([0.0614252, 0.0624587, 0.0620221])
+Proth median 0.060257 s  ([0.0601856, 0.060389, 0.0602571])
+FFT squarings 59535, fallbacks 0, largest error 0.0938
+$ kt time --digits 10000 --reduce auto
+10000 digits: K = 1099511627775 (and 2 more K), m = 33176, fft reduction (auto)
+LLR   median 0.825854 s  ([0.8246579, 0.8262867, 0.8258537])
+Proth median 0.825810 s  ([0.8249302, 0.82581, 0.8259702])
+FFT squarings 199047, fallbacks 0, largest error 0.0625
+## auto at 2,000 and 5,000 digits (added in Task 2 fix round 1, 2026-12-07T02:36:32Z)
+$ kt time --digits 2000 --reduce auto
+2000 digits: K = 1099511627775 (and 2 more K), m = 6602, special reduction (auto)
+LLR   median 0.025927 s  ([0.0259269, 0.0255274, 0.026767])
+Proth median 0.025672 s  ([0.0264571, 0.0256723, 0.0253853])
+$ kt time --digits 5000 --reduce auto
+5000 digits: K = 1099511627775 (and 2 more K), m = 16568, fft reduction (auto)
+LLR   median 0.203499 s  ([0.2048131, 0.2034992, 0.2031659])
+Proth median 0.202914 s  ([0.2040072, 0.2029143, 0.2027581])
+FFT squarings 99399, fallbacks 0, largest error 0.0312

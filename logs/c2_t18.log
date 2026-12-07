@@ -1,0 +1,143 @@
+=== c2_rec_1000 (3 twins) 2026-12-07T04:04:37Z
+[c2_rec_1000] record mode: K odd in [724653936134, 724734155032) (40109449 odd K of 40 bits), m = 3280, pairs of 1000-1000 digits
+[c2_rec_1000] reduce auto resolved to fft
+[c2_rec_1000] t_test = 0.005704 s (median of [0.0070373, 0.0047673, 0.0057038])
+[c2_rec_1000] sieve 3 .. 65536: removed 39838179 in 0.788 s (2.374e-7 thread-s per removed pair), 271270 survivors, f = 1.500e-1
+[c2_rec_1000] sieve 65536 .. 131072: removed 31284 in 0.025 s (9.439e-6 thread-s per removed pair), 239986 survivors, f = 1.502e-1
+[c2_rec_1000] sieve 131072 .. 262144: removed 25629 in 0.024 s (1.104e-5 thread-s per removed pair), 214357 survivors, f = 1.500e-1
+[c2_rec_1000] sieve 262144 .. 524288: removed 22025 in 0.023 s (1.260e-5 thread-s per removed pair), 192332 survivors, f = 1.501e-1
+[c2_rec_1000] sieve 524288 .. 1048576: removed 18589 in 0.015 s (9.620e-6 thread-s per removed pair), 173743 survivors, f = 1.499e-1
+[c2_rec_1000] sieve 1048576 .. 2097152: removed 16174 in 0.011 s (8.066e-6 thread-s per removed pair), 157569 survivors, f = 1.500e-1
+[c2_rec_1000] sieve 2097152 .. 4194304: removed 14047 in 0.011 s (9.012e-6 thread-s per removed pair), 143522 survivors, f = 1.500e-1
+[c2_rec_1000] sieve 4194304 .. 8388608: removed 11999 in 0.013 s (1.267e-5 thread-s per removed pair), 131523 survivors, f = 1.498e-1
+[c2_rec_1000] sieve 8388608 .. 16777216: removed 10792 in 0.013 s (1.466e-5 thread-s per removed pair), 120731 survivors, f = 1.498e-1
+[c2_rec_1000] sieve 16777216 .. 33554432: removed 9422 in 0.019 s (2.460e-5 thread-s per removed pair), 111309 survivors, f = 1.498e-1
+[c2_rec_1000] sieve 33554432 .. 67108864: removed 8371 in 0.037 s (5.332e-5 thread-s per removed pair), 102938 survivors, f = 1.497e-1
+[c2_rec_1000] sieve 67108864 .. 134217728: removed 7322 in 0.054 s (8.774e-5 thread-s per removed pair), 95616 survivors, f = 1.495e-1
+[c2_rec_1000] sieve 134217728 .. 268435456: removed 6737 in 0.091 s (1.629e-4 thread-s per removed pair), 88879 survivors, f = 1.495e-1
+[c2_rec_1000] sieve 268435456 .. 536870912: removed 6078 in 0.170 s (3.357e-4 thread-s per removed pair), 82801 survivors, f = 1.496e-1
+[c2_rec_1000] sieve 536870912 .. 1073741824: removed 5480 in 0.325 s (7.106e-4 thread-s per removed pair), 77321 survivors, f = 1.497e-1
+[c2_rec_1000] sieve 1073741824 .. 2147483648: removed 4945 in 0.615 s (1.493e-3 thread-s per removed pair), 72376 survivors, f = 1.498e-1
+[c2_rec_1000] depth 2147483648: 72376 survivors of 40109449, expected 3614 tests per twin
+[c2_rec_1000] twin proven: 724692273753*2^3280 -/+ 1 (1000 digits)
+[c2_rec_1000] twin proven: 724659101745*2^3280 -/+ 1 (1000 digits)
+[c2_rec_1000] twin proven: 724697175645*2^3280 -/+ 1 (1000 digits)
+[c2_rec_1000] tests 25247 (-1) / 403 (+1), 919.7 tests/s, -1 primes 403, twins 3, expected time to next twin ~3.9 s, to the target of 3 twins ~0.0 s
+[c2_rec_1000] stopped: twins target reached; total 29.73 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\c2_rec_1000.json
+c2_rec_1000: 3 twins, 25247 -1 tests, 403 +1 tests, 403 -1 primes, depth 2147483648, 29.73 s
+fft: 0 fallbacks, largest error 0.0645, 249 spot checks, 0 disagreements
+  724692273753*2^3280 -/+ 1  (1000 digits, proven): certs/c2_rec_1000_724692273753_3280.cert
+  724659101745*2^3280 -/+ 1  (1000 digits, proven): certs/c2_rec_1000_724659101745_3280.cert
+  724697175645*2^3280 -/+ 1  (1000 digits, proven): certs/c2_rec_1000_724697175645_3280.cert
+=== c2_rec_2000 (2 twins) 2026-12-07T04:05:06Z
+[c2_rec_2000] record mode: K odd in [724577301448, 724898370366) (160534459 odd K of 40 bits), m = 6602, pairs of 2000-2000 digits
+[c2_rec_2000] reduce auto resolved to fft
+[c2_rec_2000] t_test = 0.014122 s (median of [0.0141053, 0.0141221, 0.0142427])
+[c2_rec_2000] sieve 3 .. 65536: removed 159447748 in 3.997 s (3.008e-7 thread-s per removed pair), 1086711 survivors, f = 9.996e-2
+[c2_rec_2000] sieve 65536 .. 131072: removed 124179 in 0.196 s (1.894e-5 thread-s per removed pair), 962532 survivors, f = 9.997e-2
+[c2_rec_2000] sieve 131072 .. 262144: removed 103788 in 0.189 s (2.180e-5 thread-s per removed pair), 858744 survivors, f = 9.995e-2
+[c2_rec_2000] sieve 262144 .. 524288: removed 87529 in 0.190 s (2.600e-5 thread-s per removed pair), 771215 survivors, f = 9.989e-2
+[c2_rec_2000] sieve 524288 .. 1048576: removed 74663 in 0.110 s (1.763e-5 thread-s per removed pair), 696552 survivors, f = 9.981e-2
+[c2_rec_2000] sieve 1048576 .. 2097152: removed 64877 in 0.086 s (1.592e-5 thread-s per removed pair), 631675 survivors, f = 9.983e-2
+[c2_rec_2000] sieve 2097152 .. 4194304: removed 56110 in 0.066 s (1.403e-5 thread-s per removed pair), 575565 survivors, f = 9.983e-2
+[c2_rec_2000] sieve 4194304 .. 8388608: removed 48630 in 0.058 s (1.419e-5 thread-s per removed pair), 526935 survivors, f = 9.976e-2
+[c2_rec_2000] sieve 8388608 .. 16777216: removed 42690 in 0.056 s (1.586e-5 thread-s per removed pair), 484245 survivors, f = 9.970e-2
+[c2_rec_2000] sieve 16777216 .. 33554432: removed 37512 in 0.067 s (2.133e-5 thread-s per removed pair), 446733 survivors, f = 9.960e-2
+[c2_rec_2000] sieve 33554432 .. 67108864: removed 33616 in 0.081 s (2.889e-5 thread-s per removed pair), 413117 survivors, f = 9.958e-2
+[c2_rec_2000] sieve 67108864 .. 134217728: removed 29908 in 0.093 s (3.737e-5 thread-s per removed pair), 383209 survivors, f = 9.955e-2
+[c2_rec_2000] sieve 134217728 .. 268435456: removed 26942 in 0.140 s (6.229e-5 thread-s per removed pair), 356267 survivors, f = 9.956e-2
+[c2_rec_2000] sieve 268435456 .. 536870912: removed 24243 in 0.227 s (1.121e-4 thread-s per removed pair), 332024 survivors, f = 9.959e-2
+[c2_rec_2000] sieve 536870912 .. 1073741824: removed 21656 in 0.391 s (2.167e-4 thread-s per removed pair), 310368 survivors, f = 9.956e-2
+[c2_rec_2000] sieve 1073741824 .. 2147483648: removed 19643 in 0.679 s (4.148e-4 thread-s per removed pair), 290725 survivors, f = 9.954e-2
+[c2_rec_2000] sieve 2147483648 .. 4294967296: removed 18002 in 1.239 s (8.261e-4 thread-s per removed pair), 272723 survivors, f = 9.958e-2
+[c2_rec_2000] sieve 4294967296 .. 8589934592: removed 16169 in 2.492 s (1.849e-3 thread-s per removed pair), 256554 survivors, f = 9.954e-2
+[c2_rec_2000] depth 8589934592: 256554 survivors of 160534459, expected 12768 tests per twin
+[c2_rec_2000] twin proven: 724866296445*2^6602 -/+ 1 (2000 digits)
+[c2_rec_2000] tests 8192 (-1) / 75 (+1), 271.9 tests/s, -1 primes 75, twins 1, expected time to next twin ~47.0 s, to the target of 2 twins ~47.0 s
+[c2_rec_2000] twin proven: 724746654033*2^6602 -/+ 1 (2000 digits)
+[c2_rec_2000] tests 15664 (-1) / 144 (+1), 260.0 tests/s, -1 primes 144, twins 2, expected time to next twin ~49.1 s, to the target of 2 twins ~0.0 s
+[c2_rec_2000] tests 15664 (-1) / 144 (+1), 259.9 tests/s, -1 primes 144, twins 2, expected time to next twin ~49.1 s, to the target of 2 twins ~0.0 s
+[c2_rec_2000] stopped: twins target reached; total 70.75 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\c2_rec_2000.json
+c2_rec_2000: 2 twins, 15664 -1 tests, 144 +1 tests, 144 -1 primes, depth 8589934592, 70.75 s
+fft: 0 fallbacks, largest error 0.1250, 155 spot checks, 0 disagreements
+  724866296445*2^6602 -/+ 1  (2000 digits, proven): certs/c2_rec_2000_724866296445_6602.cert
+  724746654033*2^6602 -/+ 1  (2000 digits, proven): certs/c2_rec_2000_724746654033_6602.cert
+=== c2_rec_3000 (2 twins) 2026-12-07T04:06:17Z
+[c2_rec_3000] record mode: K odd in [724449556458, 725172106548) (361275045 odd K of 40 bits), m = 9924, pairs of 3000-3000 digits
+[c2_rec_3000] reduce auto resolved to fft
+[c2_rec_3000] t_test = 0.031242 s (median of [0.031253, 0.031242, 0.0311831])
+[c2_rec_3000] sieve 3 .. 65536: removed 358832439 in 10.230 s (3.421e-7 thread-s per removed pair), 2442606 survivors, f = 1.001e-1
+[c2_rec_3000] sieve 65536 .. 131072: removed 278885 in 0.691 s (2.973e-5 thread-s per removed pair), 2163721 survivors, f = 1.001e-1
+[c2_rec_3000] sieve 131072 .. 262144: removed 233419 in 0.712 s (3.658e-5 thread-s per removed pair), 1930302 survivors, f = 1.001e-1
+[c2_rec_3000] sieve 262144 .. 524288: removed 197804 in 0.694 s (4.209e-5 thread-s per removed pair), 1732498 survivors, f = 1.001e-1
+[c2_rec_3000] sieve 524288 .. 1048576: removed 168001 in 0.559 s (3.990e-5 thread-s per removed pair), 1564497 survivors, f = 1.000e-1
+[c2_rec_3000] sieve 1048576 .. 2097152: removed 145748 in 0.300 s (2.473e-5 thread-s per removed pair), 1418749 survivors, f = 1.000e-1
+[c2_rec_3000] sieve 2097152 .. 4194304: removed 125751 in 0.219 s (2.094e-5 thread-s per removed pair), 1292998 survivors, f = 1.000e-1
+[c2_rec_3000] sieve 4194304 .. 8388608: removed 109790 in 0.186 s (2.032e-5 thread-s per removed pair), 1183208 survivors, f = 9.999e-2
+[c2_rec_3000] sieve 8388608 .. 16777216: removed 96654 in 0.176 s (2.191e-5 thread-s per removed pair), 1086554 survivors, f = 1.000e-1
+[c2_rec_3000] sieve 16777216 .. 33554432: removed 84866 in 0.175 s (2.472e-5 thread-s per removed pair), 1001688 survivors, f = 9.997e-2
+[c2_rec_3000] sieve 33554432 .. 67108864: removed 75107 in 0.194 s (3.093e-5 thread-s per removed pair), 926581 survivors, f = 9.992e-2
+[c2_rec_3000] sieve 67108864 .. 134217728: removed 67475 in 0.233 s (4.149e-5 thread-s per removed pair), 859106 survivors, f = 9.993e-2
+[c2_rec_3000] sieve 134217728 .. 268435456: removed 59919 in 0.230 s (4.600e-5 thread-s per removed pair), 799187 survivors, f = 9.989e-2
+[c2_rec_3000] sieve 268435456 .. 536870912: removed 54086 in 0.317 s (7.041e-5 thread-s per removed pair), 745101 survivors, f = 9.988e-2
+[c2_rec_3000] sieve 536870912 .. 1073741824: removed 48749 in 0.492 s (1.212e-4 thread-s per removed pair), 696352 survivors, f = 9.986e-2
+[c2_rec_3000] sieve 1073741824 .. 2147483648: removed 44155 in 0.791 s (2.150e-4 thread-s per removed pair), 652197 survivors, f = 9.986e-2
+[c2_rec_3000] sieve 2147483648 .. 4294967296: removed 40239 in 1.365 s (4.070e-4 thread-s per removed pair), 611958 survivors, f = 9.988e-2
+[c2_rec_3000] sieve 4294967296 .. 8589934592: removed 36353 in 3.432 s (1.133e-3 thread-s per removed pair), 575605 survivors, f = 9.985e-2
+[c2_rec_3000] sieve 8589934592 .. 17179869184: removed 32926 in 4.814 s (1.754e-3 thread-s per removed pair), 542679 survivors, f = 9.977e-2
+[c2_rec_3000] sieve 17179869184 .. 34359738368: removed 30555 in 10.086 s (3.961e-3 thread-s per removed pair), 512124 survivors, f = 9.976e-2
+[c2_rec_3000] depth 34359738368: 512124 survivors of 361275045, expected 25546 tests per twin
+[c2_rec_3000] tests 3840 (-1) / 23 (+1), 123.3 tests/s, -1 primes 23, twins 0, expected time to next twin ~207.2 s, to the target of 2 twins ~414.5 s
+[c2_rec_3000] tests 7680 (-1) / 45 (+1), 123.8 tests/s, -1 primes 45, twins 0, expected time to next twin ~206.3 s, to the target of 2 twins ~412.6 s
+[c2_rec_3000] tests 11520 (-1) / 72 (+1), 123.8 tests/s, -1 primes 72, twins 0, expected time to next twin ~206.4 s, to the target of 2 twins ~412.8 s
+[c2_rec_3000] tests 15360 (-1) / 100 (+1), 124.0 tests/s, -1 primes 100, twins 0, expected time to next twin ~206.0 s, to the target of 2 twins ~412.1 s
+[c2_rec_3000] tests 19200 (-1) / 129 (+1), 123.9 tests/s, -1 primes 129, twins 0, expected time to next twin ~206.1 s, to the target of 2 twins ~412.2 s
+[c2_rec_3000] twin proven: 724550707533*2^9924 -/+ 1 (3000 digits)
+[c2_rec_3000] tests 23040 (-1) / 157 (+1), 123.7 tests/s, -1 primes 157, twins 1, expected time to next twin ~206.5 s, to the target of 2 twins ~206.5 s
+[c2_rec_3000] twin proven: 725088417153*2^9924 -/+ 1 (3000 digits)
+[c2_rec_3000] tests 24703 (-1) / 167 (+1), 113.6 tests/s, -1 primes 167, twins 2, expected time to next twin ~225.0 s, to the target of 2 twins ~0.0 s
+[c2_rec_3000] tests 24703 (-1) / 167 (+1), 113.6 tests/s, -1 primes 167, twins 2, expected time to next twin ~225.0 s, to the target of 2 twins ~0.0 s
+[c2_rec_3000] stopped: twins target reached; total 253.73 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\c2_rec_3000.json
+c2_rec_3000: 2 twins, 24703 -1 tests, 167 +1 tests, 167 -1 primes, depth 34359738368, 253.73 s
+fft: 0 fallbacks, largest error 0.1250, 248 spot checks, 0 disagreements
+  724550707533*2^9924 -/+ 1  (3000 digits, proven): certs/c2_rec_3000_724550707533_9924.cert
+  725088417153*2^9924 -/+ 1  (3000 digits, proven): certs/c2_rec_3000_725088417153_9924.cert
+=== c2_thr6 2026-12-07T04:10:31Z
+[c2_thr6] record mode: K odd in [724449556458, 725172106548) (361275045 odd K of 40 bits), m = 9924, pairs of 3000-3000 digits
+[c2_thr6] reduce auto resolved to fft
+[c2_thr6] t_test = 0.036698 s (median of [0.0366929, 0.0369574, 0.0366978])
+[c2_thr6] sieve 3 .. 67108864: removed 360348464 in 15.047 s (2.505e-7 thread-s per removed pair), 926581 survivors
+[c2_thr6] depth 67108864: 926581 survivors of 361275045, expected 46292 tests per twin
+[c2_thr6] tests 1500 (-1) / 7 (+1), 117.1 tests/s, -1 primes 7, twins 0, expected time to next twin ~395.4 s
+[c2_thr6] stopped: test cap; total 28.17 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\c2_thr6.json
+c2_thr6: 0 twins, 1500 -1 tests, 7 +1 tests, 7 -1 primes, depth 67108864, 28.17 s
+fft: 0 fallbacks, largest error 0.1250, 14 spot checks, 0 disagreements
+=== c2_thr12 2026-12-07T04:10:59Z
+[c2_thr12] record mode: K odd in [724449556458, 725172106548) (361275045 odd K of 40 bits), m = 9924, pairs of 3000-3000 digits
+[c2_thr12] reduce auto resolved to fft
+[c2_thr12] t_test = 0.037078 s (median of [0.037104, 0.0370777, 0.0369284])
+[c2_thr12] sieve 3 .. 67108864: removed 360348464 in 14.597 s (4.861e-7 thread-s per removed pair), 926581 survivors
+[c2_thr12] depth 67108864: 926581 survivors of 361275045, expected 46292 tests per twin
+[c2_thr12] tests 3000 (-1) / 16 (+1), 128.5 tests/s, -1 primes 16, twins 0, expected time to next twin ~360.2 s
+[c2_thr12] stopped: test cap; total 38.24 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\c2_thr12.json
+c2_thr12: 0 twins, 3000 -1 tests, 16 +1 tests, 16 -1 primes, depth 67108864, 38.24 s
+fft: 0 fallbacks, largest error 0.1250, 29 spot checks, 0 disagreements
+== 5000 special 2026-12-07T04:11:38Z
+5000 digits: K = 1099511627775 (and 2 more K), m = 16568, special reduction
+LLR   median 0.243699 s  ([0.2436986, 0.2430467, 0.2447971])
+Proth median 0.241001 s  ([0.2419254, 0.2410006, 0.2403423])
+== 5000 fft 2026-12-07T04:11:39Z
+5000 digits: K = 1099511627775 (and 2 more K), m = 16568, fft reduction
+LLR   median 0.105417 s  ([0.1054175, 0.1048851, 0.107467])
+Proth median 0.106240 s  ([0.1074967, 0.1052615, 0.1062396])
+FFT squarings 99399, fallbacks 0, largest error 0.0322
+== 10000 special 2026-12-07T04:11:40Z
+10000 digits: K = 1099511627775 (and 2 more K), m = 33176, special reduction
+LLR   median 1.176959 s  ([1.176959, 1.1795830999999999, 1.1732985])
+Proth median 1.167979 s  ([1.1595607, 1.1679793, 1.1736597])
+== 10000 fft 2026-12-07T04:11:47Z
+10000 digits: K = 1099511627775 (and 2 more K), m = 33176, fft reduction
+LLR   median 0.443074 s  ([0.4423475, 0.4430738, 0.4437932])
+Proth median 0.451619 s  ([0.4511249, 0.4516194, 0.4517264])
+FFT squarings 199047, fallbacks 0, largest error 0.0625
+=== done 2026-12-07T04:11:50Z
