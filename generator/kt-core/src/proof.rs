@@ -455,46 +455,6 @@ impl DivK {
         }
         r >> s
     }
-
-    /// Divides the four parts a[j·lp .. (j+1)·lp] (j = 0..4, a.len() = 4·lp) each on its own, in one loop so that
-    /// the four remainder chains overlap in the CPU: every part becomes its quotient, and the four remainders are
-    /// returned. [`LimbMod`] then joins the parts.
-    fn divrem4(&self, a: &mut [u64], lp: usize) -> [u64; 4] {
-        assert_eq!(a.len(), 4 * lp);
-        let s = self.shift;
-        // The bits shifted out of the top of x by the normalisation (none when s = 0).
-        let out = |x: u64| if s == 0 { 0 } else { x >> (64 - s) };
-        let mut r: [u64; 4] = std::array::from_fn(|j| if lp == 0 { 0 } else { out(a[j * lp + lp - 1]) });
-        for t in (0..lp).rev() {
-            for (j, rj) in r.iter_mut().enumerate() {
-                let i = j * lp + t;
-                let lo = if t > 0 { out(a[i - 1]) } else { 0 };
-                let (q, rr) = self.div2by1(*rj, (a[i] << s) | lo);
-                a[i] = q;
-                *rj = rr;
-            }
-        }
-        r.map(|x| x >> s)
-    }
-}
-
-/// a ← a + b·c + add (a as a number of a.len() limbs); returns the carry out of a.
-fn addmul_1(a: &mut [u64], b: &[u64], c: u64, add: u64) -> u64 {
-    let mut carry = add;
-    for (x, &y) in a.iter_mut().zip(b) {
-        let p = u128::from(y) * u128::from(c) + u128::from(*x) + u128::from(carry);
-        *x = p as u64;
-        carry = (p >> 64) as u64;
-    }
-    for x in a[b.len()..].iter_mut() {
-        if carry == 0 {
-            break;
-        }
-        let (v, o) = x.overflowing_add(carry);
-        *x = v;
-        carry = u64::from(o);
-    }
-    carry
 }
 
 /// Length of `a[..len]` without its top zero limbs.
@@ -551,182 +511,286 @@ fn sub_limbs(a: &mut [u64], b: &[u64]) -> u64 {
     c
 }
 
-/// [`SpecialMod`]'s reduction modulo N = K·2^m ∓ 1 done on raw little-endian u64 limbs, for K < 2^64.
-///
-/// The same passes as `SpecialMod::reduce`: hi = ⌊x / 2^m⌋, lo = x mod 2^m, hi = q·K + s, x ← lo + s·2^m ± q (with N
-/// added while negative on the +1 side), repeated until hi < K (or hi = K and lo = 0), then N subtracted while
-/// x ≥ N. Own safe code instead of GMP's mpn functions: those are reachable only through unsafe FFI, which this
-/// crate keeps out of everything but the SIMD module, and the one costly part, the division of hi by the one-limb
-/// K, is done here with a precomputed inverse as GMP does. Since s < K < 2^64 and lo < 2^m, lo + s·2^m is lo with s
-/// written in above bit m, so no shifted addition is needed. Checked against `SpecialMod` in
-/// `limb_reduction_matches_special`.
-struct LimbMod {
-    n: Vec<u64>,
-    k: u64,
-    m: u32,
-    minus: bool,
-    div: DivK,
-    /// hi and then q.
-    h: Vec<u64>,
-    /// The first pass divides hi in four parts of `lp` limbs (`DivK::divrem4`) and joins them with
-    /// C = ⌊2^(64·lp) / K⌋ (`lp` limbs) and e = 2^(64·lp) mod K.
-    lp: usize,
-    c: Vec<u64>,
-    e: u64,
+/// z[i] ← limb i of l·k + h + carry (h = the limbs `h`, aligned with l); `carry` in and out.
+#[inline(always)]
+fn mul_add(z: &mut [u64], l: &[u64], h: &[u64], k: u64, carry: &mut u64) {
+    let mut c = *carry;
+    for ((zi, &li), &hi) in z.iter_mut().zip(l).zip(h) {
+        let p = u128::from(li) * u128::from(k) + u128::from(hi) + u128::from(c);
+        *zi = p as u64;
+        c = (p >> 64) as u64;
+    }
+    *carry = c;
 }
 
-/// hi of at least this many limbs is divided in four parts.
-const DIV4_MIN_LIMBS: usize = 32;
+/// `mul_add` with h read shifted right by sh (1..=63) bits from the limbs `h` (one more limb than z).
+#[inline(always)]
+fn mul_add_sh(z: &mut [u64], l: &[u64], h: &[u64], sh: u32, k: u64, carry: &mut u64) {
+    let mut c = *carry;
+    for ((zi, &li), hw) in z.iter_mut().zip(l).zip(h.windows(2)) {
+        let hi = (hw[0] >> sh) | (hw[1] << (64 - sh));
+        let p = u128::from(li) * u128::from(k) + u128::from(hi) + u128::from(c);
+        *zi = p as u64;
+        c = (p >> 64) as u64;
+    }
+    *carry = c;
+}
 
-impl LimbMod {
-    /// None when K >= 2^64.
-    fn new(form: &Form, minus: bool) -> Option<LimbMod> {
+/// `mul_add` with l replaced by the limbs of −l (two's complement: !l plus the running carry `neg`).
+#[inline(always)]
+fn mul_add_neg(z: &mut [u64], l: &[u64], h: &[u64], k: u64, carry: &mut u64, neg: &mut u64) {
+    let (mut c, mut g) = (*carry, *neg);
+    for ((zi, &li), &hi) in z.iter_mut().zip(l).zip(h) {
+        let (ln, o) = (!li).overflowing_add(g);
+        g = u64::from(o);
+        let p = u128::from(ln) * u128::from(k) + u128::from(hi) + u128::from(c);
+        *zi = p as u64;
+        c = (p >> 64) as u64;
+    }
+    (*carry, *neg) = (c, g);
+}
+
+/// `mul_add_neg` with h read shifted as in `mul_add_sh`.
+#[inline(always)]
+fn mul_add_neg_sh(z: &mut [u64], l: &[u64], h: &[u64], sh: u32, k: u64, carry: &mut u64, neg: &mut u64) {
+    let (mut c, mut g) = (*carry, *neg);
+    for ((zi, &li), hw) in z.iter_mut().zip(l).zip(h.windows(2)) {
+        let (ln, o) = (!li).overflowing_add(g);
+        g = u64::from(o);
+        let hi = (hw[0] >> sh) | (hw[1] << (64 - sh));
+        let p = u128::from(ln) * u128::from(k) + u128::from(hi) + u128::from(c);
+        *zi = p as u64;
+        c = (p >> 64) as u64;
+    }
+    (*carry, *neg) = (c, g);
+}
+
+/// Montgomery reduction modulo N = K·2^m ∓ 1 with R = 2^m, on raw little-endian u64 limbs, for K < 2^64 (T19).
+///
+/// REDC(T) = T·2^(−m) mod N. Write T = H·2^m + L with L < 2^m. On the −1 side N ≡ −1 (mod 2^m), so the Montgomery
+/// factor is L itself and (T + L·N) / 2^m = H + K·L; on the +1 side N ≡ 1 (mod 2^m), the factor is L' = (−L) mod
+/// 2^m and (T + L'·N) / 2^m = H + K·L' + [L ≠ 0] (= H − K·L + N when L ≠ 0). Either is one pass multiplying the
+/// limbs of L (or L') by the one-limb K and adding H, read shifted from T: no division by K. For T < N² the sum V
+/// is below N·(K + 2); it is brought into [0, N) with one quotient from its top limbs: V = Vh·2^m + Vl,
+/// Vh = q·K + r (a division of at most three limbs), and q·N = q·K·2^m ∓ q, so V − q·N = r·2^m + Vl ± q, which
+/// is at most N + q (−1 side: one subtraction of N at most) or at least −q (+1 side: N added once at most).
+/// The result is fully reduced, so the squarer is built for bits(N) as before.
+///
+/// The chain then runs on z = x·2^m mod N: z² reduced by REDC is x²·2^m, so one Proth step is z ← REDC(z²) and one
+/// LLR step z ← REDC(z²) − c with c = 2·2^m mod N. z = 0 exactly when x = 0. Checked against GMP in
+/// `mont_redc_matches_gmp` and step by step against [`SpecialMod`] in `mont_chain_matches_special_each_step`.
+struct MontMod {
+    /// N as limbs (nl of them).
+    n: Vec<u64>,
+    n_int: Integer,
+    k: u64,
+    m: u32,
+    plus: bool,
+    div: DivK,
+    /// 2^(−m) mod N, for `from_mont`.
+    rinv: Integer,
+    /// c = 2·2^m mod N (nl limbs) and its lowest non-zero limb (nl when c = 0).
+    c: Vec<u64>,
+    c_lo: usize,
+    /// z of x = N − 1: N − (2^m mod N) (nl limbs).
+    minus_one: Vec<u64>,
+}
+
+impl MontMod {
+    /// For N = K·2^m + 1 (`plus`) or K·2^m − 1; None when K >= 2^64. The form must satisfy `check_proth_range`.
+    fn new(form: &Form, plus: bool) -> Option<MontMod> {
         let k = form.k.to_u64()?;
-        let n = if minus { minus_of(form) } else { plus_of(form) };
-        let n = n.to_digits::<u64>(rug::integer::Order::Lsf);
-        // hi = x >> m for x < N² has at most 2·(limbs of N) − ⌊m / 64⌋ limbs. For K = 1 (C would not fit lp
-        // limbs, and the division is trivial) the four-part division is not used (lp = 0).
-        let hmax = 2 * n.len() - (form.m / 64) as usize;
-        let lp = if k == 1 { 0 } else { hmax.div_ceil(4) };
-        let mut cl = vec![0u64; lp];
-        let mut e = 0;
-        if lp > 0 {
-            let (c, r) = (Integer::from(1u32) << (64 * lp as u32)).div_rem(Integer::from(k));
-            c.write_digits(&mut cl, rug::integer::Order::Lsf);
-            e = r.to_u64().expect("below K");
-        }
-        let h = vec![0; (2 * n.len() + 2).max(4 * lp + 2)];
-        Some(LimbMod { n, k, m: form.m, minus, div: DivK::new(k), h, lp, c: cl, e })
+        let n_int = if plus { plus_of(form) } else { minus_of(form) };
+        let nl = n_int.significant_digits::<u64>();
+        let limbs = |x: &Integer| {
+            let mut v = vec![0u64; nl];
+            x.write_digits(&mut v, rug::integer::Order::Lsf);
+            v
+        };
+        let r = Integer::from(Integer::u_pow_u(2, form.m)) % &n_int;
+        let rinv = r.clone().invert(&n_int).expect("N odd");
+        let c = limbs(&(Integer::from(&r << 1u32) % &n_int));
+        let c_lo = c.iter().position(|&l| l != 0).unwrap_or(nl);
+        let minus_one = limbs(&(Integer::from(&n_int - &r) % &n_int));
+        Some(MontMod {
+            n: limbs(&n_int),
+            n_int,
+            k,
+            m: form.m,
+            plus,
+            div: DivK::new(k),
+            rinv,
+            c,
+            c_lo,
+            minus_one,
+        })
     }
 
-    /// x ← x mod N. Requires x < N² and x.len() >= 2·(limbs of N) + 2, with every limb from 2·(limbs of N) up
-    /// zero. Afterwards x[..limbs of N] holds the residue and every limb above it is zero.
-    fn reduce(&mut self, x: &mut [u64]) {
+    /// z = x·2^m mod N as nl limbs, for 0 <= x < N.
+    fn to_mont(&self, x: &Integer) -> Vec<u64> {
+        let z = Integer::from(x << self.m) % &self.n_int;
+        let mut v = vec![0u64; self.n.len()];
+        z.write_digits(&mut v, rug::integer::Order::Lsf);
+        v
+    }
+
+    /// x = z·2^(−m) mod N (GMP, once per test).
+    #[allow(clippy::wrong_self_convention)] // the plan's name; it needs N and 2^(−m) from self
+    fn from_mont(&self, z: &[u64]) -> Integer {
+        (Integer::from_digits(z, rug::integer::Order::Lsf) * &self.rinv) % &self.n_int
+    }
+
+    /// x ← REDC(x) in place (the tests' form; the chain uses `redc_to`). Requires x < N² and x.len() >= 2·nl + 2,
+    /// zero from limb 2·nl up. Afterwards x[..nl] holds the residue in [0, N) and every limb above it is zero.
+    #[cfg(test)]
+    fn redc(&mut self, x: &mut [u64]) {
         let nl = self.n.len();
-        debug_assert!(x.len() >= 2 * nl + 2 && x[2 * nl..].iter().all(|&l| l == 0), "LimbMod::reduce needs x < N^2");
-        // Invariant: x[xl..] is zero.
-        let mut xl = trim(x, 2 * nl);
+        let mut z = vec![0u64; nl + 4];
+        self.redc_to(x, &mut z);
+        x.fill(0);
+        x[..nl].copy_from_slice(&z[..nl]);
+    }
+
+    /// z ← REDC(t) in [0, N). Requires t < N², t.len() >= 2·nl + 2 with every limb from 2·nl up zero, and
+    /// z.len() >= nl + 4 with every limb from nl + 2 up zero. Writes z[..nl + 2] only (z[nl..] ends zero).
+    fn redc_to(&self, t: &[u64], z: &mut [u64]) {
+        let nl = self.n.len();
+        debug_assert!(t.len() >= 2 * nl + 2 && t[2 * nl..].iter().all(|&l| l == 0), "redc needs t < N^2");
+        debug_assert!(z.len() >= nl + 4 && z[nl + 2..].iter().all(|&l| l == 0));
         let w = (self.m / 64) as usize;
         let sh = self.m % 64;
         let lo_mask = if sh == 0 { 0 } else { (1u64 << sh) - 1 };
-        loop {
-            if xl <= w {
-                break; // hi = 0 < K
-            }
-            // hi = x >> m.
-            let hl = xl - w;
-            let h = &mut self.h[..hl];
+        let k = self.k;
+        // Limbs 0..w: H's limb i (bits m + 64·i .. of t) plus K times limb i of L (of L' on the +1 side), into z[i],
+        // in one pass written with iterators so that the loop has no bounds checks.
+        let mut carry: u64 = 0;
+        let mut neg = 1u64;
+        if self.plus {
+            // V = H + K·L' + [L ≠ 0], L' = (−L) mod 2^m = (!L + 1) mod 2^m.
+            let l_nonzero = t[..w].iter().any(|&l| l != 0) || t[w] & lo_mask != 0;
+            carry = u64::from(l_nonzero);
             if sh == 0 {
-                h.copy_from_slice(&x[w..xl]);
+                mul_add_neg(&mut z[..w], &t[..w], &t[w..2 * w], k, &mut carry, &mut neg);
             } else {
-                for (i, hv) in h.iter_mut().enumerate() {
-                    *hv = (x[w + i] >> sh) | (x[w + i + 1] << (64 - sh));
-                }
+                mul_add_neg_sh(&mut z[..w], &t[..w], &t[w..2 * w + 1], sh, k, &mut carry, &mut neg);
             }
-            let hl = trim(h, hl);
-            if hl == 0 {
-                break;
-            }
-            if hl == 1 && h[0] <= self.k {
-                if h[0] < self.k {
-                    break;
-                }
-                // hi = K: x >= K·2^m + 1 exactly when lo > 0.
-                if x[..w].iter().all(|&l| l == 0) && x[w] & lo_mask == 0 {
-                    break;
-                }
-            }
-            let (s, ql) = if hl >= DIV4_MIN_LIMBS && hl <= 4 * self.lp {
-                (self.divide4(hl), trim(&self.h, 4 * self.lp))
-            } else {
-                (self.div.divrem(&mut self.h[..hl]), trim(&self.h, hl))
-            };
-            let q = &self.h[..ql];
-            // x ← lo + s·2^m.
-            x[w] &= lo_mask;
-            x[w + 1..xl.max(w + 1)].fill(0);
-            x[w] |= s << sh;
-            if sh != 0 {
-                x[w + 1] = s >> (64 - sh);
-            }
-            xl = trim(x, w + 2);
-            if self.minus {
-                let len = xl.max(ql) + 1;
-                add_limbs(&mut x[..len], q);
-                xl = trim(x, len);
-            } else if cmp_limbs(&x[..xl], q) != Ordering::Less {
-                sub_limbs(&mut x[..xl], q);
-                xl = trim(x, xl);
-            } else {
-                // x − q < 0: d = q − x, then N added while negative, i.e. x ← N − (d reduced into (0, N]).
-                let d = &mut self.h[..ql];
-                sub_limbs(d, &x[..xl]);
-                let mut dl = trim(d, ql);
-                while cmp_limbs(&d[..dl], &self.n) == Ordering::Greater {
-                    sub_limbs(&mut d[..dl], &self.n);
-                    dl = trim(d, dl);
-                }
-                x[..xl].fill(0);
-                x[..nl].copy_from_slice(&self.n);
-                sub_limbs(&mut x[..nl], &d[..dl]);
-                xl = trim(x, nl);
-            }
-        }
-        while cmp_limbs(&x[..xl], &self.n) != Ordering::Less {
-            sub_limbs(&mut x[..xl], &self.n);
-            xl = trim(x, xl);
-        }
-    }
-
-    /// h[..hl] ← ⌊h / K⌋ by four-part division, returning h mod K. The parts P_j = h[j·lp .. (j+1)·lp] are divided
-    /// on their own (P_j = q_j·K + r_j), then joined from the top: with R the remainder of everything above P_j,
-    /// R·2^(64·lp) + P_j = (R·C + q_j + t)·K + r' where R·e + r_j = t·K + r' (R < K, so the quotient fits lp limbs).
-    fn divide4(&mut self, hl: usize) -> u64 {
-        let lp = self.lp;
-        let h = &mut self.h[..4 * lp];
-        h[hl..].fill(0);
-        let rem = self.div.divrem4(h, lp);
-        let k = u128::from(self.k);
-        let mut r = rem[3];
-        for j in (0..3).rev() {
-            let t = u128::from(r) * u128::from(self.e) + u128::from(rem[j]);
-            let (tq, tr) = ((t / k) as u64, (t % k) as u64);
-            let carry = addmul_1(&mut h[j * lp..(j + 1) * lp], &self.c, r, tq);
-            debug_assert_eq!(carry, 0, "the joined quotient part fits lp limbs");
-            r = tr;
-        }
-        r
-    }
-
-    /// u ← u − 2 mod N, for 0 <= u < N (u at least as long as N, zero above it).
-    fn sub2(&self, u: &mut [u64]) {
-        if u[0] >= 2 || u[1..].iter().any(|&l| l != 0) {
-            sub_limbs(u, &[2]);
+        } else if sh == 0 {
+            // V = H + K·L.
+            mul_add(&mut z[..w], &t[..w], &t[w..2 * w], k, &mut carry);
         } else {
-            // u = 0 or 1: u + N − 2.
-            let v = u[0];
-            u[..self.n.len()].copy_from_slice(&self.n);
-            sub_limbs(u, &[2 - v]);
+            mul_add_sh(&mut z[..w], &t[..w], &t[w..2 * w + 1], sh, k, &mut carry);
         }
+        self.redc_tail(t, z, carry, neg);
+    }
+
+    /// The end of `redc_to` once z[..w] holds limbs 0..w of V: limb w (the top, partial limb of L; none when
+    /// sh = 0, where lo_mask = 0), then H's top limbs, then `finish`. `carry` and `neg` as left by the pass.
+    #[inline]
+    fn redc_tail(&self, t: &[u64], z: &mut [u64], mut carry: u64, neg: u64) {
+        let nl = self.n.len();
+        let vl = nl + 2;
+        let w = (self.m / 64) as usize;
+        let sh = self.m % 64;
+        let lo_mask = if sh == 0 { 0 } else { (1u64 << sh) - 1 };
+        let k = self.k;
+        let hi = |i: usize| if sh == 0 { t[w + i] } else { (t[w + i] >> sh) | (t[w + i + 1] << (64 - sh)) };
+        let lw = t[w] & lo_mask;
+        let l = if self.plus { (!lw).wrapping_add(neg) & lo_mask } else { lw };
+        let p = u128::from(l) * u128::from(k) + u128::from(hi(w)) + u128::from(carry);
+        z[w] = p as u64;
+        carry = (p >> 64) as u64;
+        for (i, zi) in z[..vl].iter_mut().enumerate().skip(w + 1) {
+            let (s, o) = hi(i).overflowing_add(carry);
+            *zi = s;
+            carry = u64::from(o);
+        }
+        debug_assert_eq!(carry, 0, "V fits nl + 2 limbs");
+        self.finish(z);
+    }
+
+    /// V (in z[..nl + 2], zero above) ← V mod N, by one quotient from the top: see the type's comment.
+    #[inline]
+    fn finish(&self, z: &mut [u64]) {
+        let nl = self.n.len();
+        let vl = nl + 2;
+        let w = (self.m / 64) as usize;
+        let sh = self.m % 64;
+        let lo_mask = if sh == 0 { 0 } else { (1u64 << sh) - 1 };
+        // Vh = V >> m, at most three limbs (V < 2^(m + 130)).
+        let mut q: [u64; 3] =
+            std::array::from_fn(|j| if sh == 0 { z[w + j] } else { (z[w + j] >> sh) | (z[w + j + 1] << (64 - sh)) });
+        let r = self.div.divrem(&mut q);
+        // z ← r·2^m + Vl.
+        z[w] &= lo_mask;
+        z[w + 1..vl].fill(0);
+        z[w] |= r << sh;
+        if sh != 0 {
+            z[w + 1] = r >> (64 - sh);
+        }
+        let ql = trim(&q, 3);
+        let q = &q[..ql];
+        if !self.plus {
+            // V − q·N = r·2^m + Vl + q <= N + q.
+            add_limbs(&mut z[..vl], q);
+            let zl = trim(z, vl);
+            if cmp_limbs(&z[..zl], &self.n) != Ordering::Less {
+                sub_limbs(&mut z[..zl], &self.n);
+            }
+        } else {
+            // V − q·N = r·2^m + Vl − q >= −q; N added once if negative.
+            let zl = trim(z, vl);
+            if cmp_limbs(&z[..zl], q) != Ordering::Less {
+                sub_limbs(&mut z[..zl], q);
+            } else {
+                let mut d = [0u64; 3];
+                d[..ql].copy_from_slice(q);
+                sub_limbs(&mut d[..ql], &z[..zl]);
+                let dl = trim(&d, ql);
+                z[..zl].fill(0);
+                z[..nl].copy_from_slice(&self.n);
+                sub_limbs(&mut z[..nl], &d[..dl]);
+            }
+        }
+    }
+
+    /// u ← u − c mod N (c = 2·2^m mod N: one LLR step's −2 in Montgomery form), for 0 <= u < N; u.len() > nl, zero
+    /// from nl up.
+    fn sub_c(&self, u: &mut [u64]) {
+        let nl = self.n.len();
+        let lo = self.c_lo;
+        // u >= c? c is zero below limb c_lo, so the limbs from the top down to c_lo decide.
+        let ge = (lo..nl).rev().find(|&i| u[i] != self.c[i]).is_none_or(|i| u[i] > self.c[i]);
+        if ge {
+            sub_limbs(&mut u[lo..nl], &self.c[lo..]);
+        } else {
+            add_limbs(&mut u[..nl + 1], &self.n);
+            sub_limbs(&mut u[..nl + 1], &self.c);
+        }
+    }
+
+    /// Whether z is the Montgomery form of N − 1 (u zero from nl up).
+    fn is_minus_one(&self, z: &[u64]) -> bool {
+        z[..self.n.len()] == self.minus_one[..]
     }
 }
 
-/// The reduction an [`FftChain`] uses: on limbs for K < 2^64, else [`SpecialMod`] through an `Integer` (slow, kept
-/// so that Fft works for every K; the hunts use K far below 2^64).
+/// The reduction an [`FftChain`] uses: Montgomery on limbs for K < 2^64, else [`SpecialMod`] through an `Integer`
+/// (slow, kept so that Fft works for every K; the hunts use K far below 2^64).
 enum ChainMod {
-    Limbs(LimbMod),
+    Mont(MontMod),
     Wide(SpecialMod, Integer),
 }
 
 /// Residues mod N = K·2^m ∓ 1 kept as raw u64 limbs between steps, squared with [`FftSquarer`] (falling back to GMP)
-/// and reduced on the limbs; no `Integer` per step. The squarer comes from the thread's cache
-/// (`fftsq::cached_squarer`) and goes back to it when the chain is dropped, so a thread plans each transform
+/// and reduced on the limbs; no `Integer` per step. For K < 2^64 the residue is kept in Montgomery form
+/// z = x·2^m mod N ([`MontMod`]); `set` and `get` convert, so callers see x. The squarer comes from the thread's
+/// cache (`fftsq::cached_squarer`) and goes back to it when the chain is dropped, so a thread plans each transform
 /// length once.
 struct FftChain {
     sq: Option<FftSquarer>,
     red: ChainMod,
     n: Integer,
-    /// The residue, `input_limbs()` limbs, zero above N's length.
+    /// The residue (z for `Mont`, x for `Wide`), `input_limbs()` limbs, in [0, N), zero above N's length.
     u: Vec<u64>,
     threshold: f64,
     stats: ArithStats,
@@ -746,8 +810,8 @@ impl FftChain {
         let n = if minus { minus_of(form) } else { plus_of(form) };
         let bits = n.significant_bits() as u64;
         let sq = fftsq::cached_squarer(bits)?;
-        let red = match LimbMod::new(form, minus) {
-            Some(l) => ChainMod::Limbs(l),
+        let red = match MontMod::new(form, !minus) {
+            Some(mm) => ChainMod::Mont(mm),
             None => ChainMod::Wide(SpecialMod::new(form, minus), Integer::new()),
         };
         let u = vec![0; sq.input_limbs()];
@@ -758,19 +822,41 @@ impl FftChain {
         &self.n
     }
 
-    /// u ← x, for 0 <= x < N.
+    /// The residue becomes x (stored as x·2^m mod N for `Mont`), for 0 <= x < N.
     fn set(&mut self, x: &Integer) {
         assert!(x.cmp0() != Ordering::Less && *x < self.n);
         self.u.fill(0);
-        x.write_digits(&mut self.u, rug::integer::Order::Lsf);
+        match &self.red {
+            ChainMod::Mont(mm) => {
+                let z = mm.to_mont(x);
+                self.u[..z.len()].copy_from_slice(&z);
+            }
+            ChainMod::Wide(..) => x.write_digits(&mut self.u, rug::integer::Order::Lsf),
+        }
     }
 
-    /// The residue as an `Integer` (for the end of a test and for checks).
+    /// The residue x as an `Integer` (for the end of a test and for checks).
     fn get(&self) -> Integer {
-        Integer::from_digits(&self.u, rug::integer::Order::Lsf)
+        match &self.red {
+            ChainMod::Mont(mm) => mm.from_mont(&self.u),
+            ChainMod::Wide(..) => Integer::from_digits(&self.u, rug::integer::Order::Lsf),
+        }
     }
 
-    /// u ← u² mod N.
+    /// x = 0 (z = 0 exactly when x = 0).
+    fn is_zero(&self) -> bool {
+        self.u.iter().all(|&l| l == 0)
+    }
+
+    /// x = N − 1.
+    fn is_minus_one(&self) -> bool {
+        match &self.red {
+            ChainMod::Mont(mm) => mm.is_minus_one(&self.u),
+            ChainMod::Wide(..) => self.get() == Integer::from(&self.n - 1u32),
+        }
+    }
+
+    /// x ← x² mod N (for `Mont`: z ← REDC(z²)).
     fn square(&mut self) {
         let sq = self.sq.as_mut().expect("squarer present until drop");
         let e = sq.square_limbs(&self.u).error();
@@ -785,25 +871,22 @@ impl FftChain {
         } else {
             self.stats.max_error = self.stats.max_error.max(e);
         }
+        // `out` holds the exact square (FFT, or GMP after a fallback): below N², zero from limb 2·nl up.
         match &mut self.red {
-            // `out` holds the exact square (FFT, or GMP after a fallback), x < N², zero from limb 2·nl up: the
-            // precondition of LimbMod::reduce.
-            ChainMod::Limbs(l) => l.reduce(out),
+            ChainMod::Mont(mm) => mm.redc_to(out, &mut self.u),
             ChainMod::Wide(s, t) => {
                 t.assign_digits(&out[..], rug::integer::Order::Lsf);
                 s.reduce(t);
-                out.fill(0);
-                t.write_digits(out, rug::integer::Order::Lsf);
+                self.u.fill(0);
+                t.write_digits(&mut self.u, rug::integer::Order::Lsf);
             }
         }
-        let n = self.u.len();
-        self.u.copy_from_slice(&out[..n]);
     }
 
-    /// u ← u − 2 mod N.
+    /// x ← x − 2 mod N (for `Mont`: z ← z − 2·2^m mod N).
     fn sub2(&mut self) {
         match &self.red {
-            ChainMod::Limbs(l) => l.sub2(&mut self.u),
+            ChainMod::Mont(mm) => mm.sub_c(&mut self.u),
             ChainMod::Wide(..) => {
                 let mut v = self.get();
                 v -= 2u32;
@@ -815,7 +898,7 @@ impl FftChain {
         }
     }
 
-    /// `n` LLR steps u ← u² − 2 mod P: the loop of `llr_chain_fft`, also timed by [`resolve_auto`].
+    /// `n` LLR steps x ← x² − 2 mod P: the loop of `llr_chain_fft`, also timed by [`resolve_auto`].
     fn llr_steps(&mut self, n: u32) {
         for _ in 0..n {
             self.square();
@@ -824,8 +907,8 @@ impl FftChain {
     }
 }
 
-/// The Proth power with FFT squaring: r = a^K mod Q (GMP `pow_mod`), then m − 1 FFT squarings, each reduced mod Q on
-/// the limbs.
+/// The Proth power with FFT squaring: r = a^K mod Q (GMP `pow_mod`, then into Montgomery form), then m − 1 FFT
+/// squarings, each reduced mod Q on the limbs; prime iff the end is −1.
 fn proth_power_fft(form: &Form, a: u32, stats: &mut ArithStats) -> Result<bool> {
     let mut ch = FftChain::new(form, false)?;
     let r = Integer::from(a).pow_mod(&form.k, ch.modulus()).expect("positive exponent");
@@ -834,7 +917,7 @@ fn proth_power_fft(form: &Form, a: u32, stats: &mut ArithStats) -> Result<bool> 
         ch.square();
     }
     stats.add(&ch.stats);
-    Ok(ch.get() == Integer::from(ch.modulus() - 1u32))
+    Ok(ch.is_minus_one())
 }
 
 /// The LLR chain with FFT squaring (the start value V_K(x, 1) stays on GMP).
@@ -844,7 +927,7 @@ fn llr_chain_fft(form: &Form, x: u32, stats: &mut ArithStats) -> Result<bool> {
     ch.set(&u);
     ch.llr_steps(form.m - 2);
     stats.add(&ch.stats);
-    Ok(ch.u.iter().all(|&l| l == 0))
+    Ok(ch.is_zero())
 }
 
 /// Iterations of u ← u² − 2 mod P timed per method by [`resolve_auto`], in each of 3 rounds.
@@ -1321,6 +1404,11 @@ mod tests {
         ((ls.prime, ps.prime), st)
     }
 
+    /// Whether the Fft chain of this side reduces with [`MontMod`].
+    fn uses_mont(f: &Form, minus_side: bool) -> bool {
+        matches!(FftChain::new(f, minus_side).unwrap().red, ChainMod::Mont(_))
+    }
+
     /// T16: the BPSW-checked K lists of `results/stage2/checks/` and 200 seeded K per m, Fft against Special.
     /// cargo test -p kt-core --release fft_verdicts_match_special -- --nocapture
     #[test]
@@ -1335,6 +1423,12 @@ mod tests {
         cases.extend(ROWS_M9924.iter().map(|&(k, mi, pl)| (9924, k, Some((mi, pl)))));
         let listed = cases.len();
         assert_eq!(listed, 36 + 7 + 2 + 33);
+        // T19: these K are below 2^64, so both sides run the Montgomery chain.
+        for &(m, k, _) in &cases {
+            for minus_side in [true, false] {
+                assert!(uses_mont(&form(k, m), minus_side), "K={k} m={m}: not the Montgomery chain");
+            }
+        }
         let mut rng = Rng(20261207);
         for m in [954u32, 3280, 6602, 9924] {
             let mut n = 0;
@@ -1564,7 +1658,7 @@ mod tests {
                     ch.set(&u0);
                     for _ in 0..iters {
                         let FftChain { sq, red, u, .. } = &mut ch;
-                        let ChainMod::Limbs(red) = red else { panic!("K below 2^64") };
+                        let ChainMod::Mont(red) = red else { panic!("K below 2^64") };
                         let sq = sq.as_mut().unwrap();
                         let s0 = Instant::now();
                         sq.stage_load(u);
@@ -1579,12 +1673,9 @@ mod tests {
                         let s5 = Instant::now();
                         let ok = sq.stage_carry();
                         let s6 = Instant::now();
-                        let out = sq.out_limbs_mut();
-                        red.reduce(out);
-                        let n = u.len();
-                        u.copy_from_slice(&out[..n]);
+                        red.redc_to(sq.out_limbs(), u);
                         let s7 = Instant::now();
-                        red.sub2(u);
+                        red.sub_c(u);
                         let s8 = Instant::now();
                         assert!(ok && e <= FFT_MAX_ERROR && y < crate::fftsq::Y_LIMIT);
                         for (i, w) in [s0, s1, s2, s3, s4, s5, s6, s7, s8].windows(2).enumerate() {
@@ -1630,16 +1721,6 @@ mod tests {
                 assert_eq!(Integer::from(&q * d) + r, want, "d = {d}");
                 assert!(r < d);
             }
-            for lp in 1..=9usize {
-                let mut a: Vec<u64> = (0..4 * lp).map(|_| rng.next()).collect();
-                let parts: Vec<Integer> = a.chunks(lp).map(|c| Integer::from_digits(c, rug::integer::Order::Lsf)).collect();
-                let rem = dk.divrem4(&mut a, lp);
-                for (j, (c, want)) in a.chunks(lp).zip(&parts).enumerate() {
-                    let q = Integer::from_digits(c, rug::integer::Order::Lsf);
-                    assert_eq!(Integer::from(&q * d) + rem[j], *want, "divrem4 d = {d} lp = {lp} part {j}");
-                    assert!(rem[j] < d);
-                }
-            }
         }
     }
 
@@ -1650,74 +1731,78 @@ mod tests {
         v
     }
 
-    /// T17: the limb reduction against `SpecialMod` on the inputs of `special_reduction_matches_generic` (K below
-    /// 2^64), and the Fft chain's residue against Special's after every step of a 1,000-digit LLR and Proth.
+    /// T19: `MontMod::redc` against GMP's T·2^(−m) mod N, on edge T and at least 10,000 random T < N² per sign, for
+    /// K = 1, 3, 5, 40-, 63- and 64-bit K and m around multiples of 64; and `to_mont` / `from_mont`.
     #[test]
-    fn limb_reduction_matches_special() {
-        let k40 = Integer::from(0xB5_1234_5677u64);
-        let k64 = Integer::from(0xF123_4567_89AB_CDEFu64);
-        let ks = [Integer::from(1u32), Integer::from(3u32), Integer::from(5u32), k40, k64];
-        let mut rng = Rng(20261207);
-        let mut cases = 0;
-        for k in &ks {
-            // m = 3,000 and 9,000 make hi long enough for the four-part division.
-            for m in [2u32, 3, 5, 63, 64, 65, 128, 200, 1000, 1500, 3000, 9000] {
-                let f = Form { k: k.clone(), m };
+    fn mont_redc_matches_gmp() {
+        let ks: [u64; 6] = [1, 3, 5, 0xB5_1234_5677, 0x7123_4567_89AB_CDEF, 0xF123_4567_89AB_CDEF];
+        assert_eq!(ks.map(|k| 64 - k.leading_zeros()), [1, 2, 3, 40, 63, 64]);
+        let ms = [2u32, 3, 5, 63, 64, 65, 127, 128, 129, 191, 192, 193, 1000, 3000];
+        let mut rng = Rng(20261208);
+        let mut random = [0usize; 2];
+        for &k in &ks {
+            for &m in &ms {
+                let f = form(k, m);
                 if f.check_proth_range().is_err() {
                     continue;
                 }
-                for minus_side in [true, false] {
-                    let mut sp = SpecialMod::new(&f, minus_side);
-                    let mut lm = LimbMod::new(&f, minus_side).unwrap();
-                    let n = sp.modulus().clone();
+                for plus_side in [false, true] {
+                    let n = if plus_side { plus(&f) } else { minus(&f) };
+                    let mut mm = MontMod::new(&f, plus_side).expect("K below 2^64");
                     let nl = n.significant_digits::<u64>();
                     let n2 = Integer::from(n.square_ref());
+                    let rinv = (Integer::from(1u32) << m).invert(&n).unwrap();
                     let nm1 = Integer::from(&n - 1u32);
-                    let mut xs = vec![Integer::new(), nm1.clone(), Integer::from(nm1.square_ref())];
-                    xs.extend([n.clone(), Integer::from(&n + 1u32), Integer::from(&n2 - 1u32)]);
-                    // hi = K exactly, with lo = 0 and lo = 1.
-                    xs.extend([Integer::from(k << m), Integer::from(k << m) + 1u32]);
+                    let mut ts = vec![Integer::new(), Integer::from(&n2 - 1u32), Integer::from(nm1.square_ref())];
+                    ts.extend([n.clone(), Integer::from(1u32), Integer::from(&nm1 << m) % &n2]);
+                    ts.extend([Integer::from(1u32) << m, Integer::from(&f.k << m) * &f.k % &n2]);
                     let nb = n2.significant_bits();
-                    for i in 0..300u32 {
+                    for i in 0..150u32 {
                         let b = if i % 4 == 0 { 1 + (rng.next() % u64::from(nb)) as u32 } else { nb };
-                        let mut x = rng.bits(b);
-                        x %= &n2;
-                        xs.push(x);
+                        let mut t = rng.bits(b);
+                        t %= &n2;
+                        ts.push(t);
                     }
-                    for x in xs {
-                        let mut want = x.clone();
-                        sp.reduce(&mut want);
-                        let mut got = limbs_of(&x, 2 * nl + 2);
-                        lm.reduce(&mut got);
-                        assert!(got[nl..].iter().all(|&l| l == 0), "K={k} m={m}: limbs above N not zero");
+                    random[usize::from(plus_side)] += 150;
+                    for t in ts {
+                        let want = Integer::from(&t * &rinv) % &n;
+                        let mut got = limbs_of(&t, 2 * nl + 2);
+                        mm.redc(&mut got);
+                        assert!(got[nl..].iter().all(|&l| l == 0), "K={k} m={m} plus={plus_side}: limbs above N");
                         let got = Integer::from_digits(&got, rug::integer::Order::Lsf);
-                        assert_eq!(got, want, "K={k} m={m} minus={minus_side} x={x}");
-                        // u − 2 mod N for every residue.
-                        if minus_side {
-                            let mut u = limbs_of(&want, nl + 1);
-                            lm.sub2(&mut u);
-                            let mut w2 = Integer::from(&want - 2u32);
-                            if w2.cmp0() == Ordering::Less {
-                                w2 += &n;
-                            }
-                            assert_eq!(Integer::from_digits(&u, rug::integer::Order::Lsf), w2, "sub2 K={k} m={m}");
-                        }
-                        cases += 1;
+                        assert_eq!(got, want, "redc K={k} m={m} plus={plus_side} T={t}");
+                    }
+                    for _ in 0..20 {
+                        let x = rng.bits(nb / 2) % &n;
+                        let z = mm.to_mont(&x);
+                        let zi = Integer::from_digits(&z, rug::integer::Order::Lsf);
+                        assert_eq!(zi, Integer::from(&x << m) % &n, "to_mont K={k} m={m}");
+                        assert_eq!(mm.from_mont(&z), x, "from_mont K={k} m={m}");
                     }
                 }
             }
         }
-        assert!(cases > 10_000, "{cases}");
-        // Step by step: a 1,000-digit LLR and Proth, chain against Special.
+        assert!(random[0] >= 10_000 && random[1] >= 10_000, "{random:?}");
+    }
+
+    /// T19: the Montgomery chain step by step. A 1,000-digit LLR and Proth: from_mont(z) equals Special's x after
+    /// every step. K = 1 (N = 2^m ∓ 1, m on and off multiples of 64): every step against GMP.
+    #[test]
+    fn mont_chain_matches_special_each_step() {
+        let mont = |ch: &FftChain| match &ch.red {
+            ChainMod::Mont(mm) => mm.from_mont(&ch.u),
+            _ => panic!("the chain does not use MontMod for K below 2^64"),
+        };
         let f = form(TWINS_M3280[0], 3280);
         let mut red = SpecialMod::new(&f, true);
         let mut ch = FftChain::new(&f, true).unwrap();
         let mut u = lucas_v(&f.k, 3, red.modulus());
         ch.set(&u);
+        assert_eq!(mont(&ch), u);
         for step in 0..f.m - 2 {
             llr_steps(&mut u, 1, &mut red, |u| u.square_mut());
             ch.llr_steps(1);
-            assert_eq!(ch.get(), u, "LLR step {step}");
+            assert_eq!(mont(&ch), u, "LLR step {step}");
         }
         let mut red = SpecialMod::new(&f, false);
         let mut ch = FftChain::new(&f, false).unwrap();
@@ -1727,9 +1812,33 @@ mod tests {
             r.square_mut();
             red.reduce(&mut r);
             ch.square();
-            assert_eq!(ch.get(), r, "Proth step {step}");
+            assert_eq!(mont(&ch), r, "Proth step {step}");
         }
         assert_eq!(ch.stats.fft_fallbacks, 0);
+        // K = 1.
+        for m in [64u32, 127, 128, 521, 640] {
+            let f = form(1, m);
+            for minus_side in [true, false] {
+                let n = if minus_side { minus(&f) } else { plus(&f) };
+                let mut ch = FftChain::new(&f, minus_side).unwrap();
+                let mut x = Integer::from(3u32).pow_mod(&Integer::from(12345u32), &n).unwrap();
+                ch.set(&x);
+                for step in 0..m {
+                    x.square_mut();
+                    if minus_side {
+                        x -= 2u32;
+                        if x.cmp0() == Ordering::Less {
+                            x += &n;
+                        }
+                        ch.llr_steps(1);
+                    } else {
+                        ch.square();
+                    }
+                    x %= &n;
+                    assert_eq!(mont(&ch), x, "K=1 m={m} minus={minus_side} step {step}");
+                }
+            }
+        }
     }
 
     /// T17 review fix (7 Dec 2026): faults injected into the FFT output of chosen squarings (a wrong rounding in a
@@ -1748,6 +1857,7 @@ mod tests {
                     continue; // decided without a test (3 or 5 divides it)
                 }
                 let mut ch = FftChain::new(&f, minus_side).unwrap();
+                assert!(matches!(ch.red, ChainMod::Mont(_)), "T19: the faults must pass through MontMod");
                 let len = ch.sq.as_ref().unwrap().layout().len;
                 let steps = if minus_side { f.m - 2 } else { f.m - 1 };
                 let start = if minus_side {

@@ -156,6 +156,17 @@
   carry (slower). Tracked: `resume_tests_each_survivor_once` failed once (`sieve_stages` differed) in one full run
   and passed alone and in the next three full runs; it uses the special reduction only. Log:
   `logs/s2c_time_step.log`.
+- Stage 2C Task 3b, division-free reduction (T19). The FFT chain for K < 2^64 now keeps the residue in Montgomery
+  form z = x·2^m mod N and reduces each square with REDC, R = 2^m: H + K·L on the −1 side and H − K·L + N on the +1
+  side (one multiply-by-K pass), then one quotient from the top three limbs brings it into [0, N); no division of
+  the long high part by K. LLR steps are z ← REDC(z²) − 2·2^m mod N, Proth steps z ← REDC(z²); the start values go
+  into Montgomery form with GMP once, the ends compare z with 0 and with the form of −1. `LimbMod` (four-part
+  division) is removed; K ≥ 2^64 keeps the `Integer` path. `step_breakdown` at 10,000 digits: reduce 2.26 → 0.63
+  µs, step 15.27 → 13.76 µs. `kt time` special/fft LLR: 300 digits 0.84, 700 1.15, 1,000 1.23, 3,000 2.23, 10,000
+  2.63 (0.442 s against 1.164 s); auto picks fft from 700 digits. Predicted at most 0.6 µs for the reduction and
+  12.5-13.5 µs per step (both just missed) and 2.6-2.8× at 10,000 digits (met). Fusing the pass into the carry
+  sweep was measured and dropped (carry + reduce 3.18 → 3.94 µs, slower). `fft_verdicts_match_special`: same 878
+  forms and verdicts, 8.9 million squarings, zero fallbacks, largest error 0.125. Log: `logs/s2c_time_mont.log`.
 
 ## 7 Dec 2026: intermittent resume-test failure explained (serde_json float parsing)
 

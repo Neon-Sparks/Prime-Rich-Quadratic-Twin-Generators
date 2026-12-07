@@ -795,3 +795,99 @@ Format: each test is written here before it runs. Each entry has:
   - Not vectorised: the carry pass (a carry chain; three other forms measured slower, above) and the limb
     reduction (a division chain). Neither uses unsafe code. Unsafe code is only in `fftsq/simd.rs`; the crate
     denies it everywhere else (`#![deny(unsafe_code)]`).
+
+## T19: division-free reduction, Montgomery with R = 2^m (`proof.rs` `MontMod`, `FftChain`)
+
+- **Name:** T19, Montgomery reduction with R = 2^m in the FFT chain. Written 7 Dec 2026 before any run.
+- **What it checks:** that the FFT chain for K < 2^64 can run on z = x·2^m mod N and reduce each square with
+  REDC(T) = T·2^(−m) mod N, which for the special form needs no division by K: on the −1 side (N ≡ −1 mod 2^m)
+  REDC(H·2^m + L) = H + K·L, on the +1 side (N ≡ 1 mod 2^m) H − K·L + N; one multiply-by-K pass, then the value
+  is brought into [0, N) with one quotient from its top limbs (q·N = (q·K)·2^m ∓ q, O(1) limbs plus a carry
+  chain). One LLR step is z ← REDC(z²) − c with c = 2·2^m mod N; one Proth step z ← REDC(z²). Starts: LLR
+  z0 = V_K(x, 1)·2^m mod N, Proth z0 = a^K·2^m mod N (GMP, once each). Ends: LLR z = 0, Proth z ≡ −2^m (mod N).
+  The fallback rule (error above 0.25: redo that square with GMP from the same input, count it) is unchanged.
+  K ≥ 2^64 keeps the `Integer` path. Tests (`cargo test --release`):
+  - `mont_redc_matches_gmp`: `redc` against GMP's T·2^(−m) mod N on at least 10,000 random T < N² per sign, for
+    K = 1, 3, 5, a 40-bit, a 63-bit (and a 64-bit) K, and m on both sides of multiples of 64 (63, 64, 65, 127,
+    128, 129, ...) and small m; also edge T (0, N² − 1, (N − 1)², T a multiple of 2^m); `to_mont` / `from_mont`
+    round trips.
+  - `mont_chain_matches_special_each_step`: for every step of a 1,000-digit LLR and Proth (both signs), from_mont(z)
+    equals Special's x; also K = 1 (N = 2^m ± 1) chains step by step against GMP.
+  - `fft_verdicts_match_special` (T16/T17 lists) run with the Montgomery chain: same verdicts, x and a as Special.
+  - `injected_faults_fall_back_in_chain`: the faults still pass through the new reduction and fall back.
+  - `step_breakdown` (ignored, measurement) before and after; Step 4 (computing H ± K·L inside the carry sweep) is
+    kept only if it gains more than 3% of the step.
+- **Pass mark:** from_mont(z) equals Special's x after every step of a 1,000-digit LLR and Proth (both signs);
+  verdicts and x / a equal to Special on every Task 2 list; `redc` equals GMP on 10,000 random T < N² per sign for
+  the K and m above; zero fallbacks on random inputs; `injected_faults_fall_back_in_chain` still passes.
+- **Prediction:** reduce 2.25 → at most 0.6 µs per step at 10,000 digits; the 10,000-digit step 15.2 → 12.5-13.5
+  µs; LLR special/fft 2.6-2.8× at 10,000 digits (`kt time`).
+- **Measurements (`step_breakdown`, µs per LLR step, K = 2^40 − 1, best of 3 rounds, release, one thread):**
+  - Before (7 Dec 2026, HEAD 7dff03e code, `LimbMod` with the four-part division by K), re-measured:
+
+    | digits | level | load | fwd | spectrum | inv | round | carry | reduce | −2 fix | sum | untimed |
+    |---|---|---|---|---|---|---|---|---|---|---|---|
+    | 1,000 | AVX-512 | 0.13 | 0.24 | 0.18 | 0.23 | 0.10 | 0.31 | 0.33 | 0.02 | 1.52 | 1.34 |
+    | 3,000 | AVX-512 | 0.26 | 0.69 | 0.38 | 0.66 | 0.22 | 0.88 | 0.75 | 0.02 | 3.86 | 4.14 |
+    | 10,000 | AVX-512 | 0.86 | 3.89 | 1.25 | 3.89 | 0.79 | 2.56 | 2.26 | 0.02 | 15.54 | 15.27 |
+    | 30,000 | AVX-512 | 2.54 | 12.50 | 3.00 | 12.30 | 2.03 | 7.92 | 6.62 | 0.02 | 46.93 | 46.48 |
+
+  - `MontMod`, first version (indexed loop with a closure for H's limbs): reduce 0.88 µs at 10,000 digits,
+    untimed step 13.86 µs.
+  - `MontMod`, the multiply-by-K pass written with iterators (no bounds checks), the committed code; "reduce" is
+    `redc_to` straight into the residue (the copy out of the squarer's buffer is gone), "−2 fix" is z − c:
+
+    | digits | level | load | fwd | spectrum | inv | round | carry | reduce | −2 fix | sum | untimed |
+    |---|---|---|---|---|---|---|---|---|---|---|---|
+    | 1,000 | scalar | 0.30 | 0.22 | 0.41 | 0.22 | 0.21 | 0.28 | 0.10 | 0.02 | 1.78 | 1.63 |
+    | 1,000 | AVX-512 | 0.12 | 0.22 | 0.17 | 0.22 | 0.09 | 0.29 | 0.11 | 0.02 | 1.24 | 1.09 |
+    | 3,000 | scalar | 0.79 | 0.70 | 1.23 | 0.69 | 0.58 | 0.76 | 0.22 | 0.02 | 5.00 | 4.84 |
+    | 3,000 | AVX-512 | 0.26 | 0.71 | 0.37 | 0.68 | 0.22 | 0.76 | 0.23 | 0.02 | 3.23 | 3.08 |
+    | 10,000 | scalar | 2.63 | 3.84 | 4.82 | 3.84 | 2.30 | 2.50 | 0.61 | 0.02 | 20.58 | 20.25 |
+    | 10,000 | AVX-512 | 0.85 | 3.92 | 1.22 | 3.91 | 0.78 | 2.54 | 0.63 | 0.02 | 13.87 | 13.76 |
+    | 30,000 | scalar | 7.85 | 11.96 | 11.96 | 12.01 | 5.80 | 7.57 | 1.69 | 0.03 | 58.86 | 58.32 |
+    | 30,000 | AVX-512 | 2.57 | 12.23 | 3.00 | 12.12 | 1.98 | 7.79 | 1.71 | 0.03 | 41.43 | 41.31 |
+
+  - Step 4, fusing (the multiply-by-K pass done inside the carry sweep, z[i] computed as soon as limb w + i + 1 of
+    the square is written; −1 side, measured in a separate timing test, order of the two variants alternated each
+    step, results compared every step): carry + reduce at 1,000 / 3,000 / 10,000 / 30,000 digits, unfused 0.40 /
+    1.02 / 3.18 / 9.51 µs, fused 0.47 / 1.23 / 3.94 / 11.91 µs. Fused is 24% slower at 10,000 digits (the two
+    chains do not overlap; the extra work sits in the carry loop's packing branch). Dropped, with its code.
+- **Result:** PASS on the pass mark (7 Dec 2026); predictions: reduce and step just missed, ratio met.
+  `cargo test --release` (workspace): 61 passed (59 kt-core, 2 kt-cli), 8 ignored, warning-free; no new clippy
+  warning.
+  - `mont_redc_matches_gmp`: K = 1, 3, 5, 40-, 63- and 64-bit; m = 2, 3, 5, 63, 64, 65, 127, 128, 129, 191, 192,
+    193, 1,000, 3,000 (73 cases with K < 2^m): 10,950 random T < N² per sign plus 8 edge T per case, all equal to GMP's
+    T·2^(−m) mod N with every limb above N zero; to_mont and from_mont equal GMP on 20 random x per case.
+  - `mont_chain_matches_special_each_step`: from_mont(z) equals Special's x after every one of the 3,278 LLR and
+    3,279 Proth steps of a 1,000-digit twin (zero fallbacks); K = 1 with m = 64, 127, 128, 521, 640, both signs,
+    every step equal to GMP.
+  - `fft_verdicts_match_special` with the Montgomery chain (asserted for every listed form and both signs): the same
+    878 forms, verdicts, x and a as Special, 8,888,996 FFT squarings, **zero fallbacks**, largest accepted error
+    0.1250. `chain_without_simd_matches`: 12 forms, 74,158 squarings, 0 fallbacks.
+  - `injected_faults_fall_back_in_chain`: asserts the chain uses `MontMod`; passes (each fault redone with GMP,
+    verdicts equal, `fft_fallbacks` equals the faults).
+  - Seen to fail first: all four with a `MontMod` stub ("K below 2^64" / "not the Montgomery chain"). After the
+    first implementation `mont_redc_matches_gmp` caught a real bug: K = 1, m = 2, T = 3 on the −1 side (N = 3) gave
+    3, since a shortcut assumed V < 2^m implies V < N, false for N = 2^m − 1; the shortcut was removed. Mutations
+    checked afterwards: dropping the +1 side's [L ≠ 0] term fails `mont_redc…`, `mont_chain…` and
+    `fft_known_twins`; testing z > N instead of z ≥ N on the −1 side fails `mont_redc…`.
+  - `LimbMod` (with `DivK::divrem4`, `addmul_1` and the test `limb_reduction_matches_special`) was left unused and is
+    removed; `DivK` stays (MontMod divides the at most three top limbs of V by K with it; `divk_matches_u128`
+    keeps its one-limb checks). K ≥ 2^64 keeps the `Integer` path (`fft_wide_k_matches_special` passes).
+  - **Timing** (`kt time`, one thread, K = 2^40 − 1, median of 3 tests, round 2 of two; `logs/s2c_time_mont.log`).
+    Ratio = special / fft:
+
+    | digits | m | LLR special s | LLR fft s | LLR ratio | Proth special s | Proth fft s | Proth ratio | auto picks |
+    |---|---|---|---|---|---|---|---|---|
+    | 300 | 954 | 0.000353 | 0.000422 | 0.84 | 0.000322 | 0.000438 | 0.74 | special |
+    | 700 | 2,284 | 0.00203 | 0.00176 | 1.15 | 0.00194 | 0.00182 | 1.06 | fft |
+    | 1,000 | 3,280 | 0.00484 | 0.00393 | 1.23 | 0.00461 | 0.00404 | 1.14 | fft |
+    | 3,000 | 9,924 | 0.0702 | 0.0315 | 2.23 | 0.0699 | 0.0321 | 2.18 | fft |
+    | 10,000 | 33,176 | 1.164 | 0.442 | 2.63 | 1.165 | 0.447 | 2.61 | fft |
+
+    **Predictions:** reduce at 10,000 digits 2.26 → 0.63 µs (predicted at most 0.6: just missed); the step 15.27 →
+    13.76 µs (predicted 12.5-13.5: just missed; `kt time`'s 0.442 s over 33,174 steps is 13.3 µs, which includes the
+    GMP start value); LLR special/fft 2.29 → 2.63× at 10,000 digits (predicted 2.6-2.8: met). Fft is now faster
+    than special from 700 digits (1.15×); the crossover is between 300 and 700 digits. Zero fallbacks in all timed
+    tests (largest error 0.0195-0.0938).

@@ -461,7 +461,7 @@ impl FftSquarer {
     }
 
     /// The same, writable: a caller may reduce the square in place (the next squaring overwrites it anyway).
-    /// `proof::LimbMod::reduce` relies on the buffer holding the square exactly as written here (x < N², every limb
+    /// `proof::MontMod::redc_to` relies on the buffer holding the square exactly as written here (x < N², every limb
     /// from 2·⌈bits / 64⌉ up zero); write nothing else into it before that reduction (debug builds check it).
     pub fn out_limbs_mut(&mut self) -> &mut [u64] {
         &mut self.limbs
