@@ -1031,12 +1031,12 @@ Format: each test is written here before it runs. Each entry has:
 
   - AVX2 against AVX-512 on 12 threads: −2.7% and −1.6% at 3,000 digits, **+3.3% and +3.8% at 10,000 digits**. So the
     all-core clock effect is real and grows with size: the counter (which also covers the sieve phase of each run) is
-    4.4-8.0 points lower with AVX-512, and the effective threads (12-thread rate × one-thread time) are 4.1 (AVX-512)
+    4.2-8.0 points lower with AVX-512, and the effective threads (12-thread rate × one-thread time) are 4.1 (AVX-512)
     against 4.6 (AVX2) at 3,000 digits and 4.3 against 4.9 at 10,000.
   - Against the predictions: one thread, AVX2 11-17% slower at 3,000 and 8-12% at 10,000 (predicted 3-8%: missed,
     the passes matter more than estimated); 12 threads, AVX2 −2.7% to +3.8% (predicted −3% to +8%: met); counter lower
-    with AVX-512 by 4.4-8.0 points (predicted 0-5: missed at 3,000 digits); scalar 47-54% slower on one thread
-    (predicted 15-30%: missed) and 22-28% slower on 12 threads (predicted 10-25%: missed at 3,000 digits).
+    with AVX-512 by 4.2-8.0 points (predicted 0-5: missed at 3,000 digits); scalar 45-54% slower on one thread
+    (predicted 15-30%: missed) and 21-28% slower on 12 threads (predicted 10-25%: missed at 3,000 digits).
   - Sample sizes are small at 10,000 digits (240 tests, about 25 s of testing per run), so a size-dependent default
     is checked separately in T21 rather than read off this table.
   - One performance-counter sample failed once (`Get-Counter` error 800007d6, avx2 3k round 2); the mean is over the

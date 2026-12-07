@@ -216,7 +216,7 @@ AVX2 forced against AVX-512 (all-core clock), then the GPU sieve (2B) and batche
 
 New `KT_SIMD` switch (auto, avx512, avx2, scalar; 38e6854) picks the vector level of the FFT passes per run; hunt
 sessions record it. T20 (12 threads, two rounds): AVX2 against AVX-512 −2.7% and −1.6% at 3,000 digits, +3.3% and
-+3.8% at 10,000; on one thread AVX-512 is 8-17% faster. The processor performance counter is 4.4-8.0 points lower with
++3.8% at 10,000; on one thread AVX-512 is 8-17% faster. The processor performance counter is 4.2-8.0 points lower with
 AVX-512, so the all-core clock drop is real, and it outweighs AVX-512's speed on many threads at 10,000 digits.
 By the pre-registered rule AVX-512 stays the default. T21 (pre-registered after T20) measures 5,000, 10,000 and
 20,000 digits with larger samples to decide a size-based default for multi-thread hunts. Also seen: at 10,000
@@ -230,3 +230,12 @@ mark, so AVX-512 stays the default everywhere; T20's 3.5% at 10,000 digits came 
 once the outcome was fixed. The author re-scoped: the first release (software, paper, GitHub) is finished today at
 5,000 digits; the GPU sieve (plan 2B, tests renumbered T23-T26) and 10,000-digit twins follow, and the paper and
 GitHub are updated after. T22, the final 5,000-digit hunt (3 twins, 150-minute cap), started.
+
+## 7 Dec 2026: paper drafted and fact-checked
+
+`paper/paper.md` (first release, 5,000-digit scope) and `paper/summary.md` written from the records, with new figures
+from `software/paper_figures.py`; an independent check against the records fixed six small errors in the draft.
+It also showed three T20 ranges in TESTS.md were slightly too narrow (computed by hand from the table): corrected to
+a counter gap of 4.2-8.0 points (was 4.4-8.0), scalar 21-28% slower on 12 threads (was 22-28%) and 45-54% slower on
+one thread (was 47-54%); the verdicts against the predictions are unchanged. The C2 wording in `results/kt_record.md`
+now matches the code ((1/4) × product over all primes, p = 2 included).
