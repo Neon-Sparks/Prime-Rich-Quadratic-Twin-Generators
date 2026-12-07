@@ -1,0 +1,58 @@
+# Paper and GitHub tracker
+
+This file tracks the whole project for the final paper and the GitHub release (the author creates the repository).
+Every stage adds its results here, with where the evidence lives. Keep it current after every milestone.
+
+## Planned paper outline
+
+1. **The question.** Twin primes from kn² − 1, kn² + 1: which squarefree k gives the most twins (the constant C2(k)),
+   and how fast can large twins of this family be found and proven?
+2. **Mathematics.** Local counts, the constants C2, C(P), C(Q), and why squarefree k only.
+   - Exact values (conditional on GRH) and proven intervals (conditional on RH).
+   - Proofs of large twins: Proth (+1) and LLR with the Rödseth start (−1).
+   - Spec section 3.
+3. **Stage 1: best k for 1-75 digits.** Methods (every k / forced / sweep), the table, checks (counts, z-scores),
+   squarefree proofs.
+4. **Stage 2: the generator.**
+   - Record mode K·2^m ± 1 and family mode k·c²·4^e.
+   - Sieve, proofs, certificates and the independent checker.
+   - Speed work: special-form reduction, own FFT squaring, GPU.
+5. **Testing the methods.**
+   - Calibration: tests per twin against the model, throughput.
+   - Table k against random k: the table k gives more twins per range, while a deep sieve evens out the time per twin.
+   - Each speed-up measured against the same baseline.
+6. **Results.** Largest proven twins found, timing ladder (measured, not estimated).
+7. **Reproducibility.** Commands, seeds, records, certificates, and how to re-check them.
+
+## Results so far, and where the evidence is
+
+| Stage | Result | Evidence |
+|---|---|---|
+| 1 | Best squarefree k for 1-75 digits, C2 from 1.67 (k = 3, 1 digit) to 27.07 (75 digits) | `results/kt_record.md`, `results/kt_record.json`, TESTS.md T1-T7, `report/figures/kt_*.png` |
+| 2A | Rust generator with Proth/LLR proofs and certificates; 810 certificates re-checked independently | `generator/`, `software/recheck_cert.py`, TESTS.md T8-T12b |
+| 2A | Special-form reduction: 2.7x (3,000 digits) to 3.5x (10,000 digits) faster per test than GMP's generic reduction | TESTS.md T12b, `logs/cal_time.log`, `report/figures/s2_test_time.png` |
+| 2A | Calibration at 300-3,000 digits: proven twins at every size; pooled −1 primes and twins match the model; the per-size pass mark failed (chance) | TESTS.md T13, `results/stage2/calibration.md`, `report/figures/s2_tests_per_twin.png` |
+| 2A | Throughput: 6 cores are the limit (72.5 tests/s on 12 threads at 3,000 digits) | TESTS.md T13, `report/figures/s2_threads.png` |
+| 2A | Table k against 5 random k: 4.6-57x more twins per range; equal time per twin after a deep sieve | TESTS.md T14, `report/figures/s2_table_k.png` |
+| 2A | Independent BPSW checks of the tests at 300-3,000 digits: no disagreement | `results/stage2/checks/` |
+| 2A | Largest proven twin so far: 592482643137·2^9924 ± 1 (3,000 digits) | `results/stage2/certs/cal_rec_3000_592482643137_9924.cert` |
+| 2C | (in progress) own FFT squaring | plan `docs/superpowers/plans/2026-12-07-stage2c-fast-squaring.md` |
+
+## Estimates (to be replaced by measurements)
+
+10,000-digit twin, whole PC, expected time per twin:
+
+| Setup | Estimate | Status |
+|---|---|---|
+| GMP + special reduction, sieve to 2^40 | 14 h | measured parts (test time, sieve speed, throughput) |
+| + own FFT squaring with rustfft | about 7 h | spike timing only |
+| + own AVX-512 FFT | about 4-6 h | estimate |
+| + GPU sieve to about 2^50 | about 3-4 h | estimate |
+| + batched GPU tests | under 1 h | estimate, unverified |
+
+## Rules for the paper and GitHub
+
+- Only measured results are reported as results; estimates are labelled.
+- Statements are marked proven, exact or conditional (on GRH or RH).
+- No comparison with the author's earlier projects.
+- Outside programs (PRST, LLR) are yardsticks only.
