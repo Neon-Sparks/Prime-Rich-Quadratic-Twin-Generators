@@ -6,7 +6,7 @@
 
 **Architecture:** A new module `kt-core/src/fftsq.rs` squares a non-negative integer of up to about 250,000 bits.
 - The number is split into balanced digits, zero-padded, packed as real input of a complex double FFT, squared pointwise, transformed back, rounded and carried into an exact `rug::Integer`. The existing `SpecialMod` then reduces it.
-- The transform sits behind a small trait: first `rustfft`, then an own AVX-512 transform (Task 3), tested against rustfft.
+- The transform sits behind a small trait: first `rustfft`, then faster passes around it (Task 3) and possibly an own AVX-512 transform or vertical SIMD across candidates (Task 3b), tested against rustfft and GMP.
 - `proof.rs` gains `Reduce::Fft` and `Reduce::Auto`. Every squaring checks its round-off error and falls back to GMP when the error is too large.
 - The hunt re-tests a share of −1 composites with GMP and stops on any disagreement.
 
@@ -26,7 +26,7 @@
 - Results go in `results/stage2/` (JSON written atomically: write `.tmp`, then rename, retrying while Windows refuses). Logs go in `logs/`.
 - Every test is written into TESTS.md (name, what it checks, pass mark, prediction) before it runs; findings go in LOG.md. Commit at the end of each task. Commit messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Never push.
 - Figures: no neon; colours dark blue #1f4e79, orange #c0763b, grey #7a8a99.
-- Build env (Git Bash): `export PATH="$HOME/.cargo/bin:/c/msys64/mingw64/bin:/c/msys64/usr/bin:$PATH"`; never wrap cargo in MSYS `timeout`. Unsafe code only inside the AVX-512 transform, each block with a `// SAFETY:` comment, called only after `is_x86_feature_detected!("avx512f")`.
+- Build env (Git Bash): `export PATH="$HOME/.cargo/bin:/c/msys64/mingw64/bin:/c/msys64/usr/bin:$PATH"`; never wrap cargo in MSYS `timeout`. Unsafe code only inside the SIMD/AVX-512 modules (Tasks 3 and 3b), each block with a `// SAFETY:` comment, called only after the matching `is_x86_feature_detected!` check.
 - Any run predicted to take longer than a day needs the author's go-ahead first.
 
 ## Review Focus
@@ -35,7 +35,7 @@
 2. **An FFT result that looks fine but is wrong** (error just under 0.5, so rounding goes the wrong way silently). → Task 1 test `layout_error_margin` (largest measured error < 0.1 at every table length), and `oversized_digits_are_caught` (a deliberately too-large digit size must give e > 0.25 on random input, so the check is live).
 3. **A prime reported composite at real size** (a lost twin). → Task 2 test `fft_verdicts_match_special` on the BPSW-checked K lists (m = 954, 3,280, 9,924, from `results/stage2/checks/`), and the hunt's spot checks.
 4. **Different results from a resumed hunt that resolves `auto` differently.** → Task 2 test `resume_refuses_changed_resolved_reduce`.
-5. **The AVX-512 path on a CPU without AVX-512.** It must fall back to rustfft, not crash. → Task 3 test `transform_falls_back_without_avx512` (forced through a test-only override).
+5. **The AVX-512 path on a CPU without AVX-512.** It must fall back to rustfft, not crash. → Task 3 test `chain_without_simd_matches` and Task 3b test `transform_falls_back_without_avx512` (forced through a test-only override).
 
 ---
 
@@ -108,28 +108,32 @@
 - [ ] **Step 6: Run `kt time` at 300, 1k, 2k, 3k, 5k and 10k with special and fft.** Log to `logs/s2c_time_rustfft.log`; record in T16 and LOG.md.
 - [ ] **Step 7: Commit.**
 
-### Task 3: own AVX-512 transform
+### Task 3: fast step pipeline (re-scoped 7 Dec 2026 from measurements)
+
+**Why re-scoped (controller ruling, see ledger):** at 10,000 digits an FFT LLR step costs about 25 µs (0.832 s / 33.2k steps), but a bare squaring costs 20.7 µs, of which only about 6-7 µs is the rustfft transforms. The rest is scalar work: limbs to balanced digits, the real-spectrum pre/post pass, rounding and carry, the rug `Integer` round trip and the GMP special reduction. On the i5-11400F, AVX-512 (one 512-bit FMA unit) has the same peak as AVX2 (two 256-bit units); the measured butterfly gain is 1.16-1.52× in cache and 1.0× out of cache, and `-C target-cpu=native` gave nothing. So the next gain is in the passes around the transform, not in the transform. An own transform and vertical SIMD across candidates move to Task 3b, scoped from this task's breakdown.
 
 **Files:**
-- Create: `generator/kt-core/src/fftsq/avx512.rs` (turn `fftsq.rs` into `fftsq/mod.rs`)
-- Modify: `fftsq/mod.rs` (pick AVX-512 when detected), `TESTS.md` (T17 first)
+- Modify: `generator/kt-core/src/fftsq.rs` (may become `fftsq/mod.rs` plus `fftsq/simd.rs`), `generator/kt-core/src/proof.rs` (`FftChain`), `TESTS.md` (T17 first), `LOG.md`, `README.md` if user-visible behaviour changes.
 
 **Interfaces:**
-- Produces: `pub struct Avx512Transform` implementing `Transform` for every table length; `pub fn best_transform(len) -> Box<dyn Transform>`, which uses AVX-512 when detected and rustfft otherwise. `FftSquarer::new` uses `best_transform`. A test-only override forces the fallback.
+- Consumes: `FftSquarer`, `SquareCheck`, `FftChain`, `llr_steps`, `SpecialMod`, `ArithStats` (Tasks 1-2).
+- Produces:
+  - An ignored test `step_breakdown` printing µs per step at 1k, 3k, 10k and 30k digits for: limbs→digits+pack, forward transform, spectrum square pass, inverse transform, round+carry→limbs, reduction mod N, −2 and fix-up, any `Integer` conversion. Its output before and after each change goes in T17.
+  - `FftChain` keeps the residue in a reusable `Vec<u64>` limb buffer (or digit form) between steps and reduces mod K·2^m ± 1 on raw limbs (own code, or `gmp-mpfr-sys` mpn calls), with no `Integer` allocation per step. The fallback rule is unchanged: e > 0.25 ⇒ that square is redone with GMP from the same input and counted.
+  - One squarer (planner, twiddles, buffers) per thread per layout, reused across tests (Task 2 concern 1).
+  - Vectorised passes for digit split, spectrum pass and round+carry, chosen at run time: AVX-512 or AVX2 when detected (`is_x86_feature_detected!`) and measurably faster, scalar otherwise; a test-only override forces scalar.
 
-- [ ] **Step 1: Write TESTS.md T17.** Pass mark: forward/inverse output within 1e-9 relative of rustfft on random input at every table length; squares equal GMP (Task 1 tests re-run with this transform); largest error no worse than 1.5 times rustfft's at each length. Prediction: a 10,000-digit squaring takes 8-12 µs; the whole LLR test is 2.5-3.5 times faster than special.
-- [ ] **Step 2: Write the failing tests**:
-  - `avx512_matches_rustfft` (every length, 20 random inputs);
-  - `squares_match_gmp_avx512` (the Task 1 random and edge sets through `with_transform`);
-  - `transform_falls_back_without_avx512`.
-- [ ] **Step 3: Run and see them fail.**
-- [ ] **Step 4: Implement.**
-  - A Stockham or decimation-in-frequency/time pair with radix-4 passes and a final radix-2, 3 or 5 pass.
-  - Twiddles are precomputed per length in f64 with exact angle reduction. Data is split into real and imaginary arrays of 8 doubles per vector, and the complex multiply uses FMA.
-  - The inverse is unscaled. Correctness first; then profile and tune (pass fusion, in-cache blocking) while the tests stay green.
-- [ ] **Step 5: Run the tests and see them pass**, including the Task 1 and Task 2 suites.
-- [ ] **Step 6: Time it** with `fftsq_timing` and `kt time` at 300-10k digits for special, fft-rustfft (forced) and fft-avx512. Log to `logs/s2c_time_avx512.log`; record in T17 and LOG.md.
+- [ ] **Step 1: Write TESTS.md T17.** Pass marks: identical verdicts and x to Special on every Task 2 list (`fft_verdicts_match_special` with the new chain); every SIMD pass bit-identical to the scalar pass on random and edge inputs at every table length; zero fallbacks on random inputs; `fallback_path_is_exact` still passes. Prediction: the 10k LLR step drops from about 25 µs to 12-15 µs (special/fft 2.3-2.9×, from 1.41×), and the special/fft crossover moves from about 2,500 digits to 1,000-1,500.
+- [ ] **Step 2: Write `step_breakdown`, run it, record the baseline in T17.**
+- [ ] **Step 3: Write the failing tests:** `simd_passes_match_scalar` (each pass, every table length, random + edge digits incl. all-max and all-min balanced digits and carries across the whole number); `chain_without_simd_matches` (forced scalar override, verdicts equal); `squarer_cache_reuses_per_thread` (second test at the same layout builds no new planner).
+- [ ] **Step 4: Remove the round trip and the per-test construction; re-run `step_breakdown`.**
+- [ ] **Step 5: Vectorise the passes, one at a time, re-running `step_breakdown` after each and keeping only changes that measure faster.** Unsafe code only in the SIMD module, each block with a `// SAFETY:` comment, called only after feature detection.
+- [ ] **Step 6: Run the full suite, then `kt time` at 300, 1k, 2k, 3k, 5k and 10k (special, fft, auto).** Log to `logs/s2c_time_step.log`; record in T17 and LOG.md.
 - [ ] **Step 7: Commit.**
+
+### Task 3b: own transform and/or vertical SIMD across candidates (scoped after Task 3)
+
+Written into this plan by the controller from Task 3's `step_breakdown`. Candidates: an own radix-4 AVX-512 transform blocked for L2; 4-8 candidates per thread in SIMD lanes (same m, same layout: every pass, including carries, is lane-parallel). Review Focus 5 (no-AVX-512 CPU falls back) applies.
 
 ### Task 4: re-calibration with fast squaring (run by the controller)
 
