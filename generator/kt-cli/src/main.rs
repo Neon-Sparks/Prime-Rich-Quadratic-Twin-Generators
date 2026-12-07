@@ -91,6 +91,10 @@ struct RecordArgs {
     k_count: Option<u64>,
     #[arg(long, default_value_t = 0)]
     seed: u64,
+    /// Size m so that every K of the range gives exactly --digits digits on both sides (without it, m is sized
+    /// for the largest K and smaller K can give one digit less).
+    #[arg(long)]
+    exact_digits: bool,
 }
 
 #[derive(Args, Clone)]
@@ -264,7 +268,7 @@ fn threads_or_all(t: Option<usize>) -> usize {
 }
 
 fn record_target(a: &RecordArgs) -> Target {
-    Target { mode: ModeSpec::Record { k_bits: a.k_bits, k_count: a.k_count }, digits: a.digits, seed: a.seed }
+    Target { mode: ModeSpec::Record { k_bits: a.k_bits, k_count: a.k_count, exact: a.exact_digits }, digits: a.digits, seed: a.seed }
 }
 
 fn family_target(a: &FamilyArgs) -> Result<Target, String> {

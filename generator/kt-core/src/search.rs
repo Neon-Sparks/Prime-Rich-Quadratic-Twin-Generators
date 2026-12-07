@@ -55,7 +55,7 @@
 //! record also sums `fft_fallbacks` (FFT squares redone with GMP) and keeps `max_fft_error` (largest accepted
 //! round-off error).
 
-use crate::family::{family_sizing, record_sizing, Form, Result};
+use crate::family::{family_sizing, record_sizing, record_sizing_exact, Form, Result};
 use crate::proof::{
     llr_with, llr_with_stats, proth_with, proth_with_stats, resolve_auto, utc_now, verify_certificate, ArithStats,
     Certificate, LlrResult, ProthResult, Reduce,
@@ -150,8 +150,10 @@ pub fn permute(v: &mut [u64], seed: u64) {
 
 #[derive(Clone, Debug)]
 pub enum ModeSpec {
-    /// Odd K of k_bits bits; k_count odd K (default: see the module notes).
-    Record { k_bits: u32, k_count: Option<u64> },
+    /// Odd K of k_bits bits; k_count odd K (default: see the module notes). `exact`: size m so that every K of
+    /// k_bits bits gives exactly the asked digits on both sides (`record_sizing_exact`); without it m is sized
+    /// for the largest K, and smaller K can give one digit less.
+    Record { k_bits: u32, k_count: Option<u64>, exact: bool },
     /// k·c²·4^e for c in [c_lo, c_hi) (default [1, 1 + n)); `label` is how k was given (e.g. "table:3").
     Family { k: Integer, label: String, c_lo: Option<u64>, c_hi: Option<u64> },
 }
@@ -188,6 +190,8 @@ enum Shape {
 #[derive(Clone, Debug)]
 pub struct Plan {
     shape: Shape,
+    /// Record mode: sized by the exact-digits rule.
+    pub exact_digits: bool,
     pub k_bits: Option<u32>,
     pub k_label: Option<String>,
     pub digits: u64,
@@ -209,12 +213,12 @@ pub fn plan(t: &Target) -> Result<Plan> {
         return Err("digits must be at least 2".into());
     }
     let mut p = match &t.mode {
-        ModeSpec::Record { k_bits, k_count } => {
+        ModeSpec::Record { k_bits, k_count, exact } => {
             let kb = *k_bits;
             if !(3..=62).contains(&kb) {
                 return Err(format!("k_bits must be 3..=62, got {kb}"));
             }
-            let m = record_sizing(t.digits, kb);
+            let m = if *exact { record_sizing_exact(t.digits, kb)? } else { record_sizing(t.digits, kb) };
             let reference = Form { k: (Integer::from(1u32) << kb) - 1u32, m };
             let total = 1u64 << (kb - 2); // odd K in [2^(kb−1), 2^kb)
             let n = match k_count {
@@ -227,6 +231,7 @@ pub fn plan(t: &Target) -> Result<Plan> {
             let lo = (1u64 << (kb - 1)) + 2 * offset;
             Plan {
                 shape: Shape::Record { m },
+                exact_digits: *exact,
                 k_bits: Some(kb),
                 k_label: None,
                 digits: t.digits,
@@ -255,6 +260,7 @@ pub fn plan(t: &Target) -> Result<Plan> {
             }
             Plan {
                 shape: Shape::Family { k: k.clone(), e },
+                exact_digits: false,
                 k_bits: None,
                 k_label: Some(label.clone()),
                 digits: t.digits,
@@ -338,6 +344,7 @@ impl Plan {
             depth: depth.text(),
             reduce: reduce.name().into(),
             reduce_resolved: resolved.name().into(),
+            exact_digits: self.exact_digits,
         }
     }
 
@@ -787,6 +794,10 @@ pub struct Settings {
     /// record written before the field existed; `hunt` then fills in `reduce`.
     #[serde(default)]
     pub reduce_resolved: String,
+    /// Record mode: m was sized so that every K of the range gives exactly `digits` digits. False in records
+    /// written before the option existed.
+    #[serde(default)]
+    pub exact_digits: bool,
 }
 
 fn reduce_before_option() -> String {
@@ -1439,7 +1450,7 @@ mod tests {
     }
 
     fn record_target(seed: u64) -> Target {
-        Target { mode: ModeSpec::Record { k_bits: 40, k_count: None }, digits: 300, seed }
+        Target { mode: ModeSpec::Record { k_bits: 40, k_count: None, exact: false }, digits: 300, seed }
     }
 
     fn config(target: Target, tag: &str, results: &Path, threads: usize) -> HuntConfig {
@@ -1462,6 +1473,34 @@ mod tests {
             assert!(verify_certificate(&cert), "certificate {} verifies", t.cert);
         }
         rec.twins.len()
+    }
+
+    /// With `exact` every pair of the range has the asked digits; without it the plan is the old one.
+    #[test]
+    fn exact_digits_plan_has_one_digit_count() {
+        for seed in 0..20 {
+            let t = Target { mode: ModeSpec::Record { k_bits: 40, k_count: None, exact: true }, digits: 300, seed };
+            let p = plan(&t).unwrap();
+            assert_eq!(p.pair_digits, (300, 300), "seed {seed}");
+            assert!(matches!(p.shape, Shape::Record { m: 956 }), "seed {seed}");
+            let q = plan(&record_target(seed)).unwrap();
+            assert!(matches!(q.shape, Shape::Record { m: 954 }), "seed {seed}");
+        }
+    }
+
+    /// A tag made without `exact` cannot be resumed with it (and the message names the setting).
+    #[test]
+    fn exact_digits_is_a_resume_setting() {
+        let results = temp_results("exact_resume");
+        let mut cfg = config(record_target(1), "exact_resume", &results, 2);
+        cfg.max_tests = Some(2);
+        hunt(&cfg, &AtomicBool::new(false)).unwrap();
+        let exact = Target { mode: ModeSpec::Record { k_bits: 40, k_count: None, exact: true }, digits: 300, seed: 1 };
+        let mut cfg = config(exact, "exact_resume", &results, 2);
+        cfg.max_tests = Some(4);
+        let err = hunt(&cfg, &AtomicBool::new(false)).err().expect("resume with another sizing rule is refused");
+        assert!(err.contains("exact_digits"), "{err}");
+        let _ = std::fs::remove_dir_all(&results);
     }
 
     #[test]

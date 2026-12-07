@@ -78,6 +78,26 @@ pub fn record_sizing(digits: u64, k_bits: u32) -> u32 {
     }
 }
 
+/// The smallest even m >= 2 for which every odd K of `k_bits` bits gives exactly `digits` digits on both sides:
+/// (2^(k_bits-1) + 1)*2^m - 1 (the smallest number of the range) and (2^k_bits - 1)*2^m + 1 (the largest) both
+/// have `digits` digits. The range of K spans a factor below 2 and a step of m multiplies by 4, so such an m
+/// exists unless the smallest number is already too long at m = 2 (`digits` too small for `k_bits`).
+pub fn record_sizing_exact(digits: u64, k_bits: u32) -> Result<u32> {
+    let len = |n: Integer| n.to_string_radix(10).len() as u64;
+    let lo = (Integer::from(1u32) << (k_bits - 1)) + 1u32;
+    let hi = (Integer::from(1u32) << k_bits) - 1u32;
+    // Start safely below the answer: the smallest number has about k_bits + m bits.
+    let est = ((digits as f64 - 1.0) / std::f64::consts::LOG10_2) as i64 - k_bits as i64 - 8;
+    let mut m = (est.max(2) as u32) & !1;
+    while len(Integer::from(&lo << m) - 1u32) < digits {
+        m += 2;
+    }
+    if len(Integer::from(&hi << m) + 1u32) != digits || len(Integer::from(&lo << m) - 1u32) != digits {
+        return Err(format!("no even m >= 2 gives every K of {k_bits} bits exactly {digits} digits"));
+    }
+    Ok(m)
+}
+
 /// e such that k*4^e + 1 has exactly `digits` digits (c = 1). Each step of e multiplies by 4 < 10,
 /// so a hit exists whenever k*4^0 has at most `digits` digits; otherwise (k already longer than the
 /// target) the result is e = 0, the smallest e whose digit count is >= `digits`. Always the smallest
@@ -135,6 +155,37 @@ mod tests {
             assert_eq!(exact_digits(&f), d, "family {d}");
             assert_eq!(f.digits(), d);
             assert!(f.check_proth_range().is_ok());
+        }
+    }
+
+    #[test]
+    fn exact_sizing_known_values() {
+        assert_eq!(record_sizing_exact(300, 40), Ok(956));
+        assert_eq!(record_sizing_exact(5000, 40), Ok(16568));
+        assert_eq!(record_sizing_exact(10000, 40), Ok(33178));
+        assert_eq!(record_sizing_exact(20000, 40), Ok(66398));
+        assert!(record_sizing_exact(5, 40).is_err());
+    }
+
+    /// The first and the last odd K of the range give exactly the asked digits on both sides, and m is the
+    /// smallest even m that does.
+    #[test]
+    fn exact_sizing_covers_the_whole_k_range() {
+        let len = |n: Integer| n.to_string_radix(10).len() as u64;
+        for kb in [20u32, 40, 62] {
+            for d in 50u64..400 {
+                let m = record_sizing_exact(d, kb).unwrap();
+                assert!(m >= 2 && m % 2 == 0, "digits {d}, k_bits {kb}: m = {m}");
+                let lo = (Integer::from(1u32) << (kb - 1)) + 1u32;
+                let hi = (Integer::from(1u32) << kb) - 1u32;
+                for k in [&lo, &hi] {
+                    assert_eq!(len(Integer::from(k << m) - 1u32), d, "digits {d}, k_bits {kb}, -1 side");
+                    assert_eq!(len(Integer::from(k << m) + 1u32), d, "digits {d}, k_bits {kb}, +1 side");
+                }
+                if m >= 4 {
+                    assert!(len(Integer::from(&lo << (m - 2)) - 1u32) < d, "digits {d}, k_bits {kb}: m - 2 also fits");
+                }
+            }
         }
     }
 

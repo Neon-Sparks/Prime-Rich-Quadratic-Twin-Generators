@@ -77,7 +77,7 @@ impl Plan {
             let a = -2.0 * PI * k as f64 / n as f64;
             [a.cos(), a.sin()]
         };
-        if n % 3 == 0 {
+        if n.is_multiple_of(3) {
             let tw = (0..n / 3).flat_map(|j| [cis(j, n), cis(2 * j, n)]).flatten().collect();
             passes.push(Pass { radix: 3, n, tw });
             n /= 3;
@@ -488,7 +488,6 @@ mod sect {
 /// A squarer of `count()` numbers at once: `load` takes the 2·len digits of number c, `run` squares, `output`
 /// gives product coefficient k of number c.
 trait Layout: Send {
-    fn name(&self) -> String;
     fn count(&self) -> usize;
     fn load(&mut self, c: usize, digits: &[f64]);
     fn run(&mut self);
@@ -522,9 +521,6 @@ impl Vertical {
 }
 
 impl Layout for Vertical {
-    fn name(&self) -> String {
-        format!("vertical x{}", self.w)
-    }
     fn count(&self) -> usize {
         self.w
     }
@@ -601,9 +597,6 @@ impl Sectioned {
 }
 
 impl Layout for Sectioned {
-    fn name(&self) -> String {
-        "sectioned".into()
-    }
     fn count(&self) -> usize {
         1
     }
@@ -656,9 +649,6 @@ impl Rust {
 }
 
 impl Layout for Rust {
-    fn name(&self) -> String {
-        "rustfft".into()
-    }
     fn count(&self) -> usize {
         1
     }
