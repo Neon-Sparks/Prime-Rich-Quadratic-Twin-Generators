@@ -423,8 +423,8 @@ reproducible commands.
 - Installs allowed ("you can install anything needed").
 - New folder on A: for the project; earlier projects untouched.
 - Not related to the earlier projects and not compared with them (graphs, benchmarks, paper); their code and methods
-  may be reused (6 Dec 2026). This replaces the brief's items "comparisons with my previous twin-rich quadratic
-  research" and "benchmark against my previous twin-rich quadratic generator".
+  may be reused (6 Dec 2026). This replaces the brief's items "comparisons with my previous
+  research" and "benchmark against my previous generator".
 
 ## 10. Claude's calls on the review questions (author may override)
 - RH/GRH results labelled conditional (3.4).

@@ -4,7 +4,7 @@
 
 **Goal:** Find, verify and tabulate the squarefree k with the largest twin constant C2(k) for P = kn² − 1, Q = kn² + 1 at every number of digits of k from 1 to 75, with a control panel, checkpoints, figures and pre-registered tests.
 
-**Architecture:** Python programs drive CUDA C kernels compiled at run time by CuPy (NVRTC), adapted from the earlier engine in `A:\twin-rich-quadratics\software` (copied, never edited there). A table-driven family module (`kt_math.py`) gives w(p), best classes and log factors for k mod p; the GPU engine (`kt_gpu.py`) pairs residue lists by CRT, sieves, scores and refines; `kt_digits.py` runs one size at a time with checkpoints; `kt_verify.py` gives exact values, proven intervals, factorisations; a local web panel controls and shows everything.
+**Architecture:** Python programs drive CUDA C kernels compiled at run time by CuPy (NVRTC), adapted from an earlier engine by the author (copied in, never edited at its source). A table-driven family module (`kt_math.py`) gives w(p), best classes and log factors for k mod p; the GPU engine (`kt_gpu.py`) pairs residue lists by CRT, sieves, scores and refines; `kt_digits.py` runs one size at a time with checkpoints; `kt_verify.py` gives exact values, proven intervals, factorisations; a local web panel controls and shows everything.
 
 **Tech Stack:** Python 3.13, CuPy 14.2, NumPy 2.5, gmpy2 2.3, cypari (PARI), matplotlib, RTX 4070 (CUDA 13.5 driver stack), Node + docx (paper, later plan).
 
@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Project root `A:\quadratic-twin-generators`; never modify `A:\twin-rich-quadratics`, `A:\primes` or other projects (copy files in).
+- Project root `A:\quadratic-twin-generators`; never modify other projects (copy files in).
 - Squarefree k ≥ 2 only; a k with p² | k is never reported as a result.
 - C2(k) = ∏_p (1 − w(p)/p)/(1 − 1/p)², divided by 4 (two random odd numbers = 1). p = 2: w = 0 for even k, 1 for odd k.
 - Odd p ∤ k: w = 2 + (k/p) + (−k/p); odd p | k: w = 0 and ρ_P = ρ_Q = 0 (never 1 + χ).
@@ -58,7 +58,7 @@ results/  logs/  report/figures/
 ### Task 1: Project skeleton and prior work
 
 **Files:**
-- Create: `README.md`, `LOG.md`, `TESTS.md`, `LICENSE` (copy from `A:\twin-rich-quadratics\LICENSE`), `requirements.txt` (cupy-cuda12x or as installed, numpy, gmpy2, cypari, matplotlib), `software/_paths.py`, `research/prior_work.md`
+- Create: `README.md`, `LOG.md`, `TESTS.md`, `LICENSE` (GPL-3.0), `requirements.txt` (cupy-cuda12x or as installed, numpy, gmpy2, cypari, matplotlib), `software/_paths.py`, `research/prior_work.md`
 - Modify: `.gitignore` (already has `.claude/`, `results/primes_to_*.npy`, `target/`, `node_modules/`)
 
 **Interfaces:**
@@ -201,7 +201,7 @@ def test_atomic_save():            # save() while another thread reads 200 times
 ### Task 6: Verification (`kt_verify.py`, `certify.py`, `bach_bound.py`)
 
 **Files:**
-- Create: `software/kt_verify.py`; copy and modify `software/certify.py`, `software/bach_bound.py` from `A:\twin-rich-quadratics\software`.
+- Create: `software/kt_verify.py`; copy and modify `software/certify.py`, `software/bach_bound.py` from the earlier engine.
 
 **Interfaces:**
 - `certify.L1(D) -> dict(D0, h, reg_or_None, L1)` for a discriminant D (positive or negative): fundamental discriminant D0 = coredisc(D); L(1, χ_{D0}) = 2h·reg/√D0 (D0 > 0) or π·h/√|D0| (D0 < −4; w = 2); corrected by the Euler factor at 2 when χ_D and χ_{D0} differ there (D = 4k, D0 = k or 4k).
@@ -229,7 +229,7 @@ def test_atomic_save():            # save() while another thread reads 200 times
 - Produces: `python panel/server.py` → http://127.0.0.1:8800 (ports 8800–8809). Controls: digits from/to, minutes per size, seed, CUDA/CPU, score cutoff, refine cutoff; Start, Stop, Pause, Resume; checks (selftest, CPU tests, small check, count, exact, intervals, factor, record). Display: job and live log (also for a search started from the command line), progress (size, method, config, pairings, candidates/s), GPU use/temperature/memory (nvidia-smi), current best k and C2, live table (all runs side by side), graphs redrawn after each size. Host-header check, `X-KT-Panel` header on POST, one job at a time, refuses card jobs while `results/RUNNING` holds a live pid.
 
 - [ ] **Step 1:** Tests in `tests/test_panel.py` (server on a spare port): `test_state_ok` (GET /api/state 200), `test_bad_host` (403), `test_lock_refuses` (fake RUNNING with own pid → POST start run → 409 with message).
-- [ ] **Step 2:** Implement (start from `A:\twin-rich-quadratics\panel`), run tests; open in the browser pane, run `plan 1 10`, screenshot. Commit `"Control panel"`.
+- [ ] **Step 2:** Implement (start from the earlier engine's panel), run tests; open in the browser pane, run `plan 1 10`, screenshot. Commit `"Control panel"`.
 
 ### Task 9: Run 1, checks and first report
 

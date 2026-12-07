@@ -1,5 +1,5 @@
 ranges are conditional: assumes RH for L(s, chi_D0) of Q(sqrt k) and Q(sqrt -k) (te Riele and Williams 2003, formula (3-2), T = 5e8)
-C:\Users\mrmal\AppData\Local\Programs\Python\Python313\Lib\site-packages\cupy\_environment.py:286: UserWarning: CUDA path could not be detected. Set CUDA_PATH environment variable if CuPy fails to load.
+C:\Users\<user>\AppData\Local\Programs\Python\Python313\Lib\site-packages\cupy\_environment.py:286: UserWarning: CUDA path could not be detected. Set CUDA_PATH environment variable if CuPy fails to load.
   warnings.warn(
   1 digits: 1.674462 < C2 < 1.674813  (best value 1.674620; half-width 0.0105%; conditional on RH)
   2 digits: 3.723911 < C2 < 3.725285  (best value 3.724650; half-width 0.0184%; conditional on RH)

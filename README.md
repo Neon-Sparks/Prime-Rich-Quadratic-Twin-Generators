@@ -1,13 +1,34 @@
 # Prime-rich quadratic twin generators: P(n) = kn² − 1 and Q(n) = kn² + 1
 
-**Status: work in progress.**
+**Status: first release (7 Dec 2026), twin primes proven up to 5,000 digits.** A GPU sieve and 10,000-digit twins
+come next; the paper and this repository will be updated then.
 
-Aim: for each number of decimal digits of k from 1 to 75, find the squarefree k that gives the largest twin-prime
-constant C2(k) for the pair P = kn² − 1, Q = kn² + 1, and record every result with its method, seed and time. A later
-stage builds a fast twin-prime generator (with proofs where possible) that uses the table. Results are labelled
-as proven, exact or conditional on the Riemann hypothesis, and only real results are reported.
+This project asks two questions about twin primes of the form kn² ± 1:
 
-See `LOG.md` for progress, `TESTS.md` for the pre-registered tests and `research/prior_work.md` for related work.
+1. **Which k gives the most twins?** For each number of decimal digits of k from 1 to 75 it finds the squarefree k
+   with the largest twin-prime constant C2(k), with every result labelled as proven, exact (conditional on GRH) or
+   bounded (conditional on RH).
+2. **How fast can large twins of this family be found and proven?** A Rust generator (`kt`) searches
+   K·2^m ± 1 = kn² ± 1 with n = 2^e, sieves the candidates, and proves each twin with the Proth (+1) and
+   Lucas–Lehmer–Riesel (−1) tests, using its own FFT squaring with Montgomery reduction (2.66× faster than GMP at
+   10,000 digits). Every twin comes with a certificate that an independent Python checker re-verifies.
+
+- **Paper:** [`paper/paper.md`](paper/paper.md), with a plain-language summary in [`paper/summary.md`](paper/summary.md).
+- **Records:** `TESTS.md` (every test was written down with its prediction before it ran, then its result),
+  `LOG.md` (dated findings), `report/PAPER_TRACKER.md` (results and where the evidence is).
+- **Related work:** `research/prior_work.md` and `research/stage2_*.md`.
+
+## Quick start
+
+```
+cd generator
+cargo build --release
+target/release/kt time --digits 3000                      # time one test of each kind
+target/release/kt hunt record --digits 3000 --twins 1     # find and prove a 3,000-digit twin pair
+python ../software/recheck_cert.py ../results/stage2/certs/<file>.cert   # re-check a certificate (needs gmpy2)
+```
+
+`kt --help` lists every command and option. Build requirements are below.
 
 ## Building the generator
 
