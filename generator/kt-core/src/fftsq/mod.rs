@@ -307,7 +307,9 @@ pub struct FftSquarer {
     bits: u64,
     /// Input digits: ⌈bits / b⌉ (one more may come from the balancing carry).
     nd: usize,
-    /// Output coefficients rounded and carried: 2·nd + 2 (at most 2·len); the higher ones are 0 exactly.
+    /// Output coefficients carried into the square: 2·nd + 2 (at most 2·len); the higher ones are 0 exactly. All
+    /// 2·len outputs are rounded, so the round-off error and the size guard cover every output coefficient (a
+    /// higher one far from 0 shows a bad transform even though it is not used).
     n_out: usize,
     t: Box<dyn Transform>,
     buf: Vec<Complex64>,
@@ -446,7 +448,8 @@ impl FftSquarer {
         #[cfg(test)]
         self.apply_perturb();
         let scale = 0.125 / self.layout.len as f64;
-        let (emax, ymax) = simd::round(level, &self.buf, self.n_out, scale, &mut self.ints);
+        // Every output is rounded and checked; only the first n_out can be non-zero and are carried.
+        let (emax, ymax) = simd::round(level, &self.buf, 2 * self.layout.len, scale, &mut self.ints);
         let carry_ok = carry_scalar(&self.ints[..self.n_out], b, &mut self.limbs);
         SquareCheck { round_err: emax, max_output: ymax, carry_ok }
     }
@@ -458,8 +461,16 @@ impl FftSquarer {
     }
 
     /// The same, writable: a caller may reduce the square in place (the next squaring overwrites it anyway).
+    /// `proof::LimbMod::reduce` relies on the buffer holding the square exactly as written here (x < N², every limb
+    /// from 2·⌈bits / 64⌉ up zero); write nothing else into it before that reduction (debug builds check it).
     pub fn out_limbs_mut(&mut self) -> &mut [u64] {
         &mut self.limbs
+    }
+
+    /// Test hook: add `delta` to output coefficient `index` of every following squaring (None: off).
+    #[cfg(test)]
+    pub(crate) fn set_perturb(&mut self, p: Option<(usize, f64)>) {
+        self.perturb = p;
     }
 
     #[cfg(test)]
@@ -695,7 +706,7 @@ impl FftSquarer {
     }
     pub(crate) fn stage_round(&mut self) -> (f64, f64) {
         let scale = 0.125 / self.layout.len as f64;
-        simd::round(simd_in_use(), &self.buf, self.n_out, scale, &mut self.ints)
+        simd::round(simd_in_use(), &self.buf, 2 * self.layout.len, scale, &mut self.ints)
     }
     pub(crate) fn stage_carry(&mut self) -> bool {
         carry_scalar(&self.ints[..self.n_out], self.layout.digit_bits, &mut self.limbs)
@@ -936,6 +947,30 @@ mod tests {
             assert_eq!(out == want, exact, "perturbation {delta}");
             assert!(c.max_output < Y_LIMIT && c.carry_ok, "another check fired: {c:?}");
             assert!(c.round_err > 0.25 && c.error() > 0.25, "perturbation {delta} not caught: {c:?}");
+        }
+    }
+
+    /// Review fix (7 Dec 2026): the round-off check covers every output coefficient, also those above the 2·nd + 2
+    /// that are carried. An error of 0.3 put on the last output (exactly 0, not used) must be flagged; the square
+    /// itself stays exact.
+    #[test]
+    fn fftsq_unused_outputs_are_checked() {
+        let mut rng = Rng(6);
+        let bits = 33_220;
+        let x = rng.full(bits);
+        let want = Integer::from(x.square_ref());
+        let mut out = Integer::new();
+        let mut sq = FftSquarer::new(bits).unwrap();
+        let last = 2 * sq.layout().len - 1;
+        assert!(last >= sq.n_out, "the last output must lie above the carried ones");
+        for level in std::iter::once(Simd::Scalar).chain(simd::available()) {
+            force_level(Some(level));
+            sq.perturb = Some((last, 0.3));
+            let c = sq.square_checked(&x, &mut out);
+            force_level(None);
+            println!("{level:?}: {c:?}");
+            assert!(out == want);
+            assert!(c.round_err > 0.25 && c.error() > 0.25, "{level:?}: unused output not checked: {c:?}");
         }
     }
 

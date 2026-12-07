@@ -786,6 +786,8 @@ impl FftChain {
             self.stats.max_error = self.stats.max_error.max(e);
         }
         match &mut self.red {
+            // `out` holds the exact square (FFT, or GMP after a fallback), x < N², zero from limb 2·nl up: the
+            // precondition of LimbMod::reduce.
             ChainMod::Limbs(l) => l.reduce(out),
             ChainMod::Wide(s, t) => {
                 t.assign_digits(&out[..], rug::integer::Order::Lsf);
@@ -1728,6 +1730,59 @@ mod tests {
             assert_eq!(ch.get(), r, "Proth step {step}");
         }
         assert_eq!(ch.stats.fft_fallbacks, 0);
+    }
+
+    /// T17 review fix (7 Dec 2026): faults injected into the FFT output of chosen squarings (a wrong rounding in a
+    /// carried coefficient, and an error in an unused one) travel through `FftChain::square` and the limb
+    /// reduction: each is caught and redone with GMP, the LLR and Proth verdicts equal Special's, and
+    /// `fft_fallbacks` equals the number of faults.
+    #[test]
+    fn injected_faults_fall_back_in_chain() {
+        let twin = form(TWINS_M3280[0], 3280);
+        let other = form(TWINS_M3280[0] + 6, 3280);
+        for f in [twin, other] {
+            let l = llr_with(&f, Reduce::Special).unwrap();
+            let p = proth_with(&f, Reduce::Special).unwrap();
+            for minus_side in [true, false] {
+                if (minus_side && l.x == 0) || (!minus_side && p.base == 0) {
+                    continue; // decided without a test (3 or 5 divides it)
+                }
+                let mut ch = FftChain::new(&f, minus_side).unwrap();
+                let len = ch.sq.as_ref().unwrap().layout().len;
+                let steps = if minus_side { f.m - 2 } else { f.m - 1 };
+                let start = if minus_side {
+                    lucas_v(&f.k, l.x, ch.modulus())
+                } else {
+                    Integer::from(p.base).pow_mod(&f.k, ch.modulus()).unwrap()
+                };
+                ch.set(&start);
+                let mut faults = 0;
+                for step in 0..steps {
+                    let fault = match step % 400 {
+                        3 => Some((101, 0.6)), // carried coefficient rounds to a wrong integer
+                        203 => Some((2 * len - 1, 0.3)), // unused coefficient, square still exact
+                        _ => None,
+                    };
+                    faults += u64::from(fault.is_some());
+                    ch.sq.as_mut().unwrap().set_perturb(fault);
+                    ch.square();
+                    if minus_side {
+                        ch.sub2();
+                    }
+                }
+                ch.sq.as_mut().unwrap().set_perturb(None);
+                let prime = if minus_side {
+                    ch.u.iter().all(|&v| v == 0)
+                } else {
+                    ch.get() == Integer::from(ch.modulus() - 1u32)
+                };
+                let want = if minus_side { l.prime } else { p.prime };
+                assert_eq!(prime, want, "K={} minus={minus_side}", f.k);
+                assert!(faults >= 16);
+                assert_eq!(ch.stats.fft_fallbacks, faults, "K={} minus={minus_side}", f.k);
+                assert_eq!(ch.stats.fft_squarings, u64::from(steps));
+            }
+        }
     }
 
     /// T17: with the scalar passes forced, the Fft chain gives Special's verdicts, x and a.

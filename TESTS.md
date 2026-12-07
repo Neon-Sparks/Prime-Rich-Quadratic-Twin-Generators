@@ -782,6 +782,16 @@ Format: each test is written here before it runs. Each entry has:
     all timed tests (largest error 0.0195-0.0938). With the squarer cache, `resolve_auto` no longer adds the cost of
     planning the transform to one test (a thread builds one squarer per length and reuses it); the rule is now
     s_fft < s_special, and auto picks special at 300 and 700 digits and fft from 1,000 up.
+  - Review fix (7 Dec 2026, after the result above): the round-off error and the size guard again cover every
+    output coefficient, as the binding rule says: all 2·len outputs are rounded and checked, and only the 2·nd + 2
+    that can be non-zero are carried. Cost at 10,000 digits (AVX-512): rounding 0.64 → 0.79 µs, step 15.09 → 15.17
+    µs (+0.5%, so `kt time` was not run again). New tests: `fftsq_unused_outputs_are_checked` (0.3 put on the last,
+    unused output is flagged on every level, the square stays exact) and `injected_faults_fall_back_in_chain`
+    (on a 1,000-digit twin and a neighbour, a wrong rounding in a carried coefficient every 400 steps and an error
+    in an unused one every 400 steps, sent through `FftChain::square` and the limb reduction: verdicts equal
+    Special's and `fft_fallbacks` equals the number of faults). Both failed with the old rounding (only 2·nd + 2
+    outputs checked: round_err 0.039 for the unused-output fault) and pass now. Workspace: 60 passed (58 kt-core,
+    2 kt-cli), 8 ignored.
   - Not vectorised: the carry pass (a carry chain; three other forms measured slower, above) and the limb
     reduction (a division chain). Neither uses unsafe code. Unsafe code is only in `fftsq/simd.rs`; the crate
     denies it everywhere else (`#![deny(unsafe_code)]`).
