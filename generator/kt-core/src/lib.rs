@@ -6,6 +6,7 @@ pub mod modp;
 pub mod primes;
 pub mod proof;
 pub mod sieve;
+pub mod vsq;
 
 pub use primes::{primes_in, PrimeChunks};
 pub mod search;
