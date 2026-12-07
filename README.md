@@ -164,7 +164,9 @@ and 12 threads, GMP arithmetic with the special-form reduction.
 | 5,000 | (2^38) | - | 60,203 | not run | 50 min (predicted) |
 | 10,000 | (2^40) | - | 217,375 | not run | 14.0 h (predicted) |
 
-Predicted depths are capped at 2^40, the deepest sieve `--depth auto` reaches.
+Predicted depths are capped at 2^40, the deepest sieve `--depth auto` reaches. The two predicted rows are for this
+stage's GMP arithmetic. With the later `fft` arithmetic, 5,000 digits has since been run (T22: 23.7 min per twin
+measured, 20.6 predicted); 10,000 digits has not been run yet (5.6 h predicted, see below).
 
 One test takes 1.18 s at 10,000 digits, against 4.07 s with GMP's generic reduction. Full tables, the table k against
 random k comparison and the independent checks are in `results/stage2/calibration.md`. Faster squaring on the CPU is

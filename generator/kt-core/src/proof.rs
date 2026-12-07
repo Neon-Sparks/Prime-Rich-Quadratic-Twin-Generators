@@ -1634,7 +1634,7 @@ mod tests {
         assert!(!verify_certificate(&c));
     }
 
-    /// T17: µs per LLR step, stage by stage, at 1,000, 3,000, 10,000 and 30,000 digits (K = 2^40 − 1, x = 3), with
+    /// T17, T29: µs per LLR step, stage by stage, at 1,000 to 30,000 digits (K = 2^40 − 1, x = 3), with
     /// the scalar passes and with the detected vector level. Each stage is timed with its own `Instant` pair (about
     /// 20-40 ns of timer cost per stage, which matters only at 1,000 digits); `untimed` is the same number of real
     /// chain steps without timers. The residue stays in limbs, so there is no `Integer` conversion to time.
@@ -1648,7 +1648,9 @@ mod tests {
             "digits", "len", "b", "simd", "load", "fwd", "spect", "inv", "round", "carry", "reduce", "-2fix", "sum",
             "untimed"
         );
-        for (d, iters) in [(1000u64, 20_000u32), (3000, 8_000), (10_000, 3_000), (30_000, 800)] {
+        let sizes =
+            [(1000u64, 20_000u32), (3000, 8_000), (5000, 5_000), (10_000, 3_000), (20_000, 1_500), (30_000, 800)];
+        for (d, iters) in sizes {
             let m = crate::family::record_sizing(d, 40);
             let f = Form { k: k.clone(), m };
             let mut levels = vec![crate::fftsq::Simd::Scalar];

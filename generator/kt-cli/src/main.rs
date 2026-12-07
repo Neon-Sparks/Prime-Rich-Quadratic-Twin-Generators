@@ -1,9 +1,10 @@
-//! `kt`: twin primes K·2^m ± 1. Subcommands `time`, `test`, `sieve` and `hunt` (see `kt --help`).
+//! `kt`: twin primes K·2^m ± 1. Subcommands `time`, `test`, `bench`, `sieve` and `hunt` (see `kt --help`).
 
 use clap::{Args, Parser, Subcommand};
 use kt_core::family::Form;
 use kt_core::proof::{
-    llr_with, proth_with, resolve_auto, verify_certificate, Certificate, LlrResult, ProthResult, Reduce,
+    llr_with, llr_with_stats, proth_with, proth_with_stats, resolve_auto, verify_certificate, ArithStats,
+    Certificate, LlrResult, ProthResult, Reduce,
 };
 use kt_core::search::{self, DepthRule, HuntConfig, ModeSpec, Need, Target};
 use rug::Integer;
@@ -50,6 +51,20 @@ enum Cmd {
         /// Squaring and reduction: special, generic, fft or auto (default; see `kt time --help`). Without --cert,
         /// a twin found with fft is re-checked with GMP (certificate checked in memory) before it is reported.
         #[arg(long, value_parser = parse_reduce, default_value = "auto")]
+        reduce: Reduce,
+    },
+    /// Time one test per line of a file of pairs "K M" (T27): verdict and seconds of each, one thread.
+    Bench {
+        /// Text file, one pair per line: K and M separated by a space; empty lines and lines starting with # are
+        /// skipped.
+        #[arg(long)]
+        file: PathBuf,
+        /// minus: the LLR test of K*2^M - 1; plus: the Proth test of K*2^M + 1.
+        #[arg(long, value_parser = parse_side)]
+        side: Side,
+        /// Squaring and reduction: special, generic, fft or auto (see `kt time --help`; auto is resolved on the
+        /// first pair).
+        #[arg(long, value_parser = parse_reduce, default_value = "fft")]
         reduce: Reduce,
     },
     /// Run only the sieve and print its stages.
@@ -226,6 +241,20 @@ fn parse_reduce(s: &str) -> Result<Reduce, String> {
     Reduce::parse(s.trim())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Side {
+    Minus,
+    Plus,
+}
+
+fn parse_side(s: &str) -> Result<Side, String> {
+    match s.trim() {
+        "minus" | "-1" => Ok(Side::Minus),
+        "plus" | "+1" => Ok(Side::Plus),
+        _ => Err(format!("bad side {s}: use minus or plus")),
+    }
+}
+
 fn parse_int(s: &str) -> Result<Integer, String> {
     s.trim().parse::<Integer>().map_err(|e| format!("bad number {s}: {e}"))
 }
@@ -270,6 +299,67 @@ fn cmd_time(digits: u64, k: Option<String>, reduce: Reduce) -> Result<(), String
         println!("vector level of the FFT passes: {:?} (KT_SIMD)", kt_core::fftsq::simd_chosen());
         let s = &rep.stats;
         println!("FFT squarings {}, fallbacks {}, largest error {:.4}", s.fft_squarings, s.fft_fallbacks, s.max_error);
+    }
+    Ok(())
+}
+
+/// The pairs of a bench file: "K M" per line.
+fn read_pairs(text: &str) -> Result<Vec<Form>, String> {
+    let mut forms = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut it = line.split_whitespace();
+        let (Some(k), Some(m), None) = (it.next(), it.next(), it.next()) else {
+            return Err(format!("line {}: expected \"K M\", got {line:?}", i + 1));
+        };
+        let m: u32 = m.parse().map_err(|_| format!("line {}: bad M {m}", i + 1))?;
+        let form = Form::normalise(parse_int(k)?, m)?;
+        form.check_proth_range()?;
+        forms.push(form);
+    }
+    if forms.is_empty() {
+        return Err("no pairs in the file".into());
+    }
+    Ok(forms)
+}
+
+fn cmd_bench(file: &Path, side: Side, reduce: Reduce) -> Result<(), String> {
+    let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let forms = read_pairs(&text)?;
+    let reduce = if reduce == Reduce::Auto { resolve_auto(&forms[0]) } else { reduce };
+    let mut stats = ArithStats::default();
+    let mut total = 0.0;
+    let mut primes = 0u32;
+    let sign = if side == Side::Minus { "-1" } else { "+1" };
+    for form in &forms {
+        let t = std::time::Instant::now();
+        let (prime, st) = match side {
+            Side::Minus => llr_with_stats(form, reduce).map(|(r, st)| (r.prime, st))?,
+            Side::Plus => proth_with_stats(form, reduce).map(|(r, st)| (r.prime, st))?,
+        };
+        let secs = t.elapsed().as_secs_f64();
+        total += secs;
+        primes += u32::from(prime);
+        stats.add(&st);
+        println!("{} {} {sign} {} {secs:.6}", form.k, form.m, if prime { "prime" } else { "composite" });
+    }
+    println!(
+        "bench: {} tests ({sign}, {} reduction), {primes} prime, {total:.6} s in tests, {:.6} s per test",
+        forms.len(),
+        reduce.name(),
+        total / forms.len() as f64
+    );
+    if reduce == Reduce::Fft {
+        println!(
+            "fft: {:?} passes, {} squarings, {} fallbacks, largest error {:.4}",
+            kt_core::fftsq::simd_chosen(),
+            stats.fft_squarings,
+            stats.fft_fallbacks,
+            stats.max_error
+        );
     }
     Ok(())
 }
@@ -409,6 +499,7 @@ fn run() -> Result<(), String> {
     match cli.cmd {
         Cmd::Time { digits, k, reduce } => cmd_time(digits, k, reduce),
         Cmd::Test { k, m, cert, reduce } => cmd_test(&k, m, cert, reduce),
+        Cmd::Bench { file, side, reduce } => cmd_bench(&file, side, reduce),
         Cmd::Sieve { mode: SieveMode::Record { a, o } } => cmd_sieve(record_target(&a), &o),
         Cmd::Sieve { mode: SieveMode::Family { a, o } } => cmd_sieve(family_target(&a)?, &o),
         Cmd::Hunt { mode: HuntMode::Record { a, o } } => {
@@ -458,6 +549,27 @@ mod tests {
         let bad = ProthResult { prime: true, base: p.base + 1 };
         let e = pair_verdict(&form, l, bad, 0.0, None, Reduce::Fft);
         assert!(e.is_err() || !e.as_ref().unwrap().starts_with("verdict: twin primes"), "{e:?}");
+    }
+
+    /// T27: the bench file format and the side option.
+    #[test]
+    fn bench_file_and_side_parse() {
+        let forms = read_pairs("# two pairs\n\n592339604955 954\n 3  4 \n").unwrap();
+        assert_eq!(forms.len(), 2);
+        assert_eq!((forms[0].k.to_string(), forms[0].m), ("592339604955".to_string(), 954));
+        assert_eq!((forms[1].k.to_string(), forms[1].m), ("3".to_string(), 4));
+        for bad in ["", "# only a comment\n", "5\n", "5 6 7\n", "5 x\n", "x 6\n"] {
+            assert!(read_pairs(bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(parse_side("minus"), Ok(Side::Minus));
+        assert_eq!(parse_side("plus"), Ok(Side::Plus));
+        assert!(parse_side("both").is_err());
+        let ok = Cli::try_parse_from(["kt", "bench", "--file", "f.txt", "--side", "minus"]).unwrap();
+        match ok.cmd {
+            Cmd::Bench { side, reduce, .. } => assert_eq!((side, reduce), (Side::Minus, Reduce::Fft)),
+            _ => unreachable!(),
+        }
+        assert!(Cli::try_parse_from(["kt", "bench", "--file", "f.txt"]).is_err());
     }
 
     #[test]
