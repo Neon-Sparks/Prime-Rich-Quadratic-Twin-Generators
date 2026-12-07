@@ -3,10 +3,10 @@
 use clap::{Args, Parser, Subcommand};
 use kt_core::family::Form;
 use kt_core::proof::{
-    llr_batch, llr_with, llr_with_stats, proth_batch, proth_with, proth_with_stats, resolve_auto,
+    fermat_batch, llr_batch, llr_with, llr_with_stats, proth_batch, proth_with, proth_with_stats, resolve_auto,
     verify_certificate, vfft_lanes, ArithStats, Certificate, LlrResult, ProthResult, Reduce,
 };
-use kt_core::search::{self, DepthRule, HuntConfig, ModeSpec, Need, Target};
+use kt_core::search::{self, Chain, DepthRule, HuntConfig, ModeSpec, Need, Target};
 use rug::Integer;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -60,7 +60,8 @@ enum Cmd {
         /// skipped.
         #[arg(long)]
         file: PathBuf,
-        /// minus: the LLR test of K*2^M - 1; plus: the Proth test of K*2^M + 1.
+        /// minus: the LLR test of K*2^M - 1; plus: the Proth test of K*2^M + 1; fermat: the checked Fermat test
+        /// to base 3 of K*2^M - 1 (with --reduce vfft only; "prime" then means probable prime).
         #[arg(long, value_parser = parse_side)]
         side: Side,
         /// Squaring and reduction: special, generic, fft, vfft or auto (see `kt time --help`; auto is resolved on
@@ -188,7 +189,13 @@ struct HuntOpts {
     /// record; a resumed tag must use the same method (auto keeps the stored one without timing again).
     #[arg(long, value_parser = parse_reduce, default_value = "auto")]
     reduce: Reduce,
-    /// With fft or vfft: test again with special about 1 in N of the -1 composites (those at test positions divisible by
+    /// The order of the tests: plain (the LLR test on the -1 side, with spot checks for fft and vfft), checked
+    /// (vfft only: first a Fermat test whose every squaring is covered by the Gerbicz check, the LLR test only
+    /// for probable primes; no spot checks) or auto (default: the stored order of an existing tag; plain for a
+    /// new one). Stored in the record; a resumed tag must use the same order.
+    #[arg(long, value_parser = parse_chain, default_value = "auto")]
+    chain: Chain,
+    /// Plain order with fft or vfft: test again with special about 1 in N of the -1 composites (those at test positions divisible by
     /// N); a disagreement stops the hunt. 0 turns spot checks off. (Every +1 composite after a prime -1 side is
     /// re-tested with special whatever N is.)
     #[arg(long, value_parser = parse_u64, default_value = "100")]
@@ -253,14 +260,20 @@ fn parse_reduce(s: &str) -> Result<Reduce, String> {
 enum Side {
     Minus,
     Plus,
+    Fermat,
 }
 
 fn parse_side(s: &str) -> Result<Side, String> {
     match s.trim() {
         "minus" | "-1" => Ok(Side::Minus),
         "plus" | "+1" => Ok(Side::Plus),
-        _ => Err(format!("bad side {s}: use minus or plus")),
+        "fermat" => Ok(Side::Fermat),
+        _ => Err(format!("bad side {s}: use minus, plus or fermat")),
     }
+}
+
+fn parse_chain(s: &str) -> Result<Chain, String> {
+    Chain::parse(s.trim())
 }
 
 fn parse_int(s: &str) -> Result<Integer, String> {
@@ -343,10 +356,14 @@ fn read_pairs(text: &str) -> Result<Vec<Form>, String> {
 fn bench_run(forms: &[Form], side: Side, reduce: Reduce) -> Result<(Vec<(bool, f64)>, ArithStats), String> {
     let mut stats = ArithStats::default();
     let mut out = Vec::new();
+    if side == Side::Fermat && reduce != Reduce::Vfft {
+        return Err("--side fermat (the checked Fermat test) needs --reduce vfft".into());
+    }
     let group = if reduce == Reduce::Vfft { vfft_lanes().unwrap_or(1) } else { 1 };
     for g in forms.chunks(group) {
         let t = std::time::Instant::now();
         let verdicts: Vec<(bool, ArithStats)> = match (reduce, side) {
+            (_, Side::Fermat) => fermat_batch(g)?.into_iter().map(|(r, st)| (r.probable_prime, st)).collect(),
             (Reduce::Vfft, Side::Minus) => llr_batch(g)?.into_iter().map(|(r, st)| (r.prime, st)).collect(),
             (Reduce::Vfft, Side::Plus) => proth_batch(g)?.into_iter().map(|(r, st)| (r.prime, st)).collect(),
             (_, Side::Minus) => vec![llr_with_stats(&g[0], reduce).map(|(r, st)| (r.prime, st))?],
@@ -365,7 +382,11 @@ fn cmd_bench(file: &Path, side: Side, reduce: Reduce) -> Result<(), String> {
     let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
     let forms = read_pairs(&text)?;
     let reduce = if reduce == Reduce::Auto { resolve_auto(&forms[0]) } else { reduce };
-    let sign = if side == Side::Minus { "-1" } else { "+1" };
+    let sign = match side {
+        Side::Minus => "-1",
+        Side::Plus => "+1",
+        Side::Fermat => "-1 Fermat",
+    };
     let (out, stats) = bench_run(&forms, side, reduce)?;
     for (form, (prime, secs)) in forms.iter().zip(&out) {
         println!("{} {} {sign} {} {secs:.6}", form.k, form.m, if *prime { "prime" } else { "composite" });
@@ -395,6 +416,12 @@ fn cmd_bench(file: &Path, side: Side, reduce: Reduce) -> Result<(), String> {
             stats.fft_squarings,
             stats.fft_fallbacks,
             stats.max_error
+        );
+    }
+    if side == Side::Fermat {
+        println!(
+            "checked: \"prime\" above means probable prime; {} Gerbicz checks, {} failed",
+            stats.gerbicz_checks, stats.gerbicz_failures
         );
     }
     Ok(())
@@ -493,6 +520,7 @@ fn cmd_hunt(t: Target, o: &HuntOpts, default_tag: String) -> Result<(), String> 
     cfg.max_tests = o.max_tests;
     cfg.batch = o.batch;
     cfg.reduce = o.reduce;
+    cfg.chain = o.chain;
     cfg.spot_check = o.spot_check;
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
@@ -523,6 +551,12 @@ fn cmd_hunt(t: Target, o: &HuntOpts, default_tag: String) -> Result<(), String> 
             rec.spot_disagreements,
             rec.plus_checks,
             rec.plus_disagreements
+        );
+    }
+    if rec.settings.chain == Chain::Checked.name() {
+        println!(
+            "checked: {} Gerbicz checks, {} failed, {} probable primes on the -1 side, {} of them pseudoprimes",
+            rec.gerbicz_checks, rec.gerbicz_failures, rec.fermat_prp, rec.fermat_pseudoprimes
         );
     }
     for tw in &rec.twins {
@@ -617,6 +651,36 @@ mod tests {
         match ok.cmd {
             Cmd::Bench { side, reduce, .. } => assert_eq!((side, reduce), (Side::Plus, Reduce::Vfft)),
             _ => unreachable!(),
+        }
+    }
+
+    /// T31: `--chain` on a hunt (default auto), and `kt bench --side fermat` (the checked Fermat test, vfft only).
+    #[test]
+    fn chain_option_and_fermat_bench() {
+        use kt_core::search::Chain;
+        let hunt = |extra: &[&str]| {
+            let mut a = vec!["kt", "hunt", "record", "--digits", "300"];
+            a.extend_from_slice(extra);
+            match Cli::try_parse_from(a).unwrap().cmd {
+                Cmd::Hunt { mode: HuntMode::Record { o, .. } } => o.chain,
+                _ => unreachable!(),
+            }
+        };
+        assert_eq!(hunt(&[]), Chain::Auto);
+        assert_eq!(hunt(&["--chain", "checked"]), Chain::Checked);
+        assert_eq!(hunt(&["--chain", "plain"]), Chain::Plain);
+        assert!(Cli::try_parse_from(["kt", "hunt", "record", "--digits", "300", "--chain", "fast"]).is_err());
+        assert_eq!(parse_side("fermat"), Ok(Side::Fermat));
+        let twin = Form::normalise(parse_int("592339604955").unwrap(), 954).unwrap();
+        let mut forms = vec![twin.clone()];
+        forms.extend((1..11u32).map(|i| Form::normalise(parse_int("592339604955").unwrap() + 6 * i, 954).unwrap()));
+        assert!(bench_run(&forms, Side::Fermat, Reduce::Special).unwrap_err().contains("vfft"));
+        if kt_core::proof::vfft_available(&twin) {
+            let (f, st) = bench_run(&forms, Side::Fermat, Reduce::Vfft).unwrap();
+            let (l, _) = bench_run(&forms, Side::Minus, Reduce::Special).unwrap();
+            assert!(f[0].0, "the twin is a probable prime");
+            assert!(f.iter().zip(&l).all(|(a, b)| a.0 || !b.0), "a prime is a probable prime");
+            assert!(st.gerbicz_checks > 0 && st.gerbicz_failures == 0);
         }
     }
 

@@ -116,11 +116,17 @@ impl Reduce {
 ///
 /// With `Reduce::Vfft` a failed check ends the number's chain: `fft_squarings` counts its steps up to and
 /// including the failed one, and `fft_fallbacks` is 1 for a number that was then tested again with Special.
+///
+/// The checked Fermat test ([`fermat_batch`]) also counts `gerbicz_checks` (1 for a number whose chain reached its
+/// Gerbicz check) and `gerbicz_failures` (1 if that check failed and the number was tested again with GMP); its
+/// `fft_squarings` include the squarings of the check.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ArithStats {
     pub fft_squarings: u64,
     pub fft_fallbacks: u64,
     pub max_error: f64,
+    pub gerbicz_checks: u64,
+    pub gerbicz_failures: u64,
 }
 
 impl ArithStats {
@@ -128,6 +134,8 @@ impl ArithStats {
         self.fft_squarings += o.fft_squarings;
         self.fft_fallbacks += o.fft_fallbacks;
         self.max_error = self.max_error.max(o.max_error);
+        self.gerbicz_checks += o.gerbicz_checks;
+        self.gerbicz_failures += o.gerbicz_failures;
     }
 }
 
@@ -140,9 +148,10 @@ thread_local! {
     /// Test-only override of [`FFT_MAX_ERROR`] for the calling thread (`fallback_path_is_exact` sets 0.0 to force
     /// every FFT square to fall back to GMP).
     static FFT_THRESHOLD: std::cell::Cell<f64> = const { std::cell::Cell::new(FFT_MAX_ERROR) };
-    /// Test-only: (lane, step) at which the batch tests of the calling thread inject a round-off fault into
-    /// their chain (`vfft_fault_falls_back`).
-    static VFFT_FAULT: std::cell::Cell<Option<(usize, u32)>> = const { std::cell::Cell::new(None) };
+    /// Test-only: (lane, step, coefficient, delta): at that step of every group the batch tests of the calling
+    /// thread add `delta` to that coefficient of that lane (`VChain::inject`): a round-off fault if `delta` is
+    /// not whole (`vfft_fault_falls_back`), a silent wrong residue if it is (`gerbicz_catches_silent_faults`).
+    static VFFT_FAULT: std::cell::Cell<Option<(usize, u32, usize, f64)>> = const { std::cell::Cell::new(None) };
 }
 
 /// Reduction modulo N = K·2^m − 1 (`minus`) or N = K·2^m + 1, K odd, 1 <= K < 2^m, without a general division.
@@ -1087,6 +1096,8 @@ pub fn proth_batch(forms: &[Form]) -> Result<Vec<(ProthResult, ArithStats)>> {
     Ok(vfft_side(forms, Side::Plus)?.into_iter().map(|(prime, base, st)| (ProthResult { prime, base }, st)).collect())
 }
 
+const NO_LANES: &str = "reduce vfft needs AVX-512, or AVX2 with FMA, which this CPU or KT_SIMD setting lacks (use fft)";
+
 /// The side of the pair a batch tests: K·2^m − 1 by LLR or K·2^m + 1 by Proth.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Side {
@@ -1145,11 +1156,171 @@ impl Side {
     }
 }
 
+/// Test-only: applies the fault of `VFFT_FAULT`, if any, when a group of `used` lanes is at step `step`.
+#[cfg(test)]
+fn test_fault(ch: &mut VChain, step: u32, used: usize) {
+    if let Some((lane, at, coefficient, delta)) = VFFT_FAULT.with(|t| t.get()) {
+        if at == step && lane < used {
+            ch.inject(lane, coefficient, delta);
+        }
+    }
+}
+
+/// The result of a Fermat test to base 3 of N = K·2^m − 1: `probable_prime` iff 3^(N+1) ≡ 9 (mod N). A prime
+/// always passes; a number that fails is composite. `base` is 3, or 0 if N has the factor 3 or 5 and no test ran.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FermatResult {
+    pub probable_prime: bool,
+    pub base: u32,
+}
+
+/// The blocks of a checked chain of n squarings: (r, t, L) with n = r + t·L: a head of r squarings (done with
+/// GMP), then t blocks of L (done in the vertical chain). t is the one of the 9 values from √(n/5) on that
+/// leaves the shortest head r = n mod t (the first of them on a tie). The cost of the check is t GMP products and
+/// L more squarings; with a product at about 5 squarings' cost the two are equal at t = √(n/5).
+pub fn gerbicz_blocks(n: u32) -> (u32, u32, u32) {
+    let t0 = ((f64::from(n) / 5.0).sqrt().round() as u32).max(1);
+    let t = (t0..t0 + 9).filter(|&t| t <= n).min_by_key(|&t| n % t).unwrap_or(1);
+    (n % t, t, n / t)
+}
+
+/// The Fermat test to base 3 of N = K·2^m − 1 with GMP: (3^K)^(2^m) = 3^(N+1) ≡ 9 (mod N).
+fn fermat_special(form: &Form) -> bool {
+    let mut red = SpecialMod::new(form, true);
+    let mut x = Integer::from(3u32).pow_mod(&form.k, red.modulus()).expect("positive exponent");
+    for _ in 0..form.m {
+        x.square_mut();
+        red.reduce(&mut x);
+    }
+    x == Integer::from(9u32) % red.modulus()
+}
+
+/// Checked Fermat tests to base 3 of the −1 sides of many forms (T31): forms of one m run side by side in the
+/// vertical chain, as [`llr_batch`] runs them, and every chain carries the Gerbicz check. The result of form i is
+/// at index i.
+///
+/// With n = m = r + t·L ([`gerbicz_blocks`]): x_0 = 3^K mod N and the first r squarings with GMP; then t blocks of
+/// L squarings in the chain; after block i, d_i = d_{i−1}·x_{r+iL} mod N with GMP (d_0 = x_r). True squarings give
+/// d_t ≡ x_r·d_{t−1}^(2^L) (mod N); the L squarings of the right side run in the same lanes. A wrong residue
+/// anywhere in the blocks, or in the check's own squarings, breaks the identity (it could only survive if the
+/// ratio of wrong to right residue had an order dividing a power of two). Then, and when a lane fails one of
+/// the chain's own checks (a fallback), the number is tested again with GMP; so the verdict is GMP's in every
+/// case, and `probable_prime == false` proves N composite.
+///
+/// A form the chain does not take ([`vfft_available`]) is tested with GMP. Errors as [`llr_batch`].
+pub fn fermat_batch(forms: &[Form]) -> Result<Vec<(FermatResult, ArithStats)>> {
+    let level = fftsq::simd_in_use();
+    let w = vsq::lanes(level).ok_or(NO_LANES)?;
+    let mut out: Vec<Option<(FermatResult, ArithStats)>> = vec![None; forms.len()];
+    let mut by_m: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+    for (i, f) in forms.iter().enumerate() {
+        f.check_proth_range()?;
+        if f.m < 2 {
+            return Err(format!("the Fermat test needs m >= 2 (m = {})", f.m));
+        }
+        if has_3_or_5(&minus_of(f)) {
+            out[i] = Some((FermatResult { probable_prime: false, base: 0 }, ArithStats::default()));
+        } else if vfft_available(f) {
+            by_m.entry(f.m).or_default().push(i);
+        } else {
+            out[i] = Some((FermatResult { probable_prime: fermat_special(f), base: 3 }, ArithStats::default()));
+        }
+    }
+    for members in by_m.into_values() {
+        for group in members.chunks(w) {
+            let fs: Vec<Form> = group.iter().map(|&i| forms[i].clone()).collect();
+            for (&i, (probable_prime, stats)) in group.iter().zip(fermat_group(&fs, level)?) {
+                out[i] = Some((FermatResult { probable_prime, base: 3 }, stats));
+            }
+        }
+    }
+    Ok(out.into_iter().map(|o| o.expect("every form was answered")).collect())
+}
+
+/// One group of [`fermat_batch`]: forms of one m that the chain takes, at most as many as it has lanes.
+fn fermat_group(fs: &[Form], level: fftsq::Simd) -> Result<Vec<(bool, ArithStats)>> {
+    let (head, blocks, len) = gerbicz_blocks(fs[0].m);
+    let mut reds: Vec<SpecialMod> = fs.iter().map(|f| SpecialMod::new(f, true)).collect();
+    // x_r: the start value and the head, with GMP.
+    let start: Vec<Integer> = fs
+        .iter()
+        .zip(&mut reds)
+        .map(|(f, red)| {
+            let mut x = Integer::from(3u32).pow_mod(&f.k, red.modulus()).expect("positive exponent");
+            for _ in 0..head {
+                x.square_mut();
+                red.reduce(&mut x);
+            }
+            x
+        })
+        .collect();
+    let mut ch = VChain::new(fs, true, level)?;
+    for (lane, x) in start.iter().enumerate() {
+        ch.set(lane, x);
+    }
+    // d: the running product; before: d ahead of the last block's product; end: the chain's last residue.
+    let (mut d, mut before, mut end) = (start.clone(), start.clone(), start.clone());
+    let mut step = 0u32;
+    let mut run_block = |ch: &mut VChain| {
+        for _ in 0..len {
+            #[cfg(test)]
+            test_fault(ch, step, fs.len());
+            ch.square();
+            step += 1;
+        }
+    };
+    for block in 1..=blocks {
+        if ch.all_failed() {
+            break;
+        }
+        run_block(&mut ch);
+        for lane in 0..fs.len() {
+            if ch.failed(lane) {
+                continue;
+            }
+            let x = ch.get(lane);
+            if block == blocks {
+                before[lane].assign(&d[lane]);
+            }
+            d[lane] *= &x;
+            reds[lane].reduce(&mut d[lane]);
+            if block == blocks {
+                end[lane] = x;
+            }
+        }
+    }
+    // The check: d_t against x_r·d_{t−1}^(2^L), the squarings in the same lanes.
+    let lost: Vec<bool> = (0..fs.len()).map(|lane| ch.failed(lane)).collect();
+    for lane in (0..fs.len()).filter(|&lane| !lost[lane]) {
+        ch.set(lane, &before[lane]);
+    }
+    if !ch.all_failed() {
+        run_block(&mut ch);
+    }
+    Ok((0..fs.len())
+        .map(|lane| {
+            let mut stats = ch.stats(lane);
+            if lost[lane] || ch.failed(lane) {
+                stats.fft_fallbacks = 1;
+                return (fermat_special(&fs[lane]), stats);
+            }
+            let mut right = ch.get(lane);
+            right *= &start[lane];
+            reds[lane].reduce(&mut right);
+            stats.gerbicz_checks = 1;
+            if right != d[lane] {
+                stats.gerbicz_failures = 1;
+                return (fermat_special(&fs[lane]), stats);
+            }
+            (end[lane] == Integer::from(9u32) % reds[lane].modulus(), stats)
+        })
+        .collect())
+}
+
 /// One side's tests of `forms` on the vertical chain: per form (prime, the x or a used (0 if none), counts).
 fn vfft_side(forms: &[Form], side: Side) -> Result<Vec<(bool, u32, ArithStats)>> {
     let level = fftsq::simd_in_use();
-    let w = vsq::lanes(level)
-        .ok_or("reduce vfft needs AVX-512, or AVX2 with FMA, which this CPU or KT_SIMD setting lacks (use fft)")?;
+    let w = vsq::lanes(level).ok_or(NO_LANES)?;
     let mut out: Vec<Option<(bool, u32, ArithStats)>> = vec![None; forms.len()];
     // The forms that run in the chain, by m, in the order given: (index, x or a, start residue).
     let mut by_m: BTreeMap<u32, Vec<(usize, u32, Integer)>> = BTreeMap::new();
@@ -1172,11 +1343,7 @@ fn vfft_side(forms: &[Form], side: Side) -> Result<Vec<(bool, u32, ArithStats)>>
             }
             for _step in 0..side.steps(m) {
                 #[cfg(test)]
-                if let Some((lane, at)) = VFFT_FAULT.with(|t| t.get()) {
-                    if at == _step && lane < group.len() {
-                        ch.inject(lane, 5, 0.4);
-                    }
-                }
+                test_fault(&mut ch, _step, group.len());
                 match side {
                     Side::Minus => ch.square_sub2(),
                     Side::Plus => ch.square(),
@@ -1864,7 +2031,7 @@ mod tests {
         let want_l: Vec<LlrResult> = fs.iter().map(|f| llr_with(f, Reduce::Special).unwrap()).collect();
         let want_p: Vec<ProthResult> = fs.iter().map(|f| proth_with(f, Reduce::Special).unwrap()).collect();
         for lane in [0usize, 3] {
-            VFFT_FAULT.with(|t| t.set(Some((lane, 400))));
+            VFFT_FAULT.with(|t| t.set(Some((lane, 400, 5, 0.4))));
             let (lb, pb) = (llr_batch(&fs), proth_batch(&fs));
             VFFT_FAULT.with(|t| t.set(None));
             let (lb, pb) = (lb.unwrap(), pb.unwrap());
@@ -1904,6 +2071,211 @@ mod tests {
             // A number with a factor 3 or 5 (x = 0) runs no chain.
             let n = u64::from(w.x != 0);
             assert_eq!((st.fft_squarings, st.fft_fallbacks, st.max_error), (n, n, 0.0));
+        }
+    }
+
+    /// GMP's Fermat test to base 3 of N = K·2^m − 1: 3^(N+1) ≡ 9 (mod N).
+    fn fermat_ref(f: &Form) -> bool {
+        let n = minus_of(f);
+        Integer::from(3u32).pow_mod(&Integer::from(&n + 1u32), &n).unwrap() == 9u32
+    }
+
+    /// T31: the blocks of the checked chain cover its n squarings: a head of r, then t blocks of l; t is the one
+    /// of 9 values from √(n/5) on that leaves the shortest head.
+    #[test]
+    fn gerbicz_blocks_cover_the_chain() {
+        for n in (1u32..3000).chain((3000..70_000).step_by(37)).chain([16568, 33176, 33178, 66398]) {
+            let (r, t, l) = gerbicz_blocks(n);
+            assert_eq!(r + t * l, n, "n {n}");
+            assert!(t >= 1 && l >= 1, "n {n}");
+            assert_eq!(r, n % t, "the head is what t blocks leave over, n {n}");
+            let t0 = ((f64::from(n) / 5.0).sqrt().round() as u32).max(1);
+            assert!((t0..t0 + 9).contains(&t), "n {n}: t {t}, t0 {t0}");
+            assert!((t0..t0 + 9).filter(|&c| c <= n).all(|c| n % c >= r), "n {n}: a shorter head exists");
+        }
+        assert_eq!(gerbicz_blocks(33178), (2, 88, 377));
+        assert_eq!(gerbicz_blocks(1), (0, 1, 1));
+    }
+
+    /// What `fermat_against_gmp` returns: verdicts, summed counts, forms that ran a chain, squarings of those
+    /// chains (blocks and identity).
+    type Checked = (Vec<bool>, ArithStats, u64, u64);
+
+    /// The checked Fermat test of every form against GMP's 3^(N+1) ≡ 9, and against the LLR test (a prime is a
+    /// probable prime); the counts of each form are those of one clean checked chain, or none.
+    fn fermat_against_gmp(fs: &[Form]) -> Checked {
+        let fb = fermat_batch(fs).unwrap();
+        assert_eq!(fb.len(), fs.len());
+        let mut stats = ArithStats::default();
+        let (mut chains, mut squarings) = (0u64, 0u64);
+        let mut verdicts = Vec::new();
+        for (f, (r, st)) in fs.iter().zip(&fb) {
+            assert_eq!(r.probable_prime, fermat_ref(f), "Fermat, K={} m={}", f.k, f.m);
+            let l = llr_with(f, Reduce::Special).unwrap();
+            assert!(!l.prime || r.probable_prime, "a prime that is no probable prime, K={} m={}", f.k, f.m);
+            assert_eq!(r.base, if has_3_or_5(&minus_of(f)) { 0 } else { 3 }, "K={} m={}", f.k, f.m);
+            if r.base != 0 && vfft_available(f) {
+                let (head, _, block) = gerbicz_blocks(f.m);
+                chains += 1;
+                squarings += u64::from(f.m - head + block);
+                assert_eq!((st.gerbicz_checks, st.gerbicz_failures, st.fft_fallbacks), (1, 0, 0), "K={} m={}", f.k, f.m);
+            } else {
+                assert_eq!(*st, ArithStats::default(), "no chain for K={} m={}", f.k, f.m);
+            }
+            stats.add(st);
+            verdicts.push(r.probable_prime);
+        }
+        (verdicts, stats, chains, squarings)
+    }
+
+    /// T31, pass mark (i): the checked Fermat test on the 878 forms of `fft_verdicts_match_special` (batches of
+    /// 19 of one m), on the 5,000-digit twins, on forms the chain does not take and for every group size.
+    /// cargo test -p kt-core --release fermat_checked_matches_gmp -- --nocapture
+    #[test]
+    fn fermat_checked_matches_gmp() {
+        use rayon::prelude::*;
+        if !vfft_here() {
+            return;
+        }
+        let (cases, _) = verdict_cases();
+        let mut batches: Vec<Vec<Case>> = Vec::new();
+        for m in [954u32, 3280, 6602, 9924] {
+            let of_m: Vec<Case> = cases.iter().copied().filter(|c| c.0 == m).collect();
+            batches.extend(of_m.chunks(19).map(|c| c.to_vec()));
+        }
+        let out: Vec<Checked> = batches
+            .par_iter()
+            .map(|b| fermat_against_gmp(&b.iter().map(|&(m, k, _)| form(k, m)).collect::<Vec<_>>()))
+            .collect();
+        let mut stats = ArithStats::default();
+        let (mut prp, mut chains, mut squarings) = (0u32, 0u64, 0u64);
+        for (b, (verdicts, st, c, sq)) in batches.iter().zip(&out) {
+            for (&(m, k, want), &got) in b.iter().zip(verdicts) {
+                if let Some((minus_prime, _)) = want {
+                    assert!(!minus_prime || got, "K={k} m={m}: a listed prime is no probable prime");
+                }
+                prp += u32::from(got);
+            }
+            stats.add(st);
+            chains += c;
+            squarings += sq;
+        }
+        println!(
+            "fermat_checked_matches_gmp: {} forms, {chains} checked chains, {prp} probable primes, {} squarings, {} \
+             check failures, {} fallbacks, largest error {:.4}",
+            cases.len(),
+            stats.fft_squarings,
+            stats.gerbicz_failures,
+            stats.fft_fallbacks,
+            stats.max_error
+        );
+        assert_eq!((stats.gerbicz_checks, stats.gerbicz_failures, stats.fft_fallbacks), (chains, 0, 0));
+        assert_eq!(stats.fft_squarings, squarings, "blocks and identity of every chain");
+        assert!(chains > 500 && prp >= 50 && stats.max_error > 0.0 && stats.max_error < 0.2);
+        // The 5,000-digit twins of T22 with five other K (a layout with wrapped coefficients).
+        let twins = [1037982114183u64, 1039605699423, 1038364958103];
+        let ks = [twins[0], twins[0] + 6, twins[1], twins[1] + 30, twins[1] + 36, twins[2], twins[2] - 6, 1037982114189];
+        let (verdicts, st, ..) = fermat_against_gmp(&ks.iter().map(|&k| form(k, 16568)).collect::<Vec<_>>());
+        for (k, v) in ks.iter().zip(&verdicts) {
+            assert!(*v || !twins.contains(k), "twin K={k} is a probable prime");
+        }
+        assert_eq!(st.gerbicz_failures, 0);
+        // Forms the chain does not take, different m in one call, numbers with a factor 3 or 5.
+        let big = (1u64 << 61) | 12345;
+        let mixed = vec![
+            form(TWINS_M954[0], 954),
+            form(TWINS_M3280[0], 3280),
+            form(big, 954),
+            form(3, 12),
+            form(7, 954),
+            form(TWINS_M954[2], 954),
+            form(5, 3280),
+        ];
+        let (verdicts, ..) = fermat_against_gmp(&mixed);
+        assert!(verdicts[0] && verdicts[1] && verdicts[5]);
+        // Any number of forms, and the errors of the one-number tests.
+        for count in [1usize, 3, 8, 9, 17] {
+            assert_eq!(fermat_against_gmp(&mixed_m954(count)).0.len(), count);
+        }
+        assert!(fermat_batch(&[]).unwrap().is_empty());
+        assert!(fermat_batch(&[form(4, 954)]).is_err());
+    }
+
+    /// One silent fault (a whole number added to one coefficient, no round-off flag) at a random step, lane and
+    /// place of a checked group of `fs`: the check of that number fails and of no other, and every verdict is
+    /// still GMP's (`want`). Returns whether the fault fell into the identity's squarings.
+    fn silent_fault_trial(fs: &[Form], want: &[bool], rng: &mut crate::vsq::tests::Rng, trial: u32) -> bool {
+        let m = fs[0].m;
+        let (_, t, l) = gerbicz_blocks(m);
+        let bits = fs.iter().map(|f| f.k.significant_bits()).max().unwrap();
+        let layout = vsq::vlayout_for(m, bits).unwrap();
+        let nd = vsq::geometry(layout, m, bits).unwrap().nd as u64;
+        let lane = (rng.next() % fs.len() as u64) as usize;
+        let step = (rng.next() % u64::from(t * l + l)) as u32;
+        // A coefficient of the square that the transform's output holds (wrapped ones are restored after it).
+        let coefficient = (rng.next() % (2 * nd - 1).min(2 * layout.len as u64)) as usize;
+        let size = (1 + rng.next() % 1000) as f64;
+        let delta = if rng.next().is_multiple_of(2) { size } else { -size };
+        VFFT_FAULT.with(|f| f.set(Some((lane, step, coefficient, delta))));
+        let out = fermat_batch(fs);
+        VFFT_FAULT.with(|f| f.set(None));
+        for (i, (res, st)) in out.unwrap().iter().enumerate() {
+            let what = format!("trial {trial}: lane {lane} step {step} coefficient {coefficient} delta {delta}, form {i}");
+            assert_eq!(res.probable_prime, want[i], "{what}");
+            assert_eq!(st.gerbicz_failures, u64::from(i == lane), "{what}");
+            assert_eq!((st.gerbicz_checks, st.fft_fallbacks), (1, 0), "{what}");
+        }
+        step >= t * l
+    }
+
+    /// T31, pass mark (ii): 1,000 silent faults at 300 digits (primes and composites in one group), and 4 at
+    /// 5,000 digits (a layout with wrapped coefficients): the check fails for the faulty number every time, for
+    /// no other number, and the verdicts are still GMP's.
+    #[test]
+    fn gerbicz_catches_silent_faults() {
+        let Some(w) = vfft_lanes() else { return };
+        // Twins and their K + 6 in turn, those with no factor 3 or 5 on the −1 side: one full group.
+        let fs: Vec<Form> = TWINS_M954
+            .iter()
+            .flat_map(|&k| [k, k + 6])
+            .map(|k| form(k, 954))
+            .filter(|f| !has_3_or_5(&minus_of(f)))
+            .take(w)
+            .collect();
+        let want: Vec<bool> = fs.iter().map(fermat_ref).collect();
+        assert!(want.contains(&true) && want.contains(&false), "primes and composites in the group");
+        let mut rng = crate::vsq::tests::Rng(31);
+        let mut in_identity = 0u32;
+        for trial in 0..1000 {
+            in_identity += u32::from(silent_fault_trial(&fs, &want, &mut rng, trial));
+        }
+        assert!(in_identity > 20, "faults in the identity's squarings too: {in_identity}");
+        let ks = [1037982114183u64, 1037982114189, 1039605699423, 1039605699453, 1038364958103, 1038364958097];
+        let fs: Vec<Form> = ks.iter().map(|&k| form(k, 16568)).filter(|f| !has_3_or_5(&minus_of(f))).take(w).collect();
+        let want: Vec<bool> = fs.iter().map(fermat_ref).collect();
+        for trial in 0..4 {
+            silent_fault_trial(&fs, &want, &mut rng, 1000 + trial);
+        }
+    }
+
+    /// T31: a round-off fault in a checked chain is a fallback (not a check failure), in the blocks and in the
+    /// identity's squarings alike, and the verdict is still right.
+    #[test]
+    fn checked_chain_fault_falls_back() {
+        let Some(w) = vfft_lanes() else { return };
+        let fs: Vec<Form> = TWINS_M954[..w + 2].iter().map(|&k| form(k, 954)).collect();
+        let (_, t, l) = gerbicz_blocks(954);
+        for step in [0, 400, t * l - 1, t * l, t * l + l - 1] {
+            VFFT_FAULT.with(|f| f.set(Some((1, step, 5, 0.4))));
+            let out = fermat_batch(&fs);
+            VFFT_FAULT.with(|f| f.set(None));
+            for (i, (res, st)) in out.unwrap().iter().enumerate() {
+                // The fault hits lane 1 of both groups: forms 1 and w + 1.
+                let hit = i % w == 1;
+                assert!(res.probable_prime, "step {step}, form {i}");
+                assert_eq!((st.fft_fallbacks, st.gerbicz_failures), (u64::from(hit), 0), "step {step}, form {i}");
+                assert_eq!(st.gerbicz_checks, u64::from(!hit), "step {step}, form {i}");
+            }
         }
     }
 

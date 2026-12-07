@@ -51,7 +51,17 @@
 //! only a test cap or the end of the survivors leaves a part group. The +1 side of a −1 prime is tested with
 //! Special at once (it is rare and would run alone in a group), so a Vfft hunt makes no +1 re-checks.
 //!
-//! **Spot checks** (resolved Fft or Vfft). With `--spot-check N` (default 100; 0 disables) a −1 test at test-order
+//! **Checked order** (`--chain checked`, resolved Vfft only; T31). The −1 side of every survivor gets a Fermat test
+//! to base 3 in the vertical chain with the Gerbicz check ([`crate::proof::fermat_batch`]): a wrong residue in any
+//! squaring is found and the number is tested again with GMP. A Fermat composite is done (a prime always passes).
+//! A probable prime gets the LLR test with Special; if that says composite it was a base-3 pseudoprime (counted,
+//! the hunt goes on); if prime, the +1 side is tested with Special. So every "prime" comes from GMP arithmetic and
+//! every "composite" from a checked chain, and no spot checks are made. The order is a stored setting (`chain`:
+//! "plain" or "checked"; "plain" in records written before it existed); a resume must use the stored order
+//! (`--chain auto` keeps it). The record counts `gerbicz_checks`, `gerbicz_failures`, `fermat_prp` and
+//! `fermat_pseudoprimes`.
+//!
+//! **Spot checks** (resolved Fft or Vfft, plain order). With `--spot-check N` (default 100; 0 disables) a −1 test at test-order
 //! position i ≡ 0 (mod N) that Fft found composite is tested again with Special in the same worker, so about 1 in N
 //! of the −1 composites is re-tested; positions do not depend on threads or batch size. A disagreement saves the
 //! record (status "error: …", `spot_disagreements` counted; the disputed position is not counted as tested, so a
@@ -64,7 +74,7 @@
 
 use crate::family::{family_sizing, record_sizing, record_sizing_exact, Form, Result};
 use crate::proof::{
-    llr_batch, llr_with, llr_with_stats, proth_batch, proth_with, proth_with_stats, resolve_auto, utc_now,
+    fermat_batch, llr_batch, llr_with, llr_with_stats, proth_batch, proth_with, proth_with_stats, resolve_auto, utc_now,
     verify_certificate, vfft_lanes, ArithStats, Certificate, LlrResult, ProthResult, Reduce,
 };
 use crate::sieve::{FamilySieve, RecordSieve, Sieve, StageStats};
@@ -352,6 +362,7 @@ impl Plan {
             reduce: reduce.name().into(),
             reduce_resolved: resolved.name().into(),
             exact_digits: self.exact_digits,
+            chain: Chain::Plain.name().into(),
         }
     }
 
@@ -463,11 +474,14 @@ pub fn group_of(reduce: Reduce) -> usize {
     }
 }
 
-/// Seconds per number of the −1 tests of `forms` on one thread: one group for Vfft, else one test after another.
-fn time_minus(forms: &[Form], reduce: Reduce) -> Result<(f64, ArithStats)> {
+/// Seconds per number of the −1 tests of `forms` on one thread: one group for Vfft (the checked Fermat test if
+/// `checked`, else LLR), else one LLR test after another.
+fn time_minus(forms: &[Form], reduce: Reduce, checked: bool) -> Result<(f64, ArithStats)> {
     let t = Instant::now();
     let mut stats = ArithStats::default();
-    if reduce == Reduce::Vfft {
+    if reduce == Reduce::Vfft && checked {
+        fermat_batch(forms)?.iter().for_each(|(_, st)| stats.add(st));
+    } else if reduce == Reduce::Vfft {
         llr_batch(forms)?.iter().for_each(|(_, st)| stats.add(st));
     } else {
         for f in forms {
@@ -495,6 +509,11 @@ fn time_plus(forms: &[Form], reduce: Reduce) -> Result<(f64, ArithStats)> {
 /// candidates of the range whose −1 side has no factor 3 or 5 (those end at once and would not measure a test).
 /// With Vfft each figure is the seconds per number of one full group ([`group_of`]), as a hunt runs them.
 pub fn measure_llr(plan: &Plan, count: usize, reduce: Reduce) -> Result<Vec<f64>> {
+    measure_test(plan, count, reduce, false)
+}
+
+/// [`measure_llr`], or with `checked` (Vfft) the same for the checked Fermat test that a checked hunt runs.
+pub fn measure_test(plan: &Plan, count: usize, reduce: Reduce, checked: bool) -> Result<Vec<f64>> {
     let group = group_of(reduce);
     let mut out = Vec::new();
     let mut forms = Vec::new();
@@ -505,7 +524,7 @@ pub fn measure_llr(plan: &Plan, count: usize, reduce: Reduce) -> Result<Vec<f64>
         }
         forms.push(form);
         if forms.len() == group {
-            out.push(time_minus(&forms, reduce)?.0);
+            out.push(time_minus(&forms, reduce, checked)?.0);
             forms.clear();
             if out.len() == count {
                 return Ok(out);
@@ -517,7 +536,7 @@ pub fn measure_llr(plan: &Plan, count: usize, reduce: Reduce) -> Result<Vec<f64>
         if forms.is_empty() {
             return Err("no candidate to time the LLR test on".into());
         }
-        out.push(time_minus(&forms, reduce)?.0);
+        out.push(time_minus(&forms, reduce, checked)?.0);
     }
     Ok(out)
 }
@@ -746,7 +765,7 @@ pub fn time_size(k: Option<&Integer>, digits: u64, reduce: Reduce) -> Result<Tim
             let group = group_of(rep.reduce);
             if rep.forms.len() == 3 * group {
                 for g in rep.forms.chunks(group) {
-                    let (tl, sl) = time_minus(g, rep.reduce)?;
+                    let (tl, sl) = time_minus(g, rep.reduce, false)?;
                     let (tp, sp) = time_plus(g, rep.reduce)?;
                     rep.llr.push(tl);
                     rep.proth.push(tp);
@@ -865,10 +884,53 @@ pub struct Settings {
     /// written before the option existed.
     #[serde(default)]
     pub exact_digits: bool,
+    /// The order of the tests: "plain" or "checked" (see [`Chain`]). Records written before the option existed
+    /// used the plain order.
+    #[serde(default = "chain_before_option")]
+    pub chain: String,
 }
 
 fn reduce_before_option() -> String {
     Reduce::Generic.name().into()
+}
+
+fn chain_before_option() -> String {
+    Chain::Plain.name().into()
+}
+
+/// The order of a hunt's tests. `Plain`: LLR on the −1 side, with spot checks for Fft and Vfft. `Checked` (Vfft
+/// only): a Fermat test with the Gerbicz check first, the LLR test only for probable primes (see the module
+/// notes). `Auto`: the stored order of an existing tag, and [`Chain::for_new_tag`] for a new one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Chain {
+    #[default]
+    Auto,
+    Plain,
+    Checked,
+}
+
+impl Chain {
+    pub fn name(self) -> &'static str {
+        match self {
+            Chain::Auto => "auto",
+            Chain::Plain => "plain",
+            Chain::Checked => "checked",
+        }
+    }
+
+    pub fn parse(s: &str) -> Result<Chain> {
+        match s {
+            "auto" => Ok(Chain::Auto),
+            "plain" => Ok(Chain::Plain),
+            "checked" => Ok(Chain::Checked),
+            _ => Err(format!("unknown chain {s:?} (plain, checked or auto)")),
+        }
+    }
+
+    /// The order a new tag gets under `Auto`, for its resolved reduction.
+    pub fn for_new_tag(_reduce: Reduce) -> Chain {
+        Chain::Plain
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -963,6 +1025,18 @@ pub struct HuntRecord {
     pub plus_checks: u64,
     #[serde(default)]
     pub plus_disagreements: u64,
+    /// Checked order: −1 tests whose chain reached its Gerbicz check, and how many of those checks failed (the
+    /// number was then tested again with GMP).
+    #[serde(default)]
+    pub gerbicz_checks: u64,
+    #[serde(default)]
+    pub gerbicz_failures: u64,
+    /// Checked order: −1 sides that passed the Fermat test, and how many of those the LLR test found composite
+    /// (base-3 pseudoprimes).
+    #[serde(default)]
+    pub fermat_prp: u64,
+    #[serde(default)]
+    pub fermat_pseudoprimes: u64,
 }
 
 pub fn read_record(path: &Path) -> Result<HuntRecord> {
@@ -1005,8 +1079,10 @@ pub struct HuntConfig {
     /// Reduction of the Proth and LLR squarings; Auto is resolved for a new tag (stored in the settings; a resume
     /// must resolve to the same method).
     pub reduce: Reduce,
-    /// With a resolved Fft or Vfft: re-test with Special the −1 composites at test positions i ≡ 0 (mod N); 0
-    /// disables.
+    /// The order of the tests (see [`Chain`]); stored for a new tag, and a resume must agree with the stored one.
+    pub chain: Chain,
+    /// With a resolved Fft or Vfft in the plain order: re-test with Special the −1 composites at test positions
+    /// i ≡ 0 (mod N); 0 disables.
     pub spot_check: u64,
     pub progress_secs: f64,
     pub checkpoint_secs: f64,
@@ -1041,6 +1117,7 @@ impl HuntConfig {
             results: results.to_path_buf(),
             batch: None,
             reduce: Reduce::default(),
+            chain: Chain::Auto,
             spot_check: 100,
             progress_secs: 30.0,
             checkpoint_secs: 60.0,
@@ -1062,6 +1139,8 @@ struct Outcome {
     spot: Option<(LlrResult, LlrResult)>,
     /// +1 check made (every Proth composite after a prime −1 side, with Fft): the results of Fft and of Special.
     plus_check: Option<(ProthResult, ProthResult)>,
+    /// Checked order: the −1 side passed the Fermat test.
+    prp: bool,
 }
 
 /// Test the candidate at test-order position `idx`: LLR, then Proth if the −1 side is prime; with a resolved Fft
@@ -1110,6 +1189,52 @@ fn test_group(plan: &Plan, cands: &[u64], idx0: u64, spot: u64, fault: Option<(u
         .collect()
 }
 
+/// The candidates at the test-order positions `idx0`, `idx0 + 1`, … as one group of the checked order: the
+/// checked Fermat test of their −1 sides side by side; for a probable prime the LLR test with Special, and if
+/// that is prime the Proth test with Special. One result per candidate, in order, as [`test_group`].
+fn test_group_checked(plan: &Plan, cands: &[u64], idx0: u64, fault: Option<(u64, Fault)>) -> Vec<Result<Outcome>> {
+    let t = Instant::now();
+    let forms: Result<Vec<Form>> = cands.iter().map(|&c| plan.form_of(c)).collect();
+    let (forms, fermat) = match forms.and_then(|fs| fermat_batch(&fs).map(|r| (fs, r))) {
+        Ok(x) => x,
+        Err(e) => return cands.iter().map(|_| Err(e.clone())).collect(),
+    };
+    let share = t.elapsed().as_secs_f64() / cands.len() as f64;
+    forms
+        .iter()
+        .zip(fermat)
+        .enumerate()
+        .map(|(j, (form, (f, stats)))| {
+            let idx = idx0 + j as u64;
+            if cfg!(test) && fault == Some((idx, Fault::Error)) {
+                return Err(format!("test fault: error at position {idx}"));
+            }
+            let t = Instant::now();
+            let mut o = Outcome {
+                minus: false,
+                x: 0,
+                plus: false,
+                base: 0,
+                seconds: share,
+                stats,
+                spot: None,
+                plus_check: None,
+                prp: f.probable_prime,
+            };
+            if f.probable_prime {
+                let l = llr_with(form, Reduce::Special)?;
+                (o.minus, o.x) = (l.prime, l.x);
+                if l.prime {
+                    let p = proth_with(form, Reduce::Special)?;
+                    (o.plus, o.base) = (p.prime, p.base);
+                }
+                o.seconds += t.elapsed().as_secs_f64();
+            }
+            Ok(o)
+        })
+        .collect()
+}
+
 /// What follows the −1 test (`minus`: its result, counts and seconds) of the candidate at position `idx`: the
 /// spot check of a −1 composite (Fft and Vfft), and for a −1 prime the +1 test: with `reduce`, and for Fft again
 /// with Special if composite; for Vfft with Special at once.
@@ -1127,8 +1252,17 @@ fn after_minus(
     if cfg!(test) && fault == Some(Fault::FlipMinus) {
         l.prime = !l.prime;
     }
-    let mut o =
-        Outcome { minus: l.prime, x: l.x, plus: false, base: 0, seconds: 0.0, stats, spot: None, plus_check: None };
+    let mut o = Outcome {
+        minus: l.prime,
+        x: l.x,
+        plus: false,
+        base: 0,
+        seconds: 0.0,
+        stats,
+        spot: None,
+        plus_check: None,
+        prp: false,
+    };
     if matches!(reduce, Reduce::Fft | Reduce::Vfft) && spot > 0 && !l.prime && idx.is_multiple_of(spot) {
         o.spot = Some((l, llr_with(form, Reduce::Special)?));
     }
@@ -1267,7 +1401,10 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
         // `auto` keeps the stored method; an explicit method must equal it (compared through the settings).
         let resolved =
             if cfg.reduce == Reduce::Auto { Reduce::parse(&rec.settings.reduce_resolved)? } else { cfg.reduce };
-        let settings = plan.settings(&cfg.depth, stored, resolved);
+        let mut settings = plan.settings(&cfg.depth, stored, resolved);
+        // As for the reduction: `auto` keeps the stored order, an explicit one must equal it.
+        let chain = if cfg.chain == Chain::Auto { Chain::parse(&rec.settings.chain)? } else { cfg.chain };
+        settings.chain = chain.name().into();
         if rec.settings != settings {
             return Err(format!(
                 "tag {} exists with other settings ({}); use another tag",
@@ -1302,8 +1439,13 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
             }
             r => r,
         };
-        let settings = plan.settings(&cfg.depth, cfg.reduce, resolved);
-        let t_samples = measure_llr(&plan, 3, resolved)?;
+        let chain = if cfg.chain == Chain::Auto { Chain::for_new_tag(resolved) } else { cfg.chain };
+        if chain == Chain::Checked && resolved != Reduce::Vfft {
+            return Err(format!("--chain checked needs --reduce vfft (the reduction here is {})", resolved.name()));
+        }
+        let mut settings = plan.settings(&cfg.depth, cfg.reduce, resolved);
+        settings.chain = chain.name().into();
+        let t_samples = measure_test(&plan, 3, resolved, chain == Chain::Checked)?;
         let t_test = median(&t_samples);
         say(&format!("[{}] t_test = {t_test:.6} s (median of {:?})", cfg.tag, t_samples));
         let ts = Instant::now();
@@ -1361,6 +1503,10 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
             spot_disagreements: 0,
             plus_checks: 0,
             plus_disagreements: 0,
+            gerbicz_checks: 0,
+            gerbicz_failures: 0,
+            fermat_prp: 0,
+            fermat_pseudoprimes: 0,
         };
         say(&format!(
             "[{}] depth {depth}: {survivors} survivors of {}, expected {:.0} tests per twin",
@@ -1372,8 +1518,9 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
     rec.threads = cfg.threads;
     rec.twins_target = cfg.twins;
     let reduce = Reduce::parse(&rec.settings.reduce_resolved)?;
+    let checked = rec.settings.chain == Chain::Checked.name();
     let float = matches!(reduce, Reduce::Fft | Reduce::Vfft);
-    let spot = if float { cfg.spot_check } else { 0 };
+    let spot = if float && !checked { cfg.spot_check } else { 0 };
     let simd = if float { format!("{:?}", crate::fftsq::simd_chosen()).to_ascii_lowercase() } else { String::new() };
     let group = group_of(reduce);
     if reduce == Reduce::Vfft && !crate::proof::vfft_available(&plan.form_of(plan.candidate(0))?) {
@@ -1452,7 +1599,13 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
             end = end.min(start + (mx - rec.tests_minus) as usize);
         }
         let outs: Vec<Result<Outcome>> = pool.install(|| {
-            if reduce == Reduce::Vfft {
+            if checked {
+                order[start..end]
+                    .par_chunks(group)
+                    .enumerate()
+                    .flat_map_iter(|(g, cs)| test_group_checked(&plan, cs, (start + g * group) as u64, fault))
+                    .collect()
+            } else if reduce == Reduce::Vfft {
                 order[start..end]
                     .par_chunks(group)
                     .enumerate()
@@ -1514,6 +1667,10 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
             rec.next_index = idx as u64 + 1;
             rec.fft_fallbacks += out.stats.fft_fallbacks;
             rec.max_fft_error = rec.max_fft_error.max(out.stats.max_error);
+            rec.gerbicz_checks += out.stats.gerbicz_checks;
+            rec.gerbicz_failures += out.stats.gerbicz_failures;
+            rec.fermat_prp += u64::from(out.prp);
+            rec.fermat_pseudoprimes += u64::from(out.prp && !out.minus);
             if out.minus && out.plus {
                 let form = plan.form_of(order[idx])?;
                 let name = format!("{}_{}_{}.cert", cfg.tag, form.k, form.m);
@@ -2242,6 +2399,134 @@ mod tests {
         assert!(err.contains("test fault: error at position 5"), "{err}");
         let rec = read_record(&results.join("err.json")).unwrap();
         assert_eq!((rec.next_index, rec.tests_minus), (5, 5));
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// T31, pass mark (iii): a 300-digit hunt in the checked order gives the same twins, −1 primes and test counts
+    /// as with Special, for test caps around the lane count and 1, 2 and 4 threads; every test is checked and no
+    /// spot check is made; a whole hunt to two twins gives the same proven twins.
+    #[test]
+    fn checked_hunt_matches_special() {
+        if vfft_lanes().is_none() {
+            return;
+        }
+        let results = temp_results("checked");
+        let stop = AtomicBool::new(false);
+        for max in [1u64, 8, 9, 200] {
+            let mut sp = config(record_target(1), &format!("sp{max}"), &results, 4);
+            sp.twins = None;
+            sp.max_tests = Some(max);
+            let a = hunt(&sp, &stop).unwrap();
+            assert_eq!(a.settings.chain, "plain");
+            for threads in [1usize, 2, 4] {
+                let mut v = config(record_target(1), &format!("c{max}_{threads}"), &results, threads);
+                v.reduce = Reduce::Vfft;
+                v.chain = Chain::Checked;
+                v.twins = None;
+                v.max_tests = Some(max);
+                let b = hunt(&v, &stop).unwrap();
+                assert_eq!((b.settings.reduce_resolved.as_str(), b.settings.chain.as_str()), ("vfft", "checked"));
+                assert_eq!(hunt_counts(&b), hunt_counts(&a), "cap {max}, {threads} threads");
+                assert_eq!(twin_key(&b), twin_key(&a), "cap {max}, {threads} threads");
+                assert_eq!((b.gerbicz_checks, b.gerbicz_failures, b.fft_fallbacks), (max, 0, 0));
+                assert_eq!((b.spot_checks, b.plus_checks, b.fermat_pseudoprimes), (0, 0, 0));
+                assert_eq!(b.fermat_prp, b.minus_primes);
+                assert!(b.max_fft_error > 0.0 && b.max_fft_error < 0.25);
+            }
+        }
+        let mut whole = config(record_target(7), "whole", &results, 4);
+        whole.twins = Some(2);
+        let a = hunt(&whole, &stop).unwrap();
+        let mut v = config(record_target(7), "cwhole", &results, 4);
+        v.twins = Some(2);
+        v.reduce = Reduce::Vfft;
+        v.chain = Chain::Checked;
+        let b = hunt(&v, &stop).unwrap();
+        assert_eq!((hunt_counts(&b), twin_key(&b)), (hunt_counts(&a), twin_key(&a)));
+        assert_eq!((b.gerbicz_failures, b.fermat_prp), (0, b.minus_primes));
+        assert!(b.minus_primes >= 2 && b.gerbicz_checks >= b.tests_minus);
+        assert_eq!(check_json_twins(&results, "cwhole"), 2);
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// T31: the order is a stored setting. A tag is not resumed with the other order, `Chain::Auto` keeps the
+    /// stored one, a record written before the field existed resumes with the plain order, and the checked order
+    /// needs vfft. An error inside a checked group is recorded at its position.
+    #[test]
+    fn checked_is_a_stored_setting() {
+        if vfft_lanes().is_none() {
+            return;
+        }
+        let results = temp_results("chainset");
+        let stop = AtomicBool::new(false);
+        let mut p = config(record_target(7), "p", &results, 2);
+        p.reduce = Reduce::Vfft;
+        p.chain = Chain::Plain;
+        p.twins = None;
+        p.max_tests = Some(10);
+        assert_eq!(hunt(&p, &stop).unwrap().settings.chain, "plain");
+        p.chain = Chain::Checked;
+        p.max_tests = Some(20);
+        let err = hunt(&p, &stop).unwrap_err();
+        assert!(err.contains("chain"), "{err}");
+        p.chain = Chain::Auto;
+        let r = hunt(&p, &stop).unwrap();
+        assert_eq!((r.tests_minus, r.settings.chain.as_str(), r.gerbicz_checks), (20, "plain", 0));
+
+        let mut c = config(record_target(7), "c", &results, 2);
+        c.reduce = Reduce::Vfft;
+        c.chain = Chain::Checked;
+        c.twins = None;
+        c.max_tests = Some(10);
+        assert_eq!(hunt(&c, &stop).unwrap().settings.chain, "checked");
+        c.chain = Chain::Plain;
+        c.max_tests = Some(20);
+        let err = hunt(&c, &stop).unwrap_err();
+        assert!(err.contains("chain"), "{err}");
+        c.chain = Chain::Auto;
+        let r = hunt(&c, &stop).unwrap();
+        assert_eq!((r.tests_minus, r.settings.chain.as_str(), r.gerbicz_checks), (20, "checked", 20));
+
+        // A record from before the option: no `chain` in the settings, none of the new counts.
+        let path = results.join("p.json");
+        let mut v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        v["settings"].as_object_mut().unwrap().remove("chain");
+        for key in ["gerbicz_checks", "gerbicz_failures", "fermat_prp", "fermat_pseudoprimes"] {
+            v.as_object_mut().unwrap().remove(key);
+        }
+        std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("chain"));
+        p.max_tests = Some(30);
+        let r = hunt(&p, &stop).unwrap();
+        assert_eq!((r.tests_minus, r.settings.chain.as_str(), r.gerbicz_checks), (30, "plain", 0));
+
+        // The checked order needs vfft; with another reduction a new tag is refused, and `Auto` means plain.
+        let mut f = config(record_target(7), "f", &results, 2);
+        f.reduce = Reduce::Fft;
+        f.chain = Chain::Checked;
+        f.max_tests = Some(5);
+        let err = hunt(&f, &stop).unwrap_err();
+        assert!(err.contains("vfft"), "{err}");
+        f.chain = Chain::Auto;
+        assert_eq!(hunt(&f, &stop).unwrap().settings.chain, "plain");
+        // A new vfft tag with `Auto` takes the default order of the build.
+        let mut d = config(record_target(7), "d", &results, 2);
+        d.reduce = Reduce::Vfft;
+        d.twins = None;
+        d.max_tests = Some(8);
+        assert_eq!(hunt(&d, &stop).unwrap().settings.chain, Chain::for_new_tag(Reduce::Vfft).name());
+        assert_eq!(Chain::for_new_tag(Reduce::Fft), Chain::Plain);
+
+        let mut e = config(record_target(1), "err", &results, 2);
+        e.reduce = Reduce::Vfft;
+        e.chain = Chain::Checked;
+        e.twins = None;
+        e.max_tests = Some(30);
+        e.fault = Some((5, Fault::Error));
+        let err = hunt(&e, &stop).unwrap_err();
+        assert!(err.contains("test fault: error at position 5"), "{err}");
+        let rec = read_record(&results.join("err.json")).unwrap();
+        assert_eq!((rec.next_index, rec.tests_minus, rec.gerbicz_checks), (5, 5, 5));
         std::fs::remove_dir_all(&results).ok();
     }
 
