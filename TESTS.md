@@ -511,3 +511,50 @@ Format: each test is written here before it runs. Each entry has:
   - **Finding:** at the automatic depth every k costs about the same per twin: 412 tests and 0.05 s for the table k,
     396-553 tests and 0.05-0.07 s for the random k. A deep sieve removes a poor k's hopeless candidates cheaply, so
     the table k's advantage is twins per range of c, not time per twin.
+
+## T15: own FFT squaring, rustfft transform (`generator/kt-core/src/fftsq.rs`)
+
+- **Name:** T15, FFT squaring module with the rustfft transform. Written 7 Dec 2026 before any run.
+- **What it checks:** that `FftSquarer::square` gives exactly GMP's square, and that its round-off check is live.
+  The tests are in `fftsq.rs` (`cargo test -p kt-core --release fftsq`):
+  - `square_matches_gmp_random`: 50 seeded random x at each of 64, 1,000, 3,300, 10,000, 22,000, 33,300, 55,000,
+    100,000 and 250,000 bits; the square equals GMP's and the error is below 0.25.
+  - `square_matches_gmp_edges`: x = 0, 1, 2^n − 1, 2^(n−1), (2^n − 1)/3 (alternating bits) and a number whose
+    balanced digits are all at the negative extreme, at the same sizes and at the largest size each layout allows.
+  - `layout_error_margin`: for every length in the layout table, 1,000 random full-size inputs give a largest error
+    below 0.1.
+  - `oversized_digits_are_caught`: a digit size 3 bits too large at a large length gives an error above 0.25.
+  - `layout_for_capacity`: every table entry holds the square of its full-size input, the lengths increase, and
+    `layout_for(bits)` picks the smallest length that fits.
+  - Timing (`fftsq_timing`, ignored by default): median of 1,000 squarings at 1,000, 3,000, 10,000, 30,000 and 70,000
+    digits, against GMP `square_ref` on the same x.
+- **Pass mark:** every test passes and the squares equal GMP's on every input.
+- **Prediction:** the largest error at the chosen digit sizes is 0.01-0.08. rustfft squaring at 10,000 digits
+  (33,300 bits) takes 13-18 µs, against GMP's 32 µs.
+- **Result:** PASS (7 Dec 2026), `cargo test -p kt-core --release fftsq`: 5 passed, 2 ignored (measure, timing).
+  - Every square equals GMP's: 450 random inputs, and every edge input that was not flagged.
+  - **Largest error at the chosen digit sizes: 0.023-0.098** (prediction 0.01-0.08; four lengths are above 0.08:
+    64, 192, 1,536 and 40,960). On the random test it was 0.002-0.063.
+  - **Finding: structured inputs exceed the random-input margin.** At the table digit sizes, inputs whose digits all
+    sit near the same extreme value give output coefficients up to n·2^(2b−2), close to 2^52, where an f64 no longer
+    shows a wrong rounding. `square` therefore also reports error 0.5 when any output reaches 2^49, so the caller
+    falls back to GMP. 43 of 126 edge inputs at table layouts were flagged this way: (2^n − 1)/3, the all-extreme
+    digits and the chunks-all-2^(b−1) input at most sizes. None was a wrong square with a small error. The same
+    edge inputs at 4 bits smaller digits are all exact and unflagged, so the carry and the balanced-digit borrow
+    are tested at every size, including the largest input each layout allows.
+  - `oversized_digits_are_caught`: digit size 22 (table 19) at length 65,536 gives error 0.5.
+  - A second, independent seed for all 34 lengths also stayed below 0.1 everywhere. An earlier seed gave 0.125
+    at length 64 (b = 23): the margin there is one step of the f64 spacing.
+  - **Timing** (median of 1,000, same x, i5-11400F; `fftsq_timing`):
+
+    | digits | layout (len, b) | fftsq µs | GMP µs | GMP / fftsq |
+    |---|---|---|---|---|
+    | 1,000 | 160, 22 | 1.6 | 1.1 | 0.69 |
+    | 3,000 | 512, 22 | 5.1 | 6.2 | 1.22 |
+    | 10,000 | 2,048, 21 | 20.7 | 32.0 | 1.55 |
+    | 30,000 | 5,120, 20 | 59.3 | 150 | 2.53 |
+    | 70,000 | 12,288, 20 | 156 | 427 | 2.74 |
+
+    At 10,000 digits the prediction (13-18 µs) was missed: 20.7 µs. The two transforms take 7.1 µs; the
+    real-FFT spectrum step (5.0 µs), the rounding and carry (6.0 µs) and the digit split (2.8 µs) are plain
+    scalar code (this build targets baseline x86-64, without AVX).

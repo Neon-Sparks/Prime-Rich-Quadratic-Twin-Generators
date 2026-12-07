@@ -104,3 +104,17 @@
       within |z| < 1.8 of their predictions.
     - The same twins were found at every sieve depth.
     - At the automatic depth the time per twin is about equal for every k (0.05-0.07 s).
+
+## 2026-12-07
+
+- Stage 2C Task 1: `generator/kt-core/src/fftsq.rs`, squaring with a floating-point FFT (rustfft 6, balanced
+  digits, real input packed two per complex value). T15 PASS: squares equal GMP's on every random and edge input.
+  - Layout table measured (34 lengths from 64 to 131,072): digit sizes 23 at length 64 down to 19 at 131,072,
+    largest error 0.023-0.098 over 1,000 random full-size inputs each.
+  - Structured inputs with all digits near one extreme reach output coefficients near 2^52, beyond what the
+    round-off check can see. `square` now also reports error 0.5 when an output reaches 2^49, so the caller falls
+    back to GMP for such inputs.
+  - Median squaring time against GMP: 1.6 against 1.1 µs at 1,000 digits, 5.1 against 6.2 at 3,000, 20.7 against
+    32.0 at 10,000, 59 against 150 at 30,000, 156 against 427 at 70,000. Below 10,000 digits the scalar steps around
+    the transforms (spectrum, rounding, carry) cost more than the transforms.
+
