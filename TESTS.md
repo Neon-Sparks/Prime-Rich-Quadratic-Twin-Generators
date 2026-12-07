@@ -1133,6 +1133,61 @@ Format: each test is written here before it runs. Each entry has:
 - **Decision rule** (roadmap, fixed): take, for each program, its best −1-side whole-PC rate at 10,000 digits over
   the 6- and 12-copy settings (median of the rounds). If kt's is more than 1.5× below the best gwnum program's, the
   own transform (Phase 3) comes before the GPU sieve (Phase 2); otherwise Phase 2 first.
+- **Result** (7 Dec 2026, 08:46-09:33, `logs/t27_yardstick.log`, `logs/t27_summary.log`,
+  `results/stage2/t27_yardstick.json`; kt build 6ed27c4): **PASS.** Every run of every program gave the same verdict
+  on every candidate and side (20 candidates × 3 sizes × 2 sides; all composite except one +1 side at 5,000 digits,
+  which all three call prime); the three twins are prime on both sides in all three programs (PRST names its tests
+  "Morrison (LLR) test" and "Proth test"); kt had 0 FFT fallbacks in all runs.
+  - One copy, seconds per test (median of 3 rounds; in brackets kt's time ÷ the program's):
+
+    | digits | side | kt | PRST default | PFGW `-f0` | PRST `-fermat` |
+    |---|---|---|---|---|---|
+    | 5,000 | −1 | 0.1143 | 0.1009 (1.13×) | 0.0412 (2.78×) | 0.0497 (2.30×) |
+    | 5,000 | +1 | 0.1136 | 0.0489 (2.32×) | 0.0418 (2.72×) | |
+    | 10,000 | −1 | 0.4845 | 0.4322 (1.12×) | 0.1853 (2.61×) | 0.2157 (2.25×) |
+    | 10,000 | +1 | 0.4925 | 0.2032 (2.42×) | 0.1852 (2.66×) | |
+    | 20,000 | −1 | 2.2650 | 1.7056 (1.33×) | 0.7650 (2.96×) | 0.7812 (2.90×) |
+    | 20,000 | +1 | 2.2079 | 0.7920 (2.79×) | 0.7704 (2.87×) | |
+
+    Per squaring at 10,000 digits (seconds ÷ m): kt 14.6 µs, PFGW 5.6 µs, PRST `-fermat` 6.5 µs. PRST's default −1
+    test costs 2.0-2.2× its own Fermat test; kt's LLR test costs the same as its Proth test (one squaring per bit),
+    so on the −1 side kt is within 1.12-1.33× of PRST's default.
+  - Whole PC, tests per second (median of 2 rounds; in brackets the program's rate ÷ kt's):
+
+    | digits | side | copies | kt | PRST default | PFGW `-f0` |
+    |---|---|---|---|---|---|
+    | 5,000 | −1 | 6 | 33.26 | 35.22 (1.06×) | 82.74 (2.49×) |
+    | 5,000 | −1 | 12 | 34.18 | 37.30 (1.09×) | 90.56 (2.65×) |
+    | 5,000 | +1 | 6 | 30.15 | 70.44 (2.34×) | 81.40 (2.70×) |
+    | 5,000 | +1 | 12 | 32.73 | 69.68 (2.13×) | 90.37 (2.76×) |
+    | 10,000 | −1 | 6 | 7.19 | 8.30 (1.15×) | 18.80 (2.61×) |
+    | 10,000 | −1 | 12 | 8.79 | 8.98 (1.02×) | 18.76 (2.13×) |
+    | 10,000 | +1 | 6 | 7.25 | 17.37 (2.40×) | 18.19 (2.51×) |
+    | 10,000 | +1 | 12 | 8.94 | 18.85 (2.11×) | 18.76 (2.10×) |
+    | 20,000 | −1 | 6 | 1.59 | 2.04 (1.28×) | 4.49 (2.82×) |
+    | 20,000 | −1 | 12 | 1.83 | 2.26 (1.23×) | 4.84 (2.65×) |
+    | 20,000 | +1 | 6 | 1.54 | 4.32 (2.80×) | 4.50 (2.92×) |
+    | 20,000 | +1 | 12 | 1.84 | 4.70 (2.55×) | 4.88 (2.65×) |
+
+    Rounds differ by up to about 10% (largest: PRST +1 at 5,000 digits with 6 copies, 62.9 and 78.0). The best
+    whole-PC rate at 10,000 digits is 4.3 times the one-copy rate for kt, 3.9 for PRST and 3.5 for PFGW: no program
+    gets more than about 4.3 one-thread equivalents from the 6 cores (T28 looks at why). Going from 6 to 12 copies
+    gains kt 22% at 10,000 digits, PRST's −1 test 8% and PFGW nothing.
+  - Proofs on the three twins (one copy, seconds per test): kt 0.110 (−1) and 0.109 (+1); PRST 0.107 and 0.055;
+    PFGW `-tp` 0.126 and `-t` 0.057.
+  - Against the prediction (gwnum 1.3-2.2× faster than kt per test on one thread at 10,000 digits): **missed.** PFGW
+    is 2.61× (−1) and 2.66× (+1) faster, PRST's Proth test 2.42× and its Fermat test 2.25×: all above the range.
+    PRST's default −1 test is 1.12× faster: below the range.
+  - **Decision rule:** best −1 whole-PC rate at 10,000 digits: kt 8.79 tests/s (12 copies), PRST 8.98 (12 copies),
+    PFGW 18.80 (6 copies). Best gwnum ÷ kt = 2.14, above 1.5: **the own transform (Phase 3) comes before the GPU
+    sieve (Phase 2).**
+  - Notes. (1) "PC otherwise idle" held only roughly: desktop programs were open and used about 11-14% of the
+    processor before the run, and light file reading and text editing went on during it (no compiling). The
+    programs took turns inside each round, so this falls on all three alike. (2) All measurements finished and the
+    record was written; the summary at the end of the run then stopped on a console-encoding error (a minus sign).
+    The script was fixed and the summary printed from the record into `logs/t27_summary.log`; the traceback is
+    left in `logs/t27_yardstick.log`, with the folder names in its file paths removed. (3) At 10,000 digits the candidates have exactly 10,000 digits (see the
+    amendment above).
 
 ## T28: clock, power and thread count under load at 10,000 digits (V2 roadmap, Phase 0)
 

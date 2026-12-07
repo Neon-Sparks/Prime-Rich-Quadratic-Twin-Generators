@@ -150,6 +150,10 @@ def say(msg):
     print(msg, flush=True)
 
 
+# The summary prints a minus sign and other non-ASCII characters; a redirected Windows console defaults to cp1252.
+sys.stdout.reconfigure(encoding="utf-8")
+
+
 def measure(work, sizes):
     for var in ("KT_PRST", "KT_PFGW"):
         if not os.path.isfile(os.environ.get(var, "")):
