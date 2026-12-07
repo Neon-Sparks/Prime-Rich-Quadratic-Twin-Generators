@@ -222,3 +222,11 @@ By the pre-registered rule AVX-512 stays the default. T21 (pre-registered after 
 20,000 digits with larger samples to decide a size-based default for multi-thread hunts. Also seen: at 10,000
 digits most of a 2^30 CPU sieve (61 s) is clearing about 10⁹ bits for small primes; the GPU sieve plan (2B, spec
 §6.4, `docs/superpowers/plans/2026-12-07-stage2b-gpu-sieve.md`) therefore puts the bitset on the card as well.
+
+## 7 Dec 2026: T21, and the release re-scoped to 5,000 digits
+
+T21 (larger samples): AVX2 only 1.0-1.4% ahead of AVX-512 on 12 threads at 5,000-20,000 digits, below the fixed 2%
+mark, so AVX-512 stays the default everywhere; T20's 3.5% at 10,000 digits came from short runs. Round 2 was cut short
+once the outcome was fixed. The author re-scoped: the first release (software, paper, GitHub) is finished today at
+5,000 digits; the GPU sieve (plan 2B, tests renumbered T23-T26) and 10,000-digit twins follow, and the paper and
+GitHub are updated after. T22, the final 5,000-digit hunt (3 twins, 150-minute cap), started.

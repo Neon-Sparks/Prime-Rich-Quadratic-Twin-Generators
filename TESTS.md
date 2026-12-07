@@ -1071,3 +1071,12 @@ Format: each test is written here before it runs. Each entry has:
   in about 62 minutes of expected time (the number of −1 tests to the third twin is a Gamma(3) variable: 90% between
   about 0.27 and 2.1 times the expected count, so 17 minutes to 2.2 hours; the 150-minute cap ends the run with fewer
   twins in about 10% of cases).
+- **Result** (7 Dec 2026, `logs/c2_t21.log`, records `results/stage2/c2_lvl_*.json`): **no change; AVX-512 stays the
+  default at every size.** Round 1 (12 threads, −1 tests/s): 5,000 digits AVX-512 39.42, AVX2 39.99 (+1.4%); 10,000
+  digits 8.63 against 8.72 (+1.0%); 20,000 digits 1.86 against 1.88 (+1.1%). AVX2 was below the 2% mark at every size
+  in round 1, so the fixed rule could not be met whatever round 2 showed; round 2 was stopped after AVX2's 5,000- and
+  10,000-digit runs (38.77 and 8.67) to free the PC for T22. Pass mark met in every finished record (0 fallbacks, 0
+  disagreements). Against the prediction: AVX2 ahead by 1.0-1.1% at 10,000 and 20,000 digits (predicted 1-6%: met
+  at the low end), +1.4% at 5,000 (predicted −3% to +3%: met); D* does not exist (predicted 10,000: missed). With
+  1,200 tests instead of 240 the 10,000-digit gap fell from T20's 3.5% to 1%, so T20's gap was mostly noise from
+  short runs.
