@@ -1799,3 +1799,74 @@ Format: each test is written here before it runs. Each entry has:
   is a Gamma(3) variable (90% between 0.27 and 2.1 times its expected value): 3 to 22 hours. About 0.21% of the
   tests should be −1 primes (about 460 per twin). Chance that the 23-hour cap or the pool ends the run with fewer
   than 3 twins: about one in eight (the pool binds before the cap).
+
+## T39: size ladder, `kt` against PFGW from 20,000 to 388,342 digits, and the largest known twins proved again
+
+- **Name:** T39 (idea S1 of `research/stage2_novel_ideas.md`). Written 8 Dec 2026, before any run, while T35 was
+  still running. Reason: the software may be used on much larger machines for much larger twins, and kt has only
+  been measured against PFGW up to 20,000 digits.
+- **Sizes and candidates.** 20,000 and 50,000 digits, and the sizes of four of the largest known twins of the
+  form K·2^m ∓ 1, taken from the Prime Pages' list of the twenty largest known twins (t5k.org, read 8 Dec 2026):
+  15898321815·2^333645 ∓ 1 (100,448 digits, found Jun 2025), 152748736824915·2^480480 ∓ 1 (144,654 digits,
+  Jan 2026), 3756801695685·2^666669 ∓ 1 (200,700 digits, Dec 2011) and 2996863034895·2^1290000 ∓ 1 (388,342
+  digits, Sep 2016, the largest known). Lists of 8 pairs per size from `software/t39_candidates.py`
+  (`results/stage2/t39/`): the known K first where there is one, then the next odd K with no factor below 10^6
+  on either side.
+- **Runs** (`software/t39_ladder.py`, −1 side only, kt as built from commit d6d04e3, PC otherwise idle, 65 W):
+  one copy of each program, then 12 copies of each together (whole PC). kt runs as a hunt runs it,
+  `kt bench --side fermat --reduce vfft` on all 8 pairs (one group). PFGW runs its default test on the first
+  8, 4, 2, 2, 2 pairs (20,000 to 200,700 digits), the same number per copy on the whole PC. At 388,342 digits
+  the own transform's table has no row, so kt runs `--side minus --reduce fft` (the older chain) on the known K
+  only, PFGW on the same number, one copy each, and no whole-PC run. One round per run (the runs are long).
+  Expected time: about 4 hours.
+- **Then the known twins are proved again by kt:** `kt test --k K --m M --cert FILE` for the four known twins,
+  with the reduction the ladder used at that size (if that fails at a size: `--reduce special`, and the failure
+  is reported), the four at once on one thread each; each certificate re-checked with
+  `python software/recheck_cert.py`. The times are reported but are not speed measurements (four at once).
+- **What the code already says** (worked out from the table of lengths before the run, `vsq/mod.rs`): a number
+  of n digits of b bits needs a transform length of about n. The lengths in the table are 2^j and 3·2^j, and at
+  most 128 product coefficients may wrap around. So some sizes fill their length and others waste a quarter to
+  a third of it:
+
+  | digits | length used | digits of the number / length |
+  |---|---|---|
+  | 5,000 | 768 | 1.03 |
+  | 10,000 | 1,536 | 1.03 |
+  | 20,000 | 4,096 | 0.77 |
+  | 50,000 | 12,288 | 0.68 |
+  | 100,448 | 24,576 | 0.68 |
+  | 144,654 | 24,576 | 0.98 |
+  | 200,700 | 49,152 | 0.71 |
+  | 388,342 | none | outside the table (it ends near 281,000 digits, not 296,000 as noted earlier) |
+
+- **Prediction** (my guesses; kt's rate as a fraction of PFGW's on the whole PC, −1 side; T27b measured 0.57
+  at 20,000 digits): 20,000: 0.52-0.62. 50,000: 0.38-0.52. 100,448: 0.35-0.50. 144,654: 0.48-0.68.
+  200,700: 0.33-0.48. **The sharp one: the fraction at 144,654 digits is higher than at 100,448 and at
+  200,700**, because that size fills its length and the other two do not. If instead the fraction falls
+  steadily with size, the waste is not the main cause and memory or cache is. At 388,342 digits, one thread,
+  kt's older chain at 0.15-0.40 of PFGW's speed. PFGW, one thread: about 4-7 s, 18-30 s, 40-65 s, 75-125 s and
+  300-500 s per test at 50,000, 100,448, 144,654, 200,700 and 388,342 digits. All verdicts agree; no fallback
+  and no failed Gerbicz check; all four known twins proved and their certificates re-check.
+- **Pass mark.** This is a measurement, so the rates pass whatever they are. It fails if a verdict of kt and
+  PFGW differs, if kt calls a known twin's side composite, if a failed Gerbicz check or fallback is left
+  unresolved, or if a certificate does not re-check. A size kt cannot run at all is a finding, reported as such.
+- **What the result is for.** It fixes the order of the next work on the tests: if the sharp prediction holds,
+  the first thing to build is a better choice of length (more wrap-around allowed where it is cheap, idea A1),
+  with the gain measured again at 20,000, 50,000 and 100,448 digits; and it says whether record-size twins
+  (over 388,342 digits) need the table extended (idea S2).
+
+## T40: 8 lanes against 4 lanes for the own transform in whole-PC hunts (idea A2)
+
+- **Name:** T40. Written 8 Dec 2026 before any run. Reason: T20 and T21 compared AVX-512 with AVX2 for the
+  older chain only (AVX2 was 3-4% faster on 12 threads at 10,000 digits, at the 65 W limit). The own transform
+  has not been compared: 4 lanes with AVX2 run at a higher clock but test half as many numbers per pass.
+- **Runs** (`logs/t40.sh`, kt as built from commit d6d04e3, PC otherwise idle, 12 threads): at 5,000, 10,000
+  and 20,000 digits, `kt hunt record --digits D --exact-digits --k-count 2e7 --depth 2^26 --max-tests N
+  --seed 7 --tag t40_D_L_rR` with N = 15,360, 3,456 and 576 (about 3 minutes of tests each), once with the
+  default (8 lanes) and once with `KT_SIMD=avx2` (4 lanes), in the order 8, 4, 4, 8 (two rounds). The rate is
+  the −1 tests of the record divided by its test seconds. 12 runs, about 45 minutes.
+- **Prediction** (a guess): 8 lanes are faster at all three sizes, by 15-45%.
+- **Decision rule, fixed now:** the default changes at a size only if 4 lanes are at least 3% faster there in
+  both rounds. Otherwise the default stays and the idea is closed with the numbers.
+- **Pass mark.** A measurement: it fails only if a run stops with an error, reports a failed Gerbicz check left
+  unresolved, or the two lane settings disagree on the count of −1 primes among the same tests.

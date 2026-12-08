@@ -483,3 +483,34 @@ the CPU sieve and 2.5-2.7 h with a sieve at the speed estimated for the graphics
 below the 1.5 the rule asks for). Tests are now so much cheaper that a deeper sieve buys less than the roadmap
 assumed. So the 10,000-digit hunt (T35) runs first, with the CPU sieve; the GPU sieve follows. A side result: the
 CPU sieve's cap of 2^40 costs about 4% at this size (the best depth would be 2^42).
+
+## 8 Dec 2026: the night of T35, and the choices made while the author was away
+
+The author approved the design of the front end (`docs/superpowers/specs/2026-12-08-kt-gui-design.md`), decided
+that the page picks a random seed for each new hunt, that `kt hunt` gets an extra option to move on to the next K
+range, and that the single primes of a hunt are saved to a file. Then: "Make the best choices needed while I'm
+gone ... Tell me any choices you make while I'm gone and also tell me again when I return ... Anything that needs
+checking use an Opus agent."
+
+**Choices made without the author (to be told again on return).** Standing limits kept: nothing merged into
+`main`, nothing released, no run over a day, nothing outward-facing except pushes to branch `v2`.
+
+1. While T35 runs nothing is compiled and no test is timed; only records, scripts and designs are written.
+2. The next two measurements are pre-registered (TESTS.md): **T39**, a size ladder of kt against PFGW from
+   20,000 to 388,342 digits, with four of the largest known twins proved again by kt; **T40**, 8 lanes against 4
+   for the own transform. T39 runs first after T35, because it decides what is built next.
+3. T40 was cut from the idea's four configurations to lanes only (12 threads): T27b already showed 12 copies
+   ahead of 6 at all three sizes.
+4. The four known twins used in T39 were taken from the Prime Pages' list of the twenty largest known twins,
+   read on 8 Dec 2026 by a fetch agent; the note in the ideas file that had the record "from memory" is
+   corrected to "checked".
+5. A wrong figure of mine is corrected: the own transform's table ends near 281,000 digits, not 296,000.
+6. The design for the next-range option and the primes file is written
+   (`docs/superpowers/specs/2026-12-08-next-range-and-primes-file-design.md`): my calls throughout, listed in it.
+
+**Found on the way (from the code, not measured yet).** Above 10,000 digits the round sizes waste a quarter to a
+third of their transform length: 20,000 digits use length 4,096 where 3,072 misses by 55 wrapped coefficients;
+50,000 and 100,000 digits use 12,288 and 24,576 where 8,192 and 16,384 just miss. This may explain most of the
+drop from 0.90 of PFGW's rate at 10,000 digits to 0.57 at 20,000. T39 tests it (the ratio should be better at
+144,654 digits, which fills its length, than at 100,448 and 200,700); the fix would be a few lines
+(`research/stage2_novel_ideas.md`, "A1 made concrete").

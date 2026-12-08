@@ -106,6 +106,14 @@ The current list of ideas, each with its expected gain and status, is in `resear
 work is complete, a full rewrite of the paper from the new material, audited by a separate reviewer before
 release; the repository to hold only the newest version of the paper and to be up to date throughout.
 
+Decided by the author on 8 Dec 2026 and not yet built: the front end's design is approved
+(`docs/superpowers/specs/2026-12-08-kt-gui-design.md`), with a random seed per new hunt on the page; `kt hunt`
+gets an extra option to go on in the next K range, and the single primes of a hunt are saved to a file
+(`docs/superpowers/specs/2026-12-08-next-range-and-primes-file-design.md`). Pre-registered and waiting for the
+end of T35: T39 (kt against PFGW from 20,000 to 388,342 digits, four of the largest known twins proved again)
+and T40 (8 against 4 lanes). For the paper: the list of the largest known twins was read from the Prime Pages
+on 8 Dec 2026 (`research/prior_work.md`); the smallest twin on that list has 71,298 digits.
+
 ## Rules for the paper and GitHub
 
 - Only measured results are reported as results; estimates are labelled.

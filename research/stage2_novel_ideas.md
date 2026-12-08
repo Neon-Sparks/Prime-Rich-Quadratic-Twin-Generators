@@ -327,13 +327,13 @@ top), and the search for the best k itself.
 
 The author's point: the software may be used by institutions that can look for much larger twins. What the
 program can and cannot do there today, from the code and the measurements, and what would have to change. The
-largest twin I know of has 388,342 digits (2996863034895·2^1290000 ± 1, found in 2016; from memory, to be checked
-against the Prime Pages before it is cited).
+largest twin I know of has 388,342 digits (2996863034895·2^1290000 ± 1, found in Sep 2016; checked against the Prime Pages' list
+of the twenty largest known twins on 8 Dec 2026, where it is still first).
 
 | # | Limit today | What it means at large sizes | What to do | Status |
 |---|---|---|---|---|
 | S1 | We have measured kt against PFGW only up to 20,000 digits, where it is at 0.57 of PFGW's rate | nobody knows how kt behaves at 50,000 to 400,000 digits | **a size ladder:** `kt bench` against PFGW at 20,000, 50,000, 100,000, 200,000 and 400,000 digits, a few numbers each, one thread and whole PC. Cheap, and it says where the work is | to pre-register; first of this list |
-| S2 | The own transform's table ends at length 49,152 with 20-bit digits: numbers up to about 296,000 digits. Above that a hunt falls back to the older, slower chains | a record-size twin (over 388,342 digits) is outside the fast path | longer lengths in the table, and at these sizes a transform that works in blocks fitting a core's cache (eight lanes at length 49,152 are about 6 MB of working data per thread) | follows S1 and A1 |
+| S2 | The own transform's table ends at length 49,152 with 19-bit digits: numbers up to about 281,000 digits (an earlier version of this line said 296,000, from 20-bit digits; the table has 19 there). Above that a hunt falls back to the older, slower chains | a record-size twin (over 388,342 digits) is outside the fast path | longer lengths in the table, and at these sizes a transform that works in blocks fitting a core's cache (eight lanes at length 49,152 are about 6 MB of working data per thread) | follows S1 and A1 |
 | S3 | A hunt sieves one pool of at most 10^9 odd K on one machine | at 388,000 digits a twin needs of the order of 10^8 tests, months to years of machine time: only many machines can do it | **splitting a hunt over machines:** one sieve file, each machine takes a numbered slice of the test order (`--part i/n`), and a command that merges the records. Also B3 (the next range by itself) and K wider than 40 bits | idea; design before build |
 | S4 | A stop takes effect at the end of a batch, and a test in progress is not saved | at 388,000 digits one group of eight tests would run for the better part of an hour or more (my estimate); a power cut or a queue's time limit loses it | checkpoints inside a test (the Gerbicz chain already keeps a verified state per block, which is the natural thing to save) | idea |
 | S5 | A result from another machine has to be trusted or done again | an institution or a shared project wants composites verified cheaply | a short proof file per test that can be checked in a fraction of the test's time (the method PRST and the GIMPS programs use; from memory, to be read before it is designed) | idea, after S3 |
@@ -342,3 +342,27 @@ against the Prime Pages before it is cited).
 
 The front end (E1) is designed with this in mind: it is a page served by `kt`, so it also works on a server with
 no screen through an SSH tunnel, and the command line stays the complete interface for batch systems.
+
+### A1 made concrete: sizes that just miss a shorter transform (8 Dec 2026, from the code, not yet measured)
+
+Reading the size rule of the own transform (`vsq/mod.rs`: lengths 2^j and 3·2^j, at most 128 product coefficients
+may wrap around) shows that the round decimal sizes above 10,000 digits are unlucky:
+
+| digits | digits of 21, 20 or 19 bits | length used | fill | shorter length it just misses | wrap it would need there |
+|---|---|---|---|---|---|
+| 10,000 | 1,582 | 1,536 | 1.03 | (uses it, 91 wrapped) | |
+| 20,000 | 3,164 | 4,096 | 0.77 | 3,072 | 183 |
+| 50,000 | 8,305 | 12,288 | 0.68 | 8,192 | 225 |
+| 100,448 | 16,684 | 24,576 | 0.68 | 16,384 | 599 |
+| 144,654 | 24,027 | 24,576 | 0.98 | | |
+| 200,700 | 35,091 (19 bits) | 49,152 | 0.71 | 32,768 with 20-bit digits | 1,135 |
+
+Undoing w wrapped coefficients costs about w²/4 multiplications (the code's own note), against a transform whose
+cost grows a little faster than its length. My estimate, to be measured: at 20,000 digits 183 wrapped coefficients
+cost under 10% of a step and save a quarter of the transform; at 50,000 digits 225 cost a few percent and save a
+third; at 100,448 digits 599 cost about a fifth and save a third. So raising the limit of 128 to a limit that
+grows with the length, and choosing the cheaper of the two candidate lengths by estimated cost, could give about
+1.2x at 20,000 digits, 1.3-1.4x at 50,000 and 1.2x at 100,000, for a change of a few lines plus its tests. A
+short product done with a small transform of its own would remove the w² cost and make every size fill its
+length. T39 tests the premise first (its sharp prediction: kt's rate against PFGW is higher at 144,654 digits
+than at 100,448 and 200,700); the build is pre-registered after it.

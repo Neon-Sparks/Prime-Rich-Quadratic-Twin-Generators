@@ -130,3 +130,24 @@ None was found. The searches turned up the general Bateman–Horn theory, twin-p
 single-polynomial work on n² + 1, one paper on the pair n² + 1, n² + 3, and the standard N ± 1 proof criteria, but
 nothing that ranks multipliers k for the pair kn² − 1, kn² + 1, and no table by digits of k. This is the result of a
 limited web search, not proof that no such work exists.
+
+## The largest known twin primes (the Prime Pages' list, read 8 Dec 2026)
+
+Source: The Prime Pages, "The Top Twenty: Twin Primes", https://t5k.org/top20/page.php?id=1, fetched on 8 Dec 2026
+by a fetch agent that copied the table; I did not open the page of each prime. The list gives the smaller prime of
+each pair. How far it was read: the one table, all twenty rows.
+
+- The largest known twin is still 2996863034895·2^1290000 ∓ 1 (388,342 digits, Sep 2016).
+- Second: 3756801695685·2^666669 ∓ 1 (200,700 digits, Dec 2011).
+- Third: 152748736824915·2^480480 ∓ 1 (144,654 digits, Jan 2026).
+- Further pairs of the form K·2^m ∓ 1 on the list: 15898321815·2^333645 ∓ 1 (100,448 digits, Jun 2025),
+  65516468355·2^333333 ∓ 1 (100,355, Aug 2009), 1867513233·2^266698 ∓ 1 (80,294, May 2025),
+  201926367·2^266668 ∓ 1 (80,284, May 2024), 160204065·2^262148 ∓ 1 (78,923, Jul 2021).
+- **A correction to the section above:** the records are not all of the form k·2^n ± 1. Eleven of the twenty rows
+  have another form, written on the page as b^16384 − b^8192 − 1 or b^8192 − b^4096 − 1 (72,000 to 144,605
+  digits, found in 2024), and one is 9955858992 · 11111111 − 1 as the page prints it (115,721 digits, Apr 2025;
+  I have not worked out what that notation stands for). I have not read how the other forms are searched or
+  proved.
+- What it means for this project: the smallest twin on the list has 71,298 digits. A twin of 10,000 digits is
+  far from the list; one of 72,000 digits or more would enter it. T39 uses four of the K·2^m pairs as known
+  primes to check `kt` at those sizes.
