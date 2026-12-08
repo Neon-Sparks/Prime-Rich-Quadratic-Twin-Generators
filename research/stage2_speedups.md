@@ -638,3 +638,81 @@ the gain is smaller, and may be none at the low end.
 size. Per bit of the number that is about 1.9 times less work for the cyclotomic form, and it needs no fold
 by K. genefer26's kernels are for the neighbouring form b^N + 1. Unmeasured; it says that a card program for
 that form starts from a better place than one for ours.
+
+## 12. Research round of 8 Dec 2026, part 4: the cyclotomic twin mode (second mode, decided by the author)
+
+Read by a separate reader (Opus, medium effort) on 8 Dec 2026 after the author decided to add a second mode
+for twins b^(2^n) − b^(2^(n−1)) ± 1. What the reader opened is named; what it inferred is marked. Five of its
+statements were checked afterwards against the sources themselves (the repository's licence and dates, its
+file list, the three primes, the lanes with the Gerbicz–Li check, the square roots of the −1 sieve): all five
+hold.
+
+**The main finding: the finders' program is public.** `github.com/galloty/ctwin` (Yves Gallot, MIT licence,
+November 2023 to May 2024), "Search for twin primes using cyclotomic polynomials". Sections 10 and 11 did not
+find it. It holds:
+
+- `cyclo/`: an OpenCL program that tests the **+1 member** of a batch of b values side by side (VSIZE lanes,
+  each lane its own b), with the Gerbicz–Li check; n from 8 to 17. It writes the +1 PRPs to a file. It does not
+  test the −1 member.
+- `sieve/CPU/` and `sieve/GPU/`: sieves for both members.
+- `tools/`: a filter with density constants.
+
+**Its arithmetic (opened: `cyclo/src/transform.h`, `ocl/kernel.cl`).** Three primes 4095·2^20 + 1,
+507·2^23 + 1 and 4035·2^20 + 1; in each, the cofactor is divisible by 3, so roots of order 3·2^k exist (the
+primes of genefer's card program have no factor 3 there, and neither have the two primes of our trial T45).
+One 32-bit word per base-b digit; Montgomery products; the value rebuilt by Garner over three primes; carries
+by Barrett division by b with a reciprocal per lane; a first carry kernel inside blocks and a second across
+blocks; the first transform stage splits Y² − Y + 1 (Y = X^(n/2)) with a root w₁. The batch size is tuned
+automatically (8 to 64) and the program prints µs per squaring. Published speeds of the 2024 runs: not found.
+
+**The processor version (opened: genefer22's `cyclo/` Makefiles and `src/`).** It is genefer's processor code
+built with two switches; doubles with each base-b digit split as hi + lo·√b so that 30-bit digits fit
+(the "IBDT" trick), roots of order 3·2^k, the wrap X^(2^n) = X^(2^(n−1)) − 1. b from 1,024 to 2·10⁹, n from 12
+to 23, Gerbicz–Li check and Pietrzak–Li proofs. MIT licence.
+
+**The −1 member.** No published transform built on the roots of x² − x − 1 was found, and how the finders
+tested the −1 member is not stated anywhere the reader opened. The Prime Pages' own re-check of one of these
+numbers used PFGW's N + 1 test with "generic reduction", 270.7 s for 240,561 bits. PRST parses Phi(3, ±X) and
+Phi(6, X) only. Inferred from ctwin's code: the +1 member was tested first on the card, and the few survivors'
+−1 members by a general program.
+
+**Sieving (opened: `sieve/CPU/ctsieve.cpp`, `tools/ctools.cpp`).**
+
+- +1 side: primes p = 3·2^n·k + 1; a primitive root gives one root and the others follow by multiplication.
+- −1 side: primes p ≡ ±1 mod 10; √5, then r = (1 − √5)/2, then the 2^(n−1)-th roots of r and of 1 − r by
+  repeated square roots (Tonelli–Shanks and relatives).
+- Default depths about 3·10⁸·2^n (+) and 10¹⁰ (−); the factor files of the tools reach 10¹⁵ (+) and 10¹² (−).
+- Sieve speeds: not found.
+
+**Density (the model in ctwin's tools; the numbers after it are the reader's arithmetic, not published).**
+Survivors = e^(−2γ)·C₊·C₋·Δb / (ln P₊·ln P₋), with C₊ ≈ 14.66 and C₋ ≈ 4.65 at n = 14. With ln N = 2^n·ln b:
+at n = 14 about 6·10⁻¹⁰ twins per b, that is about one twin in all of b up to 2·10⁹; with sieve depths of
+10¹⁷ and 10¹⁴ about 1.7% of b survive, so about 2.8·10⁷ tests of the +1 member and about 6·10³ tests of the −1
+member per twin. At n = 13 about four times fewer. How many candidates the 2024 finders tested, and on what
+hardware: not found.
+
+**Proofs (opened: the Prime Pages' proving pages; the theorem numbers of the 1975 paper were not checked,
+its text could not be opened).** N₋ + 1 and N₊ − 1 both equal x·(x − 1) with x = b^(2^(n−1)). With b factored,
+x is more than √N for N₋, so the N + 1 test (Morrison) is enough; for N₊, x is a little less than √N, and the
+factors of b − 1 and b + 1 close the gap (the reader's reasoning). Each proof is then about one power or
+Lucas chain of length log₂ N and one short power per prime of b, and can share its chain with the PRP test.
+The Prime Pages re-prove each entry with PFGW (4.6 minutes each) and list these twins in the same Twin list as
+K·2^m ± 1; codes A5, A13 and A18 each name one person with Cyclo and PRST.
+
+**What it means for our second mode (the reader's judgment and mine).**
+
+- **Work per test on a card:** N₊ at n = 14 is 16,384 words × 3 primes = 49,152 word-primes for 480,000 bits.
+  K·2^m − 1 of that size is 2^16 zero-padded words × 2 primes = 131,072 plus the reduction by K. About 2.5
+  times less work for N₊, unmeasured.
+- **The −1 member** is tested about once in 5,000 candidates. A zero-padded product of twice the length
+  followed by the wrap X^(2^n) → X^(2^(n−1)) + 1 (additions of digits only) costs about twice a +1 test and is
+  enough; no special transform is needed for it.
+- **On the processor**, 30-bit digits do not fit doubles at length 16,384 without the √b split; an integer
+  transform with primes ≡ 1 mod 3·2^k is the other way.
+- **Risks:** the −1 sieve; the choice of primes (cofactor divisible by 3: not the primes of T45, so the
+  kernels of T45 carry over in structure and not unchanged); a carry constant per lane; and **novelty: ctwin
+  already does the +1 test on a card and both sieves, under MIT.** A second mode of ours would add the −1
+  test, the proofs with certificates, the checks and the processor path in one program; it would not be the
+  first program for the form. A new program also needs its own entry at the Prime Pages (the author's call).
+- **A cheaper first step than a build:** run ctwin's Cyclo on this card as a yardstick, as PFGW and PRST are
+  used for K·2^m ± 1, before any design work. It tells what a card does for this form today.

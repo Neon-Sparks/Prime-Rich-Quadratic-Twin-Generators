@@ -700,3 +700,25 @@ build does not start for this change. On the author's PC one of the three functi
 was run and passed; the other two need pytest, which was not at hand, and were not run. A study of the yardstick
 programs' arithmetic from their public source and documentation was started the same hour (reading only), to
 answer the author's question why they are faster. No release and no tag.
+
+### 8 Dec 2026, later: research round, the route, and the card trial's code (T45, before its measurement)
+
+- **The author's decisions of the day:** the graphics card is to be tried for the tests themselves, with a go
+  or stop rule written first (T45); the table of lengths is to reach 500,000 digits and beyond (T44); a second
+  mode for twins b^(2^n) − b^(2^(n−1)) ± 1 will be added; every kind of search must run on a processor alone as
+  well as on a card; an installable version and other kinds of primes are for later only. The order of the
+  work was left to be decided from the measurements.
+- **Four reading rounds by separate readers** (Sections 8 to 12 of `research/stage2_speedups.md`): gwnum's
+  source; the mathematics (no large gain found); how the record twins of 2024 were found; tests on a card; the
+  second form. Statements were spot-checked against the sources each time. The last round found that the
+  finders' program for the second form is public (`ctwin`, MIT): it tests the +1 member of a batch on a card
+  and sieves both members.
+- **T45's code was written in the hours while T39's proofs ran** (`generator/kt-gpu-spike`, its own workspace;
+  OpenCL kernels, a host program in Rust). Where it departs from the registered text is written into T45
+  before anything ran: the top of the reduction is a second short Montgomery step and not a division by K;
+  digits are left a little above 2^d; the reading of "largest digits".
+- **Its correctness check passes** at the three sizes: 1,000 squarings of four numbers and one product agree
+  with GMP bit for bit, at the starting batch sizes. Layouts were tuned on development runs with the processor
+  busy; those figures do not count and are marked so in T45. The registered measurement starts by itself 30
+  seconds after T43's script ends (`logs/t45.sh`).
+- **Not done yet:** T39's last proof and the re-checks, T40, T43, T45's measurement, T44.

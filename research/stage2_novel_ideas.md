@@ -436,3 +436,41 @@ lists of other sieves); round-off checked only near the digit-size limit with th
 rest (a few per cent, to be measured); the next-range hunt and the primes file; the front end and downloads.
 Not planned: an exact integer transform on the processor (a loss is likely), a test for both sides at once
 (none is known), faster proofs for one PC (no gain).
+
+### Decided by the author later on 8 Dec 2026
+
+- **A second mode will be added:** twins b^(2^n) − b^(2^(n−1)) ± 1 (point 6 of the route above is decided: yes).
+- **Every kind of search must run on a processor alone and, where there is one, on a graphics card:** "cpu and
+  gpu modes should both be available so users/researchers can use it even if they have no gpu."
+- **The author's own aim** is the fastest results this PC can give.
+- **For later, not now** ("when everything is complete"): an installable version of the software, and extra
+  features such as searches for single primes of other kinds. These are a roadmap entry only.
+
+What it changes in the route: after T45 the card path is built so that the transform, the carries and the
+batching are shared by both forms, and each form has a processor back end as well. Reading for the second mode
+(Cyclo's transform, the sieve over b, the proofs with a part-factored N ± 1) started the same hour. The mode
+gets its own design document and its own pre-registered tests before any of it is built. One point is open
+and is said so to the author: whether the cyclotomic form is also cheaper on a processor is not established;
+the "half the work per bit" arithmetic was for an exact integer transform, as on a card.
+
+### Proofs with fast, checked arithmetic (noted 8 Dec 2026, from T39's proofs)
+
+| # | Idea | Why | State |
+|---|---|---|---|
+| S8 | **Run the proof chains (LLR and Proth) with the fast arithmetic under an error check**, and keep the exact GMP chains as an option and for the separate checker | T39: proving the known 100,448-digit twin again took 52 minutes on one thread (three proofs running side by side), most of it GMP chains, where one fast test of that size takes under a minute; at 388,342 digits a GMP proof would take a day or more, which is why that proof was taken out of T39. In a hunt the proof is rare and the cost does not matter below about 50,000 digits; for record sizes it does. PRST does its proofs with fast arithmetic under a Gerbicz or Gerbicz–Li check (`stage2_speedups.md` Section 9) | idea; needed before the software is offered for record sizes. The Gerbicz check as kt has it covers plain squarings (the Proth chain); the LLR chain needs the Gerbicz–Li form or another check, to be read first |
+
+### After the reading for the second mode (8 Dec 2026, `stage2_speedups.md` Section 12)
+
+- **The order changed:** the card trial (T45) runs right after T43 and before the table work (T44). Its result
+  decides the next large build, and the table work does not depend on it.
+- **The finders' program for the second form is public:** Gallot's `ctwin` (MIT) tests the +1 member of a
+  batch of b values on a card and sieves both members. So a second mode of ours would not be the first
+  program for the form; what it would add is the −1 test, proofs with certificates, the checks and a processor
+  path in one program.
+- **New first step for the second mode, ahead of any design:** run ctwin's Cyclo on this card as a yardstick
+  (as PFGW and PRST are used for K·2^m ± 1). It shows what a card does for that form today, and it is the bar
+  a mode of ours has to reach.
+- **The primes of T45 do not serve the second form:** it needs primes whose cofactor is divisible by 3 (roots
+  of order 3·2^k). The structure of the kernels carries over; the constants and the first stage do not.
+- **The −1 member needs no transform of its own:** it is tested about once in 5,000 candidates, so a
+  zero-padded product with the wrap done by additions is enough.

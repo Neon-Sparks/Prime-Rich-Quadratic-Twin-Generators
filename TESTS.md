@@ -1906,3 +1906,47 @@ to test numbers in the logs and the records stay valid. Of that research this re
 - **What the trial does not show:** a full test on the card, a hunt, or the rate with the processor testing at
   the same time. After it, and whatever its result, the same kernels are the starting point for the
   cyclotomic form (Section 10 of the notes), which is a separate decision.
+- **Changes before the run** (8 Dec 2026, about 13:55 UTC, written with the code and before anything ran on
+  the card):
+  - **The top of the reduction.** After the fold the value is about K times too large. `kt` removes that on
+    the processor with one short division by K per number (T19). The trial removes it with a second, short
+    Montgomery step of five digits instead (take the lowest five digits of the folded value, drop them, add
+    them times K·2^e five digits below the top): no division on the card. So the residue is kept as
+    residue·2^(s + 5·d) with s the digit boundary at or below m, and not as residue·2^m. The cost is of the
+    same kind (one sweep with a small constant) and the check against GMP repeats exactly this recurrence.
+  - **Digits are left a little above 2^d.** Instead of a carry that runs along the whole number, every digit
+    passes its carry to the next, twice; the value stays exact and, on the −1 side, nothing is ever negative.
+  - **"All digits at their largest value at the start"** is read as the start value N − 2^s (every digit below
+    the boundary at its largest value, the top digits those of K·2^e − 2). A start value with the top digits at
+    their largest too is not a residue (it is far above N) and is not tried.
+  - **The four checked numbers** are: K = 15898321815 with a random start; K = 2^47 − 1 with a random start;
+    K = 2^47 − 3 with the start N − 2^s; a random K with the start N − 1. The other numbers of a batch have
+    random K above 2^40 and random starts. The m of the table is used for all of them (the numbers need not be
+    prime: only the arithmetic is timed).
+  - **Where the crate sits.** `generator/kt-gpu-spike` is its own workspace and not a member of `kt`'s: it
+    needs an OpenCL driver, which the build machines of the main workspace do not have.
+  - **Order.** T45's timing runs right after T43, before T44 (the table); its code is written and checked for
+    correctness while T39's proofs run, which are not speed measurements.
+- **State before the registered run** (8 Dec 2026, 14:33 UTC; the proofs of T39 were still running on the
+  processor, so no figure below counts):
+  - **The code exists and the correctness check passes** at the three sizes with the starting batch sizes
+    (256, 64, 32) and with a batch of 4: 1,000 squarings of the four numbers agree with GMP bit for bit, and so
+    does one product. The arithmetic of the design was first checked exactly in a small Python model (25
+    cases), then by a processor model in the crate against GMP, then the kernels against that model entry for
+    entry at a small size (`model`, `trace`, `check` in the program).
+  - **What was tuned on development runs, and is now fixed for the registered run.** The layout of the passes
+    (how many transform stages each kernel does): passes of 16 values, with the two or three middle stages in
+    the kernel that also squares; passes of 32 values were three to four times slower. Work-group size 64. One
+    kernel for rebuilding, carries, fold and the second step, where the first version had two; and a first
+    pass that reads the digits once and skips the zero half. Per size: 10,000 digits 4+4+2 stages and 2 in the
+    middle; 50,000 digits 4+4+3 and 3; 100,448 digits 4+4+4 and 3.
+  - **Development figures, not counting** (processor busy with two proofs, 1,000 squarings, starting batch
+    sizes): about 0.47, 2.0 and 4.0 µs per squaring per number at the three sizes. Larger batches than the
+    starting ones were slower in these runs (1,024 at 10,000 digits; 128 at 100,448).
+  - **Additions to the measurement.** The three rounds take well under a second each, too short for the
+    card's power sensor, so after them the same loop runs for 12 more seconds for the power reading, and its
+    own time per squaring is printed beside the rounds' (it is not checked against GMP; the three rounds are).
+    The check of the pass mark runs before every timing, at every batch size. The time of each part is taken
+    by running that part alone for 2,000 repetitions.
+  - **How it runs:** `logs/t45.sh`, started by a waiting script 30 seconds after T43's script ends; batch
+    sizes 64 to 1,024, 16 to 256 and 8 to 128 at the three sizes (a quarter to four times the starting values).

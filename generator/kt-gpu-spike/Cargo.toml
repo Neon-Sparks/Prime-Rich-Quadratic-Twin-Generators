@@ -1,0 +1,18 @@
+[package]
+name = "kt-gpu-spike"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+description = "T45: throwaway timing trial of batched modular squarings of K*2^m-1 on a graphics card (not part of kt)"
+publish = false
+
+# Its own workspace on purpose: it needs an OpenCL driver, which the build
+# machines of the main workspace do not have.
+[workspace]
+
+[dependencies]
+opencl3 = "0.12"
+rug = { version = "1", default-features = false, features = ["integer", "std"] }
+
+[profile.release]
+opt-level = 3
