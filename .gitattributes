@@ -1,0 +1,2 @@
+# Shell scripts keep Unix line ends on every system (a Windows checkout would otherwise break them).
+*.sh text eol=lf
