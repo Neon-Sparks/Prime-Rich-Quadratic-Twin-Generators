@@ -145,8 +145,11 @@ Earlier hunts
   the page shows nothing the command line does not. If Y is above 10% the page says so in the warning colour
   and names the ways out: fewer twins per hunt, or a second hunt with another seed. When a pool ends below the
   target, the page says "this K range is used up" and offers a new hunt of the same settings with a new seed.
-  (A hunt that moves to the next range by itself is idea B3 in `research/stage2_novel_ideas.md`; when it
-  exists, the page uses it instead.)
+  A hunt that moves to the next K range by itself (idea B3 in `research/stage2_novel_ideas.md`) is to be added
+  to `kt` as an extra option (the author, 8 Dec 2026), before the front end is built. The page then has it as a
+  setting, "keep going in a new K range when this one is used up"; on the page it is on by default, because a
+  person who asks for 3 twins wants 3 twins (my call), and off by default on the command line so that existing
+  commands behave as before. With it on, the warning above becomes a plain note.
 - **Running.** Phases in order: timing a test, sieving (with the current stage), testing. The figures are those
   the hunt already prints and stores. The page asks for the status every 2 seconds.
 - **Stop** sets the same stop request as Ctrl+C. The hunt ends at the end of the current batch; the page says
