@@ -1,5 +1,10 @@
 # Prior work
 
+*Note of 8 Dec 2026: the project was split in two. The research on the best multipliers k for kn² − 1, kn² + 1
+now lives in <https://github.com/Neon-Sparks/Twin-Prime-Constants-kn2>, with its own copy of the notes that
+concern it. This file is kept whole here, because the program's predictions of twin counts rest on the same
+conjecture; the notes on the programs and methods of large prime searches are in `stage2_prior_work.md`.*
+
 Checked on 2026-12-06 with web searches (standard mode). Only sources that actually appeared in the results are
 listed. Descriptions of what each covers come from the search summaries and titles; I did not read the papers in full,
 so the "relation" column is a judgement from that level of detail.

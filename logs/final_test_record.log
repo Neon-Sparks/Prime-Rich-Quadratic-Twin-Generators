@@ -1,5 +1,0 @@
-run test_s: sizes 1 to 1, 0.05 min a size above 11 digits, seed 0
-  1 digits: C2 = 1.67387  k = 3   [every k, 0 s]
-run test_s: sizes 1 to 2, 0.05 min a size above 11 digits, seed 0
-  2 digits: C2 = 3.71901  k = 78   [every k, 0 s]
-T7 PASS
