@@ -1805,7 +1805,8 @@ Format: each test is written here before it runs. Each entry has:
 - **Name:** T39 (idea S1 of `research/stage2_novel_ideas.md`). Written 8 Dec 2026, before any run, while T35 was
   still running. Reason: the software may be used on much larger machines for much larger twins, and kt has only
   been measured against PFGW up to 20,000 digits.
-- **Sizes and candidates.** 20,000 and 50,000 digits, and the sizes of four of the largest known twins of the
+- **Sizes and candidates.** 20,000 and 50,000 digits, and the sizes of four of the largest known twins (three of
+  them proved again, see below) of the
   form K·2^m ∓ 1, taken from the Prime Pages' list of the twenty largest known twins (t5k.org, read 8 Dec 2026):
   15898321815·2^333645 ∓ 1 (100,448 digits, found Jun 2025), 152748736824915·2^480480 ∓ 1 (144,654 digits,
   Jan 2026), 3756801695685·2^666669 ∓ 1 (200,700 digits, Dec 2011) and 2996863034895·2^1290000 ∓ 1 (388,342
@@ -1817,18 +1818,23 @@ Format: each test is written here before it runs. Each entry has:
   `kt bench --side fermat --reduce vfft` on all 8 pairs (one group). PFGW runs its default test on the first
   8, 4, 2, 2, 2 pairs (20,000 to 200,700 digits), the same number per copy on the whole PC. At 388,342 digits
   the own transform's table has no row, so kt runs `--side minus --reduce fft` (the older chain) on the known K
-  only, PFGW on the same number, one copy each, and no whole-PC run. One round per run (the runs are long).
+  only (the older chain's table does reach this size: length 81,920 with 19-bit digits), PFGW on the same number, one copy each, and no whole-PC run. One round per run (the runs are long).
   Expected time: about 4 hours.
-- **Then the known twins are proved again by kt:** `kt test --k K --m M --cert FILE` for the four known twins,
-  with the reduction the ladder used at that size (if that fails at a size: `--reduce special`, and the failure
-  is reported), the four at once on one thread each; each certificate re-checked with
-  `python software/recheck_cert.py`. The times are reported but are not speed measurements (four at once).
+- **Then three known twins are proved again by kt:** `kt test --k K --m M --reduce vfft --cert FILE` for the
+  known twins of 100,448, 144,654 and 200,700 digits (if that fails at a size the script runs it again with
+  `--reduce special`, and the failure is reported), the three at once on one thread each; each certificate
+  re-checked with `python software/recheck_cert.py`. The times are reported but are not speed measurements
+  (three at once). **Changed on 8 Dec 2026 before any run:** the proof of the 388,342-digit twin was taken out.
+  A reviewer of the scripts pointed out that a proof with a certificate runs each chain three times with plain
+  GMP arithmetic on top of kt's own tests, several hours at that size, and the author stated the same night
+  that this project does not aim at record sizes. The ladder still times one −1 test of the known K at 388,342
+  digits with both programs, which must come out prime.
 - **What the code already says** (worked out from the table of lengths before the run, `vsq/mod.rs`): a number
   of n digits of b bits needs a transform length of about n. The lengths in the table are 2^j and 3·2^j, and at
   most 128 product coefficients may wrap around. So some sizes fill their length and others waste a quarter to
   a third of it:
 
-  | digits | length used | digits of the number / length |
+  | digits | length used | digits of b bits / length |
   |---|---|---|
   | 5,000 | 768 | 1.03 |
   | 10,000 | 1,536 | 1.03 |
@@ -1846,7 +1852,7 @@ Format: each test is written here before it runs. Each entry has:
   steadily with size, the waste is not the main cause and memory or cache is. At 388,342 digits, one thread,
   kt's older chain at 0.15-0.40 of PFGW's speed. PFGW, one thread: about 4-7 s, 18-30 s, 40-65 s, 75-125 s and
   300-500 s per test at 50,000, 100,448, 144,654, 200,700 and 388,342 digits. All verdicts agree; no fallback
-  and no failed Gerbicz check; all four known twins proved and their certificates re-check.
+  and no failed Gerbicz check; all three known twins proved and their certificates re-check.
 - **Pass mark.** This is a measurement, so the rates pass whatever they are. It fails if a verdict of kt and
   PFGW differs, if kt calls a known twin's side composite, if a failed Gerbicz check or fallback is left
   unresolved, or if a certificate does not re-check. A size kt cannot run at all is a finding, reported as such.

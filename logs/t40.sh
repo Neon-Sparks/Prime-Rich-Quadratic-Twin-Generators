@@ -2,6 +2,8 @@
 # T40: 8 lanes (default) against 4 lanes (KT_SIMD=avx2) for the own transform in whole-PC hunts (see TESTS.md,
 # T40). Run from the repo root on an otherwise idle PC:  bash logs/t40.sh > logs/t40.log 2>&1
 KT=generator/target/release/kt.exe
+# An existing tag would be resumed and stop at once (its test cap is reached): refuse to run over old records.
+if ls results/stage2/t40_*.json >/dev/null 2>&1; then echo "records of an earlier T40 run exist in results/stage2: move them away first"; exit 1; fi
 for spec in "5000 15360" "10000 3456" "20000 576"; do
   set -- $spec
   for run in "8 r1" "4 r1" "4 r2" "8 r2"; do
