@@ -580,4 +580,11 @@ What the run showed besides: the largest round-off error over 1.8·10^10 squarin
 of the table's row rule (measured over 1,000 squarings) though far under the 0.25 fallback line. The rule for
 new rows of the larger table will be written with a margin for long runs.
 
-After the write-up `v2` is merged into `main` (approved by the author on 8 Dec 2026 for this one merge).
+**Merged into `main` (8 Dec 2026, about 08:30 UTC)**, a fast-forward to the T35 write-up, with the author's
+yes for this one merge. Against the last state of `main` the program differs by one line of test code (the
+wrapping multiplication in a test's seed helper); the rest is records, designs, plans, scripts and the
+automatic build. Checks behind the merge: all Rust tests of kt-core (109) and kt-cli (6) passed on GitHub's
+Windows and Linux machines on exactly this `generator/` tree (the third run of the automatic build); they were
+not run again on the author's PC. The certificate checker's own test (`tests/test_recheck.py`) passes here;
+the other Python tests and the code they test are unchanged since the last merge. Later merges are asked
+about or reported one by one. No release and no tag.
