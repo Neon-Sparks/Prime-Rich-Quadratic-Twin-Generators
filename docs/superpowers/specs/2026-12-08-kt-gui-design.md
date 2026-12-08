@@ -1,6 +1,7 @@
 # `kt gui`: a browser front end for twin hunts (design)
 
-Date: 8 Dec 2026. Status: written for the author's approval; nothing is built.
+Date: 8 Dec 2026. Status: approved by the author on 8 Dec 2026 ("Yes I approve"); nothing is built. The building
+plan is written when the build starts (see "When").
 
 ## What it is for
 
@@ -106,6 +107,27 @@ Earlier hunts
   person who types 10000 expects 10,000-digit twins; the command line's default stays off). Everything else
   keeps the command line's defaults. The command line that the form stands for is shown and updates as the form
   changes.
+  The settings in full, as they stand on 8 Dec 2026 (the list follows `kt hunt record`'s options at build time):
+
+  | On the page | Command-line option | Default | Can change on resume |
+  |---|---|---|---|
+  | Digits | `--digits` | none, required | no |
+  | Twins to find | `--twins` | 1 | yes |
+  | Stop after (hours) | `--minutes` | no limit | yes |
+  | Name | `--tag` | `hunt_<digits>` | no (it names the hunt) |
+  | Advanced: threads | `--threads` | all of the computer's threads | yes |
+  | Advanced: exactly this many digits | `--exact-digits` | on (off on the command line) | no |
+  | Advanced: seed (which K range and test order) | `--seed` | 0 | no |
+  | Advanced: bits of K | `--k-bits` | 40 | no |
+  | Advanced: number of K in the pool | `--k-count` | about 20 expected twins, at most 10^9 | no |
+  | Advanced: sieve depth | `--depth` | auto | no |
+  | Advanced: arithmetic | `--reduce` | auto (the own transform where the CPU allows) | no |
+  | Advanced: order of the tests | `--chain` | auto (checked with the own transform) | no |
+  | Advanced: spot checks, 1 in N | `--spot-check` | 100; only used with the plain order | yes |
+
+  The number of K and the spot checks were added to the list after the approval (my call; they exist on the
+  command line and matter at large sizes). Set when `kt gui` is started, not on the page: the results folder
+  and the port. Not on the page at all: `--max-tests` and `--batch`, which are tools for timing tests.
 - **Running.** Phases in order: timing a test, sieving (with the current stage), testing. The figures are those
   the hunt already prints and stores. The page asks for the status every 2 seconds.
 - **Stop** sets the same stop request as Ctrl+C. The hunt ends at the end of the current batch; the page says
@@ -117,8 +139,9 @@ Earlier hunts
   time before it starts, and it can be cancelled. Next to it the page shows the command of the independent
   checker (`python software/recheck_cert.py <file>`), which stays the independent one.
 - **Earlier hunts.** Every record-hunt record in the results folder: name, digits, twins, time, state. "Open"
-  shows its twins and figures. "Resume" asks only for the number of twins and the time limit, because the other
-  settings are stored in the record and cannot change. A hunt that another `kt` process is running (its lock is
+  shows its twins and figures. "Resume" asks only for the number of twins, the time limit and
+  (under Advanced) the threads and the spot checks, because the other settings are stored in the record and
+  cannot change. A hunt that another `kt` process is running (its lock is
   held by a live process, see "Locks" below) is shown as "running in another kt" and cannot be started here.
   Records of family hunts in the same folder are listed as one line each, marked "family hunt: command line
   only", with no controls.
