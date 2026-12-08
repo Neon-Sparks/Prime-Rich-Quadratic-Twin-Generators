@@ -1705,7 +1705,7 @@ to test numbers in the logs and the records stay valid. Of that research this re
 
 - **Result of the ladder** (8 Dec 2026, 08:01 to 12:18 UTC; `logs/t39.log` for the steps up to 100,448 digits,
   `logs/t39b.log` for the rest and the summary, record `results/stage2/t39_ladder.json`). The proofs of the three
-  known twins started at 12:18 UTC; their result is written below this one when they end.
+  known twins started at 12:18 UTC; their result is written below this one.
 
   | digits | kt path | kt s/test, 1 thread | PFGW s/test, 1 thread | kt / PFGW speed, 1 thread | kt tests/s, whole PC | PFGW tests/s, whole PC | kt / PFGW, whole PC | predicted, whole PC |
   |---|---|---|---|---|---|---|---|---|
@@ -1755,6 +1755,30 @@ to test numbers in the logs and the records stay valid. Of that research this re
     1.3 to 1.6 times (0.65 over 0.50 and over 0.40), which is a reading of these six rows and not a
     measurement. A longer table (idea S2) is only worth building with both: at the size of the largest known
     twin kt today has only the older chain, at 0.30 of PFGW on one thread.
+
+- **Result of the proofs** (8 Dec 2026, 12:18 to 17:39 UTC, `logs/t39b.log`; certificates in
+  `results/stage2/t39/certs/`). **Pass mark met: all three known twins are proved again by kt, and all three
+  certificates re-check.** No run needed the fallback to `--reduce special`; all three ran with `--reduce vfft`.
+
+  | twin | digits | −1 side | +1 side | to the verdict (in the certificate) | whole `kt test` with its own re-check | separate re-check |
+  |---|---|---|---|---|---|---|
+  | 15898321815·2^333645 ∓ 1 | 100,448 | prime, LLR, x = 5 | prime, Proth, a = 7 | 1,253 s | 3,124 s | 1,795 s, OK |
+  | 152748736824915·2^480480 ∓ 1 | 144,654 | prime, LLR, x = 21 | prime, Proth, a = 13 | 1,735 s | 5,810 s | 3,888 s, OK |
+  | 3756801695685·2^666669 ∓ 1 | 200,700 | prime, LLR, x = 5 | prime, Proth, a = 31 | 4,224 s | 11,822 s | 7,389 s, OK |
+
+  - **How to read the times.** They are not speed measurements: the three proofs ran at once on one thread
+    each, and so did the three re-checks, while light commands and (from about 13:00 to 14:35 UTC) the
+    development runs of T45's card program used the same PC. "To the verdict" is the time kt stores in the
+    certificate; the rest of the second column is kt re-checking its own certificate with plain GMP arithmetic
+    before it reports. The last column is `software/recheck_cert.py`, run afterwards on the finished files.
+  - **What it shows:** kt's own transform (`vfft`) carries a full proof of both sides at 100,448, 144,654 and
+    200,700 digits, the last close to the end of its table, and an independent program confirms each
+    certificate. **What it does not show:** a proof at the size of the largest known twin (taken out before
+    the run, see above), or a fast proof: with the re-checks a 200,700-digit twin took about 3.3 hours of kt
+    and 2 more of the separate check on a busy PC. Making the checked proof cheaper is idea S8 of the list.
+  - **All of T39's predictions, counted:** whole-PC ratio 1 met, 2 missed, 2 not measured; the sharp one
+    holds in its weaker reading only; 388,342 digits met; PFGW's five one-thread times met; verdicts, no
+    fallback, no failed Gerbicz check, three proofs and three re-checks: met.
 
 ## T40: 8 lanes against 4 lanes for the own transform in whole-PC hunts (idea A2)
 

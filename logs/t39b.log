@@ -27,3 +27,26 @@ T39 summary (2026-12-08 08:01:02 to 2026-12-08 12:18:45), -1 side
 
 kt runs with a fallback or a failed Gerbicz check: none
 === proofs of three known twins, three at once 2026-12-08T12:18:45Z
+--- 15898321815 * 2^333645 -/+ 1, --reduce vfft: 3124 s
+K = 15898321815, m = 333645 (100448 digits)
+K*2^m-1: prime (LLR, x = 5)
+K*2^m+1: prime (Proth, a = 7)
+verdict: twin primes, proven; certificate results/stage2/t39/certs/known_15898321815_333645.cert written and re-checked
+--- 152748736824915 * 2^480480 -/+ 1, --reduce vfft: 5810 s
+K = 152748736824915, m = 480480 (144654 digits)
+K*2^m-1: prime (LLR, x = 21)
+K*2^m+1: prime (Proth, a = 13)
+verdict: twin primes, proven; certificate results/stage2/t39/certs/known_152748736824915_480480.cert written and re-checked
+--- 3756801695685 * 2^666669 -/+ 1, --reduce vfft: 11822 s
+K = 3756801695685, m = 666669 (200700 digits)
+K*2^m-1: prime (LLR, x = 5)
+K*2^m+1: prime (Proth, a = 31)
+verdict: twin primes, proven; certificate results/stage2/t39/certs/known_3756801695685_666669.cert written and re-checked
+=== certificates re-checked, three at once 2026-12-08T15:35:47Z
+--- results/stage2/t39/certs/known_15898321815_333645.cert: 1795 s
+OK results/stage2/t39/certs/known_15898321815_333645.cert
+--- results/stage2/t39/certs/known_152748736824915_480480.cert: 3888 s
+OK results/stage2/t39/certs/known_152748736824915_480480.cert
+--- results/stage2/t39/certs/known_3756801695685_666669.cert: 7389 s
+OK results/stage2/t39/certs/known_3756801695685_666669.cert
+=== done 2026-12-08T17:38:56Z
