@@ -558,3 +558,26 @@ third of their transform length: 20,000 digits use length 4,096 where 3,072 miss
 drop from 0.90 of PFGW's rate at 10,000 digits to 0.57 at 20,000. T39 tests it (the ratio should be better at
 144,654 digits, which fills its length, than at 100,448 and 200,700); the fix would be a few lines
 (`research/stage2_novel_ideas.md`, "A1 made concrete").
+
+## 8 Dec 2026: T35, three proven 10,000-digit twins
+
+`kt hunt record --digits 10000 --exact-digits --twins 3 --seed 10` ran from 23:37 UTC on 7 Dec to 07:57 UTC on
+8 Dec (8.33 h, 12 threads, 65 W limit) and stopped by itself at the third twin:
+
+- 800339819235·2^33178 ± 1 (test 10,543)
+- 801070835235·2^33178 ± 1 (test 325,704)
+- 800137685877·2^33178 ± 1 (test 531,061)
+
+Each has exactly 10,000 digits on both sides, each is proven (LLR and Proth), and each certificate re-checks
+OK with the independent Python checker. Every prediction written down before the run was met (TESTS.md T35):
+depth 2^40, sieve 12.4 min, 18.16 −1 tests/s, 217,396 tests expected per twin (3.32 h at that rate); the run
+needed 0.81 of the expected tests. 531,062 Gerbicz checks, none failed; no fallback; −1 primes 1,159 against
+1,139 expected (z = +0.59). With this the V2 goal "10,000-digit twins" is reached. These are far below the
+records (the smallest twin on the Prime Pages' list has 71,298 digits) and are not meant as one; the author's
+aim is the software, the finished best-k research and the paper.
+
+What the run showed besides: the largest round-off error over 1.8·10^10 squarings was 0.106, above the 0.1 line
+of the table's row rule (measured over 1,000 squarings) though far under the 0.25 fallback line. The rule for
+new rows of the larger table will be written with a margin for long runs.
+
+After the write-up `v2` is merged into `main` (approved by the author on 8 Dec 2026 for this one merge).

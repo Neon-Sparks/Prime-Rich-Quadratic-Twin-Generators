@@ -1799,6 +1799,32 @@ Format: each test is written here before it runs. Each entry has:
   is a Gamma(3) variable (90% between 0.27 and 2.1 times its expected value): 3 to 22 hours. About 0.21% of the
   tests should be −1 primes (about 460 per twin). Chance that the 23-hour cap or the pool ends the run with fewer
   than 3 twins: about one in eight (the pool binds before the cap).
+- **Result** (7 Dec 2026, 23:37 UTC to 8 Dec 2026, 07:57 UTC; kt as built from commit d6d04e3;
+  `logs/v2_10000.log`, `results/stage2/v2_10000.json`, `results/stage2/certs/v2_10000_*.cert`): **PASS. Three
+  proven twins of exactly 10,000 digits**, all three certificates re-checked OK by `software/recheck_cert.py`:
+  800339819235·2^33178 ± 1 (test 10,543, found 22 min after the start, about 10 min into testing),
+  801070835235·2^33178 ± 1 (test 325,704, 5 h 13 min) and 800137685877·2^33178 ± 1 (test 531,061, 8 h 20 min).
+  The run stopped by itself at the third twin. Auto resolved to `vfft` (AVX-512, 8 lanes) with the checked
+  order: 531,062 Gerbicz checks, 0 failed; 0 fallbacks (largest round-off error 0.106, the fallback line is
+  0.25); 1,159 probable primes on the −1 side, all confirmed by LLR (0 pseudoprimes). Depth 2^40 (1,083,772
+  survivors of 10⁹ odd K; 217,396 −1 tests expected per twin). 531,062 −1 tests: 0.81 of the expected count for
+  3 twins (44% point of the Gamma(3) law), 49% of the pool. −1 primes 1,159 against 1,139.0 expected
+  (z = +0.59; 0.218% of the tests); twins 3 against 2.49 expected from the −1 primes. Wall time 29,986 s
+  (8.33 h): sieve 744 s, tests 29,237 s; 18.16 −1 tests/s; 2.78 h per twin as it fell out.
+  - Against the prediction: depth 2^40 (met); sieve 12.4 min (10-14: met); 18.16 −1 tests/s (17.4-18.6: met);
+    217,396 tests per twin (217,000: met), which at the measured rate is 3.32 h expected per twin (3.2-3.6:
+    met); 8.33 h for 3 twins (expected about 10-11 h, 90% range 3-22 h: met, on the lucky side by a factor
+    0.81); −1 primes 0.218% (0.21%: met). Neither the pool nor the time cap was reached, so no second tag was
+    needed.
+  - Pass mark: every twin "proven" with 10,000 digits on both sides and every certificate OK; the record shows
+    `vfft` and `checked`; no failed Gerbicz check; −1 primes inside |z| < 3. All met.
+  - Noted, not a fault: the largest round-off error over the whole hunt (about 1.8·10^10 squarings) was 0.106,
+    a little above the 0.1 line that the rows of the transform's table were chosen under (1,000 squarings on
+    two seed streams, T33). It is far below the 0.25 fallback line, and every test was Gerbicz-checked. The
+    same was seen in T31 (0.101) and T34 (0.148 at 3,000 digits): the table's rule measures a short run, a
+    hunt sees the tail. The rule for new rows (idea S2) should say so.
+  - The single primes on the −1 side (1,156 that had no twin) were counted but not kept: the record holds only
+    the count. That is idea E4, to build.
 
 ## T39: size ladder, `kt` against PFGW from 20,000 to 388,342 digits, and the largest known twins proved again
 

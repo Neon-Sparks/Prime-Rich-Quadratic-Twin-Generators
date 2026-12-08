@@ -1,0 +1,354 @@
+{
+  "format": "kt-hunt-1",
+  "tag": "v2_10000",
+  "settings": {
+    "mode": "record",
+    "k": null,
+    "k_bits": 40,
+    "digits": 10000,
+    "m": 33178,
+    "e": null,
+    "range_lo": 799459408004,
+    "range_hi": 801459408004,
+    "seed": 10,
+    "depth": "auto",
+    "reduce": "auto",
+    "reduce_resolved": "vfft",
+    "exact_digits": true,
+    "chain": "checked"
+  },
+  "k_label": null,
+  "depth_rule": "stages to B = 2^16, 2^17, ...; after each stage cost = stage wall seconds x threads / pairs removed and f = min(1, N_needed / S) with S = survivors after the stage; stop after the first stage with cost > t_test x f (t_test = median single-thread seconds of 3 LLR tests at this size), or before a stage above 2^40 or reaching N_min - 1. N_needed = expected tests still to run: twins wanted x E(B), E(B) = (ln N / (e^gamma ln B))^2; with no twin target but a time cap of X s, X x threads / t_test; with neither, f = 1; this run: twin target 3, N_needed = 3 x E(B)",
+  "threads": 12,
+  "twins_target": 3,
+  "pair_digits": [
+    10000,
+    10000
+  ],
+  "candidates": 1000000000,
+  "sieve_file": "sieve/v2_10000.sieve",
+  "sieve_stages": [
+    {
+      "from_p": 3,
+      "to_p": 65536,
+      "removed": 993234479,
+      "seconds": 30.6437022,
+      "threads": 12,
+      "thread_seconds_per_removed": 3.702292199624697e-7,
+      "survivors": 6765521,
+      "value_factor": 0.6024928166162471
+    },
+    {
+      "from_p": 65536,
+      "to_p": 131072,
+      "removed": 772143,
+      "seconds": 2.3813315,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00003700866031292131,
+      "survivors": 5993378,
+      "value_factor": 0.6024535570501866
+    },
+    {
+      "from_p": 131072,
+      "to_p": 262144,
+      "removed": 647612,
+      "seconds": 2.6492718,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.000049089982273336505,
+      "survivors": 5345766,
+      "value_factor": 0.6024737514378639
+    },
+    {
+      "from_p": 262144,
+      "to_p": 524288,
+      "removed": 548461,
+      "seconds": 2.7614342,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.000060418535502068513,
+      "survivors": 4797305,
+      "value_factor": 0.6025437034666288
+    },
+    {
+      "from_p": 524288,
+      "to_p": 1048576,
+      "removed": 468477,
+      "seconds": 2.0166814,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00005165712895190159,
+      "survivors": 4328828,
+      "value_factor": 0.6026466734244177
+    },
+    {
+      "from_p": 1048576,
+      "to_p": 2097152,
+      "removed": 402048,
+      "seconds": 1.2385874000000001,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00003696834407831901,
+      "survivors": 3926780,
+      "value_factor": 0.6025844567868059
+    },
+    {
+      "from_p": 2097152,
+      "to_p": 4194304,
+      "removed": 349136,
+      "seconds": 0.8077632,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.000027763273910453233,
+      "survivors": 3577644,
+      "value_factor": 0.6026297952217328
+    },
+    {
+      "from_p": 4194304,
+      "to_p": 8388608,
+      "removed": 304089,
+      "seconds": 0.6803385,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.000026847607115022246,
+      "survivors": 3273555,
+      "value_factor": 0.6025842427848577
+    },
+    {
+      "from_p": 8388608,
+      "to_p": 16777216,
+      "removed": 266442,
+      "seconds": 0.5951041,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.000026802265408606752,
+      "survivors": 3007113,
+      "value_factor": 0.6024497846223447
+    },
+    {
+      "from_p": 16777216,
+      "to_p": 33554432,
+      "removed": 236157,
+      "seconds": 0.5880576,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.000029881355200142276,
+      "survivors": 2770956,
+      "value_factor": 0.6025366076462219
+    },
+    {
+      "from_p": 33554432,
+      "to_p": 67108864,
+      "removed": 208769,
+      "seconds": 0.5702243,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00003277637771891421,
+      "survivors": 2562187,
+      "value_factor": 0.6024701937214255
+    },
+    {
+      "from_p": 67108864,
+      "to_p": 134217728,
+      "removed": 186054,
+      "seconds": 0.5939554,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00003830858137959947,
+      "survivors": 2376133,
+      "value_factor": 0.6024136595662845
+    },
+    {
+      "from_p": 134217728,
+      "to_p": 268435456,
+      "removed": 166538,
+      "seconds": 0.708893,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00005107972955121354,
+      "survivors": 2209595,
+      "value_factor": 0.6023714000470575
+    },
+    {
+      "from_p": 268435456,
+      "to_p": 536870912,
+      "removed": 149237,
+      "seconds": 0.7640621,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00006143747998150593,
+      "survivors": 2060358,
+      "value_factor": 0.602218927271282
+    },
+    {
+      "from_p": 536870912,
+      "to_p": 1073741824,
+      "removed": 134808,
+      "seconds": 0.7716287,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00006868690582161296,
+      "survivors": 1925550,
+      "value_factor": 0.602137638949097
+    },
+    {
+      "from_p": 1073741824,
+      "to_p": 2147483648,
+      "removed": 122622,
+      "seconds": 1.1229618,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00010989497480060675,
+      "survivors": 1802928,
+      "value_factor": 0.6022701151245763
+    },
+    {
+      "from_p": 2147483648,
+      "to_p": 4294967296,
+      "removed": 111224,
+      "seconds": 1.7802677999999998,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00019207377544414874,
+      "survivors": 1691704,
+      "value_factor": 0.6023775145011138
+    },
+    {
+      "from_p": 4294967296,
+      "to_p": 8589934592,
+      "removed": 100401,
+      "seconds": 2.9594038,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00035371007858487464,
+      "survivors": 1591303,
+      "value_factor": 0.6021605833140822
+    },
+    {
+      "from_p": 8589934592,
+      "to_p": 17179869184,
+      "removed": 92036,
+      "seconds": 5.3727846,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.0007005238732669826,
+      "survivors": 1499267,
+      "value_factor": 0.6020828669687143
+    },
+    {
+      "from_p": 17179869184,
+      "to_p": 34359738368,
+      "removed": 84321,
+      "seconds": 10.0924428,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.0014362888675418935,
+      "survivors": 1414946,
+      "value_factor": 0.6020286099679181
+    },
+    {
+      "from_p": 34359738368,
+      "to_p": 68719476736,
+      "removed": 77373,
+      "seconds": 28.7091754,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.004452588174169284,
+      "survivors": 1337573,
+      "value_factor": 0.601964097721953
+    },
+    {
+      "from_p": 68719476736,
+      "to_p": 137438953472,
+      "removed": 71349,
+      "seconds": 55.1765086,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.009279991355169659,
+      "survivors": 1266224,
+      "value_factor": 0.6019758879434239
+    },
+    {
+      "from_p": 137438953472,
+      "to_p": 274877906944,
+      "removed": 65406,
+      "seconds": 83.5792461,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.015334234675717826,
+      "survivors": 1200818,
+      "value_factor": 0.6017951765710906
+    },
+    {
+      "from_p": 274877906944,
+      "to_p": 549755813888,
+      "removed": 60891,
+      "seconds": 168.4482186,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.033196673124107005,
+      "survivors": 1139927,
+      "value_factor": 0.6018480123885197
+    },
+    {
+      "from_p": 549755813888,
+      "to_p": 1099511627776,
+      "removed": 56155,
+      "seconds": 338.2648437,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.0722852484088683,
+      "survivors": 1083772,
+      "value_factor": 0.6017764331488715
+    }
+  ],
+  "depth": 1099511627776,
+  "sieve_seconds": 743.7305195,
+  "t_test": 0.20921794999999999,
+  "t_test_samples": [
+    0.20780072500000002,
+    0.210905975,
+    0.20921794999999999
+  ],
+  "survivors": 1083772,
+  "expected_tests_per_twin": 217396.1495022063,
+  "next_index": 531062,
+  "tests_minus": 531062,
+  "tests_plus": 1159,
+  "minus_primes": 1159,
+  "twins": [
+    {
+      "k": "800339819235",
+      "m": 33178,
+      "c": null,
+      "digits": 10000,
+      "cert": "certs/v2_10000_800339819235_33178.cert",
+      "seconds": 7.4804864874999994,
+      "index": 10543,
+      "status": "proven"
+    },
+    {
+      "k": "801070835235",
+      "m": 33178,
+      "c": null,
+      "digits": 10000,
+      "cert": "certs/v2_10000_801070835235_33178.cert",
+      "seconds": 7.5539765999999995,
+      "index": 325704,
+      "status": "proven"
+    },
+    {
+      "k": "800137685877",
+      "m": 33178,
+      "c": null,
+      "digits": 10000,
+      "cert": "certs/v2_10000_800137685877_33178.cert",
+      "seconds": 3.3485470250000002,
+      "index": 531061,
+      "status": "proven"
+    }
+  ],
+  "rejected": [],
+  "test_seconds": 29237.3147011,
+  "total_seconds": 29986.1023845,
+  "status": "twins target reached",
+  "sessions": [
+    {
+      "started_utc": "2026-12-07T23:37:44Z",
+      "threads": 12,
+      "tests_minus": 531062,
+      "seconds": 29986.1023746,
+      "stop": "twins target reached",
+      "batch": 576,
+      "spot_check": 0,
+      "simd": "avx512"
+    }
+  ],
+  "fft_fallbacks": 0,
+  "max_fft_error": 0.1064453125,
+  "spot_checks": 0,
+  "spot_disagreements": 0,
+  "plus_checks": 0,
+  "plus_disagreements": 0,
+  "gerbicz_checks": 531062,
+  "gerbicz_failures": 0,
+  "fermat_prp": 1159,
+  "fermat_pseudoprimes": 0
+}

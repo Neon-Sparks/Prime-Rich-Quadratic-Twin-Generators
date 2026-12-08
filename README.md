@@ -1,7 +1,8 @@
 # Prime-rich quadratic twin generators: P(n) = kn² − 1 and Q(n) = kn² + 1
 
-**Status: first release (7 Dec 2026), twin primes proven up to 5,000 digits.** A GPU sieve and 10,000-digit twins
-come next; the paper and this repository will be updated then. The plan for version 2 is in
+**Status: twin primes proven up to 10,000 digits (8 Dec 2026).** The first release (7 Dec 2026) reached 5,000
+digits; work on version 2 of the software goes on, and the paper and all the text here will be rewritten when it
+is finished. The plan for version 2 is in
 [`docs/superpowers/plans/2026-12-07-v2-roadmap.md`](docs/superpowers/plans/2026-12-07-v2-roadmap.md).
 
 This project asks two questions about twin primes of the form kn² ± 1:
@@ -28,7 +29,11 @@ This project asks two questions about twin primes of the form kn² ± 1:
 - **Proven 5,000-digit twin primes** (T22, 3 pairs in 71 minutes on one desktop PC, i5-11400F, 12 threads):
   1037982114183·2^16568 ± 1, 1039605699423·2^16568 ± 1 and 1038364958103·2^16568 ± 1. Certificates in
   `results/stage2/certs/final_5000_*.cert`, each re-checked by `software/recheck_cert.py`.
-- **Speed:** one 10,000-digit proof test takes 0.44 s with our own FFT arithmetic, against 1.18 s with GMP and the
+- **Proven 10,000-digit twin primes** (T35, 3 pairs in 8.3 hours on the same PC, with the own transform `vfft`
+  and the checked order): 800339819235·2^33178 ± 1, 801070835235·2^33178 ± 1 and 800137685877·2^33178 ± 1.
+  Certificates in `results/stage2/certs/v2_10000_*.cert`, each re-checked by `software/recheck_cert.py`. The run
+  made 18.2 tests per second; one twin is expected every 3.3 hours.
+- **Speed (first release):** one 10,000-digit proof test takes 0.44 s with our own FFT arithmetic, against 1.18 s with GMP and the
   special-form reduction (2.66×). Predicted time per twin: about 2.5 min at 3,000 digits, 21 min at 5,000 (24 min
   measured in T22) and 5.6 h at 10,000 digits.
 - **What the best k buys:** a high-C2 k gives 4.6 to 57 times more twins per range of candidates (T14), but after a
@@ -166,7 +171,7 @@ and 12 threads, GMP arithmetic with the special-form reduction.
 
 Predicted depths are capped at 2^40, the deepest sieve `--depth auto` reaches. The two predicted rows are for this
 stage's GMP arithmetic. With the later `fft` arithmetic, 5,000 digits has since been run (T22: 23.7 min per twin
-measured, 20.6 predicted); 10,000 digits has not been run yet (5.6 h predicted, see below).
+measured, 20.6 predicted); 10,000 digits was run with the still later `vfft` arithmetic (T35: 3 twins in 8.3 h; 3.3 h expected per twin).
 
 One test takes 1.18 s at 10,000 digits, against 4.07 s with GMP's generic reduction. Full tables, the table k against
 random k comparison and the independent checks are in `results/stage2/calibration.md`. Faster squaring on the CPU is
@@ -193,7 +198,8 @@ time a test for `--to auto`, resolving `auto` as a new hunt would, so its depth 
   the square (1,536 at 10,000 digits, against 2,048 for `fft`; the few coefficients that wrap around are restored by
   a short exact product), the squaring, and a Montgomery step with two carry chains done on the digits. A number
   whose step fails a check (round-off error above 0.25, a size guard) is tested again with `special`, the others in
-  its group go on. A hunt keeps the test order, so its record is the same as with any other reduction; the +1 side
+  its group go on. The transform's table of lengths ends near 281,000 digits; above that size `kt` works with
+  the slower `fft` or `special` arithmetic. A larger table is planned. A hunt keeps the test order, so its record is the same as with any other reduction; the +1 side
   of a −1 prime is tested with `special`. K·2^e must fit in 61 bits (e is what m leaves over a whole number of
   digits; any K up to 40 bits fits); other numbers are tested as with `fft`. `kt time` and `kt bench` print seconds
   per number of a full group. A tag keeps its reduction, so a `vfft` tag can only be continued on a CPU with
