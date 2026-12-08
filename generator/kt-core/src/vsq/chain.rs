@@ -798,7 +798,9 @@ mod tests {
     }
 
     fn seed_for(l: VLayout, stream: u64) -> u64 {
-        (l.len as u64 * 64 + u64::from(l.digit_bits)) ^ (stream * 0x5851_F42D_4C95_7F2D)
+        // Wrapping on purpose: stream 3 exceeds 64 bits, which a build with overflow checks (the plain test
+        // profile) would stop on; the wrapped value is the one release builds have always used.
+        (l.len as u64 * 64 + u64::from(l.digit_bits)) ^ stream.wrapping_mul(0x5851_F42D_4C95_7F2D)
     }
 
     /// Measures the largest error per length and digit size (sets the layout table).
