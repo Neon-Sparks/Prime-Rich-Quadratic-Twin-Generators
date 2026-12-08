@@ -505,6 +505,16 @@ is built, after T39 and the choice-of-length fix: rows up to length 262,144 if t
 which would cover well past the 388,342 digits of the largest known twin. Plan:
 `docs/superpowers/plans/2026-12-08-transform-length-and-table.md`. This PC still does not hunt there.
 
+**An easier way to get the program, and `main`.** The author found the build steps of the README too complex for
+users. Proposed and accepted ("Ok", 8 Dec 2026, to both questions as I read it; said back to the author): (1)
+`v2` is merged into `main` once T35 is written up; (2) an automatic build on GitHub
+(`.github/workflows/build.yml`) builds `kt` for Windows and Linux and runs the Rust tests on both whenever the
+generator changes; on a version tag it attaches the two programs to a draft release, which is public only when
+published by hand. No tag is pushed and no release is made before V2 is complete and the author says so. The
+workflow was written from memory of the MSYS2 setup action's options (its documentation was not reachable
+through the documentation tool); the first run on GitHub is the check. This is also the first time the program
+is built and tested on Linux (idea S6).
+
 **Choices made without the author (to be told again on return).** Standing limits kept: nothing merged into
 `main`, nothing released, no run over a day, nothing outward-facing except pushes to branch `v2`.
 

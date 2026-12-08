@@ -1,0 +1,104 @@
+# Builds kt for Windows and Linux and runs the Rust tests on both.
+# Runs when the generator or this file changes, when a version tag (v*) is pushed, or when started by hand.
+# On a version tag the two programs are attached to a DRAFT release: nothing is public until the draft is
+# published by hand on the repository's Releases page.
+name: build
+
+on:
+  push:
+    tags: ["v*"]
+    branches: ["**"]
+    paths:
+      - "generator/**"
+      - "software/recheck_cert.py"
+      - ".github/workflows/build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      # generator/rust-toolchain.toml names the Windows GNU toolchain; on Linux the plain stable one is used.
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Tools for building GMP, and gmpy2 for the certificate checker the tests call
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y m4 diffutils make gcc
+          python -m pip install gmpy2==2.3.2
+      - name: Build
+        working-directory: generator
+        run: cargo build --release
+      - name: Tests
+        working-directory: generator
+        run: |
+          cargo test -p kt-core
+          cargo test -p kt-cli
+      - name: The program runs
+        run: generator/target/release/kt --help
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kt-linux-x86_64
+          path: generator/target/release/kt
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          path-type: inherit
+          install: diffutils m4 make mingw-w64-x86_64-gcc
+      - name: gmpy2 for the certificate checker the tests call
+        run: python -m pip install gmpy2==2.3.2
+      - name: Build
+        working-directory: generator
+        run: cargo build --release
+      - name: Tests
+        working-directory: generator
+        run: |
+          cargo test -p kt-core
+          cargo test -p kt-cli
+      - name: The program runs
+        run: generator/target/release/kt.exe --help
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kt-windows-x86_64
+          path: generator/target/release/kt.exe
+
+  draft-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v5
+        with:
+          path: dist
+      - name: Draft release with the two programs (published by hand)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mv dist/kt-linux-x86_64/kt dist/kt-linux-x86_64/kt-linux-x86_64
+          mv dist/kt-windows-x86_64/kt.exe dist/kt-windows-x86_64/kt-windows-x86_64.exe
+          gh release create "$GITHUB_REF_NAME" --draft --title "kt $GITHUB_REF_NAME" --generate-notes \
+            dist/kt-linux-x86_64/kt-linux-x86_64 dist/kt-windows-x86_64/kt-windows-x86_64.exe
