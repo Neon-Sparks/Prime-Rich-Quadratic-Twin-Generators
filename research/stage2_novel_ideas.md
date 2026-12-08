@@ -477,3 +477,24 @@ the "half the work per bit" arithmetic was for an exact integer transform, as on
 - **Decided by the author (8 Dec 2026, after reading the finding above):** the second mode stays on the route,
   after the card decision, and the yardstick run of ctwin's Cyclo on this card comes first, before any design
   work for the mode.
+
+### After T39's proofs, T40, T43, T45 and T46 (8 Dec 2026, evening)
+
+What the five results change, and the order that follows from them (the order is mine to decide; reasons given).
+
+| # | Idea | Why (measured) | State |
+|---|---|---|---|
+| R1 | **One rule for lanes, threads and chain**, from the transform length and the size of the shared cache: `--reduce auto` and the lane count chosen so that the working data of all threads fits | T43: 12 threads at 50,000 digits make 0.083 tests/s with 8 lanes, 0.283 with 4 lanes, 0.260 with the older chain. T40: 4 lanes already win by 10% at 20,000 digits. A user gets this today only by setting `KT_SIMD=avx2` or `--reduce fft` by hand | next; own pre-registered test at 20,000, 50,000 and 100,448 digits. Prediction to test: at 100,448 digits 12 threads of 4 lanes do not fit (18.9 MB), so fewer threads or the older chain win there |
+| R2 | **The longer table (T44)** | Registered. Only worth its rows together with R1: without it the whole PC collapses at these sizes | after R1 |
+| C2 | **The card path in `kt`:** Fermat test with the Gerbicz check on the card, proofs on the processor, a processor path of the same interface | T45: 4.3 and 6.0 times the yardstick at 50,000 and 100,448 digits; go by the rule fixed before the run | design document first, then pre-registered tests |
+| C3 | **Lengths of 3·2^k on the card** | T46: at 240,561 bits the square needs 22,920 words and the power of two is 32,768; 30% of the length is unused | with C2 |
+| C4 | **A weighted transform in whole numbers for K·2^m ∓ 1** (no zero half) | T46: the second form wins by 2.7 times fewer words, at the same cost per word. Whether primes exist that allow the weights for our form has not been looked at | reading first; not promised |
+| C5 | **Never let the card idle inside a test** | T45's follow-up: after any pause the card needs about a quarter of a second to come back to speed | a rule for C2's design |
+| M2 | **The second mode's bar:** 3.0 tests/s at n = 13 and 0.94 at n = 14 on this card (ctwin's Cyclo) | T46 | after C2; three primes with a cofactor divisible by 3, the kernels' arithmetic shared |
+
+- **Why this order.** R1 is small and helps every user, with or without a card, at once (3.4 times at 50,000
+  digits). T44 touches the same code and was asked for by the author; it is useless on the whole PC without
+  R1. The card path is the large build and gives the largest gain (and reaches record sizes by itself, with
+  longer transforms), so its design is written while R1 and T44 are built and tested. The second mode shares
+  the card kernels and comes after them.
+- **T40's change of default at 20,000 digits** is part of R1 and is not switched on by itself.
