@@ -1950,3 +1950,40 @@ to test numbers in the logs and the records stay valid. Of that research this re
     by running that part alone for 2,000 repetitions.
   - **How it runs:** `logs/t45.sh`, started by a waiting script 30 seconds after T43's script ends; batch
     sizes 64 to 1,024, 16 to 256 and 8 to 128 at the three sizes (a quarter to four times the starting values).
+
+## T46: yardstick for the second form: ctwin's Cyclo on this graphics card
+
+- **Name:** T46. Written 8 Dec 2026 about 14:40 UTC, before the program was fetched or built. Decided by the
+  author the same day: the second mode (twins b^(2^n) − b^(2^(n−1)) ± 1) stays on the route, and a yardstick
+  run of the finders' public program comes before any design work for it.
+- **The program:** Cyclo from `github.com/galloty/ctwin` (Yves Gallot, MIT licence), built from its source,
+  unchanged, with its own makefile's command; the commit is written into the result. It is a yardstick as PFGW
+  and PRST are: run in place, outside this repository, none of its code used. It tests the +1 member only.
+- **What is run** (after T45's measurement, PC otherwise idle):
+  - n = 13 (numbers of about 240,600 bits, 72,400 digits): a file of 64 values of b, the first one
+    691595760 (the b of a known twin on the Prime Pages' list), the others the next 63 even numbers above it.
+  - n = 14 (about 481,100 bits, 144,800 digits): 32 values of b from 691595760 upward in the same way.
+  - The batch size is the program's own choice (it tunes itself).
+  - For comparison, T45's trial program at the same two sizes in bits for K·2^m − 1: m = 240,561 at length
+    32,768 and m = 481,122 at length 65,536 (two sizes added to the trial program; its correctness check at
+    both comes first, as in T45).
+  - PFGW on the processor, one thread each: the +1 member for 691595760 and three other b of the n = 13
+    file, and the −1 member for 691595760, for the verdicts and for what a general program needs today.
+- **Measured:** the µs per squaring the program prints; the wall time of each file and from it +1 tests per
+  second; the card's power from its own sensor; the same for the trial program's two sizes; PFGW's seconds.
+- **Pass mark:** Cyclo reports the +1 member of 691595760 at n = 13 as a probable prime and the three others
+  as PFGW does; PFGW reports both members of 691595760 as probable primes. If the pass mark fails, no speed
+  figure is used until the cause is known.
+- **Predictions** (from T45's development figures of about 60 picoseconds per word and prime for the trial
+  program, taking Cyclo at 0.6 to 1.2 times that; my arithmetic):
+  - n = 13: 8,192 words × 3 primes; 0.8 to 1.8 µs per squaring per number; 2.3 to 5.2 tests per second.
+  - n = 14: 16,384 words × 3 primes; 1.6 to 3.6 µs; 0.58 to 1.3 tests per second.
+  - The trial program at the same bits: about 4 µs (1.0 tests/s) and about 8.5 µs (0.24 tests/s).
+  - **Sharp:** at both sizes a +1 test of the second form is at least twice as fast on this card as the
+    trial's test of K·2^m − 1 of the same size in bits.
+- **What it is for.** It gives the bar a mode of ours has to reach, and it measures the claim the mode rests
+  on ("less work per number of the same size", so far only counted in words: Section 12 of the notes). **If
+  the sharp prediction fails** (less than twice), the case for the second mode is weaker than assumed and is
+  put to the author before any design work. With ctwin's own density constants the result also gives a rough
+  count of card-days per expected twin at n = 13 and n = 14 (their model, not checked by us).
+- **What it does not show:** the −1 test on a card, the sieve, the proofs, or a search.

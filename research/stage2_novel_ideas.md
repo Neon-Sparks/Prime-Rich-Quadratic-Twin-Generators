@@ -474,3 +474,6 @@ the "half the work per bit" arithmetic was for an exact integer transform, as on
   of order 3·2^k). The structure of the kernels carries over; the constants and the first stage do not.
 - **The −1 member needs no transform of its own:** it is tested about once in 5,000 candidates, so a
   zero-padded product with the wrap done by additions is enough.
+- **Decided by the author (8 Dec 2026, after reading the finding above):** the second mode stays on the route,
+  after the card decision, and the yardstick run of ctwin's Cyclo on this card comes first, before any design
+  work for the mode.
