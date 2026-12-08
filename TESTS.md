@@ -1887,6 +1887,19 @@ Format: each test is written here before it runs. Each entry has:
   with the gain measured again at 20,000, 50,000 and 100,448 digits; and it says whether record-size twins
   (over 388,342 digits) need the table extended (idea S2).
 
+- **Change during the run (8 Dec 2026, about 08:40 UTC, with the author's yes; written before the changed part
+  ran).** The ladder started at 08:01 UTC as written above. Its first two steps showed something the plan had not
+  allowed for: at 50,000 digits kt with 12 copies made 0.0833 tests/s in total, less than one copy alone
+  (0.0935), while PFGW made 0.818 (so 0.10 of PFGW, against a prediction of 0.38-0.52; at 20,000 digits the
+  prediction held, 0.57). With that the whole-PC runs of kt at 100,448, 144,654 and 200,700 digits would take
+  roughly 16-20 hours instead of the 5 planned, mostly to measure the same collapse again. **Changed:** the
+  100,448-digit step is finished as written; from 144,654 digits on, kt is timed with one copy only (8 pairs),
+  PFGW as before (one copy and 12 copies). Everything else stands: 388,342 digits, the three proofs, the
+  re-checks, the pass mark. Run as `logs/t39b.sh` (the ladder resumes from its record). **What this costs:** the
+  whole-PC ratios at 144,654 and 200,700 digits are not measured, and the sharp prediction (144,654 better than
+  100,448 and 200,700) can only be judged on the one-thread ratio. That is a weaker reading, and it was chosen
+  after seeing the first two steps; it is reported as such. The collapse itself gets its own test, T43.
+
 ## T40: 8 lanes against 4 lanes for the own transform in whole-PC hunts (idea A2)
 
 - **Name:** T40. Written 8 Dec 2026 before any run. Reason: T20 and T21 compared AVX-512 with AVX2 for the
@@ -1902,3 +1915,41 @@ Format: each test is written here before it runs. Each entry has:
   both rounds. Otherwise the default stays and the idea is closed with the numbers.
 - **Pass mark.** A measurement: it fails only if a run stops with an error, reports a failed Gerbicz check left
   unresolved, or the two lane settings disagree on the count of −1 primes among the same tests.
+
+## T43: where kt's whole-PC rate falls off, and whether fewer numbers per thread cure it
+
+- **Name:** T43. Written 8 Dec 2026 about 08:40 UTC, after T39's steps at 20,000 and 50,000 digits and before
+  its later steps, T40 and this test ran. It was prompted by those two steps, so its predictions are not blind
+  to them; they are blind to everything T43 itself measures.
+- **What was seen (T39).** One copy of kt (`vfft`, 8 numbers per thread) against 12 copies, total −1 tests/s:
+  20,000 digits 0.839 → 2.97 (3.5×); 50,000 digits 0.0935 → 0.0833 (0.89×). PFGW: 1.31 → 5.18 (3.9×) and
+  0.233 → 0.818 (3.5×).
+- **Guess to be tested.** The own transform keeps 8 numbers side by side, so one thread's working data is about
+  8 times that of a program that tests one number per thread: at 50,000 digits (length 12,288) one buffer of
+  the square is 1.6 MB per thread, several such buffers are in use, and 12 threads together need several times
+  the processor's 12 MB shared cache (512 KB per core before that). Every pass of the transform then reads and
+  writes main memory, and the threads share its speed. One copy alone still fits the shared cache.
+- **Runs** (`software/t43_cliff.py`, `logs/t43.sh`; `kt bench` on T39's candidate lists, copies started together,
+  PC otherwise idle; record `results/stage2/t43_cliff.json`): at 50,000 digits (a) `vfft` with 8 lanes, 8 pairs
+  per copy, with 2, 3, 4 and 6 copies (1 and 12 copies are T39's runs of the same morning, not repeated);
+  (b) `vfft` with 4 lanes (`KT_SIMD=avx2`), 8 pairs per copy, 1 and 12 copies; (c) `--reduce fft` (one number
+  per thread, LLR), 4 pairs per copy, 1 and 12 copies; at 100,448 digits (d) `--reduce fft`, 2 pairs per copy,
+  1 and 12 copies. About 1 to 1.5 hours. `vfft` runs the Fermat test with the Gerbicz check, `fft` runs LLR;
+  both make m squarings, so the rates compare within a few per cent.
+- **Predictions.**
+  1. (a) The total rate of `vfft` with 8 lanes at 50,000 digits is highest at 2 to 4 copies and is there at
+     least 1.5 times the 12-copy rate (0.0833). **If the rate instead keeps rising to 6 copies and only 12 is
+     low, the guess is wrong** (the cause would then lie with the two threads per core or the power limit).
+  2. (b) Four lanes do not cure it at this size: 12 copies with 4 lanes make between 0.9 and 1.6 times the
+     8-lane rate. Reason: once the data is in main memory, the bytes moved per test are the same for 4 and 8
+     lanes, and 12 threads of half the size still do not fit the cache.
+  3. (c) `fft` with 12 copies at 50,000 digits makes at least 1.5 times the 12-copy rate of `vfft` (so at least
+     0.125 tests/s), and its 12 copies make 2.5 to 4.5 times its one copy. This is the sharp one: the older,
+     slower-per-thread chain should win on the whole PC, because its data per thread is an eighth.
+  4. (d) At 100,448 digits `fft` with 12 copies makes at least 2 times its one copy.
+- **Pass mark:** every run ends with exit code 0, no fallback and no failed Gerbicz check, and all copies of a
+  run give the same verdicts. The predictions are reported as met or missed; they are not a pass mark.
+- **Use.** If 3 holds, `--reduce auto` should choose by size and by the number of threads, and the lasting fix
+  is a transform that works through its data in cache-sized blocks (two passes over main memory per transform
+  instead of one per stage), which is what the yardstick programs do. That goes on the ideas list with these
+  figures; the larger table (S2) is only worth its rows together with it.

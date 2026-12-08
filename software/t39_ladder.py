@@ -38,6 +38,9 @@ PLAN = {
 
 
 def one(rec, digits, prog, pairs, copies, reduce):
+    done = [r for r in rec["runs"] if (r["digits"], r["prog"], r["copies"]) == (digits, prog, copies)]
+    if done:  # a resumed ladder keeps what it has
+        return done[0]
     y.KT_REDUCE = reduce
     r = y.run(prog, "minus", pairs, copies, WORK)
     r.update(digits=digits, kt_reduce=reduce if prog == "kt" else None)
@@ -55,11 +58,16 @@ def agree(a, b, n):
     return [v == "composite" for v in a["verdicts"][:n]] == [v == "composite" for v in b["verdicts"][:n]]
 
 
-def measure(sizes):
+def measure(sizes, resume=False, kt_whole_max=10**9):
     if not os.path.isfile(os.environ.get("KT_PFGW", "")):
         sys.exit("set KT_PFGW to the program file")
     os.makedirs(WORK, exist_ok=True)
     rec = {"test": "T39", "started": time.strftime("%Y-%m-%d %H:%M:%S"), "runs": [], "agree": {}}
+    if resume and os.path.isfile(RECORD):
+        with open(RECORD) as f:
+            rec = json.load(f)
+        rec.setdefault("resumed", []).append(time.strftime("%Y-%m-%d %H:%M:%S"))
+        rec["kt_whole_max"] = kt_whole_max
     for digits in sizes:
         reduce, n_kt, n_pf1, n_pfall, whole = PLAN[digits]
         pairs = y.read_pairs(os.path.join(CANDS, f"cands_{digits}.txt"))
@@ -67,7 +75,8 @@ def measure(sizes):
         pf1 = one(rec, digits, "pfgw", pairs[:n_pf1], 1, reduce)
         ok = agree(kt1, pf1, min(n_kt, n_pf1))
         if whole:
-            one(rec, digits, "kt", pairs[:n_kt], COPIES, reduce)
+            if digits <= kt_whole_max:
+                one(rec, digits, "kt", pairs[:n_kt], COPIES, reduce)
             one(rec, digits, "pfgw", pairs[:n_pfall], COPIES, reduce)
         rec["agree"][str(digits)] = ok
         y.say(f"{digits:7} verdicts of kt and PFGW agree on the pairs both tested: {ok}")
@@ -108,6 +117,9 @@ if __name__ == "__main__":
     ap.add_argument("--work", help="scratch folder for the programs' working files (emptied and removed)")
     ap.add_argument("--sizes", default=",".join(map(str, PLAN)))
     ap.add_argument("--summary", action="store_true")
+    ap.add_argument("--resume", action="store_true", help="go on from the record; runs already in it are kept")
+    ap.add_argument("--kt-whole-max", type=int, default=10**9,
+                    help="whole-PC runs of kt only up to this many digits (PFGW's are made at every size)")
     a = ap.parse_args()
     if a.summary:
         summary()
@@ -115,4 +127,4 @@ if __name__ == "__main__":
         if not a.work:
             sys.exit("--work SCRATCH_FOLDER is needed")
         WORK = os.path.abspath(a.work)
-        measure([int(s) for s in a.sizes.split(",")])
+        measure([int(s) for s in a.sizes.split(",")], a.resume, a.kt_whole_max)
