@@ -1796,6 +1796,34 @@ to test numbers in the logs and the records stay valid. Of that research this re
 - **Pass mark.** A measurement: it fails only if a run stops with an error, reports a failed Gerbicz check left
   unresolved, or the two lane settings disagree on the count of −1 primes among the same tests.
 
+- **Result** (8 Dec 2026, 17:39 to 18:19 UTC, straight after T39's last re-check; `logs/t40.log`, records
+  `results/stage2/t40_*.json`). **Pass mark met:** all 12 runs ended at their test cap with no error, no
+  fallback and no failed Gerbicz check, and both lane settings found the same number of −1 primes (49, 6 and 0).
+
+  | digits | 8 lanes, round 1 | 8 lanes, round 2 | 4 lanes, round 1 | 4 lanes, round 2 | 4 lanes over 8, round 1 | round 2 |
+  |---|---|---|---|---|---|---|
+  | 5,000 | 80.83 | 84.33 | 77.29 | 77.48 | 0.956 | 0.919 |
+  | 10,000 | 18.47 | 18.48 | 17.60 | 17.91 | 0.953 | 0.969 |
+  | 20,000 | 2.955 | 2.972 | 3.213 | 3.274 | **1.088** | **1.102** |
+
+  (−1 tests per second on the whole PC, 12 threads: the record's −1 tests divided by its test seconds.)
+
+  - **Prediction missed at all three sizes.** 8 lanes are faster at 5,000 and 10,000 digits, but by 3 to 9%
+    and not by the 15-45% guessed; at 20,000 digits 8 lanes are not faster at all: 4 lanes win by 9% and 10%.
+  - **Decision by the rule fixed above:** at 5,000 and 10,000 digits the default stays (8 lanes). At 20,000
+    digits 4 lanes were more than 3% faster in both rounds, so **the default is to change at 20,000 digits**.
+    Where between 10,000 and 20,000 digits the two cross was not measured.
+  - **One thread says the opposite.** The timing sample each hunt takes on one thread before it starts gives
+    1.16 s per test with 8 lanes and 1.22 s with 4 at 20,000 digits: alone, 8 lanes are 5% faster there; with
+    all 12 threads busy they are 9% slower. So the loss comes with the whole PC in use, which is T43's
+    subject (the numbers a thread works on at once no longer fit the cache it has to itself). The change of
+    default is therefore built together with T43's answer, as one rule for lanes and numbers per thread, and
+    measured again as its own test; it is not switched on from these three sizes alone.
+  - **Not clean in one point:** the 8-lane rounds at 5,000 digits differ by 4% (80.8 and 84.3), more than
+    the other pairs (under 2%). The first run started in the same second in which the last certificate
+    re-check ended, so it may have caught the end of that work; the order of the lane settings does not
+    change at this size either way.
+
 ## T43: where kt's whole-PC rate falls off, and whether fewer numbers per thread cure it
 
 - **Name:** T43. Written 8 Dec 2026 about 08:40 UTC, after T39's steps at 20,000 and 50,000 digits and before
