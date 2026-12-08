@@ -1,0 +1,17 @@
+=== ladder 2026-12-08T08:01:02Z
+  20000 kt    copies  1: 8 pairs per copy, wall       9.53 s, 1.1918 s/test per copy, 0.83900 tests/s, verdicts ['composite', 'composite', 'composite', 'composite', 'composite', 'composite', 'composite', 'composite'], fallbacks 0, failed Gerbicz 0
+  20000 pfgw  copies  1: 8 pairs per copy, wall       6.09 s, 0.7613 s/test per copy, 1.31350 tests/s, verdicts ['composite', 'composite', 'composite', 'composite', 'composite', 'composite', 'composite', 'composite']
+  20000 kt    copies 12: 8 pairs per copy, wall      32.35 s, 4.0009 s/test per copy, 2.96760 tests/s, verdicts ['composite', 'composite', 'composite', 'composite', 'composite', 'composite', 'composite', 'composite'], fallbacks 0, failed Gerbicz 0
+  20000 pfgw  copies 12: 8 pairs per copy, wall      18.54 s, 2.3119 s/test per copy, 5.17760 tests/s, verdicts ['composite', 'composite', 'composite', 'composite', 'composite', 'composite', 'composite', 'composite']
+  20000 verdicts of kt and PFGW agree on the pairs both tested: True
+  50000 kt    copies  1: 8 pairs per copy, wall      85.57 s, 10.6961 s/test per copy, 0.09350 tests/s, verdicts ['composite', 'composite', 'composite', 'composite', 'composite', 'composite', 'composite', 'composite'], fallbacks 0, failed Gerbicz 0
+  50000 pfgw  copies  1: 4 pairs per copy, wall      17.16 s, 4.2895 s/test per copy, 0.23310 tests/s, verdicts ['composite', 'composite', 'composite', 'composite']
+  50000 kt    copies 12: 8 pairs per copy, wall    1152.92 s, 142.2356 s/test per copy, 0.08330 tests/s, verdicts ['composite', 'composite', 'composite', 'composite', 'composite', 'composite', 'composite', 'composite'], fallbacks 0, failed Gerbicz 0
+  50000 pfgw  copies 12: 4 pairs per copy, wall      58.71 s, 14.6506 s/test per copy, 0.81760 tests/s, verdicts ['composite', 'composite', 'composite', 'composite']
+  50000 verdicts of kt and PFGW agree on the pairs both tested: True
+ 100448 kt    copies  1: 8 pairs per copy, wall     388.37 s, 48.5459 s/test per copy, 0.02060 tests/s, verdicts ['prime', 'composite', 'composite', 'composite', 'composite', 'composite', 'composite', 'composite'], fallbacks 0, failed Gerbicz 0
+ 100448 pfgw  copies  1: 2 pairs per copy, wall      38.51 s, 19.2567 s/test per copy, 0.05190 tests/s, verdicts ['prp', 'composite']
+ 100448 kt    copies 12: 8 pairs per copy, wall    7591.83 s, 946.5419 s/test per copy, 0.01260 tests/s, verdicts ['prime', 'composite', 'composite', 'composite', 'composite', 'composite', 'composite', 'composite'], fallbacks 0, failed Gerbicz 0
+ 100448 pfgw  copies 12: 2 pairs per copy, wall     165.91 s, 82.3083 s/test per copy, 0.14470 tests/s, verdicts ['prp', 'composite']
+ 100448 verdicts of kt and PFGW agree on the pairs both tested: True
+=== proofs of three known twins, three at once 2026-12-08T10:41:14Z

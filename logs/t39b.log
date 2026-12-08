@@ -1,0 +1,29 @@
+=== ladder 2026-12-08T10:54:42Z
+  20000 verdicts of kt and PFGW agree on the pairs both tested: True
+  50000 verdicts of kt and PFGW agree on the pairs both tested: True
+ 100448 verdicts of kt and PFGW agree on the pairs both tested: True
+ 144654 kt    copies  1: 8 pairs per copy, wall     568.57 s, 71.0710 s/test per copy, 0.01410 tests/s, verdicts ['prime', 'composite', 'composite', 'composite', 'composite', 'composite', 'composite', 'composite'], fallbacks 0, failed Gerbicz 0
+ 144654 pfgw  copies  1: 2 pairs per copy, wall      92.78 s, 46.3881 s/test per copy, 0.02160 tests/s, verdicts ['prp', 'composite']
+ 144654 pfgw  copies 12: 2 pairs per copy, wall     301.24 s, 150.5238 s/test per copy, 0.07970 tests/s, verdicts ['prp', 'composite']
+ 144654 verdicts of kt and PFGW agree on the pairs both tested: True
+ 200700 kt    copies  1: 8 pairs per copy, wall    1652.75 s, 206.5933 s/test per copy, 0.00480 tests/s, verdicts ['prime', 'composite', 'composite', 'composite', 'composite', 'composite', 'composite', 'composite'], fallbacks 0, failed Gerbicz 0
+ 200700 pfgw  copies  1: 2 pairs per copy, wall     207.21 s, 103.6074 s/test per copy, 0.00970 tests/s, verdicts ['prp', 'composite']
+ 200700 pfgw  copies 12: 2 pairs per copy, wall     679.32 s, 339.2943 s/test per copy, 0.03530 tests/s, verdicts ['prp', 'composite']
+ 200700 verdicts of kt and PFGW agree on the pairs both tested: True
+ 388342 kt    copies  1: 1 pairs per copy, wall    1184.56 s, 1184.5644 s/test per copy, 0.00080 tests/s, verdicts ['prime'], fallbacks 0, failed Gerbicz None
+ 388342 pfgw  copies  1: 1 pairs per copy, wall     356.17 s, 356.1733 s/test per copy, 0.00280 tests/s, verdicts ['prp']
+ 388342 verdicts of kt and PFGW agree on the pairs both tested: True
+
+T39 summary (2026-12-08 08:01:02 to 2026-12-08 12:18:45), -1 side
+
+| digits | kt path | kt s/test, 1 thread | PFGW s/test, 1 thread | kt / PFGW speed, 1 thread | kt tests/s, whole PC | PFGW tests/s, whole PC | kt / PFGW, whole PC | verdicts agree |
+|---|---|---|---|---|---|---|---|---|
+| 20,000 | vfft | 1.192 | 0.761 | 0.64 | 2.9676 | 5.1776 | 0.57 | True |
+| 50,000 | vfft | 10.696 | 4.289 | 0.40 | 0.0833 | 0.8176 | 0.10 | True |
+| 100,448 | vfft | 48.546 | 19.257 | 0.40 | 0.0126 | 0.1447 | 0.09 | True |
+| 144,654 | vfft | 71.071 | 46.388 | 0.65 | not run | 0.0797 |  | True |
+| 200,700 | vfft | 206.593 | 103.607 | 0.50 | not run | 0.0353 |  | True |
+| 388,342 | fft | 1184.564 | 356.173 | 0.30 | not run | not run |  | True |
+
+kt runs with a fallback or a failed Gerbicz check: none
+=== proofs of three known twins, three at once 2026-12-08T12:18:45Z

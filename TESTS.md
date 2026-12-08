@@ -1703,6 +1703,59 @@ to test numbers in the logs and the records stay valid. Of that research this re
   100,448 and 200,700) can only be judged on the one-thread ratio. That is a weaker reading, and it was chosen
   after seeing the first two steps; it is reported as such. The collapse itself gets its own test, T43.
 
+- **Result of the ladder** (8 Dec 2026, 08:01 to 12:18 UTC; `logs/t39.log` for the steps up to 100,448 digits,
+  `logs/t39b.log` for the rest and the summary, record `results/stage2/t39_ladder.json`). The proofs of the three
+  known twins started at 12:18 UTC; their result is written below this one when they end.
+
+  | digits | kt path | kt s/test, 1 thread | PFGW s/test, 1 thread | kt / PFGW speed, 1 thread | kt tests/s, whole PC | PFGW tests/s, whole PC | kt / PFGW, whole PC | predicted, whole PC |
+  |---|---|---|---|---|---|---|---|---|
+  | 20,000 | `vfft` | 1.192 | 0.761 | 0.64 | 2.968 | 5.178 | 0.57 | 0.52-0.62: met |
+  | 50,000 | `vfft` | 10.696 | 4.289 | 0.40 | 0.0833 | 0.818 | 0.10 | 0.38-0.52: **missed** |
+  | 100,448 | `vfft` | 48.546 | 19.257 | 0.40 | 0.0126 | 0.145 | 0.09 | 0.35-0.50: **missed** |
+  | 144,654 | `vfft` | 71.071 | 46.388 | 0.65 | not run | 0.0797 | | 0.48-0.68: not measured |
+  | 200,700 | `vfft` | 206.593 | 103.607 | 0.50 | not run | 0.0353 | | 0.33-0.48: not measured |
+  | 388,342 | `fft` (LLR) | 1184.564 | 356.173 | 0.30 | not run | not run | | none made |
+
+  (kt: seconds per number with 8 numbers in one thread, Fermat test with the Gerbicz check, except at 388,342
+  digits, one number with the older chain. Whole PC: 12 copies together, total −1 tests per second.)
+
+  - **Pass mark: met so far.** The verdicts of kt and PFGW agree on every pair both tested at all six sizes.
+    The −1 side of the known twins of 100,448, 144,654, 200,700 and 388,342 digits came out prime with kt
+    (probable prime with PFGW); every other candidate composite with both. No fallback and no failed Gerbicz
+    check in any kt run (the 388,342-digit run is an LLR test with the older chain, which has no Gerbicz check).
+  - **Whole PC: one prediction met, two missed, two not measured.** At 20,000 digits kt makes 0.57 of PFGW's
+    rate, as in T27b. At 50,000 digits it makes 0.10 and at 100,448 digits 0.09, where 0.38 and 0.35 were the
+    lowest values predicted: about a quarter of them. Twelve copies of kt together make less than one copy
+    alone at these sizes (12 copies over 1 copy: 3.54 times at 20,000 digits, 0.89 at 50,000, 0.61 at 100,448),
+    while PFGW's 12 copies make 3.94, 3.51, 2.79, 3.70 and 3.66 times its one copy from 20,000 to 200,700
+    digits. At 100,448 digits one kt test in a 12-copy run took 947 s against 48.5 s alone. Why is T43's
+    question.
+  - **The sharp prediction holds in its weaker reading** (one thread, chosen during the run, see the change
+    above): kt's speed against PFGW is 0.40 at 100,448 digits, 0.65 at 144,654 and 0.50 at 200,700, so the
+    size that fills its transform length is the best of the three. Over all five `vfft` sizes the share of the
+    length in use and the one-thread ratio run 0.77 → 0.64, 0.68 → 0.40, 0.68 → 0.40, 0.98 → 0.65, 0.71 → 0.50:
+    the two move together, though not as one curve (20,000 and 144,654 digits come out the same). Even with
+    the length full, kt is at 0.65 of PFGW on one thread, so the unused length is a part of the gap and not
+    all of it.
+  - **388,342 digits: met.** The older chain is at 0.30 of PFGW's speed on one thread (predicted 0.15-0.40):
+    1,185 s against 356 s for one test of 2996863034895·2^1290000 − 1, which both call prime.
+  - **PFGW on one thread: all five met.** 4.29 s (predicted 4-7), 19.3 s (18-30), 46.4 s (40-65), 103.6 s
+    (75-125) and 356 s (300-500) per test.
+  - **What disturbed the run, and what the logs show of it.** During the whole-PC step at 100,448 digits a
+    search of the disk ran for about two minutes on the same PC, and a few light commands. That step is
+    2 hours long for kt and the miss is a factor of four, so the conclusion does not hang on it, but the
+    figures of that step are not clean. The first script (`logs/t39.sh`) was stopped after that step and the
+    rest run as `logs/t39b.sh`; before it stopped, the first script wrote the line "=== proofs of three known
+    twins" at the end of `logs/t39.log` and started the three proofs, which were stopped seconds later and
+    left nothing. The proofs that count are those of `logs/t39b.log`.
+  - **What it means for the order of work.** The whole-PC collapse is the larger loss by far (a factor of
+    about five at 50,000 and 100,448 digits), so it comes before the choice of length; T43 measures where it
+    starts and whether fewer numbers per thread avoid it. The choice of length (idea A1) comes second: read
+    from the one-thread ratios, a size that wastes a quarter to a third of its length could gain up to about
+    1.3 to 1.6 times (0.65 over 0.50 and over 0.40), which is a reading of these six rows and not a
+    measurement. A longer table (idea S2) is only worth building with both: at the size of the largest known
+    twin kt today has only the older chain, at 0.30 of PFGW on one thread.
+
 ## T40: 8 lanes against 4 lanes for the own transform in whole-PC hunts (idea A2)
 
 - **Name:** T40. Written 8 Dec 2026 before any run. Reason: T20 and T21 compared AVX-512 with AVX2 for the

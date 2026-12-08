@@ -588,3 +588,106 @@ Windows and Linux machines on exactly this `generator/` tree (the third run of t
 not run again on the author's PC. The certificate checker's own test (`tests/test_recheck.py`) passes here;
 the other Python tests and the code they test are unchanged since the last merge. Later merges are asked
 about or reported one by one. No release and no tag.
+
+## 8 Dec 2026: the project split in two
+
+The author split the project into two repositories on 8 Dec 2026.
+
+- **This repository** is now the software only: the program `kt`, its tests, its records and its paper. It was
+  renamed on GitHub to `kt-twin-prime-search`; the history is kept.
+- **The best-k research** (which multipliers k give the most twins kn² ± 1; the Python and graphics-card search,
+  tests T1 to T7, its results, figures and paper) moved to its own repository,
+  <https://github.com/Neon-Sparks/Twin-Prime-Constants-kn2>, which starts with a fresh history. It was audited
+  there by a separate reviewer before it was published.
+
+What left this repository (47 files, one commit): the best-k search and checking scripts in `software/`, the
+control page (`panel/`), their tests and fixtures, their results and logs, their figures, and the first release's
+paper exports (`paper/paper_v1.docx`, `paper/paper_v1.pdf`; the repository holds only the newest paper). The
+earlier commits still contain all of it.
+
+What stayed, and why: `results/kt_record.json` (the table of best k, which `kt hunt family --k table:D` reads),
+`software/_paths.py` (used by the calibration script), `tests/test_recheck.py`, and the design documents in
+`docs/superpowers/` (kept whole, with a note on which of them concern the moved research). `TESTS.md` keeps the
+test numbers: T1 to T7 are now a pointer to the other repository, and this repository's tests begin at T8.
+`requirements.txt` lists only what the remaining Python scripts need. Before the files were removed, every
+remaining script and the automatic build were checked for references to them; none was found.
+
+## 8 Dec 2026: T39's ladder: above 20,000 digits kt is not competitive, and on all threads it gets slower
+
+T39 measured kt against PFGW on the −1 side at 20,000, 50,000, 100,448, 144,654, 200,700 and 388,342 digits
+(08:01 to 12:18 UTC; the full result is in `TESTS.md`). The proofs of three known twins, the last part of the
+test, started at 12:18 UTC and are not in this entry.
+
+- **The whole PC collapses above 20,000 digits.** kt against PFGW with 12 copies each: 0.57 at 20,000 digits
+  (predicted 0.52-0.62, met), 0.10 at 50,000 (predicted 0.38-0.52, missed), 0.09 at 100,448 (predicted
+  0.35-0.50, missed). Twelve copies of kt make 3.54 times one copy at 20,000 digits, 0.89 times at 50,000 and
+  0.61 times at 100,448; PFGW's twelve make 3.9, 3.5 and 2.8 times. Nothing measured before had shown this: the
+  largest whole-PC run until today was at 20,000 digits.
+- **The plan was changed during the run,** with the author's yes and written into `TESTS.md` before the changed
+  part ran: from 144,654 digits on kt was timed with one copy only. The whole-PC ratios at 144,654 and 200,700
+  digits are therefore not measured.
+- **One thread:** kt's speed against PFGW is 0.64, 0.40, 0.40, 0.65, 0.50 at the five sizes that have the own
+  transform, and 0.30 at 388,342 digits with the older chain (predicted 0.15-0.40, met). The sharp prediction
+  (144,654 digits, which fills its transform length, does better than 100,448 and 200,700) holds on these
+  figures, which is a weaker reading than the planned one. PFGW's own times were met at all five sizes.
+- **Correctness:** every verdict of kt and PFGW agrees; the −1 sides of the four known twins came out prime; no
+  fallback and no failed Gerbicz check.
+- **Not clean:** a disk search of about two minutes and some light commands ran during the whole-PC step at
+  100,448 digits. The first script was stopped after that step and left one stray line at the end of
+  `logs/t39.log`; the rest ran as `logs/t39b.sh`.
+- **What follows:** T43 (where the fall starts, and whether fewer numbers per thread avoid it) and T40 (8
+  lanes against 4) run next, as registered. The order of the building work after them is the whole-PC fix
+  first, the choice of length second, the longer table third.
+
+## 8 Dec 2026: the paper, the summary and the front page rewritten for the software alone
+
+After the split the paper (`paper/paper.md`), its summary (`paper/summary.md`) and `README.md` were written
+again from the records, not edited from the first release's texts. The paper now covers the program only: the
+method, the checks, each speed step with its test, the comparison with PFGW and PRST, the predictions that
+failed, the 10,000-digit twins, a section on what the work does not cover, and what comes next. It carries
+T39's ladder (Section 5.5) and says plainly that T43, T40 and the three proofs had not finished when it was
+written. A script checked the assembled files for links and figures that do not exist, sections referred to
+but missing, and references not cited (none left). A separate reviewer (an AI model in its own session) then
+audited the three files against the records; its findings and what was done about each are in the next entry.
+
+## 8 Dec 2026: audit of the rewritten paper, summary and front page, and what was changed
+
+A separate reviewer (an AI model in its own session, read-only) checked `paper/paper.md`, `paper/summary.md` and
+`README.md` against `TESTS.md`, `LOG.md`, the tracker, the records, the logs of T39 and the code. Its verdict:
+the T39 figures, the abstract's numbers, Sections 4.7 to 4.9, 5.2, 5.4 and 6, the options and defaults in the
+README and the build steps agree with the records; 19 points were wrong, overstated or missing. Each was checked
+against the records before it was changed. All were right.
+
+- **Wrong:** the paper and the README said that nearly all (most) large known twins have the form K·2^m ± 1.
+  The list read on 8 Dec 2026 has 8 of 20 in this form, the three largest among them
+  (`research/prior_work.md`). Corrected in both.
+- **A model figure given as measured:** the T13 row of the table of failed predictions gave 76 s and 6.3 min as
+  measured times per twin. They are expected times worked out from measured parts. Labelled so.
+- **Overstated cover of the check:** the abstract, the README and the summary read as if the Gerbicz check
+  covered every test. It covers the −1 test in hunts with the own transform; the older arithmetic and family
+  hunts repeat 1 test in 100. Narrowed in all three.
+- **PRST:** "about twice PRST" now says each time that PRST's default test is a proof where kt and PFGW run a
+  probable-prime test (T27b: PRST's Fermat test alone is 1.06 times faster than kt's on one thread).
+- **Summary:** "no test of correctness has failed" was wrong as written (a test failed and exposed a fault; the
+  review found one). It now says that no forecast about correctness failed and that faults were found and
+  fixed. "That holds up to about 20,000 digits" now gives the 57% at 20,000 digits.
+- **Review:** the paper said the reviewer read the whole branch. The log says the own transform, the hunt code
+  and the checked chains. Narrowed, and the two points the review left open are now in the paper's limits.
+- **References:** Percival's paper was read (`research/stage2_speedups.md`), not "not read"; the notes on the
+  Bateman–Horn survey are in this repository, not in the companion one. Both corrected.
+- **Removed:** a sentence listing decisions still open for the author; it belongs in the tracker, not in the
+  paper.
+- **Table of failed predictions:** six recorded misses were missing (T13 depths, T16 at 1,000 digits, T20's
+  plain code, T29's transform share at two sizes, T32's ratio, T34's depth at 1,000 digits). Added.
+- **Smaller ones:** the number and length of the Gerbicz blocks was worded the wrong way round; 5.7× should be
+  5.8×; PFGW tested fewer pairs than kt on the ladder, now said; "both predictions were missed" is now "two
+  missed, two not measured"; not every run has a script in `logs/`; the workspace has a third crate; the
+  README's "how long" gave the expected 3.3 h as measured (2.8 h fell out) and too narrow a scatter; one
+  "we"; "a fault the plan had not allowed for" is now "a loss far larger than the plan had allowed for",
+  since a smaller cache loss was on the ideas list. One line of `research/prior_work.md` still called the
+  best-k search "Stage 1 of this project"; corrected.
+- **Not changed:** the address of the companion repository contains the GitHub account name. It is the public
+  address of both repositories.
+- **Not checked by the reviewer:** the content of the figures, the details of Sections 4.2 to 4.4 beyond the
+  headline numbers, the T14 times per twin, the per-size expectations of T34's table, references [8] and [9],
+  and whether the automatic build passes for this state.

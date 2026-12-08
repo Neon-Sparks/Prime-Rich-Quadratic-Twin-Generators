@@ -1,34 +1,35 @@
 # Paper and GitHub tracker
 
-This file tracks the whole project for the final paper and the GitHub release (the author creates the repository).
-Every stage adds its results here, with where the evidence lives. Keep it current after every milestone.
+This file tracks the software project (the program `kt`) for its paper and its pages on GitHub. Every stage adds
+its results here, with where the evidence lives. Keep it current after every milestone.
 
-## Planned paper outline
+**Split on 8 Dec 2026.** The search for the best multipliers k ("Stage 1" below, tests T1 to T7) moved to its own
+repository with its own paper and tracker: <https://github.com/Neon-Sparks/Twin-Prime-Constants-kn2>. This
+repository and its paper are about the program only. The table `results/kt_record.json` stays here because
+`kt hunt family --k table:D` reads it.
 
-1. **The question.** Twin primes from kn² − 1, kn² + 1: which squarefree k gives the most twins (the constant C2(k)),
-   and how fast can large twins of this family be found and proven?
-2. **Mathematics.** Local counts, the constants C2, C(P), C(Q), and why squarefree k only.
-   - Exact values (conditional on GRH) and proven intervals (conditional on RH).
-   - Proofs of large twins: Proth (+1) and LLR with the Rödseth start (−1).
-   - Spec section 3.
-3. **Stage 1: best k for 1-75 digits.** Methods (every k / forced / sweep), the table, checks (counts, z-scores),
-   squarefree proofs.
-4. **Stage 2: the generator.**
-   - Record mode K·2^m ± 1 and family mode k·c²·4^e.
-   - Sieve, proofs, certificates and the independent checker.
-   - Speed work: special-form reduction, own FFT squaring, GPU.
-5. **Testing the methods.**
-   - Calibration: tests per twin against the model, throughput.
-   - Table k against random k: the table k gives more twins per range, while a deep sieve evens out the time per twin.
-   - Each speed-up measured against the same baseline.
-6. **Results.** Largest proven twins found, timing ladder (measured, not estimated).
-7. **Reproducibility.** Commands, seeds, records, certificates, and how to re-check them.
+## Paper outline (the paper of 8 Dec 2026, `paper/paper.md`)
+
+1. **Aim and scope.** The form K·2^m ± 1, what the program does, the PC, how to read the results.
+2. **Mathematics.** The form and the two modes; Proth and LLR (Rödseth's start value); the Fermat test with the
+   Gerbicz check; the sieve and the expected tests per twin, named as a working assumption.
+3. **The program.** Overview; the kinds of arithmetic; the order of work; certificates and the separate checker;
+   what stands between the program and a wrong answer.
+4. **Speed, each step measured.** T12b, T15 to T17, T19 to T21, T28, T29, T32, T33, T31; the ladder; what was
+   tried and dropped.
+5. **Testing the program.** Pre-registration; calibrations (T13, T18, T34); table k against random k (T14);
+   PRST and PFGW (T27, T27b); above 20,000 digits (T39, T40, T43); a fault found by a random failure; the
+   independent review; predictions that failed.
+6. **Results.** T35, T22, all proven twins, time per twin.
+7. **Limits and what comes next.**
+8. **Reproducibility.**
+9. **References,** each with how far it was read.
 
 ## Results so far, and where the evidence is
 
 | Stage | Result | Evidence |
 |---|---|---|
-| 1 | Best squarefree k for 1-75 digits, C2 from 1.67 (k = 3, 1 digit) to 27.07 (75 digits) | `results/kt_record.md`, `results/kt_record.json`, TESTS.md T1-T7, `report/figures/kt_*.png` |
+| 1 | Best squarefree k for 1-75 digits: moved to the companion repository on 8 Dec 2026, with its tests T1-T7, results and figures | <https://github.com/Neon-Sparks/Twin-Prime-Constants-kn2>; here only `results/kt_record.json` |
 | 2A | Rust generator with Proth/LLR proofs and certificates; 810 certificates re-checked independently | `generator/`, `software/recheck_cert.py`, TESTS.md T8-T12b |
 | 2A | Special-form reduction: 2.7x (3,000 digits) to 3.5x (10,000 digits) faster per test than GMP's generic reduction | TESTS.md T12b, `logs/cal_time.log`, `report/figures/s2_test_time.png` |
 | 2A | Calibration at 300-3,000 digits: proven twins at every size; pooled −1 primes and twins match the model; the per-size pass mark failed (chance) | TESTS.md T13, `results/stage2/calibration.md`, `report/figures/s2_tests_per_twin.png` |
@@ -59,6 +60,7 @@ Every stage adds its results here, with where the evidence lives. Keep it curren
 | V2 Phase 4 | Yardstick again, same evening, same candidates (24 per size), kt with the own transform and the checked Fermat test: whole PC at 10,000 digits, −1 side, kt 18.89 tests/s, PFGW 20.94 (1.11x), PRST default 9.21 (0.49x); one thread 0.207 / 0.178 / 0.412 s. At 5,000 digits kt 84.0, PFGW 97.0, PRST 39.4; at 20,000 digits kt 2.95, PFGW 5.18, PRST 2.35 (kt's length not tuned there). Against T27: the gap to PFGW went from 2.14x to 1.11x. All verdicts agree. This is the comparison for the paper (P8) | TESTS.md T27b, `results/stage2/t27b_yardstick.json`, `logs/t27b_yardstick.log` |
 | V2 Phase 4 | Re-calibration with `vfft`, the checked order and `--exact-digits`: 12 proven twins (3 each at 1,000, 2,000, 3,000 and 5,000 digits; 11 new), all certificates re-checked; 3.3 s, 35 s, 56 s and 14.3 min per twin; 269,470 Gerbicz checks, 0 failed, 0 fallbacks, 0 pseudoprimes among 1,486 probable primes; pooled −1 primes z = +0.02, twins z = +0.63; 227 −1 tests/s at 3,000 digits (T18: 129). Time predictions 10-20% too fast at three sizes. Model for 10,000 digits: 3.3 h per twin with the CPU sieve, 2.5-2.7 h with a GPU sieve (1.24-1.35x): T35 first | TESTS.md T34, `results/stage2/calibration_t34.md`, `logs/t34.log`, `results/stage2/t34_*.json` |
 | V2 Phase 4 | **T35, the 10,000-digit hunt: 3 proven twins of exactly 10,000 digits** (800339819235, 801070835235, 800137685877, each ·2^33178 ± 1), all certificates re-checked; 8.33 h for 3 twins (sieve 12.4 min to 2^40, 18.16 −1 tests/s, 217,396 tests expected per twin = 3.32 h); 531,062 Gerbicz checks, 0 failed, 0 fallbacks, largest round-off error 0.106 (fallback line 0.25), 0 pseudoprimes among 1,159 probable primes; −1 primes z = +0.59; every prediction met | TESTS.md T35, `logs/v2_10000.log`, `results/stage2/v2_10000.json`, `results/stage2/certs/v2_10000_*.cert` |
+| after the V2 goal | **T39 ladder (8 Dec 2026): above 20,000 digits kt is not competitive.** kt against PFGW, −1 side, 12 copies each: 0.57 at 20,000 digits (met), 0.10 at 50,000 and 0.09 at 100,448 (predicted 0.38-0.52 and 0.35-0.50: missed); 12 copies of kt make 3.54, 0.89 and 0.61 times one copy (PFGW 3.9, 3.5, 2.8). The plan was changed during the run (kt one copy only from 144,654 digits). One thread, kt / PFGW speed: 0.64, 0.40, 0.40, 0.65, 0.50, and 0.30 at 388,342 digits with the older chain; the sharp prediction (144,654 digits best) holds in the one-thread reading; PFGW's times met at five sizes. All verdicts agree, the −1 sides of four known twins prime, 0 fallbacks, 0 failed Gerbicz checks. A disk search disturbed the 100,448-digit whole-PC step. The proofs of three known twins, T40 and T43: results to follow | TESTS.md T39, `logs/t39.log`, `logs/t39b.log`, `results/stage2/t39_ladder.json`; paper Section 5.5 |
 
 ## Estimates (to be replaced by measurements)
 
@@ -76,10 +78,32 @@ Every stage adds its results here, with where the evidence lives. Keep it curren
 | + GPU sieve to about 2^50 (older row) | 1.35x on the row above | estimate from `research/stage2_novel_ideas.md`, made before the own transform; with tests 2.2x cheaper a deep sieve pays less, so to be re-estimated (T23-T26) |
 | + batched GPU tests | under 1 h | estimate, unverified |
 
-## Paper V2: what is in hand and what is still missing (7 Dec 2026)
+## The paper of 8 Dec 2026, and what the final version still needs
 
-The points P1-P13 are in the roadmap, `docs/superpowers/plans/2026-12-07-v2-roadmap.md`, §6. Paper V1 is
-`paper/paper.md` (exports `paper/paper_v1.docx`, `paper/paper_v1.pdf`); the plain summary is `paper/summary.md`.
+On 8 Dec 2026 the paper, its summary and the README were written again from the records for the software alone
+(the split), and audited by a separate reviewer before they went out. It is a working version: version 2 of the
+program is not finished. The exports of the first release's paper were removed (only the newest paper is kept);
+no new export was made, and `software/paper_export.py` needs `python-docx`, which `requirements.txt` does not
+list.
+
+Where the points P1-P13 of the roadmap (`docs/superpowers/plans/2026-12-07-v2-roadmap.md`, §6) went:
+
+- **Moved with the best-k research:** P1 ("exact"), P2 ("every k scored"), P3 (Figure 1), P9 (class groups),
+  P12 (ceiling for C2), P13 (where the twin prime question stands).
+- **Done in this paper:** P4 (checked chains: Sections 2.3, 3.5, 4.8, 5.7), P6 (T34 and T35: Sections 5.2, 6),
+  P8 (PRST and PFGW: Section 5.4), P11 (the count as a named working assumption: Section 2.4).
+- **Done as far as the records allow:** P5 (Section 5.3 says the result rests on one size and one table k; T36
+  was not run), P7 (Section 9 lists each source with how far it was read; several primary papers are still
+  unread and are marked so).
+- **Open, the author's decisions:** P10 (name on the paper, statement on AI assistance, DOI).
+
+Figures: the paper uses `s2_test_time.png`, `paper_simd_levels.png`, `s2_tests_per_twin.png`, `s2_threads.png`,
+`s2_table_k.png` and `paper_final_5000.png`. Not used by it and kept in `report/figures/`:
+`paper_speed_ladder.png`, `s2c_speedup.png` and `stage2_cost_estimate.png` (they predate the own transform).
+The final paper should get a ladder figure that includes `vfft`, and one for the sizes above 20,000 digits.
+
+The table below is the state of 7 Dec 2026, kept for the record; the paragraphs above replace its status
+column where they differ.
 
 | Paper part | What it needs | Status |
 |---|---|---|
@@ -110,15 +134,15 @@ release; the repository to hold only the newest version of the paper and to be u
 Decided by the author on 8 Dec 2026 and not yet built: the front end's design is approved
 (`docs/superpowers/specs/2026-12-08-kt-gui-design.md`), with a random seed per new hunt on the page; `kt hunt`
 gets an extra option to go on in the next K range, and the single primes of a hunt are saved to a file
-(`docs/superpowers/specs/2026-12-08-next-range-and-primes-file-design.md`). Pre-registered and waiting for the
-end of T35: T39 (kt against PFGW from 20,000 to 388,342 digits, three of the largest known twins proved again)
-and T40 (8 against 4 lanes). For the paper: the list of the largest known twins was read from the Prime Pages
+(`docs/superpowers/specs/2026-12-08-next-range-and-primes-file-design.md`). T39 (kt against PFGW from 20,000 to 388,342 digits, three of the largest known twins proved again): its ladder
+is measured (row above), its proofs are running; T40 (8 against 4 lanes) and T43 (where the whole-PC rate
+falls off) are registered and run after it. For the paper: the list of the largest known twins was read from the Prime Pages
 on 8 Dec 2026 (`research/prior_work.md`); the smallest twin on that list has 71,298 digits.
 
 ## Rules for the paper and GitHub
 
 - Only measured results are reported as results; estimates are labelled.
-- The repository holds one version of the paper, the newest (the author, 8 Dec 2026): when V2 is released, the V1 exports are removed. The paper is audited by a separate reviewer before release.
+- The repository holds one version of the paper, the newest (the author, 8 Dec 2026). The first release's exports were removed on 8 Dec 2026 with the split. The paper is audited by a separate reviewer before release.
 - The same holds for all the writing on GitHub (the author, 8 Dec 2026: "the whole GitHub writing will need updating and fully rewritten and audited with an agent. Same with the paper"): at the V2 release the README, the instructions for getting and using the program, the summaries and every other text a visitor reads are rewritten from the records, not patched, and audited by a separate reviewer against the records before they go out.
 - Statements are marked proven, exact or conditional (on GRH or RH).
 - No comparison with the author's earlier projects.

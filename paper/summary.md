@@ -5,65 +5,61 @@
 ## What are twin primes?
 
 A prime number can only be divided evenly by 1 and itself: 2, 3, 5, 7, 11, 13 and so on. Twin primes are two primes
-that differ by 2, like 11 and 13, or 29 and 31. Nobody has proved that twin primes go on for ever, but people keep
-finding larger ones, and finding and *proving* a very large pair is a good test of mathematics and of fast computing.
+that differ by 2, like 11 and 13, or 29 and 31. Nobody has proved that twin primes go on for ever, and finding large
+ones is hard: a number of 10,000 digits has to pass a test of tens of thousands of steps, each of them a
+multiplication of two 10,000-digit numbers, and only about one candidate pair in 200,000 that survive a first
+filter turns out to be a twin.
 
-## The idea
+## What the program does
 
-Pick a whole number k and look at the pairs k·n² − 1 and k·n² + 1 for n = 1, 2, 3, … They always differ by 2, so
-whenever both are prime you have a twin pair. Some choices of k give far more twins than others, because a good k
-already "dodges" small prime divisors such as 3, 7 and 11. A formula from number theory (the Bateman–Horn
-conjecture) gives each k a score, C2, that predicts how many twins it will produce. A score of 1 means "as good as
-two random odd numbers".
+`kt` looks for twin primes of one special shape: a smallish odd number K times a large power of 2, minus 1 and
+plus 1. For this shape a number can be *proven* prime, not just found very likely to be prime. The program works
+in three steps.
 
-## Part 1: the best k of every size
+1. **Filter.** Throw out every candidate that has a small divisor. This is cheap and removes most of them.
+2. **Test.** Test what is left, as fast as possible.
+3. **Prove and certify.** For every twin found, run the two proof tests with slow, exact arithmetic, and write a
+   small certificate file. A separate checking program, which shares nothing with `kt`, can verify the
+   certificate.
 
-For each length of k from 1 to 75 digits we searched for the k with the highest score, using a graphics card. For
-k of up to 11 digits every possible k was checked, so those answers are the true best by the score used. For longer k we
-report the best found in two minutes of searching per size. The best score rises from about 1.7 (k = 3) to about 27
-for 75-digit k. Several independent checks back the table: a second program written separately found the same
-winners for 1–7 digits; every winning k was fully factorised to prove it has no repeated prime factor (repeated
-factors give a misleadingly high score, which we also explain and test); exact and guaranteed-range values of the
-scores were computed (these rely on the Riemann hypothesis or its generalisation, and are labelled "conditional");
-and actual counts of twins for every winner match the predictions.
+## What is new in it
 
-## Part 2: a fast program that finds and proves big twins
+- **Eight at once.** A modern processor can do the same sum on 8 numbers in one go. A single test cannot use
+  that well, because each step has to wait for the step before. But a search has thousands of candidates, so `kt`
+  runs 8 tests side by side in every processor thread. That made the whole PC more than twice as fast as our
+  earlier version.
+- **A test that checks itself.** Fast arithmetic uses rounded numbers, and a rare rounding slip could make a
+  prime look like a non-prime, so a twin would be lost without anyone noticing. `kt` uses a check (the Gerbicz
+  check) that covers every step of its fast tests for about 2% extra time. In our trials it caught 1,000 of
+  1,000 faults that we put in on purpose.
 
-Being prime "with high probability" is not the same as being *proven* prime. For numbers of the special shape
-K·2^m − 1 and K·2^m + 1 (which is k·n² ± 1 with n a power of 2) there are classical tests that give a full proof in
-one long calculation each. We wrote a program in Rust that:
+## What it found
 
-1. throws out candidates with small divisors (a "sieve"),
-2. proves each remaining candidate prime or not, one side first and the other only when the first is prime,
-3. writes a short certificate for every twin it finds, which a separate small Python program re-checks from scratch.
+Three twin prime pairs of exactly 10,000 digits in 8.3 hours on an ordinary desktop PC, and before that many
+smaller ones. On average the program needs about 3.3 hours per 10,000-digit twin on this PC; with luck less, with
+bad luck more.
 
-Most of the work went into speed. The program now squares huge numbers with its own floating-point method (a fast
-Fourier transform) and uses the processor's wide vector instructions. Because floating-point arithmetic can make
-rounding mistakes, every single squaring is checked and redone exactly if anything looks wrong, a sample of the
-"not prime" answers is re-checked, and no twin is ever recorded without a certificate that passes an exact check.
-One test of a 10,000-digit number went from about 4 seconds to under half a second.
+## How it compares
 
-## What we found
+Next to two well-known programs for testing such numbers, on the same PC and the same candidates, `kt` is close
+to the faster one at 5,000 and 10,000 digits (87% and 90% of its speed) and about twice as fast as the other, whose standard test does more (it is a proof).
 
-- The program found and proved twin primes of about 300 up to 3,000 digits in its calibration runs, and every certificate
-  re-checks. In the final hunt it found and proved three twin prime pairs of exactly 5,000 digits in
-  71 minutes on one desktop PC, for example 1037982114183 × 2^16568 − 1 and + 1.
-- A high-scoring k gives many more twins in the same stretch of candidates (4.6 to 57 times more than random k in
-  our test), but once the sieve is deep, the time per twin is about the same for any k. So for record-size twins the
-  best k matters less than a deep sieve and fast arithmetic.
-- With the current software on one desktop PC, the expected time per twin (in a hunt for 20 twins) is about 2.5 minutes at 3,000
-  digits, about 21 minutes at 5,000 digits and about 5.6 hours at 10,000 digits. These are predictions from measured
-  parts; the final 5,000-digit hunt measured about 24 minutes per twin.
+Above that `kt` falls behind: at 20,000 digits it reaches 57% of the faster program's speed. At 50,000 and 100,000 digits the faster of the two makes about ten times
+as many tests as `kt` on the whole PC: when `kt` uses all the processor's threads at these sizes, it gets slower
+instead of faster. We measured this on 8 December 2026 and have not yet fixed it. The twenty largest known
+twin primes have 71,298 to 388,342 digits, so for those sizes `kt` is not yet the tool to use.
 
 ## How we kept ourselves honest
 
-Before every test we wrote down what we expected to happen and what would count as a pass. Afterwards we recorded
-what actually happened, including the misses: several speed-ups were smaller than predicted, the program used the
-processor's threads less efficiently than expected, and one early calibration failed its own pass mark (we explain
-why we think that was chance). Only measured results are reported as results; estimates are always marked as
-estimates.
+Before every test we wrote down what we expected and what would count as a pass, and afterwards what happened,
+including the misses. Most of our speed forecasts were too optimistic, and the paper lists them. One test failed
+its own pass mark and is reported as failed. No forecast about correctness has failed: every answer the program gave
+was compared with slower, trusted methods wherever that was possible. The checks and a review did find faults
+in the program along the way; each was fixed, and the paper describes them.
 
-## What comes next
+## What is not claimed
 
-Using the graphics card to sieve much deeper, testing many candidates at once on the graphics card, and then going
-for twins of 10,000 digits and beyond.
+- That the program can find record twins. The largest known twin has 388,342 digits; ours have 10,000.
+- That the estimate of how many tests a twin needs is proven. It is a standard working assumption, and our counts
+  agree with it.
+- That the program is finished. This is the state of the work on 8 December 2026.

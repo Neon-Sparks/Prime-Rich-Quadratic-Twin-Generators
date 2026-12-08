@@ -368,6 +368,12 @@ short product done with a small transform of its own would remove the w² cost a
 length. T39 tests the premise first (its sharp prediction: kt's rate against PFGW is higher at 144,654 digits
 than at 100,448 and 200,700); the build is pre-registered after it.
 
+**T39's ladder (8 Dec 2026):** the premise holds on one thread (kt / PFGW speed 0.40, 0.65, 0.50 at 100,448,
+144,654 and 200,700 digits), though with the length full kt is still at 0.65. The whole-PC ratio, on which the
+prediction was meant to be judged, was not measured at the two larger sizes, because the whole-PC rate
+collapses above 20,000 digits (0.10 and 0.09 of PFGW at 50,000 and 100,448 digits). So the order is: the
+whole-PC fix first (A4 below, after T43), this length choice second.
+
 ### After the outside suggestions of 8 Dec 2026 (see `prior_work.md`, last section)
 
 | # | Idea | Why | State |
