@@ -515,6 +515,14 @@ which also pays at 20,000 digits.
 6. The design for the next-range option and the primes file is written
    (`docs/superpowers/specs/2026-12-08-next-range-and-primes-file-design.md`): my calls throughout, listed in it.
 
+7. Two Opus agents checked the night's work without running anything. The check of the design against
+   `search.rs` found eight gaps (a window of K could have crossed the top of the K span; when a part counts as
+   finished; how the primes file stays in step with the record after a kill; and five smaller ones): all
+   accepted and written into the design. The check of the T39 and T40 scripts found the scripts sound and
+   three things to change: the proof of the 388,342-digit twin would take several hours of plain GMP work (taken
+   out of T39, also because of the author's scope statement; its −1 side is still timed), the fallback the
+   pre-registration promised was missing from the script (added), and one table header was wrong (corrected).
+
 **Found on the way (from the code, not measured yet).** Above 10,000 digits the round sizes waste a quarter to a
 third of their transform length: 20,000 digits use length 4,096 where 3,072 misses by 55 wrapped coefficients;
 50,000 and 100,000 digits use 12,288 and 24,576 where 8,192 and 16,384 just miss. This may explain most of the
