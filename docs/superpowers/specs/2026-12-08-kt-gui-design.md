@@ -117,7 +117,7 @@ Earlier hunts
   | Name | `--tag` | `hunt_<digits>` | no (it names the hunt) |
   | Advanced: threads | `--threads` | all of the computer's threads | yes |
   | Advanced: exactly this many digits | `--exact-digits` | on (off on the command line) | no |
-  | Advanced: seed (which K range and test order) | `--seed` | 0 | no |
+  | Advanced: seed (which K range and test order) | `--seed` | a random number per new hunt (0 on the command line) | no |
   | Advanced: bits of K | `--k-bits` | 40 | no |
   | Advanced: number of K in the pool | `--k-count` | about 20 expected twins, at most 10^9 | no |
   | Advanced: sieve depth | `--depth` | auto | no |
@@ -128,6 +128,25 @@ Earlier hunts
   The number of K and the spot checks were added to the list after the approval (my call; they exist on the
   command line and matter at large sizes). Set when `kt gui` is started, not on the page: the results folder
   and the port. Not on the page at all: `--max-tests` and `--batch`, which are tools for timing tests.
+- **The seed** (the author's decision, 8 Dec 2026, on my recommendation). The seed is not random in `kt`: it is
+  a number from which the start of the K window and the order of the tests are worked out, the same way every
+  time. With the command line's default of 0, every user who starts a hunt of the same size would search the
+  same window and find the same twins. So the page fills the field with a random number for each new hunt,
+  shows it, and puts it in the shown command; it is stored in the record as now, so the hunt can be resumed and
+  repeated. The user can type their own. The command line keeps 0, so the project's tests stay repeatable.
+- **No seed is known to be bad, and the page says what can be known.** Every seed gives a valid window. The
+  sieve removes the K that cannot give a twin (for one, K must be a multiple of 3), whatever the seed. Which
+  windows hold few twins is a matter of chance and cannot be known without searching them, so there is no list
+  of seeds that will not work. What is known beforehand is the expected number of twins in the pool (the model
+  of T13/T18/T34), and from it the chance that the pool holds fewer than the user asked for. A new hunt sizes
+  its pool for about 20 expected twins, but the pool is capped at 10^9 odd K: at 10,000 digits it holds about
+  5, at 20,000 digits about 1. Before the start the page shows "this pool is expected to hold about X twins;
+  the chance that it holds fewer than the N you asked for is about Y%", and `kt hunt` prints the same line, so
+  the page shows nothing the command line does not. If Y is above 10% the page says so in the warning colour
+  and names the ways out: fewer twins per hunt, or a second hunt with another seed. When a pool ends below the
+  target, the page says "this K range is used up" and offers a new hunt of the same settings with a new seed.
+  (A hunt that moves to the next range by itself is idea B3 in `research/stage2_novel_ideas.md`; when it
+  exists, the page uses it instead.)
 - **Running.** Phases in order: timing a test, sieving (with the current stage), testing. The figures are those
   the hunt already prints and stores. The page asks for the status every 2 seconds.
 - **Stop** sets the same stop request as Ctrl+C. The hunt ends at the end of the current batch; the page says
