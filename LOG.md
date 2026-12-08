@@ -492,6 +492,13 @@ range, and that the single primes of a hunt are saved to a file. Then: "Make the
 gone ... Tell me any choices you make while I'm gone and also tell me again when I return ... Anything that needs
 checking use an Opus agent."
 
+**Scope, stated by the author the same night:** "I don't think it's possible to reach 50,000-digit twins on our
+PC. We shouldn't aim for a record. It's about getting the software to the best it can be, the best k research and
+the final paper. We already finished the best k part." So no hunt beyond the 10,000 digits of T35 is planned on
+this PC. T39 stays, as a measurement and not a hunt: it times a handful of tests at larger sizes and proves known
+twins again, so that people with stronger machines know what `kt` does there, and it decides the next speed work,
+which also pays at 20,000 digits.
+
 **Choices made without the author (to be told again on return).** Standing limits kept: nothing merged into
 `main`, nothing released, no run over a day, nothing outward-facing except pushes to branch `v2`.
 
