@@ -45,9 +45,23 @@ Next to two well-known programs for testing such numbers, on the same PC and the
 to the faster one at 5,000 and 10,000 digits (87% and 90% of its speed) and about twice as fast as the other, whose standard test does more (it is a proof).
 
 Above that `kt` falls behind: at 20,000 digits it reaches 57% of the faster program's speed. At 50,000 and 100,000 digits the faster of the two makes about ten times
-as many tests as `kt` on the whole PC: when `kt` uses all the processor's threads at these sizes, it gets slower
-instead of faster. We measured this on 8 December 2026 and have not yet fixed it. The twenty largest known
+as many tests as `kt` on the whole PC: when `kt` uses all the processor's threads at these sizes with its
+standard settings, it gets slower instead of faster. We measured this on 8 December 2026 and found a cure the
+same day: with four tests per thread in place of eight the program is 3.4 times faster at 50,000 digits, about
+a third of the other program's speed. The likely reason is that eight tests side by side in each of twelve
+threads need more fast memory than the processor has. A user has to set that by hand for now. The twenty largest known
 twin primes have 71,298 to 388,342 digits, so for those sizes `kt` is not yet the tool to use.
+
+To check that the program is right at large sizes, we had it prove three known twin primes of about 100,000,
+145,000 and 200,000 digits again. It did, and the separate checking program confirmed all three.
+
+## A first trial on the graphics card
+
+The PC's graphics card can do the same multiplication on many numbers at once. In a trial beside the program we
+ran the heart of the test there, with exact arithmetic and with its results checked against a trusted method.
+At 50,000 and 100,000 digits it did the multiplications of 4 and 6 times as many tests per second as the faster
+of the two other programs does on the whole processor. This is a timing trial, not yet a working part of `kt`; we had
+written down beforehand how fast it had to be for us to build it in, and it was.
 
 ## How we kept ourselves honest
 
@@ -59,7 +73,8 @@ in the program along the way; each was fixed, and the paper describes them.
 
 ## What is not claimed
 
-- That the program can find record twins. The largest known twin has 388,342 digits; ours have 10,000.
+- That the program can find record twins. The largest known twin has 388,342 digits; the largest we found have
+  10,000.
 - That the estimate of how many tests a twin needs is proven. It is a standard working assumption, and our counts
   agree with it.
 - That the program is finished. This is the state of the work on 8 December 2026.

@@ -734,7 +734,7 @@ answer the author's question why they are faster. No release and no tag.
   the cause and one rule should cover both.
 - **T43 (the whole-PC fall at 50,000 digits).** With 12 threads the default (8 lanes) makes 0.083 tests/s,
   4 lanes make 0.283 and the older chain 0.260. So `KT_SIMD=avx2` gives 3.4 times more at 50,000 digits
-  today, and `--reduce fft` 3.1 times more at 100,448 digits. The cause is the shared cache: the working
+  today, and `--reduce fft` 3.1 times more at 100,448 digits. The likeliest cause (read after the result) is the shared cache: the working
   data of 12 threads with 8 numbers each no longer fits it. Two predictions met (the sharp one among them),
   one missed in the good direction, one half missed (the fall comes at 12 copies, not at 2 to 4).
 - **T45 (the card): go.** All 15 correctness checks passed. Best batches: 77.4 tests/s at 10,000 digits,
@@ -760,3 +760,11 @@ answer the author's question why they are faster. No release and no tag.
   65,536 was not tuned); they are listed in the result.
 - **The trial program** got two sizes for T46 and a diagnostic mode (`probe`) for T45's open point; both
   are in the crate and neither changes the kernels.
+- **Paper, summary and front page brought up to the evening's results** (abstract, Sections 1, 5.5, 5.8, a new
+  5.9, 7.1, 7.2, 8, reference 11) and **audited by a separate reader against the records before going out.**
+  Its findings, all worked in: the texts called the cache "the cause, measured" where the record has it as a
+  reading after the result, and one that the sentence written beforehand had declared wrong; a card power of
+  197 W at 100,448 digits where the registered run read 200 W; "every result compared with GMP" where the
+  results of the checks were; the finders' program described more exactly than the sources allow; and four
+  smaller wordings. No wrong figure was found in the tables. The next test (T47, the rule for lanes and
+  threads) was registered the same evening.

@@ -24,9 +24,18 @@ and 835 certificates from 300 to 10,000 digits all re-check. The counts of prime
 heuristic model from 1,000 to 10,000 digits.
 
 Above 20,000 digits the program is not competitive today. On a ladder of sizes up to the largest known twin
-(388,342 digits) one thread of `kt` runs at 0.30 to 0.65 of PFGW's speed, and on the whole PC its rate collapses:
-at 50,000 and 100,448 digits twelve threads together make less than one thread alone, and about a tenth of
-PFGW's rate. The cause had not been measured when this version was written; the test for it is registered.
+(388,342 digits) one thread of `kt` runs at 0.30 to 0.65 of PFGW's speed, and with its default settings the
+whole-PC rate collapses: at 50,000 and 100,448 digits twelve threads together make less than one thread alone,
+and about a tenth of PFGW's rate. A second test measured what cures it: with 4 numbers per thread in place of 8
+the rate at 50,000 digits is 3.4 times higher, 0.35 of PFGW's; the program does not choose that by itself yet.
+The likeliest cause, read from those runs after the result, is that the working data of twelve threads with 8
+numbers each no longer fits the processor's shared cache. `kt` proved three known twins of
+100,448 to 200,700 digits again, and the separate program confirmed their certificates.
+
+A timing trial beside the program ran the squarings on the PC's graphics card, with exact integer transforms on
+batches of numbers and the results checked against GMP bit for bit. At 50,000 and 100,448 digits the loop does the squarings
+of 3.5 and 0.87 tests per second, 4.3 and 6.0 times PFGW's rate on the whole processor. This is a trial of the
+squaring loop, not a test in the program.
 
 Every test was written down with its prediction and pass mark before it ran. The paper lists the predictions that
 failed, most of them speed forecasts that were too optimistic, one pass mark that failed, and what is not known.
@@ -51,7 +60,8 @@ known twins has 71,298 digits and the largest 388,342 [1]; the largest pairs pro
 Section 5.5 shows how far the program is from those sizes and why.
 
 Everything was measured on one desktop PC: Intel Core i5-11400F (6 cores, 12 threads, AVX-512 with one 512-bit FMA
-unit), held by the PC to 65 W, Windows 11. The graphics card of the PC is not used by `kt`.
+unit), held by the PC to 65 W, Windows 11. The graphics card of the PC (Nvidia RTX 4070) is not used by `kt`;
+Section 5.9 reports a timing trial on it.
 
 The program began as the second half of a project on twins of the form kn² − 1, kn² + 1; with n = 2^e these are
 K·2^m ± 1 with K = k and m = 2e. The first half, the search for the multipliers k that give the most twins, is
@@ -60,7 +70,7 @@ in Section 5.3: a good k gives many more twins in a range of candidates, but not
 
 **How to read the results.** Every test was written down with a pass mark and a numerical prediction before it
 ran (`TESTS.md`), and its result afterwards. Only measured values are given as results; estimates are marked as
-estimates. Predictions that failed are reported with the rest (Section 5.8). Test numbers T8 to T43 refer to
+estimates. Predictions that failed are reported with the rest (Section 5.8). Test numbers T8 to T46 refer to
 `TESTS.md` (T1 to T7 belong to [4]).
 
 ---
@@ -527,22 +537,61 @@ copies make 0.0797 and 0.0353 tests per second there, 3.7 times its one copy. Du
 100,448 digits a search of the disk ran on the same PC for about two minutes, so that step's figures are not
 clean; the miss is far larger than such a disturbance.
 
-**Why, and the cure: not measured when this version was written.** A test of the cause (T43) is registered and
-runs next. Its working guess is that the data of 8 numbers per thread, on 12 threads, no longer fits the
-processor's cache at these sizes, so that every pass of the transform goes through main memory and the threads
-share its speed. It times `vfft` with 2, 3, 4 and 6 copies, with 4 numbers per thread, and the older `fft` chain
-(one number per thread) with 1 and 12 copies; the predictions are in `TESTS.md`. A second registered test (T40)
-compares 8 lanes with 4 in hunts at 5,000 to 20,000 digits.
+**Why (T43).** The working guess was that the data of 8 numbers per thread, on 12 threads, no longer fits the
+processor's cache at these sizes. T43 timed `vfft` at 50,000 digits with 2, 3, 4 and 6 copies, `vfft` with 4
+numbers per thread, and the older `fft` chain (one number per thread) at 50,000 and 100,448 digits. Four
+predictions were written down first.
 
-**The known twins.** The last part of T39 proves three known twins again with `kt` and writes their
-certificates: 15898321815·2^333645 ± 1 (100,448 digits), 152748736824915·2^480480 ± 1 (144,654 digits) and
-3756801695685·2^666669 ± 1 (200,700 digits). These proofs were running when this version was written and are not
-reported here.
+| 50,000 digits | copies | tests/s, all copies | times its one copy |
+|---|---|---|---|
+| `vfft`, 8 numbers per thread | 1 | 0.0935 | 1 |
+| | 2 | 0.170 | 1.81 |
+| | 3 | 0.204 | 2.18 |
+| | 4 | 0.237 | 2.54 |
+| | 6 | 0.266 | 2.84 |
+| | 12 | 0.0833 | 0.89 |
+| `vfft`, 4 numbers per thread | 12 | 0.283 | 3.24 |
+| `fft`, 1 number per thread | 12 | 0.260 | 3.76 |
+
+(The rows with 1 and 12 copies of 8 numbers per thread are T39's, of the same day.) With 4 numbers per thread
+twelve copies make 3.4 times the rate of the default, and the older chain, which is slower on one thread, makes
+3.1 times. At 100,448 digits the older chain makes 0.0390 tests per second with 12 copies, against 0.0126 for the
+default. One buffer of the square at 50,000 digits is 1.6 MB per thread with 8 numbers and 0.8 MB with 4. Six
+threads of the first kind and twelve of the second need 9.4 MB, under the processor's 12 MB shared cache, and
+both run at 0.27 to 0.28 tests per second; twelve threads of 8 numbers need 18.9 MB and run at 0.083. This
+reading was made after the result. Of the four predictions two were met, among them the sharp one (the older
+chain wins on the whole PC); one was missed in the good direction (4 numbers per thread were predicted to help
+by at most 1.6 times); and one was half missed: the rate was predicted to be highest at 2 to 4 copies, and it
+still rises to 6. By the sentence written beforehand, that outcome meant the cache guess was wrong, and it
+blamed the two threads per core or the power limit instead. The run with 4 numbers per thread, on the same 12
+threads at the same limit, speaks against that alternative, and the sizes of the data fit the cache reading
+given above; but that reading is made after the fact, and the edge is not a clean one (each copy already slows
+from 10.7 s to 22.4 s per test between 1 and 6 copies).
+
+**8 lanes against 4 in hunts (T40).** In hunts on 12 threads, 8 lanes are faster than 4 by 5 to 9% at 5,000
+digits and by 3 to 5% at 10,000; at 20,000 digits 4 lanes are faster by 9 to 10% (two rounds each; the
+prediction was 8 lanes faster by 15 to 45% at all three sizes). On one thread 8 lanes are still 5% faster at
+20,000 digits. So the effect of T43 is already present at 20,000 digits; where between 10,000 and 20,000 the
+two cross was not measured.
+
+**What a user can do today.** `KT_SIMD=avx2` (4 numbers per thread) at 50,000 digits, or `--reduce fft` at
+100,448 digits, gives the rates above: 0.35 and 0.27 of PFGW's whole-PC rate in place of 0.10 and 0.09. The
+program does not choose these by itself; a rule that does, from the size and the cache, is the first item of
+Section 7.2.
+
+**The known twins.** The last part of T39 proved three known twins again with `kt` (`--reduce vfft`, no
+fallback) and wrote their certificates: 15898321815·2^333645 ± 1 (100,448 digits), 152748736824915·2^480480 ± 1
+(144,654 digits) and 3756801695685·2^666669 ± 1 (200,700 digits). The separate checker confirmed all three. The
+three proofs ran at once on a PC that was also used for other work, so their times are not speed figures: 52
+minutes, 1.6 hours and 3.3 hours with `kt`'s own re-check of each certificate, and 0.5, 1.1 and 2.1 hours for
+the separate checker. They do show that a proof with its checks takes hours at these sizes, most of it exact
+arithmetic with GMP.
 
 **What this means.** Up to 20,000 digits `kt` holds 0.57 to 0.90 of PFGW's whole-PC rate while doing the whole
-work of a twin search. Above that it is not the program to use today: at 50,000 and 100,448 digits PFGW on the
-whole PC makes about ten times the tests that `kt` makes. The largest twin `kt` has found has 10,000 digits.
-Section 7.2 gives the order of the work that follows from this.
+work of a twin search. Above that it is not the program to use today: with its default settings PFGW on the
+whole PC makes about ten times the tests that `kt` makes, and with the settings above about three to four
+times. The
+largest twin `kt` has found has 10,000 digits. Section 7.2 gives the order of the work that follows from this.
 
 ### 5.6 A fault found by a test that failed at random
 
@@ -592,8 +641,64 @@ optimistic side:
 | T27b whole PC against PFGW at 5,000 digits; at 20,000 digits | 0.87 to 1.00; 3.0 to 3.6 tests/s, 0.62 to 0.75 | 0.866; 2.95, 0.57 |
 | T34 time per twin at 1,000, 2,000, 5,000 digits; rate in the 5,000-digit hunt; depth at 1,000 digits | 2 to 3 s, 23 to 29 s, 12 to 13 min; 82 to 88 tests/s; 2^30 | 3.3 s, 34.7 s, 14.3 min; 81.4; 2^29 |
 | T39 whole PC against PFGW at 50,000 digits; at 100,448 digits | 0.38 to 0.52; 0.35 to 0.50 | 0.10; 0.09 (Section 5.5) |
+| T40 8 lanes against 4 on 12 threads at 5,000, 10,000 and 20,000 digits | 8 lanes faster by 15 to 45% at all three | faster by 5 to 9% and 3 to 5%; at 20,000 digits 4 lanes faster by 9 to 10% |
+| T43 copies with the highest rate at 50,000 digits; 12 copies with 4 lanes against 8 | 2 to 4; 0.9 to 1.6 times | 6, the most that were run below 12; 3.4 times (a miss on the good side) |
+| T45 best batch at 50,000 and 100,448 digits; carries and fold against the transforms at 10,000 digits | near 64 and 32; more than the transforms | 128 and 64; a quarter of the transforms |
+| T46 the trial program at 481,122 bits | about 8.5 µs per squaring | 10.2 µs |
 
 T35, the 10,000-digit hunt, met every prediction made for it.
+
+### 5.9 A trial on the graphics card (T45), and a yardstick for a second form (T46)
+
+`kt` does not use the graphics card. Two measurements of 8 December 2026 say what could be done there. Both
+were made beside the program and are not parts of it.
+
+**The trial (T45).** A small separate program (`generator/kt-gpu-spike`, OpenCL kernels called from Rust) runs
+the loop of modular squarings for a batch of numbers K·2^m − 1 of the same m on the card. The arithmetic is
+exact: each square is a zero-padded transform modulo two 31-bit primes, rebuilt from the two results, then
+folded with the reduction of Section 4.4, with a second short Montgomery step in place of the division by K.
+Nothing moves between card and host per squaring. The rule was fixed before any code existed: go on to build a
+card path into `kt` if the loop makes at least twice the whole-processor yardstick at both 50,000 and 100,448
+digits; stop if it makes less than the yardstick at either. Before each timing, 1,000 squarings of four numbers
+(among them K near 2^47, and a start value with every low digit at its largest) and one product were compared
+with GMP bit for bit, and so were the residues after each timed run. All 15 settings passed.
+
+| digits | best batch | µs per squaring per number | tests/s | yardstick, whole processor | ratio | card |
+|---|---|---|---|---|---|---|
+| 10,000 | 512 | 0.389 | 77.4 | 18.9 (`kt`) | 4.1 | 198 W |
+| 50,000 | 128 | 1.70 | 3.54 | 0.818 (PFGW) | 4.3 | 197 W |
+| 100,448 | 64 | 3.46 | 0.866 | 0.145 (PFGW) | 6.0 | 200 W |
+
+(Median of three rounds of 2,000 squarings. Tests/s is 1 / (µs × m): the Gerbicz check and the start of the
+chain are left out; the product the check needs takes about 1.45 times a squaring.) By the rule the result is
+go. The three predicted ranges of speed were met; two smaller predictions were missed (Section 5.8). By its own
+sensor the card does 1.3 to 2.0 times the processor's work per joule at these sizes, counting only the card's
+and the processor's own draw. In the registered run a 12-second timing, added for the power reading, came out
+up to 32% slower than the rounds at some settings. A diagnostic and two exact repeats the same evening all gave
+the rounds' figure, in the 12-second run as well; what disturbed the registered half hour was not identified.
+The trial does not show a whole test on the card, a hunt, or the rate with the processor working beside it.
+
+**A yardstick for a second form (T46).** Eleven of the twenty largest known twins [1] have the form
+b^(2^n) − b^(2^(n−1)) ± 1. Their finders name the programs Cyclo and PRST; a public version of Cyclo, in
+Y. Gallot's `ctwin` [11], tests the +1 member on a graphics card. Built unchanged from its source, it was run on the same card as a yardstick, as PFGW and PRST
+are for the first form, and the trial program was run beside it at the same sizes in bits.
+
+| size | program | tests/s |
+|---|---|---|
+| n = 13, 240,561 bits (72,417 digits) | Cyclo, +1 member, 64 values of b at once | 3.0 |
+| the same bits, K·2^m − 1 | trial program, squaring loop only | 1.21 |
+| n = 14, 481,122 bits | Cyclo, +1 member | 0.94 |
+| the same bits, K·2^m − 1 | trial program, squaring loop only | 0.204 |
+
+The prediction written first was that a test of the second form is at least twice as fast as the trial's loop
+at the same size. It is 2.5 times as fast at n = 13 and 4.6 times at n = 14. The second figure overstates the
+gain: the trial's layout at that length was not tuned, and with plain scaling from the smaller size it would be
+about 3.1. Per word and prime the two programs cost the same on this card, 55 and 53 picoseconds; the second
+form needs 2.7 times fewer of them, because its transform has no zero half and no unused part of its length. Cyclo reported the +1 member of a
+known twin (b = 691595760, n = 13 [1]) as a probable prime and agreed with PFGW on three further values; PFGW
+reported both members of that twin as probable primes, at 18.3 s each on one thread. Three details of the run
+were not as registered and are listed in `TESTS.md`. Cyclo tests one member only; the −1 member, the proofs and
+a search were not part of this measurement.
 
 ---
 
@@ -673,9 +778,12 @@ of arithmetic; the rates of Section 4 are.
   load the clock falls to about 2.7 GHz (T28), and the comparison of 8 lanes with 4 depends on that. On a
   processor with two 512-bit units, more cores or a higher power limit the ratios may differ; nothing here
   measures that.
-- **Sizes.** Twins were proven up to 10,000 digits. The model of tests per twin (Section 2.4) was checked from
-  1,000 to 10,000 digits (T13, T18, T34, T35) and not above. Above about 20,000 digits the whole-PC rate of the
-  fastest arithmetic falls off (Section 5.5), and above about 281,000 digits its table of lengths ends.
+- **Sizes.** Twins were found up to 10,000 digits; three known twins of 100,448 to 200,700 digits were proved
+  again (Section 5.5). The model of tests per twin (Section 2.4) was checked from 1,000 to 10,000 digits (T13,
+  T18, T34, T35) and not above. Above about 20,000 digits the whole-PC rate of the fastest arithmetic falls off
+  with the default settings (Section 5.5), and above about 281,000 digits its table of lengths ends.
+- **The card trial** (Section 5.9) times a squaring loop on one card model. It is not a test, it has no error
+  check built in, and its figures leave out everything a hunt does around the squarings.
 - **The model is a working assumption.** That a sieved candidate is prime with the probability the
   Bateman–Horn heuristic gives is not proven. The counts agree with it (pooled z = +0.02 for −1 primes in T34),
   which supports it at these sizes and does not prove it.
@@ -703,24 +811,29 @@ Version 2 is not finished. None of the following is built; the order is the plan
 measured against a prediction written down first (`research/stage2_novel_ideas.md` has the list with the
 expected gains).
 
-1. **Larger sizes** (Section 5.5). First the fall of the whole-PC rate above 20,000 digits: T43 measures where
-   it starts and whether fewer numbers per thread avoid it, and the fix follows from what it finds. After that
-   a better choice of transform length for sizes that just miss a shorter one (at 20,000, 50,000, 100,448 and
-   200,700 digits a quarter to a third of the length is unused), and a longer table of lengths, so that sizes
-   above 281,000 digits have the fast path at all.
-2. **A hunt that goes on in the next range of K by itself,** and that says at its start how many twins its pool
+1. **A rule for the whole PC at larger sizes** (Section 5.5): the number of lanes, the number of threads and
+   the chain chosen from the transform length and the size of the cache, so that the gain measured in T43 and
+   T40 comes without a setting. Then a longer table of lengths, so that sizes above 281,000 digits, to 500,000
+   and beyond, have the fast path at all, and a better choice of length for sizes that just miss a shorter one.
+2. **The tests on the graphics card** (Section 5.9): the Fermat test with the Gerbicz check on the card and the
+   proofs on the processor, behind one interface with the processor path, so that every kind of search also
+   runs without a card. The rule of T45 said go; the design is written first, and each part gets its own
+   registered test.
+3. **A second mode for twins b^(2^n) − b^(2^(n−1)) ± 1** (decided by the author on 8 December 2026), after the
+   card path, with a processor and a card back end. Its bar on this card is Cyclo's rate (Section 5.9).
+4. **A hunt that goes on in the next range of K by itself,** and that says at its start how many twins its pool
    is expected to hold. A hunt sieves at most 10^9 odd K, which at 10,000 digits holds about five twins and at
    20,000 about one.
-3. **A file of the single primes a hunt meets.** A hunt proves many primes K·2^m − 1 whose +1 side is composite
+5. **A file of the single primes a hunt meets.** A hunt proves many primes K·2^m − 1 whose +1 side is composite
    and today keeps only their count.
-4. **Export of the sieved candidates** in a list format that other test programs read, so that a user can sieve
+6. **Export of the sieved candidates** in a list format that other test programs read, so that a user can sieve
    with `kt` and test, or check `kt`'s verdicts, with a program of their choice.
-5. **A graphical front end** (a page served by `kt`; the design is written), and **ready-made downloads** for
+7. **A graphical front end** (a page served by `kt`; the design is written), and **ready-made downloads** for
    Windows and Linux, so that nobody has to build the program to use it.
 
-Decided by the author for after version 2: work on the graphics card. For a sieve there, the model of T34 gives
-1.24 to 1.35 times at 10,000 digits at an estimated sieve rate; that is an estimate, and nothing of it is
-measured. Tests on the graphics card are an idea only.
+A sieve on the graphics card remains an estimate: the model of T34 gives 1.24 to 1.35 times at 10,000 digits at
+an estimated sieve rate, and nothing of it is measured. An installable version and searches for other kinds of
+primes are for after all of the above.
 
 ---
 
@@ -753,7 +866,8 @@ kt test --k 800339819235 --m 33178
 A hunt's seed fixes its window of K and the order of its tests, so the same seed and settings test the same
 candidates in the same order; times will differ. Where a run was started by a script, the script is in `logs/` beside the output
 (`cal_t13.sh`, `cal_t14.sh`, `c2_t18.sh`, `c2_t20.sh`, `c2_t21.sh`, `t31.ps1`, `t33.ps1`, `t34.sh`, `t39.sh`,
-`t39b.sh`, `t40.sh`, `t43.sh`), and the scripts that turn records into the tables are in `software/`. Single hunts such as T22 and T35 were
+`t39b.sh`, `t40.sh`, `t43.sh`, `t45.sh`; T46's runs were started by hand and their outputs are put together in
+`logs/t46.log`), and the scripts that turn records into the tables are in `software/`. Single hunts such as T22 and T35 were
 started by the commands above. The
 comparisons with PRST and PFGW need those programs; the scripts take their places from the environment variables
 `KT_PRST` and `KT_PFGW`.
@@ -799,6 +913,8 @@ How far each source was read is recorded in `research/prior_work.md`, `research/
 10. C. Percival, Rapid multiplication modulo the sum and difference of highly composite numbers, Math. Comp. 72
     (2003) 387–395; R. Crandall and B. Fagin, Math. Comp. 62 (1994) 305–324 (background on transforms for
     numbers of this form; Percival's paper was read, Crandall and Fagin's was not).
+11. Y. Gallot, ctwin, https://github.com/galloty/ctwin (MIT licence; the program Cyclo of commit 6960510 was
+    built and run; its source was read in part, see `research/stage2_speedups.md` Section 12).
 
 Software used: GMP through the Rust crate `rug`; rustfft 6 (in the `fft` path); gmpy2 (in the certificate
 checker); matplotlib (figures).

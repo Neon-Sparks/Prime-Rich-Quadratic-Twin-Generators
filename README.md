@@ -36,10 +36,20 @@ with AVX-512, or AVX2 with FMA.
 - **Against PFGW and PRST** (two established programs, same PC, same candidates): at 10,000 digits on the whole
   PC `kt` makes 18.9 tests per second, PFGW 20.9, PRST 9.2 (PRST's default test is a proof; `kt` and PFGW run a
   probable-prime test here); all three agree on every candidate.
-- **Above 20,000 digits it is not competitive today** (test T39, 8 Dec 2026). At 50,000 and 100,448 digits 12
-  threads of `kt` make fewer tests per second than one thread alone, and about a tenth of what PFGW makes on
-  the whole PC. On one thread `kt` runs at 0.30 to 0.65 of PFGW's speed from 20,000 to 388,342 digits. The
-  cause is the next thing to be measured (T43) and fixed; the largest twin `kt` has found has 10,000 digits.
+- **Above 20,000 digits it is not competitive today** (tests T39, T40, T43, 8 Dec 2026). With the default
+  settings, 12 threads of `kt` at 50,000 and 100,448 digits make fewer tests per second than one thread alone,
+  and about a tenth of what PFGW makes on the whole PC. The likeliest cause, read from a second test, is that
+  the working data of 12 threads with 8 numbers each no longer fits the processor's shared cache. **Until the program chooses this by itself,
+  set `KT_SIMD=avx2` near 50,000 digits (3.4 times the default rate, 0.35 of PFGW's) or use `--reduce fft` near
+  100,000 digits (3.1 times, 0.27 of PFGW's).** On one thread `kt` runs at 0.30 to 0.65 of PFGW's speed from
+  20,000 to 388,342 digits. The largest twin `kt` has found has 10,000 digits.
+- **Three known twins proved again:** 15898321815·2^333645 ± 1 (100,448 digits), 152748736824915·2^480480 ± 1
+  (144,654 digits) and 3756801695685·2^666669 ± 1 (200,700 digits), each with a certificate that the separate
+  checker confirmed (`results/stage2/t39/certs/`). Such a proof with its checks takes hours.
+- **A trial on the graphics card** (T45, not part of `kt` yet): the loop of squarings, with exact arithmetic
+  and its results checked against GMP bit for bit, runs on an RTX 4070 at 4.3 and 6.0 times PFGW's whole-processor rate at
+  50,000 and 100,448 digits. By a rule fixed beforehand, a card path for the tests will be built into `kt`,
+  beside a processor path for those without a card.
 
 ## Quick start
 
@@ -137,11 +147,12 @@ good k gives many more twins in a range of c, but not more twins per hour (test 
 
 ## What comes next
 
-Version 2 is not finished. Planned, in this order, and none of it built yet: the fix for larger sizes described
-above; a hunt that goes on in the next range of K by itself; a file of the single primes a hunt meets; export of
-sieved candidates for other programs; a graphical front end; ready-made downloads for Windows and Linux. Work on
-the graphics card is planned for after version 2. The list with expected gains is in
-`research/stage2_novel_ideas.md`, and the paper's Section 7 says what the work does not cover.
+Version 2 is not finished. Planned, in this order, and none of it built yet: a rule that picks the settings for
+larger sizes by itself, and a longer table of lengths (to 500,000 digits and beyond); the tests on the graphics
+card, with a processor path of the same kind; a second mode for twins b^(2^n) − b^(2^(n−1)) ± 1; a hunt that goes
+on in the next range of K by itself; a file of the single primes a hunt meets; export of sieved candidates for
+other programs; a graphical front end; ready-made downloads for Windows and Linux. The list with expected gains
+is in `research/stage2_novel_ideas.md`, and the paper's Section 7 says what the work does not cover.
 
 ## Licence
 
