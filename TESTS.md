@@ -2244,7 +2244,8 @@ to test numbers in the logs and the records stay valid. Of that research this re
 
 ## T47: a rule that picks lanes and test threads from a short trial under load (idea R1)
 
-- **Name:** T47. Written 8 Dec 2026 about 20:50 UTC, after T40 and T43 and before any code for the rule exists.
+- **Name:** T47. Written 8 Dec 2026 about 20:25 UTC (its commit is stamped 20:27; the first version said 20:50
+  by mistake), after T40 and T43 and before any code for the rule exists.
   It was prompted by those two results, so its predictions are not blind to them.
 - **What is built.** In a new record hunt with `--reduce auto` on a size the own transform takes, when the user
   has set neither `KT_SIMD` nor `--threads`, `kt` runs a **load trial** before the sieve, on the hunt's first
@@ -2292,3 +2293,27 @@ to test numbers in the logs and the records stay valid. Of that research this re
   fails at a size, the rule is not switched on there until the cause is known.
 - **What it does not show:** other processors (the reason for a trial is that it should carry over, but that
   is not measured here), sizes above 100,448 digits, or family hunts.
+
+### Built, and a look before the runs (8 Dec 2026, 20:30 to 20:45 UTC)
+
+- **As built.** `load_trial` in `kt-core/src/search.rs` (each thread builds its chain on the hunt's first
+  candidates and warms it up; all start together; each counts its squarings by its own clock for one second);
+  the choice by `pick_setting`; the record's new field `trial` (settings, rates, the one taken, the seconds the
+  trial took); the level is set per thread (`ThreadLevel`), so the hunt's own threads run at the level taken
+  whatever the process's level is. Unit tests: the 2% rule, the list of settings, the trial itself, the
+  workers' level, a hunt with the trial (stored, applied, the same results as without it, kept on resume, not
+  applied when the user sets threads) and the cases with no trial.
+- **Not in the registration:** while T47 is measured the rule is behind a switch, `kt hunt --load-trial on`
+  (default off), so that the forced runs and today's default stay what they were. "The rule" in the runs is
+  that switch with neither `--threads` nor `KT_SIMD`. If the decision rule is met the default becomes on.
+- **The rule's rate counts the trial:** tests divided by (test seconds + the trial's seconds), as prediction 3
+  says.
+- **A look before the runs, so the predictions are no longer blind to it.** To see whether one second per
+  setting gives a steady choice (the processor may run faster in its first seconds under load), the trial
+  alone was run 8 to 14 times in a row at each size (`load_trial_probe`, an ignored test). The choice was the
+  same every time at every size: 8 lanes on 12 threads at 5,000 and 10,000 digits, 4 lanes on 12 at 20,000,
+  **4 lanes on 6 at 50,000** and 4 lanes on 6 at 100,448. Single rates moved by up to about 10% between
+  repeats at 50,000 digits, and the rates of the first 16 seconds were about 12% above the later ones, but
+  the order of the settings did not change. So prediction 1 is already known to miss at 50,000 digits (it
+  said 4 lanes on 12 threads); the predictions stay as written and are judged on the registered runs. The
+  design was not changed after the look.

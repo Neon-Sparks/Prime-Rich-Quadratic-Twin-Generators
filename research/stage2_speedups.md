@@ -716,3 +716,21 @@ K·2^m ± 1; codes A5, A13 and A18 each name one person with Cyclo and PRST.
   first program for the form. A new program also needs its own entry at the Prime Pages (the author's call).
 - **A cheaper first step than a build:** run ctwin's Cyclo on this card as a yardstick, as PFGW and PRST are
   used for K·2^m ± 1, before any design work. It tells what a card does for this form today.
+
+**Measured afterwards (T46, 8 Dec 2026; the full record is in TESTS.md).** The yardstick run named in the last
+point was made the same evening, with Cyclo built unchanged from ctwin's source (commit 6960510, 3 May 2024).
+
+- **Cyclo on this card (RTX 4070):** n = 13 (240,561 bits): 3.0 tests per second, 1.36 µs per squaring per
+  number, about 189 W. n = 14 (481,122 bits): 0.94 tests per second, 2.21 µs, about 190 W. Its batch is fixed
+  at 64 numbers (the note above said "tuned automatically (8 to 64)"; what it tunes is its chunk size).
+- **Our trial program at the same bits, as K·2^m − 1:** 1.21 tests per second at 240,561 bits and 0.204 at
+  481,122 (that length untuned). So the second form's test is 2.5 times as fast at n = 13 and 4.6 times at
+  n = 14 (about 3.1 with plain scaling of our tuned length). The estimate above was 2.5; it holds at n = 13.
+- **Where the gain comes from:** per word and prime the two programs cost the same (55 ps in Cyclo, 53 ps in
+  ours). The second form needs 2.7 times fewer word-primes: no zero half and no unused part of its length.
+- **The bar for our second mode on a card:** 3.0 tests per second at n = 13 and 0.94 at n = 14 on this card.
+- **Card-days per twin, rough, by ctwin's density model (unchecked):** about 27 at n = 13 (7·10⁶ tests) and
+  about 345 at n = 14 (2.8·10⁷ tests). So a twin of this form at n = 13 is within reach of one card in weeks,
+  and n = 14 is a matter for many cards or a year.
+- **PFGW on one thread:** 18.3 s for one +1 member at n = 13 (the same verdicts as Cyclo on the five numbers
+  compared).

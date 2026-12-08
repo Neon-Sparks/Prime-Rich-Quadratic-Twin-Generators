@@ -273,10 +273,47 @@ pub fn check_simd_env() -> Result<Simd, String> {
     }
 }
 
-#[cfg(test)]
 thread_local! {
-    /// Test-only override of the level on the calling thread (None: the detected level).
+    /// The level set for the calling thread (None: the process's chosen level). A hunt sets it on its own
+    /// threads when the load trial picked a level (T47); the tests use it to run every level.
     static FORCE: std::cell::Cell<Option<Simd>> = const { std::cell::Cell::new(None) };
+}
+
+/// A vector level set for the calling thread until this value is dropped (the level before it then returns).
+/// Other threads are not touched.
+pub struct ThreadLevel(Option<Simd>);
+
+impl ThreadLevel {
+    /// Sets `level` for the calling thread. Error if this CPU lacks it.
+    pub fn set(level: Simd) -> Result<ThreadLevel, String> {
+        ThreadLevel::check(level)?;
+        Ok(ThreadLevel(FORCE.with(|f| f.replace(Some(level)))))
+    }
+
+    /// Sets `level` for the calling thread for the rest of its life (for the worker threads of a pool).
+    pub fn set_for_good(level: Simd) -> Result<(), String> {
+        ThreadLevel::check(level)?;
+        FORCE.with(|f| f.set(Some(level)));
+        Ok(())
+    }
+
+    fn check(level: Simd) -> Result<(), String> {
+        if level != Simd::Scalar && !simd::available().contains(&level) {
+            return Err(format!("{level:?} is not available on this CPU"));
+        }
+        Ok(())
+    }
+}
+
+impl Drop for ThreadLevel {
+    fn drop(&mut self) {
+        FORCE.with(|f| f.set(self.0));
+    }
+}
+
+/// The name of a level as the records store it ("avx512", "avx2", "scalar").
+pub fn simd_name(level: Simd) -> String {
+    format!("{level:?}").to_ascii_lowercase()
 }
 
 /// Test-only: force (or stop forcing) the scalar passes on the calling thread.
@@ -297,13 +334,18 @@ pub(crate) fn simd_available() -> Vec<Simd> {
     simd::available()
 }
 
-/// The level the passes use now: the process's chosen level ([`simd_chosen`]), or the test-only override.
+/// The level the passes use now on the calling thread: the one set for it ([`ThreadLevel`]), else the process's
+/// chosen level ([`simd_chosen`]).
 pub fn simd_in_use() -> Simd {
-    #[cfg(test)]
     if let Some(l) = FORCE.with(|f| f.get()) {
         return l;
     }
     simd_chosen()
+}
+
+/// True if the user set `KT_SIMD` to a level (anything but unset, empty or `auto`).
+pub fn simd_env_given() -> bool {
+    std::env::var("KT_SIMD").is_ok_and(|v| !matches!(v.trim().to_ascii_lowercase().as_str(), "" | "auto"))
 }
 
 thread_local! {
@@ -1274,6 +1316,36 @@ mod tests {
                 g / f
             );
         }
+    }
+
+    /// T47: a level set for a thread is the level in use there until its guard is dropped, the level before it
+    /// then returns, and other threads keep the process's level.
+    #[test]
+    fn thread_level_holds_for_its_thread_and_guard() {
+        let before = simd_in_use();
+        {
+            let _outer = ThreadLevel::set(Simd::Scalar).unwrap();
+            assert_eq!(simd_in_use(), Simd::Scalar);
+            assert_eq!(std::thread::spawn(simd_in_use).join().unwrap(), simd_chosen());
+            for level in simd::available() {
+                let _inner = ThreadLevel::set(level).unwrap();
+                assert_eq!(simd_in_use(), level);
+            }
+            assert_eq!(simd_in_use(), Simd::Scalar);
+        }
+        assert_eq!(simd_in_use(), before);
+        let other = std::thread::spawn(|| {
+            ThreadLevel::set_for_good(Simd::Scalar).unwrap();
+            simd_in_use()
+        });
+        assert_eq!(other.join().unwrap(), Simd::Scalar);
+        assert_eq!(simd_in_use(), before);
+        for level in [Simd::Avx2, Simd::Avx512] {
+            if !simd::available().contains(&level) {
+                assert!(ThreadLevel::set(level).is_err() && ThreadLevel::set_for_good(level).is_err());
+            }
+        }
+        assert_eq!((simd_name(Simd::Avx512), simd_name(Simd::Avx2), simd_name(Simd::Scalar)), ("avx512".into(), "avx2".into(), "scalar".into()));
     }
 }
 

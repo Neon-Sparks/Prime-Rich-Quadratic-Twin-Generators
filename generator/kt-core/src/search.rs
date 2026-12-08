@@ -51,6 +51,17 @@
 //! only a test cap or the end of the survivors leaves a part group. The +1 side of a −1 prime is tested with
 //! Special at once (it is rare and would run alone in a group), so a Vfft hunt makes no +1 re-checks.
 //!
+//! **Load trial** (T47; `HuntConfig::lane_trial`, `kt hunt --load-trial on`). A new record hunt that `auto` gives
+//! to Vfft first runs [`load_trial`]: each setting (the lanes of this CPU, 8 and 4 or only 4, on all threads and,
+//! from 4 threads up, on half of them) squares the hunt's first candidates for about a second with all its
+//! threads working at once, as the tests will. The first setting stands unless a later one is more than 2%
+//! faster than the one standing ([`pick_setting`]). The tests then run with the lanes and threads taken; the
+//! sieve keeps all threads. Why: on the whole PC the best setting depends on the size (T40, T43: above about
+//! 20,000 digits 8 numbers per thread on every thread fall far behind), and on the processor. The trial is
+//! stored in the record (`trial`) and a resumed tag keeps its choice. `--threads` or `KT_SIMD` set by the user
+//! are obeyed: then no trial runs and a stored choice is not applied in that session. The sessions record the
+//! test threads and the level they ran with.
+//!
 //! **Checked order** (`--chain checked`, resolved Vfft only; the order of a new Vfft tag since T31). The −1 side
 //! of every survivor gets a Fermat test to base 3 in the vertical chain with the Gerbicz check ([`crate::proof::fermat_batch`]): a wrong residue in any
 //! squaring is found and the number is tested again with GMP. A Fermat composite is done (a prime always passes).
@@ -83,7 +94,8 @@ use rug::Integer;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::sync::Barrier;
+use std::time::{Duration, Instant};
 
 pub const EULER_GAMMA: f64 = 0.577_215_664_901_532_9;
 /// Twin prime constant Π₂ = ∏_{p>2} (1 − 1/(p−1)²).
@@ -520,6 +532,192 @@ fn time_plus(forms: &[Form], reduce: Reduce) -> Result<(f64, ArithStats)> {
         }
     }
     Ok((t.elapsed().as_secs_f64() / forms.len() as f64, stats))
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// The load trial (T47).
+
+/// One setting of the load trial as measured: `threads` threads, each squaring `lanes` numbers at once at the
+/// vector level `simd`; `rate` is the squarings of numbers per second of all the threads together.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TrialRow {
+    pub simd: String,
+    pub lanes: usize,
+    pub threads: usize,
+    pub rate: f64,
+}
+
+/// The load trial of a hunt: its settings in the order they were run, the index of the one taken
+/// ([`pick_setting`]) and the wall seconds the whole trial took.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Trial {
+    pub rows: Vec<TrialRow>,
+    pub chosen: usize,
+    pub seconds: f64,
+}
+
+impl Trial {
+    /// The vector level and the test threads of the setting taken.
+    pub fn choice(&self) -> Result<(crate::fftsq::Simd, usize)> {
+        let row = self.rows.get(self.chosen).ok_or("the record's trial has no chosen setting")?;
+        let level = crate::fftsq::parse_simd_request(Some(&row.simd))?;
+        Ok((level, row.threads.max(1)))
+    }
+
+    /// One line per setting, the taken one marked.
+    pub fn lines(&self) -> Vec<String> {
+        self.rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                format!(
+                    "load trial: {} lanes ({}) on {} threads: {:.0} squarings of numbers per second{}",
+                    r.lanes,
+                    r.simd,
+                    r.threads,
+                    r.rate,
+                    if i == self.chosen { "  <- taken" } else { "" }
+                )
+            })
+            .collect()
+    }
+}
+
+/// A later setting must beat the standing one by more than this factor to replace it.
+pub const TRIAL_MARGIN: f64 = 1.02;
+
+/// The index of the setting the rule takes: the first one stands, and a later one replaces the standing one
+/// only if its rate is more than 2% higher ([`TRIAL_MARGIN`]), so that near ties do not flip the choice.
+pub fn pick_setting(rates: &[f64]) -> usize {
+    let mut best = 0;
+    for (i, &r) in rates.iter().enumerate().skip(1) {
+        if r > rates[best] * TRIAL_MARGIN {
+            best = i;
+        }
+    }
+    best
+}
+
+/// The vector levels the trial compares on this CPU, widest first, each with its lanes: the level in use if the
+/// own transform has a kernel for it, and AVX2 below a level of 8 lanes. Empty where there is no kernel.
+pub fn trial_levels() -> Vec<(crate::fftsq::Simd, usize)> {
+    use crate::fftsq::Simd;
+    let level = crate::fftsq::simd_in_use();
+    let mut out = Vec::new();
+    if let Some(w) = crate::vsq::lanes(level) {
+        out.push((level, w));
+        if w == 8 && crate::vsq::lanes(Simd::Avx2) == Some(4) {
+            out.push((Simd::Avx2, 4));
+        }
+    }
+    out
+}
+
+/// The settings of the trial, in the order they are run and compared: every level on all `threads`, then every
+/// level on half of them where there are at least 4.
+pub fn trial_settings(levels: &[(crate::fftsq::Simd, usize)], threads: usize) -> Vec<(crate::fftsq::Simd, usize, usize)> {
+    let mut counts = vec![threads.max(1)];
+    if threads >= 4 {
+        counts.push(threads / 2);
+    }
+    counts.iter().flat_map(|&n| levels.iter().map(move |&(level, lanes)| (level, lanes, n))).collect()
+}
+
+/// The first `count` candidates of the range whose −1 side has no factor 3 or 5 (fewer if the range is short).
+fn first_forms(plan: &Plan, count: usize) -> Result<Vec<Form>> {
+    let mut forms = Vec::new();
+    for i in 0..plan.candidates.min(100_000) {
+        let form = plan.form_of(plan.candidate(i))?;
+        if free_of_3_and_5(&((form.k.clone() << form.m) - 1u32)) {
+            forms.push(form);
+            if forms.len() == count {
+                break;
+            }
+        }
+    }
+    Ok(forms)
+}
+
+/// Squarings per second of one setting, summed over its threads: every thread builds a chain of `forms` at
+/// `level`, all start together, and each squares until `secs` have passed and counts by its own clock.
+fn trial_rate(forms: &[Form], level: crate::fftsq::Simd, threads: usize, secs: f64) -> Result<f64> {
+    let barrier = Barrier::new(threads + 1);
+    let stop = AtomicBool::new(false);
+    let rates: Vec<Result<f64>> = std::thread::scope(|s| {
+        let workers: Vec<_> = (0..threads)
+            .map(|_| {
+                s.spawn(|| -> Result<f64> {
+                    // Built and warmed before the start, so that the timed part is squarings only. The start
+                    // value is of full size after the first squaring. A panic here must not keep this thread
+                    // from the barrier (the others would wait for it for ever), so it becomes an error.
+                    let made = std::panic::catch_unwind(|| {
+                        crate::vsq::VChain::new(forms, true, level).map(|mut ch| {
+                            for lane in 0..forms.len() {
+                                let x = Integer::from(ch.modulus(lane) / 3u32) + 7u32;
+                                ch.set(lane, &x);
+                            }
+                            for _ in 0..4 {
+                                ch.square();
+                            }
+                            ch
+                        })
+                    });
+                    barrier.wait();
+                    let mut ch = made.map_err(|_| "the load trial could not build its chain".to_string())??;
+                    let (t, mut n) = (Instant::now(), 0u64);
+                    while !stop.load(Ordering::Relaxed) {
+                        ch.square();
+                        n += 1;
+                    }
+                    Ok(n as f64 / t.elapsed().as_secs_f64())
+                })
+            })
+            .collect();
+        barrier.wait();
+        std::thread::sleep(Duration::from_secs_f64(secs));
+        stop.store(true, Ordering::Relaxed);
+        workers.into_iter().map(|w| w.join().unwrap_or_else(|_| Err("a thread of the load trial failed".into()))).collect()
+    });
+    let mut sum = 0.0;
+    for r in rates {
+        sum += r?;
+    }
+    Ok(sum)
+}
+
+/// The load trial (T47): each setting of [`trial_settings`] squares the hunt's first candidates for about `secs`
+/// seconds with all its threads at once, as the hunt's test threads will, and [`pick_setting`] takes one. Error
+/// if this CPU has no kernel for the own transform or the chain does not take the candidates.
+pub fn load_trial(plan: &Plan, threads: usize, secs: f64) -> Result<Trial> {
+    let t0 = Instant::now();
+    let settings = trial_settings(&trial_levels(), threads);
+    if settings.is_empty() {
+        return Err("the load trial needs AVX-512, or AVX2 with FMA".into());
+    }
+    let forms = first_forms(plan, 8)?;
+    if forms.is_empty() {
+        return Err("no candidate to run the load trial on".into());
+    }
+    let mut rows = Vec::new();
+    for (level, lanes, n) in settings {
+        let rate = trial_rate(&forms[..forms.len().min(lanes)], level, n, secs)? * lanes as f64;
+        rows.push(TrialRow { simd: crate::fftsq::simd_name(level), lanes, threads: n, rate });
+    }
+    let chosen = pick_setting(&rows.iter().map(|r| r.rate).collect::<Vec<_>>());
+    Ok(Trial { rows, chosen, seconds: t0.elapsed().as_secs_f64() })
+}
+
+/// The thread pool of a hunt's tests: `threads` workers, each at the vector level `level`.
+fn test_pool(threads: usize, level: crate::fftsq::Simd) -> Result<rayon::ThreadPool> {
+    // Only to refuse a level this CPU lacks before a worker meets it (the guard goes at once).
+    drop(crate::fftsq::ThreadLevel::set(level)?);
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .start_handler(move |_| {
+            crate::fftsq::ThreadLevel::set_for_good(level).expect("the level was checked before the pool was built");
+        })
+        .build()
+        .map_err(|e| format!("thread pool: {e}"))
 }
 
 /// Single-thread seconds of `count` LLR tests (with reduction `reduce`, which must be resolved) on the first
@@ -1061,6 +1259,10 @@ pub struct HuntRecord {
     pub fermat_prp: u64,
     #[serde(default)]
     pub fermat_pseudoprimes: u64,
+    /// The load trial of this tag (T47) and the setting it took; None where no trial ran. A resumed tag keeps
+    /// the choice unless the user sets the threads or the vector level.
+    #[serde(default)]
+    pub trial: Option<Trial>,
 }
 
 pub fn read_record(path: &Path) -> Result<HuntRecord> {
@@ -1111,6 +1313,13 @@ pub struct HuntConfig {
     pub progress_secs: f64,
     pub checkpoint_secs: f64,
     pub verbose: bool,
+    /// The rule of T47: a new record hunt that `auto` gives to the own transform runs a load trial before the
+    /// sieve and tests with the lanes and threads it picks (the sieve keeps `threads`); a resumed tag keeps its
+    /// stored choice. Off (the default here; `kt` turns it off when the user sets `--threads` or `KT_SIMD`):
+    /// all `threads` test at the process's level.
+    pub lane_trial: bool,
+    /// Seconds each setting of the load trial runs.
+    pub trial_secs: f64,
     /// Test-only fault injected at one test position (`spot_check_disagreement_stops`,
     /// `plus_side_checked_with_special`, `test_error_records_session`).
     #[cfg(test)]
@@ -1149,6 +1358,8 @@ impl HuntConfig {
             progress_secs: 30.0,
             checkpoint_secs: 60.0,
             verbose: true,
+            lane_trial: false,
+            trial_secs: 1.0,
             #[cfg(test)]
             fault: None,
         }
@@ -1484,6 +1695,20 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
         }
         let mut settings = plan.settings(&cfg.depth, cfg.reduce, resolved);
         settings.chain = chain.name().into();
+        let trial = if cfg.lane_trial && cfg.reduce == Reduce::Auto && taken {
+            let t = load_trial(&plan, cfg.threads, cfg.trial_secs)?;
+            for line in t.lines() {
+                say(&format!("[{}] {line}", cfg.tag));
+            }
+            Some(t)
+        } else {
+            None
+        };
+        // The test time is measured as the hunt will run: at the level the trial took.
+        let _level = match &trial {
+            Some(t) => Some(crate::fftsq::ThreadLevel::set(t.choice()?.0)?),
+            None => None,
+        };
         let t_samples = measure_test(&plan, 3, resolved, chain == Chain::Checked)?;
         let t_test = median(&t_samples);
         say(&format!("[{}] t_test = {t_test:.6} s (median of {:?})", cfg.tag, t_samples));
@@ -1546,6 +1771,7 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
             gerbicz_failures: 0,
             fermat_prp: 0,
             fermat_pseudoprimes: 0,
+            trial,
         };
         say(&format!(
             "[{}] depth {depth}: {survivors} survivors of {}, expected {:.0} tests per twin",
@@ -1560,7 +1786,32 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
     let checked = rec.settings.chain == Chain::Checked.name();
     let float = matches!(reduce, Reduce::Fft | Reduce::Vfft);
     let spot = if float && !checked { cfg.spot_check } else { 0 };
-    let simd = if float { format!("{:?}", crate::fftsq::simd_chosen()).to_ascii_lowercase() } else { String::new() };
+    // The lanes and threads of the tests: the stored choice of the tag's load trial while the rule is on (where
+    // this CPU has that level), else all the threads at the level in use here.
+    let (level, test_threads) = match &rec.trial {
+        Some(t) if cfg.lane_trial => match t.choice() {
+            Ok((level, n)) => (level, n.min(cfg.threads)),
+            Err(e) => {
+                say(&format!("[{}] the stored choice of the load trial is not used here ({e})", cfg.tag));
+                (crate::fftsq::simd_in_use(), cfg.threads)
+            }
+        },
+        Some(_) => {
+            say(&format!("[{}] the stored choice of the load trial is not used: threads or level were set", cfg.tag));
+            (crate::fftsq::simd_in_use(), cfg.threads)
+        }
+        None => (crate::fftsq::simd_in_use(), cfg.threads),
+    };
+    let _level = crate::fftsq::ThreadLevel::set(level)?;
+    if rec.trial.is_some() && cfg.lane_trial {
+        say(&format!(
+            "[{}] tests run {} at a time on {test_threads} threads ({})",
+            cfg.tag,
+            group_of(reduce),
+            crate::fftsq::simd_name(level)
+        ));
+    }
+    let simd = if float { crate::fftsq::simd_name(level) } else { String::new() };
     let group = group_of(reduce);
     if reduce == Reduce::Vfft && !crate::proof::vfft_available(&plan.form_of(plan.candidate(0))?) {
         say(&format!("[{}] the vfft chain does not take this size or K: its tests run as fft, one at a time", cfg.tag));
@@ -1581,12 +1832,9 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
     // batch together.
     let batch = match cfg.batch {
         Some(b) => b.next_multiple_of(group),
-        None => auto_batch(cfg.threads, rec.t_test).next_multiple_of(group * cfg.threads),
+        None => auto_batch(test_threads, rec.t_test).next_multiple_of(group * test_threads),
     };
-    let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(cfg.threads)
-        .build()
-        .map_err(|e| format!("thread pool: {e}"))?;
+    let pool = test_pool(test_threads, level)?;
     let tl0 = Instant::now();
     let prior_test = rec.test_seconds;
     let tests0 = rec.tests_minus;
@@ -1601,7 +1849,7 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
     let fail = |rec: &mut HuntRecord, e: String| -> String {
         rec.sessions.push(Session {
             started_utc: started_utc.clone(),
-            threads: cfg.threads,
+            threads: test_threads,
             tests_minus: rec.tests_minus - tests0,
             batch,
             seconds: t0.elapsed().as_secs_f64(),
@@ -1751,7 +1999,7 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
     };
     rec.sessions.push(Session {
         started_utc,
-        threads: cfg.threads,
+        threads: test_threads,
         tests_minus: rec.tests_minus - tests0,
         batch,
         seconds: t0.elapsed().as_secs_f64(),
@@ -2708,5 +2956,209 @@ mod tests {
         assert!(plan(&t(128)).is_ok());
         let err = plan(&t(131)).unwrap_err();
         assert!(err.contains("below 2^"), "{err}");
+    }
+
+    /// T47: the first setting stands unless a later one beats the one standing by more than 2%.
+    #[test]
+    fn trial_pick_needs_more_than_two_percent() {
+        assert_eq!(pick_setting(&[100.0]), 0);
+        assert_eq!(pick_setting(&[100.0, 101.9, 90.0, 80.0]), 0);
+        assert_eq!(pick_setting(&[100.0, 102.0, 90.0, 80.0]), 0);
+        assert_eq!(pick_setting(&[100.0, 102.1, 90.0, 80.0]), 1);
+        // 104 does not beat the standing 103 by 2%; 106 does, and 108 does not beat 106.
+        assert_eq!(pick_setting(&[100.0, 103.0, 104.0, 80.0]), 1);
+        assert_eq!(pick_setting(&[100.0, 103.0, 106.0, 108.0]), 2);
+        assert_eq!(pick_setting(&[100.0, 90.0, 80.0, 102.5]), 3);
+    }
+
+    /// T47: the settings of the trial, in the registered order: every lane count on all threads, then on half of
+    /// them where there are at least 4.
+    #[test]
+    fn trial_settings_follow_lanes_and_threads() {
+        use crate::fftsq::Simd::{Avx2, Avx512};
+        let both = [(Avx512, 8), (Avx2, 4)];
+        assert_eq!(trial_settings(&both, 12), vec![(Avx512, 8, 12), (Avx2, 4, 12), (Avx512, 8, 6), (Avx2, 4, 6)]);
+        assert_eq!(trial_settings(&both, 4), vec![(Avx512, 8, 4), (Avx2, 4, 4), (Avx512, 8, 2), (Avx2, 4, 2)]);
+        assert_eq!(trial_settings(&both, 5), vec![(Avx512, 8, 5), (Avx2, 4, 5), (Avx512, 8, 2), (Avx2, 4, 2)]);
+        assert_eq!(trial_settings(&both, 3), vec![(Avx512, 8, 3), (Avx2, 4, 3)]);
+        assert_eq!(trial_settings(&[(Avx2, 4)], 12), vec![(Avx2, 4, 12), (Avx2, 4, 6)]);
+        assert_eq!(trial_settings(&[(Avx2, 4)], 1), vec![(Avx2, 4, 1)]);
+        assert!(trial_settings(&[], 12).is_empty());
+        // On this CPU: the lanes of the level in use first, then the narrower one, each with its own level.
+        let levels = trial_levels();
+        match vfft_lanes() {
+            Some(8) => assert_eq!(levels, both.to_vec()),
+            Some(4) => assert_eq!(levels.iter().map(|l| l.1).collect::<Vec<_>>(), vec![4]),
+            _ => assert!(levels.is_empty()),
+        }
+        for (level, lanes) in levels {
+            assert_eq!(crate::vsq::lanes(level), Some(lanes));
+        }
+    }
+
+    /// T47: the load trial measures every setting and picks by the rule.
+    #[test]
+    fn load_trial_measures_every_setting() {
+        if vfft_lanes().is_none() {
+            return;
+        }
+        let p = plan(&record_target(1)).unwrap();
+        let t = load_trial(&p, 4, 0.05).unwrap();
+        let want = trial_settings(&trial_levels(), 4);
+        assert_eq!(t.rows.len(), want.len());
+        for (row, (level, lanes, threads)) in t.rows.iter().zip(want) {
+            assert_eq!((row.simd.clone(), row.lanes, row.threads), (crate::fftsq::simd_name(level), lanes, threads));
+            assert!(row.rate > 0.0 && row.rate.is_finite(), "{row:?}");
+        }
+        assert_eq!(t.chosen, pick_setting(&t.rows.iter().map(|r| r.rate).collect::<Vec<_>>()));
+        assert!(t.seconds >= 0.05 * t.rows.len() as f64);
+    }
+
+    /// T47: the worker threads of a hunt run at the level the hunt was given, whatever the process's level is.
+    #[test]
+    fn test_pool_workers_run_at_the_given_level() {
+        for level in std::iter::once(crate::fftsq::Simd::Scalar).chain(crate::fftsq::simd_available()) {
+            let pool = test_pool(3, level).unwrap();
+            assert_eq!(pool.current_num_threads(), 3);
+            assert_eq!(pool.broadcast(|_| crate::fftsq::simd_in_use()), vec![level; 3]);
+        }
+    }
+
+    /// T47: with the rule on, a new record hunt that `auto` gives to the own transform runs the load trial before
+    /// the sieve, stores it, and tests with the chosen lanes and threads; the results are those of a hunt without
+    /// it. A resumed tag keeps the stored choice and runs no new trial; with the rule off the stored choice is
+    /// not applied.
+    #[test]
+    fn lane_trial_is_stored_applied_and_kept_on_resume() {
+        if vfft_lanes().is_none() {
+            return;
+        }
+        let results = temp_results("lanetrial");
+        let stop = AtomicBool::new(false);
+        let mut plain = config(record_target(1), "plain", &results, 4);
+        plain.reduce = Reduce::Auto;
+        plain.twins = None;
+        plain.max_tests = Some(48);
+        let p = hunt(&plain, &stop).unwrap();
+        assert!(p.trial.is_none());
+        assert_eq!((p.sessions[0].threads, p.settings.reduce_resolved.as_str()), (4, "vfft"));
+
+        let mut c = config(record_target(1), "rule", &results, 4);
+        c.reduce = Reduce::Auto;
+        c.lane_trial = true;
+        c.trial_secs = 0.05;
+        c.twins = None;
+        c.max_tests = Some(16);
+        let a = hunt(&c, &stop).unwrap();
+        let trial = a.trial.clone().expect("the trial is in the record");
+        assert_eq!(trial.rows.len(), trial_settings(&trial_levels(), 4).len());
+        let row = trial.rows[trial.chosen].clone();
+        assert_eq!((a.threads, a.sessions[0].threads, a.sessions[0].simd.clone()), (4, row.threads, row.simd.clone()));
+        assert_eq!(a.sessions[0].batch % (row.lanes * row.threads), 0);
+        let stored = read_record(&results.join("rule.json")).unwrap();
+        assert_eq!(stored.trial, a.trial);
+
+        // Resume with another setting stored as the choice (the last row): it is applied, and no trial runs.
+        let mut edited = stored.clone();
+        let last = edited.trial.as_ref().unwrap().rows.len() - 1;
+        edited.trial.as_mut().unwrap().chosen = last;
+        write_record(&results.join("rule.json"), &edited).unwrap();
+        let want = edited.trial.clone().unwrap().rows[last].clone();
+        c.max_tests = Some(32);
+        let b = hunt(&c, &stop).unwrap();
+        assert_eq!(b.trial, edited.trial);
+        assert_eq!((b.sessions[1].threads, b.sessions[1].simd.clone()), (want.threads, want.simd.clone()));
+        assert_eq!(b.sessions[1].batch % (want.lanes * want.threads), 0);
+
+        // Rule off (the user gave threads or a level): the stored choice is not applied.
+        c.lane_trial = false;
+        c.max_tests = Some(48);
+        let d = hunt(&c, &stop).unwrap();
+        assert_eq!(d.trial, edited.trial);
+        assert_eq!((d.sessions[2].threads, d.sessions[2].simd.clone()), (4, p.sessions[0].simd.clone()));
+        assert_eq!((hunt_counts(&d), twin_key(&d)), (hunt_counts(&p), twin_key(&p)));
+        assert_eq!((d.gerbicz_checks, d.gerbicz_failures, d.fft_fallbacks), (p.gerbicz_checks, 0, 0));
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// T47: no trial where the rule does not apply: a reduction the user named, a family hunt, a tag resumed
+    /// without one.
+    #[test]
+    fn lane_trial_only_for_new_auto_record_hunts() {
+        let results = temp_results("lanetrial_not");
+        let stop = AtomicBool::new(false);
+        for (tag, reduce) in [("v", Reduce::Vfft), ("f", Reduce::Fft), ("s", Reduce::Special)] {
+            if reduce == Reduce::Vfft && vfft_lanes().is_none() {
+                continue;
+            }
+            let mut c = config(record_target(1), tag, &results, 2);
+            c.reduce = reduce;
+            c.lane_trial = true;
+            c.trial_secs = 0.05;
+            c.twins = None;
+            c.max_tests = Some(8);
+            let r = hunt(&c, &stop).unwrap();
+            assert!(r.trial.is_none(), "{tag}");
+            assert_eq!(r.sessions[0].threads, 2, "{tag}");
+        }
+        let k = table_k(&repo_root().join("results").join("kt_record.json"), 3).unwrap();
+        let family =
+            Target { mode: ModeSpec::Family { k, label: "table:3".into(), c_lo: None, c_hi: None }, digits: 300, seed: 5 };
+        let mut g = config(family, "g", &results, 2);
+        g.reduce = Reduce::Auto;
+        g.lane_trial = true;
+        g.twins = None;
+        g.max_tests = Some(8);
+        assert!(hunt(&g, &stop).unwrap().trial.is_none());
+        // A tag made without the trial gets none when resumed with the rule on.
+        let mut old = config(record_target(1), "old", &results, 2);
+        old.reduce = Reduce::Auto;
+        old.twins = None;
+        old.max_tests = Some(8);
+        hunt(&old, &stop).unwrap();
+        old.lane_trial = true;
+        old.max_tests = Some(16);
+        let r = hunt(&old, &stop).unwrap();
+        assert!(r.trial.is_none());
+        assert_eq!(r.sessions[1].threads, 2);
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// T47, not a pass mark: prints the load trial several times in a row at one size, to see how steady the
+    /// rates and the choice are and whether they drift while the processor warms up. Run it alone:
+    /// `KT_TRIAL_DIGITS=50000 KT_TRIAL_ROUNDS=12 cargo test --release -p kt-core load_trial_probe -- --ignored
+    /// --nocapture`.
+    #[test]
+    #[ignore]
+    fn load_trial_probe() {
+        let env = |name: &str, default: u64| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default);
+        let (digits, rounds, threads) = (env("KT_TRIAL_DIGITS", 50_000), env("KT_TRIAL_ROUNDS", 12), env("KT_TRIAL_THREADS", 12));
+        let secs = env("KT_TRIAL_MS", 1000) as f64 / 1000.0;
+        let t = Target { mode: ModeSpec::Record { k_bits: 40, k_count: Some(20_000_000), exact: true }, digits, seed: 7 };
+        let p = plan(&t).unwrap();
+        let t0 = Instant::now();
+        for round in 0..rounds {
+            let at = t0.elapsed().as_secs_f64();
+            let t = load_trial(&p, threads as usize, secs).unwrap();
+            let rates: Vec<String> =
+                t.rows.iter().map(|r| format!("{}x{} {:9.0}", r.lanes, r.threads, r.rate)).collect();
+            println!("round {round:2} at {at:6.1} s: {}  -> {}x{}", rates.join("  "), t.rows[t.chosen].lanes, t.rows[t.chosen].threads);
+        }
+    }
+
+    /// T47: a record written before the trial existed reads as one without a trial.
+    #[test]
+    fn record_without_trial_field_reads() {
+        let results = temp_results("lanetrial_old");
+        let stop = AtomicBool::new(false);
+        let mut c = config(record_target(1), "o", &results, 2);
+        c.twins = None;
+        c.max_tests = Some(4);
+        let rec = hunt(&c, &stop).unwrap();
+        let mut v = serde_json::to_value(&rec).unwrap();
+        v.as_object_mut().unwrap().remove("trial").expect("the record has the field");
+        let back: HuntRecord = serde_json::from_value(v).unwrap();
+        assert_eq!(back, rec);
+        std::fs::remove_dir_all(&results).ok();
     }
 }

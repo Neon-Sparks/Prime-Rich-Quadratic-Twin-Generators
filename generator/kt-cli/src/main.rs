@@ -200,6 +200,13 @@ struct HuntOpts {
     /// re-tested with special whatever N is.)
     #[arg(long, value_parser = parse_u64, default_value = "100")]
     spot_check: u64,
+    /// on: a new record hunt that auto gives to vfft first runs a load trial of about four seconds (8 or 4
+    /// candidates per thread, on all threads or half of them, all working at once) and tests with the fastest
+    /// setting; the sieve keeps all threads. The choice is stored in the record and kept when the tag is
+    /// resumed. --threads or KT_SIMD set by the user are obeyed and switch the trial and a stored choice off.
+    /// off (default while T47 is measured): all threads test at the level of KT_SIMD.
+    #[arg(long, value_parser = ["on", "off"], default_value = "off")]
+    load_trial: String,
 }
 
 #[derive(Subcommand)]
@@ -522,6 +529,7 @@ fn cmd_hunt(t: Target, o: &HuntOpts, default_tag: String) -> Result<(), String> 
     cfg.reduce = o.reduce;
     cfg.chain = o.chain;
     cfg.spot_check = o.spot_check;
+    cfg.lane_trial = o.load_trial == "on" && o.threads.is_none() && !kt_core::fftsq::simd_env_given();
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     // Ctrl+C: finish the current batch, write the checkpoint, exit.
