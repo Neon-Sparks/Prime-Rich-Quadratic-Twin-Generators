@@ -151,3 +151,23 @@ each pair. How far it was read: the one table, all twenty rows.
 - What it means for this project: the smallest twin on the list has 71,298 digits. A twin of 10,000 digits is
   far from the list; one of 72,000 digits or more would enter it. T39 uses four of the K·2^m pairs as known
   primes to check `kt` at those sizes.
+
+## Suggestions from two chat assistants, checked against our records (8 Dec 2026)
+
+The author asked two other chat assistants (Gemini and ChatGPT) about pushing the search to 200,000-500,000
+digits, and asked whether their points are relevant. Each point against what this project has measured or
+already looked up. Nothing here is a new source; the assistants gave no references.
+
+| Suggestion | Where we stand |
+|---|---|
+| Sieve deeper on the graphics card (to 10^12-10^13 and beyond) | Right in direction, and already planned (plan 2B, idea B2). Our CPU sieve already reaches 2^40 = 1.1·10^12. The gain is smaller than the "10 times" claimed: a sieve to depth B leaves a share of pairs proportional to 1/(ln B)², so 2^40 → 2^50 gives 1.56x and 2^40 → 10^17 gives 2.0x fewer tests (`stage2_novel_ideas.md` §4a: 1.35x at 10,000 digits, 1.8-2.0x at 70,000). |
+| Use an IBDWT program (PRST, LLR, gwnum) and not a general big-number library for the tests | We do not use GMP for the tests: `kt` has its own transform with special-form reduction (about 5.9 times GMP's special reduction at 10,000 digits). PRST and PFGW are our yardsticks (T27, T39). At 10,000 digits `kt` makes 0.90 of PFGW's whole-PC rate; T39 (8 Dec 2026) found 0.57 at 20,000 and 0.10 at 50,000 digits. So for large twins today the suggestion is right in practice: the gwnum programs are faster there, and closing that gap is the open software question (T43). |
+| Twins get rarer with size | Right: the chance per pair falls with (ln N)², so 2,500 times from 10,000 to 500,000 digits. The time estimate given ("weeks or months on one PC") is far off: about 2.7-5.4·10^8 tests per twin are expected at 500,000 digits (217,396 at 10,000 digits times 2,500, halved by a sieve to 10^17), and PFGW's measured whole-PC rate scaled from 50,000 digits is of the order of 0.005-0.008 tests/s there. That is of the order of a thousand years on this PC (our estimate). The 388,342-digit record took a shared project of many computers years. |
+| "A 500,000-digit test takes 150 times longer than a 10,000-digit one"; "a 10,000-digit test takes milliseconds" | Both wrong. A test is about m squarings of an m-bit number, so time grows about with the square of the size: about 2,500 times (PFGW measured: exponent 2.0 from 20,000 to 50,000 digits). A 10,000-digit test takes 0.2 s on one thread here. |
+| Log K, m, both proofs and the sieve depth for every twin | Done since the first release: the certificate holds K, m and both proof witnesses, the hunt's record holds the sieve depth and every stage of the sieve. |
+| Write candidates in the ABCD or NewPGen format so that outside programs can test them | Not done, and a fair point for users who want to test with another program: idea E6. |
+| Better candidate selection beyond sieving | That is Stage 1 of this project (the best k). T14 measured what it buys: 4.6-57 times more twins per range of candidates, but about the same time per twin after a deep sieve. No further algebraic constraint is known for K·2^m ± 1 (`stage2_novel_ideas.md` §1, §2). |
+| Share arithmetic between the two sides of a twin | Looked at and rejected (§2 and "One chain modulo the product of both sides"): the +1 side is only tested for the 0.2% of candidates whose −1 side is prime, so at most 0.2% could be saved. |
+| Reject composites before the end of the exponentiation | No such method is published for Fermat, Proth or LLR tests (§2, "not found"). The nearest real tool is P−1 factoring before a test; at 10,000 digits it is a loss (idea list, 8 Dec), at 100,000 digits and more it turns into a gain of about one per cent (our estimate), so it is noted, not planned. |
+| New families with cheaper tests | The forms K·2^m ± 1 already have the cheapest proofs known (one exponentiation each, N ∓ 1 fully factored to one half). The cyclotomic family used by most top-20 twins is noted in §1b. |
+| Run the primality tests on the graphics card | Known and on the list (C1, S7; proth20, llrCUDA, genefer and PRPLL are in `stage2_speedups.md`). The author's decision stands: after V2. |

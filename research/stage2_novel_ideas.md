@@ -367,3 +367,11 @@ grows with the length, and choosing the cheaper of the two candidate lengths by 
 short product done with a small transform of its own would remove the w² cost and make every size fill its
 length. T39 tests the premise first (its sharp prediction: kt's rate against PFGW is higher at 144,654 digits
 than at 100,448 and 200,700); the build is pre-registered after it.
+
+### After the outside suggestions of 8 Dec 2026 (see `prior_work.md`, last section)
+
+| # | Idea | Why | State |
+|---|---|---|---|
+| E6 | **Export the sieved candidates** of a hunt in a list format that PFGW, LLR and PRST read (NewPGen or ABCD style; the exact header is to be checked against those programs when it is built) | a user with a large machine can sieve with `kt` and test with the program of their choice, and can check `kt`'s verdicts with it; it also makes our yardstick runs a feature instead of a script | proposed, small |
+| A4 | **A transform that works in cache-sized blocks** (two passes over main memory per transform), or a choice of lanes and reduction by size and thread count | T39: at 50,000 digits 12 threads of `vfft` make less in total than one thread, 0.10 of PFGW. §3a had expected a milder loss ("at 70k digits 8 lanes ... fall out of L2 ... about 1.0-1.2x unless 4 lanes or cache blocking are used"); the measured loss is larger and starts earlier | T43 measures where and why; the build follows its result. Without it the larger table (S2) is of little use on a whole PC |
+| - | P−1 factoring before a test, at 100,000 digits and more | the fixed cost (about 2,900 squarings) is under 1% of a test there, for a 1-2% chance of a factor | about 1% (our estimate): noted, not planned |
