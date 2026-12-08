@@ -99,9 +99,17 @@ The points P1-P13 are in the roadmap, `docs/superpowers/plans/2026-12-07-v2-road
 | author name, AI-assistance statement, DOI (P10) | the author's decisions | open |
 | export | `paper_export.py 2` | after the text |
 
+## Open ideas and requests
+
+The current list of ideas, each with its expected gain and status, is in `research/stage2_novel_ideas.md`
+("Ideas after T27b and T34"). Requests of the author of 8 Dec 2026: an optional graphical front end; when the
+work is complete, a full rewrite of the paper from the new material, audited by a separate reviewer before
+release; the repository to hold only the newest version of the paper and to be up to date throughout.
+
 ## Rules for the paper and GitHub
 
 - Only measured results are reported as results; estimates are labelled.
+- The repository holds one version of the paper, the newest (the author, 8 Dec 2026): when V2 is released, the V1 exports are removed. The paper is audited by a separate reviewer before release.
 - Statements are marked proven, exact or conditional (on GRH or RH).
 - No comparison with the author's earlier projects.
 - Outside programs (PRST, PFGW, LLR) are yardsticks only: their timings and verdicts are reported as a comparison

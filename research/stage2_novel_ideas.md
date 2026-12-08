@@ -285,3 +285,39 @@ Building with `-C target-cpu=native` (AVX-512 enabled for the compiler) did not 
 25.5-25.8 µs per 10,000-digit square against 23.5-23.6 µs for the normal build, run side by side twice
 (30k digits: 68.9 against 64.0-64.6 µs). The compiler does not vectorise the scalar parts by itself, so the
 gain has to come from hand-written SIMD (vertical SIMD across candidates, Task 3).
+
+---
+
+## Ideas after T27b and T34 (8 Dec 2026)
+
+Where we stand, measured: at 10,000 digits kt runs 18.9 −1 tests/s on the whole PC, PFGW 20.9 (T27b). At 20,000
+digits kt is at 0.57 of PFGW. A 10,000-digit twin costs about 3.3 h (model of T34; T35 is measuring it). Every
+idea below is a guess until it has a pre-registered test with a number; "gain" is what I expect, not a result.
+
+| # | Idea | Why it might pay | Expected gain | Cost | Status |
+|---|---|---|---|---|---|
+| A1 | **Layout at 20,000 digits and above.** Three things to try together: 22-bit digits where the checked chain makes a tighter round-off margin safe (§3e); a higher limit on wrapped coefficients; fewer lanes or blocked passes where 8 lanes no longer fit the core's own cache | At 20,000 digits the transform runs at length 4,096 because length 3,072 would need 183 wrapped coefficients (limit 128); with 22-bit digits the product fits 3,072 with no wrap at all. Eight lanes at length 4,096 are about 520 KB of working data, about the size of one core's second-level cache; kt's gap to PFGW is larger on the whole PC (1.76x) than on one thread (1.55x), which fits a memory limit. Both causes are hypotheses | 1.2-1.4x at 20,000 digits; nothing at 10,000 | low to medium: table and limits, then `kt bench` | to pre-register |
+| A2 | **Lanes and threads per joule for the own transform.** 4 lanes (AVX2) against 8 (AVX-512), and 6 against 12 threads, in short hunts at 5,000, 10,000 and 20,000 digits | The PC is held to 65 W, so what counts is tests per joule. T20 did this for the rustfft chain only (AVX2 was 3-4% faster on 12 threads at 10,000 digits). T27b: 6 copies give 16.8, 12 copies 18.9 | 0-5%, or a confirmed default | very low: four 10-minute hunts | to pre-register |
+| A3 | **Closing the last 11-16% to PFGW at 5,000-10,000 digits.** The transform is 89-92% of a step. Candidates: fewer passes over memory (larger radix steps, two blocked passes), weighting and carry fused into the first and last pass | gwnum does both; our step is 5.89 µs, PFGW's whole test is 5.37 µs per squaring | up to 1.1-1.15x | high: a spike with a go or stop rule first, as T32 | idea |
+| B1 | **Sieve cap 2^40 → 2^44 for `--depth auto`** | T34's model: the best CPU depth at 10,000 digits is 2^42 (4%); deeper pays more at larger sizes and with more twins per pool | 1.04x at 10,000 digits | very low | to pre-register |
+| B2 | **GPU sieve** (plan 2B, T23-T26), running while the CPU tests | model of T34: 2.5-2.7 h per twin against 3.3 h | 1.24-1.35x at 10,000 digits, more above | high (plan exists) | next large build after T35 |
+| B3 | **A hunt that moves on to the next K range by itself** | A record hunt sieves at most 10^9 K. At 10,000 digits that pool holds about 5 twins, at 20,000 digits about 1: a hunt for 3 twins can run out. Today the user must start a second tag | no speed gain; removes a trap for larger sizes | low to medium | idea |
+| C1 | **GPU tests** (batched, on the graphics card) | the largest single factor left; the card has its own power budget | several times, unmeasured | high | after V2, the author's decision |
+| D1 | **One pooled test of the count model over every hunt** (T13, T18, T22, T31, T33, T34, T35): −1 primes and twins found against expected, 300 to 10,000 digits, and survivors of the sieve against Mertens' formula | the records exist; it is the evidence for the paper's named working assumption (P11) | none in speed; a stronger paper | very low | to do with paper V2 |
+| D2 | **Ceiling for C2 under GRH** (T38, P12) | says how close the best k are to the best possible | none in speed | low | optional, roadmap |
+| E1 | **Graphical front end** (`kt gui`) | the author's request, 8 Dec 2026: start and follow a hunt without a terminal | none in speed; more users | medium | design in progress |
+| E2 | **Shared hunting**: a table in the repository of (m, K range) already searched, and a line in the README on choosing a free range, so that people with stronger PCs do not repeat work | the project's aim is that others find larger twins | none on one PC | very low | idea |
+| E3 | **Checked chain for the rustfft path** | CPUs without AVX2 keep 1-in-100 spot checks today | cover, not speed | medium | idea, low priority |
+
+Looked at again and still rejected:
+
+- **Small K with a direct transform modulo N** (§3d): about 0.95x at 10,000 digits once the sieve cost is counted.
+- **A P−1 factoring step before each test:** about 2,900 squarings (9% of a test at 10,000 digits) for a chance of
+  a factor of the order of 1-2% beyond a sieve to 2^40 (my estimate): a loss at these sizes.
+- **One chain modulo the product of both sides:** a 20,000-digit squaring costs more than twice a 10,000-digit one,
+  and the +1 side is only needed for the 0.2% of candidates whose −1 side is prime: a loss.
+- **Ordering candidates by chance of being prime:** after the sieve the model gives every survivor the same chance.
+
+Nothing here is a method unknown to the field. The parts of this project I have not found described elsewhere
+remain the ones marked NEW above (eight candidates per thread, one per vector lane, with the checked chain on
+top), and the search for the best k itself.
