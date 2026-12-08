@@ -1,0 +1,12 @@
+=== T43 2026-12-08T18:18:44Z
+  50000 vfft  simd default copies  2: 8 pairs per copy, wall      94.40 s, 11.7927 s/test per copy, 0.16950 tests/s, fallbacks 0, failed Gerbicz 0
+  50000 vfft  simd default copies  3: 8 pairs per copy, wall     117.72 s, 13.7187 s/test per copy, 0.20390 tests/s, fallbacks 0, failed Gerbicz 0
+  50000 vfft  simd default copies  4: 8 pairs per copy, wall     134.99 s, 15.9656 s/test per copy, 0.23710 tests/s, fallbacks 0, failed Gerbicz 0
+  50000 vfft  simd default copies  6: 8 pairs per copy, wall     180.51 s, 22.4142 s/test per copy, 0.26590 tests/s, fallbacks 0, failed Gerbicz 0
+  50000 vfft  simd avx2    copies  1: 8 pairs per copy, wall      91.62 s, 11.4528 s/test per copy, 0.08730 tests/s, fallbacks 0, failed Gerbicz 0
+  50000 vfft  simd avx2    copies 12: 8 pairs per copy, wall     339.50 s, 41.9542 s/test per copy, 0.28280 tests/s, fallbacks 0, failed Gerbicz 0
+  50000 fft   simd default copies  1: 4 pairs per copy, wall      57.76 s, 14.4409 s/test per copy, 0.06920 tests/s, fallbacks 0, failed Gerbicz None
+  50000 fft   simd default copies 12: 4 pairs per copy, wall     184.51 s, 45.6886 s/test per copy, 0.26010 tests/s, fallbacks 0, failed Gerbicz None
+ 100448 fft   simd default copies  1: 2 pairs per copy, wall     135.88 s, 67.9424 s/test per copy, 0.01470 tests/s, fallbacks 0, failed Gerbicz None
+ 100448 fft   simd default copies 12: 2 pairs per copy, wall     616.13 s, 306.5517 s/test per copy, 0.03900 tests/s, fallbacks 0, failed Gerbicz None
+=== done 2026-12-08T18:51:17Z

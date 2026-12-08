@@ -1862,6 +1862,62 @@ to test numbers in the logs and the records stay valid. Of that research this re
   instead of one per stage), which is what the yardstick programs do. That goes on the ideas list with these
   figures; the larger table (S2) is only worth its rows together with it.
 
+- **Result** (8 Dec 2026, 18:19 to 18:51 UTC, straight after T40; `logs/t43.log`, record
+  `results/stage2/t43_cliff.json`). **Pass mark met:** every run ended with exit code 0, no fallback, no failed
+  Gerbicz check, and the copies of each run gave the same verdicts (the script stops if they differ).
+
+  | size, path | copies | s per test in each copy | total −1 tests/s | times its one copy |
+  |---|---|---|---|---|
+  | 50,000, `vfft`, 8 lanes | 1 (T39) | 10.70 | 0.0935 | 1 |
+  | | 2 | 11.79 | 0.1695 | 1.81 |
+  | | 3 | 13.72 | 0.2039 | 2.18 |
+  | | 4 | 15.97 | 0.2371 | 2.54 |
+  | | 6 | 22.41 | 0.2659 | 2.84 |
+  | | 12 (T39) | 144 | 0.0833 | 0.89 |
+  | 50,000, `vfft`, 4 lanes | 1 | 11.45 | 0.0873 | 1 |
+  | | 12 | 41.95 | **0.2828** | 3.24 |
+  | 50,000, `fft` (one number per thread) | 1 | 14.44 | 0.0692 | 1 |
+  | | 12 | 45.69 | 0.2601 | 3.76 |
+  | 100,448, `fft` | 1 | 67.94 | 0.0147 | 1 |
+  | | 12 | 306.6 | 0.0390 | 2.65 |
+
+  (PFGW on the whole PC, from T39: 0.818 tests/s at 50,000 digits and 0.145 at 100,448.)
+
+  1. **Prediction 1: missed in its first half, met in its second.** The rate is not highest at 2 to 4 copies:
+     it still rises to 6 copies (0.266), and only 12 copies are low (0.083). It is at least 1.5 times the
+     12-copy rate from 2 copies on (2.0 to 3.2 times). By the sentence written beforehand, "keeps rising to 6
+     copies and only 12 is low" means the guess is wrong.
+  2. **Prediction 2: missed, and in the good direction.** Twelve copies with 4 lanes make 0.2828 tests/s,
+     3.4 times the 8-lane rate, where 0.9 to 1.6 times was predicted. Four lanes do cure it at this size.
+  3. **Prediction 3, the sharp one: met.** The older chain with 12 copies makes 0.2601 tests/s (at least
+     0.125 predicted), 3.1 times the 8-lane `vfft` rate, and its 12 copies make 3.76 times its one copy
+     (2.5 to 4.5 predicted).
+  4. **Prediction 4: met.** At 100,448 digits the older chain's 12 copies make 2.65 times its one copy (at
+     least 2 predicted): 0.0390 tests/s against the 0.0126 of `vfft` with 8 lanes in T39, 3.1 times.
+  - **What the runs say together (my reading after the result, not a prediction).** The sentence in
+    prediction 1 that would have blamed two threads per core or the power limit does not survive run (b):
+    12 threads at the same power limit run well as soon as each holds half the data. What the two good
+    whole-PC settings have in common is the size of the data in use at once. One buffer of the square at
+    50,000 digits is 1.6 MB per thread with 8 lanes and 0.8 MB with 4; 6 threads of 8 lanes and 12 threads
+    of 4 lanes both come to 9.4 MB, under the 12 MB shared cache, and both run at 0.27 to 0.28 tests/s;
+    12 threads of 8 lanes come to 18.9 MB and run at 0.083. So the guess was right about the cause (the
+    shared cache) and wrong about where the edge lies: I wrote that 12 threads need "several times" the
+    cache and expected the fall from 2 to 4 copies; the fall comes only when one buffer per thread no longer
+    fits. It is not a clean edge either: each copy already slows from 10.7 s to 22.4 s per test between 1
+    and 6 copies, and at 20,000 digits (T40), where 12 buffers of 8 lanes are 6.3 MB, 4 lanes already win
+    by 10%.
+  - **What a user gains today, with no new code:** at 50,000 digits `KT_SIMD=avx2` on the whole PC gives
+    0.2828 tests/s against 0.0833, 3.4 times, which is 0.35 of PFGW's rate instead of 0.10. At 100,448
+    digits `--reduce fft` gives 0.0390 against 0.0126, 0.27 of PFGW's rate instead of 0.09. Four lanes at
+    100,448 digits were not run; by the arithmetic above 12 threads of 4 lanes would be 18.9 MB there, so
+    they should not fit and 6 threads of 4 lanes or the older chain should do better. That is the next
+    test's prediction, not a result.
+  - **Use, as fixed above:** prediction 3 holds, so `--reduce auto` and the number of lanes should be chosen
+    by size and by the number of threads. The rule (which lanes, how many threads, which chain, from the
+    transform length and the cache size) is built next and gets its own pre-registered test at 20,000,
+    50,000 and 100,448 digits; T40's change of default at 20,000 digits goes into the same rule. The
+    lasting fix stays the transform that works in cache-sized blocks.
+
 ## T44: the own transform's table extended to 500,000 digits and beyond (idea S2)
 
 - **Name:** T44. Written 8 Dec 2026 about 13:00 UTC, before any code for it exists and while T39's proofs run.
