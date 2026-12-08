@@ -601,7 +601,10 @@ fn size_params(size: &str, b: Option<usize>, plan: Option<(Vec<u32>, u32)>) -> P
         "10k" => (33178, 17, 12, 256, vec![4, 4], 4),
         "50k" => (166096, 21, 14, 64, vec![5, 5], 4),
         "100k" => (333645, 21, 15, 32, vec![5, 5], 5),
-        _ => panic!("size must be tiny, 10k, 50k or 100k"),
+        // T46: the sizes in bits of the second form at n = 13 and n = 14
+        "72k" => (240561, 21, 15, 32, vec![4, 4, 4], 3),
+        "145k" => (481122, 21, 16, 16, vec![4, 4, 4], 4),
+        _ => panic!("size must be tiny, 10k, 50k, 72k, 100k or 145k"),
     };
     let (plan, logm) = plan.unwrap_or((dplan, dlogm));
     Params::new(m, d, len_log, b.unwrap_or(b0), plan, logm)
@@ -793,6 +796,16 @@ fn mode_time(p: &Params, lws: Option<usize>, n_sq: usize, warm: usize, rounds: u
     let a = card.read_z(p);
     let which: Vec<usize> = (0..p.b.min(4)).collect();
     let ok = verify(p, &batch, &a, &which, total, "timed run");
+    if std::env::var("KT_SPIKE_AFTER").is_ok() {
+        // Diagnostic: the same rounds again straight after the check on the processor.
+        let mut us = Vec::new();
+        for _ in 0..8 {
+            let t = Instant::now();
+            burst(&card, n_sq);
+            us.push(((t.elapsed().as_secs_f64() / n_sq as f64 / p.b as f64 * 1e6) * 1000.0).round() / 1000.0);
+        }
+        println!("rounds after the check (us per squaring per number): {:?}", us);
+    }
 
     // A longer run of the same loop for the card's power sensor (the three
     // rounds are too short for it), and its own speed beside the rounds'.
@@ -871,10 +884,107 @@ fn mode_time(p: &Params, lws: Option<usize>, n_sq: usize, warm: usize, rounds: u
     ok
 }
 
+/// Diagnostic (not a registered measurement): the same timed rounds after a quiet pause, after a busy
+/// processor thread, and after reading the residues back, to see which of them slows the card (T45's
+/// open point).
+fn mode_probe(p: &Params, lws: Option<usize>, n_sq: usize, pause_secs: f64) -> bool {
+    let batch = make_batch(p, 1);
+    let mut card = Card::new(p, &batch.kd, lws);
+    card.load(0, &batch.z0, p);
+    let burst = |card: &Card, count: usize| {
+        for i in 0..count {
+            card.square();
+            if i % 64 == 63 {
+                card.queue.flush().unwrap();
+            }
+        }
+        card.finish();
+    };
+    let rounds = |card: &Card, label: &str| {
+        let mut us = Vec::new();
+        for _ in 0..4 {
+            let t = Instant::now();
+            burst(card, n_sq);
+            us.push(t.elapsed().as_secs_f64() / n_sq as f64 / p.b as f64 * 1e6);
+        }
+        println!(
+            "probe {}: us per squaring per number in four rounds: {:?}",
+            label,
+            us.iter().map(|x| (x * 1000.0).round() / 1000.0).collect::<Vec<_>>()
+        );
+    };
+    burst(&card, 200);
+    rounds(&card, "at the start");
+    std::thread::sleep(std::time::Duration::from_secs_f64(pause_secs));
+    rounds(&card, "after a quiet pause");
+    let t = Instant::now();
+    let mut x = 1u64;
+    while t.elapsed().as_secs_f64() < pause_secs {
+        for _ in 0..1_000_000 {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        }
+    }
+    std::hint::black_box(x);
+    rounds(&card, "after one busy processor thread");
+    let a = card.read_z(p);
+    rounds(&card, "after reading the residues back");
+    let n = p.modulus(batch.ks[0]);
+    let t = Instant::now();
+    let mut y = digits_to_int(&a[..p.len()], p.d) % &n;
+    while t.elapsed().as_secs_f64() < pause_secs {
+        y = Integer::from(&y * &y) % &n;
+    }
+    std::hint::black_box(&y);
+    rounds(&card, "after GMP arithmetic on one thread");
+    rounds(&card, "straight on");
+    // One long burst with a single wait at its end (as the 12-second run of `time` does).
+    let t = Instant::now();
+    burst(&card, 10 * n_sq);
+    println!(
+        "probe one burst of {} squarings: {:.3} us per squaring per number",
+        10 * n_sq,
+        t.elapsed().as_secs_f64() / (10 * n_sq) as f64 / p.b as f64 * 1e6
+    );
+    rounds(&card, "after the long burst");
+    // The same rounds while the power sensor is read every 0.4 s by a second program.
+    let stop = Arc::new(AtomicBool::new(false));
+    let sampler = power_sampler(stop.clone());
+    rounds(&card, "while the power sensor is read");
+    rounds(&card, "while the power sensor is read, again");
+    stop.store(true, Ordering::Relaxed);
+    let w = sampler.join().unwrap();
+    println!("probe power samples: {:?}", w);
+    rounds(&card, "sensor reading stopped");
+    // The transform kernels alone, then the carry and fold kernel alone, in rounds.
+    let mut tr: Vec<&(Kernel, usize)> = card.fwd_a.iter().collect();
+    tr.push(&card.mid);
+    tr.extend(card.inv_a.iter());
+    let fold = [&card.foldtop];
+    for (label, ks) in [("transforms alone", &tr[..]), ("carries and fold alone", &fold[..])] {
+        let mut us = Vec::new();
+        for _ in 0..4 {
+            let t = Instant::now();
+            for i in 0..n_sq {
+                for k in ks {
+                    run(&card.queue, k, card.lws);
+                }
+                if i % 64 == 63 {
+                    card.queue.flush().unwrap();
+                }
+            }
+            card.finish();
+            us.push(((t.elapsed().as_secs_f64() / n_sq as f64 / p.b as f64 * 1e6) * 1000.0).round() / 1000.0);
+        }
+        println!("probe {}: {:?}", label, us);
+    }
+    rounds(&card, "whole squaring again");
+    true
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 3 {
-        eprintln!("usage: kt-gpu-spike model|trace|check|time <tiny|10k|50k|100k> [--b N] [--plan 4,4:4] [--lws N] [--steps N] [--rounds N]");
+        eprintln!("usage: kt-gpu-spike model|trace|check|time|probe <tiny|10k|50k|72k|100k|145k> [--b N] [--plan 4,4:4] [--lws N] [--steps N] [--rounds N]");
         std::process::exit(2);
     }
     let opt = |name: &str| args.iter().position(|a| a == name).map(|i| args[i + 1].clone());
@@ -896,6 +1006,7 @@ fn main() {
             let secs = opt("--power-secs").map(|s| s.parse().unwrap()).unwrap_or(12.0);
             mode_time(&p, lws, n_sq, 200, rounds, secs)
         }
+        "probe" => mode_probe(&p, lws, opt("--steps").map(|s| s.parse().unwrap()).unwrap_or(2000), opt("--pause").map(|s| s.parse().unwrap()).unwrap_or(20.0)),
         _ => panic!("unknown mode"),
     };
     std::process::exit(if ok { 0 } else { 1 });

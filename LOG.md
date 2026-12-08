@@ -722,3 +722,41 @@ answer the author's question why they are faster. No release and no tag.
   busy; those figures do not count and are marked so in T45. The registered measurement starts by itself 30
   seconds after T43's script ends (`logs/t45.sh`).
 - **Not done yet:** T39's last proof and the re-checks, T40, T43, T45's measurement, T44.
+
+### 8 Dec 2026, evening: T39's proofs, T40, T43 and the card trial (T45) measured
+
+- **T39 is complete and passed.** kt proved the known twins of 100,448, 144,654 and 200,700 digits again with
+  its own transform, and a separate program confirmed the three certificates
+  (`results/stage2/t39/certs/`). The times are not speed figures (three at once on a busy PC).
+- **T40 (8 against 4 numbers per thread, whole PC).** 8 lanes win by 3 to 9% at 5,000 and 10,000 digits;
+  4 lanes win by 9 to 10% at 20,000 digits. My prediction (8 lanes by 15 to 45% everywhere) missed. By the
+  rule fixed beforehand the default should change at 20,000 digits; it is not switched yet, because T43 shows
+  the cause and one rule should cover both.
+- **T43 (the whole-PC fall at 50,000 digits).** With 12 threads the default (8 lanes) makes 0.083 tests/s,
+  4 lanes make 0.283 and the older chain 0.260. So `KT_SIMD=avx2` gives 3.4 times more at 50,000 digits
+  today, and `--reduce fft` 3.1 times more at 100,448 digits. The cause is the shared cache: the working
+  data of 12 threads with 8 numbers each no longer fits it. Two predictions met (the sharp one among them),
+  one missed in the good direction, one half missed (the fall comes at 12 copies, not at 2 to 4).
+- **T45 (the card): go.** All 15 correctness checks passed. Best batches: 77.4 tests/s at 10,000 digits,
+  3.54 at 50,000 and 0.866 at 100,448, against yardsticks of 18.9, 0.818 and 0.145: 4.1, 4.3 and 6.0
+  times, where twice at the two larger sizes was the mark. Per joule the card alone does 1.3 to 2.0 times
+  the processor's work. One open point (a slower 12-second figure at some settings) was followed up the same
+  evening with a diagnostic: it did not come back in any later run, and an exact repeat of the setting
+  agreed with the registered rounds; its source during the registered half hour was not identified.
+- **A slip:** T40's log was pushed with the project's folder path on the author's drive in 12 lines (drive
+  letter and folder name, no user name); it was replaced in the next commit and remains in the history of
+  `v2`. The check before each commit now stops the commit when it finds anything.
+- **What follows from the four results.** (1) The card path is built into `kt` (the rule said so before the
+  run). (2) A rule that picks lanes, threads and chain from the size and the cache, with its own test: it
+  is cheap and helps every user without a card. (3) T46 first, because it says how the second form should
+  share the card kernels.
+- **T46 (the yardstick for the second form), run the same evening: passed, sharp prediction met.** ctwin's
+  Cyclo, built unchanged from its public source (commit 6960510) and kept outside the repository, makes 3.0
+  tests/s of the +1 member at n = 13 (72,400 digits) and 0.94 at n = 14 on this card; the trial program
+  makes 1.21 and 0.204 tests/s for K·2^m − 1 of the same bits. Per word and prime the two programs cost
+  the same (55 and 53 picoseconds); the second form needs 2.7 times fewer of them. Cyclo and PFGW agree on
+  the four values compared, and PFGW calls both members of the known twin probable primes. Three points
+  were not as registered (the batch is fixed at 64, one wall time was missed, the trial's layout at length
+  65,536 was not tuned); they are listed in the result.
+- **The trial program** got two sizes for T46 and a diagnostic mode (`probe`) for T45's open point; both
+  are in the crate and neither changes the kernels.

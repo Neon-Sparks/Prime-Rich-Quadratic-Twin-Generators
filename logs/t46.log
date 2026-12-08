@@ -1,0 +1,185 @@
+=== T46 (see TESTS.md): assembled from the programs' own output files; the runs were started by hand, one after another, 8 Dec 2026 19:49 to 20:21 UTC
+ctwin commit 6960510a18ae5c09b7def0122dbd9e656214a6c3 (2024-05-03), cyclo built with the command of cyclo/Makefile_win64, g++ 16.2.0 (MSYS2 mingw64), source unchanged
+
+=== Cyclo, n = 13, 64 values of b (691595760, 691595762, ..., 691595886), first run with its tuning step, started 19:49:45Z, ended 19:50:11Z
+cyclo 24.4.1 (win64, gcc-16.2.0)
+Copyright (c) 2023, Yves Gallot
+ctwin is free source code, under the MIT license.
+Command line: '-n 13 -f b13.txt'
+0 - device 'NVIDIA GeForce RTX 4070', vendor 'NVIDIA Corporation', platform 'NVIDIA CUDA'.
+Running on device 'NVIDIA GeForce RTX 4070', vendor 'NVIDIA Corporation', version 'OpenCL 3.0 CUDA', driver '621.14'.
+46 compUnits @ 2475MHz, mem=12281MB, cache=1288kB, cacheLine=128B, localMem=48kB, constMem=64kB, maxWorkGroup=1024.
+ auto-tuning...
+vsize = 64, csize = 8, 133.435 us
+vsize = 64, csize = 16, 149.369 us
+vsize = 64, csize = 32, 106.631 us
+vsize = 64, csize = 64, 114.414 us
+Chunk size = 32
+Test is complete, time = 00:00:21.
+card power, one reading every 2 s (W): 8.51 40.10 40.67 185.97 186.87 187.58 188.59 188.85 189.85 189.67 189.71 189.76 189.71 
+--- its result file
+691595760^8192 - 691595760^4096 + 1 is a probable prime.
+691595762^8192 - 691595762^4096 + 1 is composite. RES64: 21A13F2E820FE6CC
+691595764^8192 - 691595764^4096 + 1 is composite. RES64: E36586E6B95D5220
+691595766^8192 - 691595766^4096 + 1 is composite. RES64: 72565EC6E03F0987
+691595768^8192 - 691595768^4096 + 1 is composite. RES64: A2BC906AF7F06B02
+691595770^8192 - 691595770^4096 + 1 is composite. RES64: ECD23C44426672DD
+691595772^8192 - 691595772^4096 + 1 is composite. RES64: 5B3E11B3715E32CB
+691595774^8192 - 691595774^4096 + 1 is composite. RES64: 605C7AD8AEA36715
+691595776^8192 - 691595776^4096 + 1 is composite. RES64: 031D70457DED29A3
+691595778^8192 - 691595778^4096 + 1 is composite. RES64: 488C9D885202F85C
+691595780^8192 - 691595780^4096 + 1 is composite. RES64: 94C3E5FEE56E3B31
+691595782^8192 - 691595782^4096 + 1 is composite. RES64: 20A8FE6D4749E890
+691595784^8192 - 691595784^4096 + 1 is composite. RES64: 1B5A4F886A7131E0
+691595786^8192 - 691595786^4096 + 1 is composite. RES64: E52398816592AEF4
+691595788^8192 - 691595788^4096 + 1 is composite. RES64: 2F5BD30A0C255658
+691595790^8192 - 691595790^4096 + 1 is composite. RES64: CF0D055D282205DA
+691595792^8192 - 691595792^4096 + 1 is composite. RES64: 79CB160A30E8F4CD
+691595794^8192 - 691595794^4096 + 1 is composite. RES64: B343291ADEB05D6B
+691595796^8192 - 691595796^4096 + 1 is composite. RES64: 381B0E6698F39FA4
+691595798^8192 - 691595798^4096 + 1 is composite. RES64: 90227192166EE45B
+691595800^8192 - 691595800^4096 + 1 is composite. RES64: ACB71FA2FB229582
+691595802^8192 - 691595802^4096 + 1 is composite. RES64: 3B9254C4EC1484C9
+691595804^8192 - 691595804^4096 + 1 is composite. RES64: 911D2C4140E1DC28
+691595806^8192 - 691595806^4096 + 1 is composite. RES64: CBD8253C4A2D8D28
+691595808^8192 - 691595808^4096 + 1 is composite. RES64: 0FD271342A6A90B5
+691595810^8192 - 691595810^4096 + 1 is composite. RES64: 8B8884BB17282DBD
+691595812^8192 - 691595812^4096 + 1 is composite. RES64: E7013063FE60F127
+691595814^8192 - 691595814^4096 + 1 is composite. RES64: 500C71BFA38C7374
+691595816^8192 - 691595816^4096 + 1 is composite. RES64: E05D6435492978D2
+691595818^8192 - 691595818^4096 + 1 is composite. RES64: C3652BC131A34455
+691595820^8192 - 691595820^4096 + 1 is composite. RES64: 1CBCBB88AF75C1B0
+691595822^8192 - 691595822^4096 + 1 is composite. RES64: 28E9396D961EB96D
+691595824^8192 - 691595824^4096 + 1 is composite. RES64: 4954BC94E7A40185
+691595826^8192 - 691595826^4096 + 1 is composite. RES64: 2FDDF1A3FEE3607E
+691595828^8192 - 691595828^4096 + 1 is composite. RES64: D9953FAA2AFC854E
+691595830^8192 - 691595830^4096 + 1 is composite. RES64: 7F1B7122BB51B4A4
+691595832^8192 - 691595832^4096 + 1 is composite. RES64: 37A2C1F849437C85
+691595834^8192 - 691595834^4096 + 1 is composite. RES64: 3CDA6A1E183BE034
+691595836^8192 - 691595836^4096 + 1 is composite. RES64: 3F9CE062A33F7011
+691595838^8192 - 691595838^4096 + 1 is composite. RES64: DDD060F17D3F0D39
+691595840^8192 - 691595840^4096 + 1 is composite. RES64: 2DE1A26F3F5A35FC
+691595842^8192 - 691595842^4096 + 1 is composite. RES64: 5EF4EA5CE9C3F6E7
+691595844^8192 - 691595844^4096 + 1 is composite. RES64: 9A99CC839E9281B3
+691595846^8192 - 691595846^4096 + 1 is composite. RES64: B1B4C4F6F4385750
+691595848^8192 - 691595848^4096 + 1 is composite. RES64: EA2B525734A89DE4
+691595850^8192 - 691595850^4096 + 1 is composite. RES64: E9C464C2DE38D7B6
+691595852^8192 - 691595852^4096 + 1 is composite. RES64: 2CE753749CACA8A2
+691595854^8192 - 691595854^4096 + 1 is composite. RES64: 985DBC5E6937A646
+691595856^8192 - 691595856^4096 + 1 is composite. RES64: 7B9FEC7CB3F6571D
+691595858^8192 - 691595858^4096 + 1 is composite. RES64: 36C5A7B020014C37
+691595860^8192 - 691595860^4096 + 1 is composite. RES64: 78F5F89E21EE357C
+691595862^8192 - 691595862^4096 + 1 is composite. RES64: 05FDA81BCFAE33C0
+691595864^8192 - 691595864^4096 + 1 is composite. RES64: ABFFF2E559DDBA01
+691595866^8192 - 691595866^4096 + 1 is composite. RES64: A394D953C72C5EEC
+691595868^8192 - 691595868^4096 + 1 is composite. RES64: 77DF85017F7C15E9
+691595870^8192 - 691595870^4096 + 1 is composite. RES64: BCE3491603B610A2
+691595872^8192 - 691595872^4096 + 1 is composite. RES64: 892287F47A2E6ECF
+691595874^8192 - 691595874^4096 + 1 is composite. RES64: 4642CB0B5AABD2DC
+691595876^8192 - 691595876^4096 + 1 is composite. RES64: F6E206487CDBB62B
+691595878^8192 - 691595878^4096 + 1 is composite. RES64: 6D4D4CF443AAB143
+691595880^8192 - 691595880^4096 + 1 is composite. RES64: E34D08DCBF093619
+691595882^8192 - 691595882^4096 + 1 is composite. RES64: 3AF9FEAE7D310EF4
+691595884^8192 - 691595884^4096 + 1 is composite. RES64: C267181203593401
+691595886^8192 - 691595886^4096 + 1 is composite. RES64: 0425E66383F31C55
+--- its file of probable primes
+691595760
+
+=== Cyclo, n = 13, the same file again without the tuning step: wall 21729 ms
+Chunk size = 32
+Test is complete, time = 00:00:21.
+card power (W): 8.65 186.78 186.83 186.56 188.36 188.79 189.60 189.88 190.14 190.01 190.10 
+composite lines in its result file: 63; probable primes: 691595760
+
+=== Cyclo, n = 14, 32 values of b (691595760, ..., 691595822; the program fills its 64 lanes by repeating the last one): wall 72364 ms with the tuning step
+Command line: '-n 14 -f b14.txt'
+0 - device 'NVIDIA GeForce RTX 4070', vendor 'NVIDIA Corporation', platform 'NVIDIA CUDA'.
+Running on device 'NVIDIA GeForce RTX 4070', vendor 'NVIDIA Corporation', version 'OpenCL 3.0 CUDA', driver '621.14'.
+46 compUnits @ 2475MHz, mem=12281MB, cache=1288kB, cacheLine=128B, localMem=48kB, constMem=64kB, maxWorkGroup=1024.
+ auto-tuning...
+vsize = 64, csize = 8, 172.682 us
+vsize = 64, csize = 16, 201.741 us
+vsize = 64, csize = 32, 164.921 us
+vsize = 64, csize = 64, 170.918 us
+Chunk size = 32
+Test is complete, time = 00:01:08.
+card power (W): 143.82 50.06 43.60 188.63 189.34 188.61 188.88 189.48 189.37 189.53 189.87 189.92 189.89 189.87 189.73 189.92 189.95 189.71 190.05 190.09 189.87 190.16 189.92 191.47 189.64 189.95 190.19 189.85 190.32 190.27 190.33 190.36 190.08 190.33 
+--- its result file
+691595760^16384 - 691595760^8192 + 1 is composite. RES64: 74DED6E27C696CC6
+691595762^16384 - 691595762^8192 + 1 is composite. RES64: 18A9B9581698232B
+691595764^16384 - 691595764^8192 + 1 is composite. RES64: C49C43C008F13BC6
+691595766^16384 - 691595766^8192 + 1 is composite. RES64: D5F67350473247BB
+691595768^16384 - 691595768^8192 + 1 is composite. RES64: E15A6F297A989E59
+691595770^16384 - 691595770^8192 + 1 is composite. RES64: 099B28EEEF3E4DD0
+691595772^16384 - 691595772^8192 + 1 is composite. RES64: 48B5E36F5198CED3
+691595774^16384 - 691595774^8192 + 1 is composite. RES64: 252FAAAE721AFB18
+691595776^16384 - 691595776^8192 + 1 is composite. RES64: 2188BFBF8CE6A962
+691595778^16384 - 691595778^8192 + 1 is composite. RES64: E36A92145F565E5E
+691595780^16384 - 691595780^8192 + 1 is composite. RES64: 86497B128EC74833
+691595782^16384 - 691595782^8192 + 1 is composite. RES64: 6499920437C4CF83
+691595784^16384 - 691595784^8192 + 1 is composite. RES64: 6BB26CB957A62005
+691595786^16384 - 691595786^8192 + 1 is composite. RES64: 10031D1ACF690DD7
+691595788^16384 - 691595788^8192 + 1 is composite. RES64: 43C8AD5890A03ABA
+691595790^16384 - 691595790^8192 + 1 is composite. RES64: 5F4AE858F9A4E3D5
+691595792^16384 - 691595792^8192 + 1 is composite. RES64: FD3B2E8415857A16
+691595794^16384 - 691595794^8192 + 1 is composite. RES64: D34CCA878CB8E9F7
+691595796^16384 - 691595796^8192 + 1 is composite. RES64: C355B1B37AFA0D89
+691595798^16384 - 691595798^8192 + 1 is composite. RES64: 7C7283E1399E01D0
+691595800^16384 - 691595800^8192 + 1 is composite. RES64: EED41B1714BDB71D
+691595802^16384 - 691595802^8192 + 1 is composite. RES64: 737185A0D7C11EB3
+691595804^16384 - 691595804^8192 + 1 is composite. RES64: F076961C9CE6DE98
+691595806^16384 - 691595806^8192 + 1 is composite. RES64: 7B657F5156E4B4E7
+691595808^16384 - 691595808^8192 + 1 is composite. RES64: 43F09E1379D282D2
+691595810^16384 - 691595810^8192 + 1 is composite. RES64: 6364A43642CB7926
+691595812^16384 - 691595812^8192 + 1 is composite. RES64: 59191A2E952D52E5
+691595814^16384 - 691595814^8192 + 1 is composite. RES64: 6264C11CDD4761EC
+691595816^16384 - 691595816^8192 + 1 is composite. RES64: E63FAF26CBE80216
+691595818^16384 - 691595818^8192 + 1 is composite. RES64: 21005F27A22B5552
+691595820^16384 - 691595820^8192 + 1 is composite. RES64: 1D185EFCF35CD78D
+691595822^16384 - 691595822^8192 + 1 is composite. RES64: 2DC2A648662BC8BB
+
+=== trial program 2026-12-08T19:52:36Z
+--- 72k, batch 16 19:52:36Z
+check, m = 240561, length 32768, 21 bits per digit, batch 16: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=240561 len=32768 d=21 B=16 plan=[4, 4, 4]+3 lws=Some(64): rounds [0.165, 0.151, 0.154] s; median 4.8182 us per squaring per number; 0.8628 tests/s; long run 4.8355 us, card 177 W (23 samples), 0.00485 tests/J; parts (us per number): transforms 4.3166, carries and fold 0.9485; product 6.6024; check after 6200 squarings: agrees with GMP
+--- 72k, batch 32 19:54:44Z
+check, m = 240561, length 32768, 21 bits per digit, batch 32: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=240561 len=32768 d=21 B=32 plan=[4, 4, 4]+3 lws=Some(64): rounds [0.259, 0.25, 0.253] s; median 3.9479 us per squaring per number; 1.0529 tests/s; long run 3.8942 us, card 189 W (19 samples), 0.00566 tests/J; parts (us per number): transforms 3.2952, carries and fold 0.7080; product 5.3874; check after 6200 squarings: agrees with GMP
+--- 72k, batch 64 19:56:51Z
+check, m = 240561, length 32768, 21 bits per digit, batch 64: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=240561 len=32768 d=21 B=64 plan=[4, 4, 4]+3 lws=Some(64): rounds [0.442, 0.44, 0.441] s; median 3.4487 us per squaring per number; 1.2054 tests/s; long run 3.4578 us, card 197 W (24 samples), 0.00610 tests/J; parts (us per number): transforms 2.8244, carries and fold 0.6020; product 5.0087; check after 6200 squarings: agrees with GMP
+--- 72k, batch 128 19:59:01Z
+check, m = 240561, length 32768, 21 bits per digit, batch 128: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=240561 len=32768 d=21 B=128 plan=[4, 4, 4]+3 lws=Some(64): rounds [1.208, 1.208, 1.21] s; median 4.7204 us per squaring per number; 0.8806 tests/s; long run 4.7279 us, card 200 W (25 samples), 0.00440 tests/J; parts (us per number): transforms 4.4194, carries and fold 0.5504; product 8.4145; check after 6200 squarings: agrees with GMP
+--- 145k, batch 8 20:01:20Z
+check, m = 481122, length 65536, 21 bits per digit, batch 8: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=481122 len=65536 d=21 B=8 plan=[4, 4, 4]+4 lws=Some(64): rounds [0.236, 0.21, 0.215] s; median 13.4306 us per squaring per number; 0.1548 tests/s; long run 13.4424 us, card 152 W (23 samples), 0.00102 tests/J; parts (us per number): transforms 11.2184, carries and fold 1.8690; product 19.4367; check after 6200 squarings: agrees with GMP
+--- 145k, batch 16 20:05:47Z
+check, m = 481122, length 65536, 21 bits per digit, batch 16: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=481122 len=65536 d=21 B=16 plan=[4, 4, 4]+4 lws=Some(64): rounds [0.373, 0.357, 0.358] s; median 11.1805 us per squaring per number; 0.1859 tests/s; long run 11.2244 us, card 172 W (24 samples), 0.00108 tests/J; parts (us per number): transforms 9.7496, carries and fold 1.4786; product 16.7997; check after 6200 squarings: agrees with GMP
+--- 145k, batch 32 20:10:14Z
+check, m = 481122, length 65536, 21 bits per digit, batch 32: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=481122 len=65536 d=21 B=32 plan=[4, 4, 4]+4 lws=Some(64): rounds [0.66, 0.652, 0.652] s; median 10.1814 us per squaring per number; 0.2041 tests/s; long run 10.2069 us, card 192 W (25 samples), 0.00106 tests/J; parts (us per number): transforms 8.9033, carries and fold 1.2668; product 15.9869; check after 6200 squarings: agrees with GMP
+--- 145k, batch 64 20:14:45Z
+check, m = 481122, length 65536, 21 bits per digit, batch 64: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=481122 len=65536 d=21 B=64 plan=[4, 4, 4]+4 lws=Some(64): rounds [1.621, 1.619, 1.619] s; median 12.6514 us per squaring per number; 0.1643 tests/s; long run 12.6594 us, card 199 W (25 samples), 0.00083 tests/J; parts (us per number): transforms 12.0629, carries and fold 1.1532; product 21.0127; check after 6200 squarings: agrees with GMP
+=== PFGW, one thread, default test 2026-12-08T20:19:26Z
+691595760^8192-691595760^4096+1 is 3-PRP! (18.2872s+0.0004s)                                    
+    691595760^8192-691595760^4096+1: 18412 ms
+691595762^8192-691595762^4096+1 is composite: RES64: [D4AF8A0608E44E1A] (18.2477s+0.0004s)                                    
+    691595762^8192-691595762^4096+1: 18339 ms
+691595764^8192-691595764^4096+1 is composite: RES64: [755C27D951472448] (18.2647s+0.0005s)                                    
+    691595764^8192-691595764^4096+1: 18365 ms
+691595766^8192-691595766^4096+1 is composite: RES64: [657B6D351C26D855] (18.3934s+0.0005s)                                    
+    691595766^8192-691595766^4096+1: 18487 ms
+691595760^8192-691595760^4096-1 is 3-PRP! (18.2613s+0.0004s)                                    
+    691595760^8192-691595760^4096-1: 18365 ms
+=== done 2026-12-08T20:20:58Z

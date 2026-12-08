@@ -2116,6 +2116,26 @@ to test numbers in the logs and the records stay valid. Of that research this re
     its checkpoints; a diagnostic that separates the pause, the read-back and the processor's load is run
     with T46's build. Until then the cautious figure at 100,448 digits is 0.66 tests/s and the registered
     one 0.87.
+  - **The open point, followed up the same evening** (19:31 to 19:49 UTC, PC idle, a diagnostic mode `probe`
+    and one extra printout added to the trial program; none of these runs is a registered measurement).
+    All at 100,448 digits, batch 64, 2,000 squarings per round:
+    - Steady work: 3.45 to 3.49 µs in every round of every run (over 60 rounds), in one burst of 20,000
+      squarings (3.48), and while the power sensor was being read every 0.4 s (3.49).
+    - After a pause of 5, 20 or 90 seconds (quiet, or one processor thread busy, or GMP arithmetic), the
+      first round takes 5.0 to 6.0 µs and the second is back at 3.46: the card needs about a quarter of a
+      second to wake. Reading the residues back costs nothing measurable.
+    - The parts alone: transforms 2.81 to 2.83 µs, carries and fold 0.62, together 3.44, which is the whole
+      squaring; the product 5.03 µs, 1.45 times a squaring.
+    - **The registered setting repeated exactly, twice:** rounds 3.46 and 3.48 µs, the 12-second run 3.47
+      and 3.48 µs at 197 W, parts as above. The slower state of the registered run (4.56 µs in the
+      12-second run, transforms alone 3.9 µs, card at 200 W) did not come back in any of these runs.
+    - **Reading:** the registered rounds stand (3.46 µs, 0.866 tests/s, 0.0044 tests per joule at 197 W, 2.0
+      times the processor's). The slower 12-second figures of the registered run at some settings were a
+      disturbance during that half hour whose source I could not identify afterwards (something else using
+      the card at the time is the likeliest; the card stood at its 200 W limit in exactly those runs). The
+      per-part figures in the registered table's log for those settings are affected by it too. For the
+      build it leaves one fact: after any pause the first quarter second is slow, so a test should not let
+      the card idle between its steps.
   - **Against the development figures** (which did not count): 0.47, 2.0 and 4.0 µs then; 0.39, 1.70 and
     3.46 µs now, with the PC idle and the larger batches.
   - **What follows.** By the rule the card path is built into `kt` (Fermat test with the Gerbicz check on
@@ -2158,3 +2178,66 @@ to test numbers in the logs and the records stay valid. Of that research this re
   put to the author before any design work. With ctwin's own density constants the result also gives a rough
   count of card-days per expected twin at n = 13 and n = 14 (their model, not checked by us).
 - **What it does not show:** the −1 test on a card, the sieve, the proofs, or a search.
+
+- **Result** (8 Dec 2026, 19:49 to 20:21 UTC, PC otherwise idle; `logs/t46.log`, assembled from the programs'
+  own output files). Cyclo: ctwin commit 6960510 (3 May 2024), built with the command of its
+  `cyclo/Makefile_win64` (g++ 16.2.0), source unchanged, kept outside this repository; it calls itself
+  cyclo 24.4.1. **Pass mark met:** Cyclo reports the +1 member of 691595760 at n = 13 as a probable prime
+  and the three next values (691595762, 691595764, 691595766) as composite, as PFGW does; PFGW reports both
+  members of 691595760 as probable primes (3-PRP). The trial program's check passes at both new sizes and
+  every batch size timed (1,000 squarings of four numbers and one product agree with GMP; so do the
+  residues after each timed run).
+
+  | size | program | what was run | µs per squaring per number | tests/s | card |
+  |---|---|---|---|---|---|
+  | n = 13, 240,561 bits | Cyclo, +1 member | 64 values of b, one batch, 21 s (21.7 s wall on a second run) | 1.36 from the run; 1.67 printed by its tuning step | **3.0** | 189 W |
+  | same bits, K·2^m − 1 | trial program, length 32,768, batch 64 | squaring loop only | 3.45 | **1.21** | 197 W |
+  | n = 14, 481,122 bits | Cyclo, +1 member | 64 lanes, one batch, 68 s | 2.21 from the run; 2.58 printed | **0.94** | 190 W |
+  | same bits, K·2^m − 1 | trial program, length 65,536, batch 32 | squaring loop only | 10.18 | **0.204** | 192 W |
+
+  The trial program's other batch sizes: 4.82, 3.95, 3.45, 4.72 µs at batches 16, 32, 64, 128 (n = 13 bits);
+  13.43, 11.18, 10.18, 12.65 µs at batches 8, 16, 32, 64 (n = 14 bits). PFGW, one thread: 18.3 s for each
+  of the five tests (four +1 members and the −1 member of 691595760).
+
+  - **The sharp prediction: met at both sizes.** A +1 test of the second form runs 2.5 times as fast as the
+    trial's test of K·2^m − 1 of the same bits at n = 13 (3.0 against 1.21 tests/s) and 4.6 times at n = 14
+    (0.94 against 0.204); at least twice was predicted. The comparison leans against the second form:
+    Cyclo's figure is a whole test with its Gerbicz-Li check, the trial's is the squaring loop alone.
+  - **The other predictions.** Cyclo's µs per squaring: 0.8-1.8 predicted at n = 13, 1.36 measured (1.67 in
+    its tuning step): met. 1.6-3.6 at n = 14, 2.21 (2.58): met. Tests per second: 2.3-5.2 and 0.58-1.3
+    predicted, 3.0 and 0.94 measured: met. The trial program: about 4 µs predicted at the first size, 3.45
+    measured (better); about 8.5 µs at the second, 10.18 measured (worse, 0.204 tests/s against 0.24).
+  - **Where the gain comes from: fewer words, not faster words.** At n = 13 Cyclo works on 8,192 words in
+    three primes per number, 24,576 word-primes, and takes 1.36 µs: 55 picoseconds each. The trial works on
+    32,768 words in two primes, 65,536 word-primes, and takes 3.45 µs: 53 picoseconds each. So on this card
+    the two programs do the same work per word and prime, and the second form wins by needing 2.7 times
+    fewer of them: its transform has no zero half and no unused part of its length. This is the claim of
+    Section 12 of the notes, now measured.
+  - **What it says about our own form.** Of the 32,768 words at n = 13's size, only 11,460 hold digits; the
+    square needs twice that, 22,920, and the next power of two wastes 30% of the length. Lengths of 3·2^k
+    (24,576 here) would recover that part. Dropping the zero half as well would need a weighted transform
+    for K·2^m ∓ 1 in whole numbers, and whether these primes allow one has not been looked at. Both go on
+    the ideas list for the card path.
+  - **Not as registered, and limits.**
+    - "The batch size is the program's own choice" was wrong: Cyclo's batch is fixed at 64 values in its
+      source; what it tunes is the size of its work chunks (it chose 32 at both sizes).
+    - At n = 14 the file has 32 values, so Cyclo filled its 64 lanes by repeating the last one; the rate
+      counts 64 lanes. Its first value there, 691595760, is composite at n = 14, as are the other 31.
+    - The wall time of the first n = 13 run was not taken (my timing line failed); the program's own time
+      (21 s) and a second run with wall time (21.7 s, tuning skipped) are given instead. The n = 14 wall
+      time (72.4 s) includes the tuning step; the program's own time is 68 s.
+    - The trial program's layout at length 65,536 (4+4+4 stages and 4 in the middle) was not tuned; it
+      takes 2.95 times the time of length 32,768 where twice would be the plain scaling, so the 4.6 at
+      n = 14 overstates the second form's gain. With plain scaling it would be about 3.1.
+    - PFGW's residues and Cyclo's are defined differently and cannot be compared; only the verdicts are.
+  - **What a general program needs today** (PFGW, one thread, 72,417 digits): 18.3 s for the +1 member and
+    the same for the −1 member, which is what it needs for K·2^m − 1 at 100,448 digits (19.3 s, T39). Cyclo
+    on the card does one +1 test per 0.33 s, 55 times one PFGW thread. PFGW on the whole PC was not run on
+    this form.
+  - **Card-days per expected twin, a rough count** (ctwin's density model with the reader's arithmetic of
+    Section 12, not checked by us; sieve and −1 tests left out): about 7·10⁶ tests of the +1 member per twin
+    at n = 13 and 2.8·10⁷ at n = 14, so at 3.0 and 0.94 tests/s about 27 and about 345 days of this card.
+  - **For the route.** The sharp prediction holds, so the case for the second mode stands and it stays on
+    the route after the card path for K·2^m ∓ 1. The bar for a mode of ours is 3.0 tests/s at n = 13 and
+    0.94 at n = 14 on this card. The two forms can share the kernels' arithmetic (same cost per word and
+    prime) but not the primes: the second form needs three primes with a cofactor divisible by 3.
