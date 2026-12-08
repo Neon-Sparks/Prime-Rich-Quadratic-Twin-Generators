@@ -118,6 +118,7 @@ on 8 Dec 2026 (`research/prior_work.md`); the smallest twin on that list has 71,
 
 - Only measured results are reported as results; estimates are labelled.
 - The repository holds one version of the paper, the newest (the author, 8 Dec 2026): when V2 is released, the V1 exports are removed. The paper is audited by a separate reviewer before release.
+- The same holds for all the writing on GitHub (the author, 8 Dec 2026: "the whole GitHub writing will need updating and fully rewritten and audited with an agent. Same with the paper"): at the V2 release the README, the instructions for getting and using the program, the summaries and every other text a visitor reads are rewritten from the records, not patched, and audited by a separate reviewer against the records before they go out.
 - Statements are marked proven, exact or conditional (on GRH or RH).
 - No comparison with the author's earlier projects.
 - Outside programs (PRST, PFGW, LLR) are yardsticks only: their timings and verdicts are reported as a comparison
