@@ -1,0 +1,64 @@
+=== T45 2026-12-08T18:51:51Z
+NVIDIA GeForce RTX 4070, 621.14, 8.35 W, 29.46
+--- 10k, batch 64 18:51:51Z
+check, m = 33178, length 4096, 17 bits per digit, batch 64: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=33178 len=4096 d=17 B=64 plan=[4, 4, 2]+2 lws=Some(64): rounds [0.152, 0.139, 0.124] s; median 1.0887 us per squaring per number; 27.6856 tests/s; long run 0.9668 us, card 120 W (21 samples), 0.26085 tests/J; parts (us per number): transforms 0.8319, carries and fold 0.1514; product 1.2962; check after 6200 squarings: agrees with GMP
+--- 10k, batch 128 18:52:12Z
+check, m = 33178, length 4096, 17 bits per digit, batch 128: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=33178 len=4096 d=17 B=128 plan=[4, 4, 2]+2 lws=Some(64): rounds [0.15, 0.146, 0.146] s; median 0.5703 us per squaring per number; 52.8522 tests/s; long run 0.6079 us, card 163 W (24 samples), 0.30387 tests/J; parts (us per number): transforms 0.5354, carries and fold 0.1153; product 0.8111; check after 6200 squarings: agrees with GMP
+--- 10k, batch 256 18:52:35Z
+check, m = 33178, length 4096, 17 bits per digit, batch 256: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=33178 len=4096 d=17 B=256 plan=[4, 4, 2]+2 lws=Some(64): rounds [0.233, 0.236, 0.234] s; median 0.4580 us per squaring per number; 65.8110 tests/s; long run 0.4674 us, card 188 W (22 samples), 0.34345 tests/J; parts (us per number): transforms 0.3822, carries and fold 0.0873; product 0.6369; check after 6200 squarings: agrees with GMP
+--- 10k, batch 512 18:52:59Z
+check, m = 33178, length 4096, 17 bits per digit, batch 512: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=33178 len=4096 d=17 B=512 plan=[4, 4, 2]+2 lws=Some(64): rounds [0.396, 0.399, 0.4] s; median 0.3894 us per squaring per number; 77.4038 tests/s; long run 0.3902 us, card 198 W (24 samples), 0.39014 tests/J; parts (us per number): transforms 0.3113, carries and fold 0.0744; product 0.5648; check after 6200 squarings: agrees with GMP
+--- 10k, batch 1024 18:53:24Z
+check, m = 33178, length 4096, 17 bits per digit, batch 1024: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=33178 len=4096 d=17 B=1024 plan=[4, 4, 2]+2 lws=Some(64): rounds [1.19, 1.19, 1.19] s; median 0.5811 us per squaring per number; 51.8648 tests/s; long run 0.5813 us, card 200 W (25 samples), 0.25953 tests/J; parts (us per number): transforms 0.5494, carries and fold 0.0874; product 1.0439; check after 6200 squarings: agrees with GMP
+--- 50k, batch 16 18:53:57Z
+check, m = 166096, length 16384, 21 bits per digit, batch 16: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=166096 len=16384 d=21 B=16 plan=[4, 4, 3]+3 lws=Some(64): rounds [0.15, 0.134, 0.135] s; median 4.2158 us per squaring per number; 1.4281 tests/s; long run 4.3517 us, card 120 W (24 samples), 0.01150 tests/J; parts (us per number): transforms 3.8454, carries and fold 0.6189; product 5.7955; check after 6200 squarings: agrees with GMP
+--- 50k, batch 32 18:55:25Z
+check, m = 166096, length 16384, 21 bits per digit, batch 32: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=166096 len=16384 d=21 B=32 plan=[4, 4, 3]+3 lws=Some(64): rounds [0.175, 0.158, 0.152] s; median 2.4660 us per squaring per number; 2.4414 tests/s; long run 2.6713 us, card 196 W (25 samples), 0.01147 tests/J; parts (us per number): transforms 2.2324, carries and fold 0.5052; product 3.5321; check after 6200 squarings: agrees with GMP
+--- 50k, batch 64 18:56:53Z
+check, m = 166096, length 16384, 21 bits per digit, batch 64: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=166096 len=16384 d=21 B=64 plan=[4, 4, 3]+3 lws=Some(64): rounds [0.259, 0.251, 0.248] s; median 1.9600 us per squaring per number; 3.0717 tests/s; long run 2.3550 us, card 200 W (28 samples), 0.01281 tests/J; parts (us per number): transforms 1.9690, carries and fold 0.3783; product 3.2634; check after 6200 squarings: agrees with GMP
+--- 50k, batch 128 18:58:24Z
+check, m = 166096, length 16384, 21 bits per digit, batch 128: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=166096 len=16384 d=21 B=128 plan=[4, 4, 3]+3 lws=Some(64): rounds [0.435, 0.435, 0.435] s; median 1.6994 us per squaring per number; 3.5428 tests/s; long run 1.7047 us, card 197 W (24 samples), 0.01790 tests/J; parts (us per number): transforms 1.3680, carries and fold 0.3217; product 2.4361; check after 6200 squarings: agrees with GMP
+--- 50k, batch 256 18:59:54Z
+check, m = 166096, length 16384, 21 bits per digit, batch 256: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=166096 len=16384 d=21 B=256 plan=[4, 4, 3]+3 lws=Some(64): rounds [1.208, 1.21, 1.208] s; median 2.3595 us per squaring per number; 2.5516 tests/s; long run 2.4634 us, card 200 W (26 samples), 0.01223 tests/J; parts (us per number): transforms 2.2081, carries and fold 0.3966; product 4.3002; check after 6200 squarings: agrees with GMP
+--- 100k, batch 8 19:01:34Z
+check, m = 333645, length 32768, 21 bits per digit, batch 8: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=333645 len=32768 d=21 B=8 plan=[4, 4, 4]+3 lws=Some(64): rounds [0.149, 0.136, 0.138] s; median 8.6246 us per squaring per number; 0.3475 tests/s; long run 8.9319 us, card 148 W (22 samples), 0.00226 tests/J; parts (us per number): transforms 7.7364, carries and fold 1.1770; product 12.5268; check after 6200 squarings: agrees with GMP
+--- 100k, batch 16 19:04:40Z
+check, m = 333645, length 32768, 21 bits per digit, batch 16: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=333645 len=32768 d=21 B=16 plan=[4, 4, 4]+3 lws=Some(64): rounds [0.181, 0.153, 0.152] s; median 4.7723 us per squaring per number; 0.6280 tests/s; long run 4.8423 us, card 180 W (23 samples), 0.00344 tests/J; parts (us per number): transforms 4.3809, carries and fold 0.9355; product 6.6762; check after 6200 squarings: agrees with GMP
+--- 100k, batch 32 19:07:45Z
+check, m = 333645, length 32768, 21 bits per digit, batch 32: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=333645 len=32768 d=21 B=32 plan=[4, 4, 4]+3 lws=Some(64): rounds [0.301, 0.251, 0.251] s; median 3.9257 us per squaring per number; 0.7635 tests/s; long run 4.7092 us, card 200 W (27 samples), 0.00319 tests/J; parts (us per number): transforms 3.9512, carries and fold 0.7321; product 6.5457; check after 6200 squarings: agrees with GMP
+--- 100k, batch 64 19:10:54Z
+check, m = 333645, length 32768, 21 bits per digit, batch 64: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=333645 len=32768 d=21 B=64 plan=[4, 4, 4]+3 lws=Some(64): rounds [0.446, 0.443, 0.443] s; median 3.4610 us per squaring per number; 0.8660 tests/s; long run 4.5626 us, card 200 W (32 samples), 0.00329 tests/J; parts (us per number): transforms 3.9116, carries and fold 0.6260; product 6.7035; check after 6200 squarings: agrees with GMP
+--- 100k, batch 128 19:14:07Z
+check, m = 333645, length 32768, 21 bits per digit, batch 128: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=333645 len=32768 d=21 B=128 plan=[4, 4, 4]+3 lws=Some(64): rounds [1.206, 1.206, 1.207] s; median 4.7119 us per squaring per number; 0.6361 tests/s; long run 4.9479 us, card 200 W (26 samples), 0.00303 tests/J; parts (us per number): transforms 4.4458, carries and fold 0.8050; product 8.6212; check after 6200 squarings: agrees with GMP
+190.69 W, 57.14
+=== done 2026-12-08T19:17:24Z

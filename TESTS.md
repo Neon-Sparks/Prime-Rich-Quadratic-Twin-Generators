@@ -2059,6 +2059,69 @@ to test numbers in the logs and the records stay valid. Of that research this re
   - **How it runs:** `logs/t45.sh`, started by a waiting script 30 seconds after T43's script ends; batch
     sizes 64 to 1,024, 16 to 256 and 8 to 128 at the three sizes (a quarter to four times the starting values).
 
+- **Result** (8 Dec 2026, 18:51 to 19:17 UTC, straight after T43, PC otherwise idle; `logs/t45.log`; the
+  program as built from commit 40ee767; RTX 4070, driver 621.14). **Pass mark met:** at all 15 settings
+  (three sizes, five batch sizes each) 1,000 squarings of the four numbers agree with GMP bit for bit, so
+  does the product, and so do the residues after each timed run (6,200 squarings).
+
+  | digits | batch | µs per squaring per number (median of 3 rounds) | tests/s | times the yardstick | the 12-second run, µs | card, W |
+  |---|---|---|---|---|---|---|
+  | 10,000 | 64 | 1.089 | 27.7 | 1.5 | 0.967 | 120 |
+  | | 128 | 0.570 | 52.9 | 2.8 | 0.608 | 163 |
+  | | 256 | 0.458 | 65.8 | 3.5 | 0.467 | 188 |
+  | | **512** | **0.389** | **77.4** | **4.1** | 0.390 | 198 |
+  | | 1,024 | 0.581 | 51.9 | 2.7 | 0.581 | 200 |
+  | 50,000 | 16 | 4.216 | 1.43 | 1.7 | 4.352 | 120 |
+  | | 32 | 2.466 | 2.44 | 3.0 | 2.671 | 196 |
+  | | 64 | 1.960 | 3.07 | 3.8 | 2.355 | 200 |
+  | | **128** | **1.699** | **3.54** | **4.3** | 1.705 | 197 |
+  | | 256 | 2.360 | 2.55 | 3.1 | 2.463 | 200 |
+  | 100,448 | 8 | 8.625 | 0.348 | 2.4 | 8.932 | 148 |
+  | | 16 | 4.772 | 0.628 | 4.3 | 4.842 | 180 |
+  | | 32 | 3.926 | 0.763 | 5.3 | 4.709 | 200 |
+  | | **64** | **3.461** | **0.866** | **6.0** | 4.563 | 200 |
+  | | 128 | 4.712 | 0.636 | 4.4 | 4.948 | 200 |
+
+  (Yardsticks: 18.9, 0.818 and 0.145 tests/s on the whole processor. Tests/s is 1 / (µs × m), as registered:
+  no Gerbicz check and no start of the chain in it.)
+
+  - **Go or stop: go.** The card makes 3.54 tests/s at 50,000 digits (1.64 needed) and 0.866 at 100,448
+    (0.29 needed): 4.3 and 6.0 times the yardstick, where twice was the mark. With the slower 12-second
+    figure at 100,448 digits (see the open point below) it is 0.657 tests/s, 4.5 times: still go.
+  - **Predictions.** The three ranges: all met (0.389 µs in 0.3-1.2; 1.70 in 1.2-4.5; 3.46 in 2.5-9).
+    Best batch: larger than the starting value at 10,000 digits, met (512 against 256); "near it" at the
+    other two, missed: the best batch is twice the starting value at both (128 and 64). Carries and fold
+    against the transforms: missed at 10,000 digits (they take 0.07 µs against 0.31 for the transforms, a
+    fifth of the squaring, where I expected more than half), met at 100,448 (0.63 against 3.9).
+  - **Per joule** (reported, does not decide). Card alone, by its own sensor, at the best batch: 0.39 tests
+    per joule at 10,000 digits, 0.018 at 50,000 and 0.0033 to 0.0043 at 100,448 (12-second run and rounds).
+    The processor's yardstick at its 65 W limit: 0.29, 0.0126 and 0.0022. So the card does 1.3, 1.4 and 1.5
+    to 1.9 times the work per joule, counting only the card's and the processor's own draw, not the rest of
+    the PC, and not the one processor thread that feeds the card.
+  - **The product kernel** (for the Gerbicz check) takes 1.25 to 1.65 times a squaring at every setting
+    (about 1.45 times at the best batches), so a check every few hundred squarings costs well under 1%.
+  - **Against `kt` itself** (not the yardstick program): kt's best whole-PC rates today are 18.9 tests/s at
+    10,000 digits, 0.283 at 50,000 (4 lanes, T43) and 0.039 at 100,448 (older chain, T43). The card's
+    squaring loop is 4, 12.5 and 17 to 22 times those.
+  - **Open point: two timings of the same loop disagree at some settings.** At 100,448 digits with batch 64
+    the three rounds give 3.46 µs, the 12-second run that follows gives 4.56 µs, and the parts timed alone
+    afterwards add up to 4.54 µs, more than the whole squaring of the rounds. The same at 50,000 digits with
+    batch 64 (1.96, 2.36, 2.35) and at 100,448 with batch 32; at the best batches of 10,000 and 50,000 digits
+    the two agree within 1%. **Follow-up run, outside the registered ones** (19:18 UTC, same program, same
+    setting, 12 rounds in a row and no 12-second run): all 12 rounds took 0.442 to 0.445 s, so the card does
+    not slow down over five seconds of steady work, and 3.46 µs is repeatable; the parts timed afterwards
+    again came to 4.52 µs. So the slower state comes after the pause in which the processor checks the
+    residues (and the residues are read back from the card), not from heat or the power limit building up.
+    What causes it is not known. It matters for the build, because a real test also reads residues back at
+    its checkpoints; a diagnostic that separates the pause, the read-back and the processor's load is run
+    with T46's build. Until then the cautious figure at 100,448 digits is 0.66 tests/s and the registered
+    one 0.87.
+  - **Against the development figures** (which did not count): 0.47, 2.0 and 4.0 µs then; 0.39, 1.70 and
+    3.46 µs now, with the PC idle and the larger batches.
+  - **What follows.** By the rule the card path is built into `kt` (Fermat test with the Gerbicz check on
+    the card, proofs on the processor). Before that: T46, the yardstick for the second form, because the two
+    forms should share the kernels and T46 says how much the second form is worth on this card.
+
 ## T46: yardstick for the second form: ctwin's Cyclo on this graphics card
 
 - **Name:** T46. Written 8 Dec 2026 about 14:40 UTC, before the program was fetched or built. Decided by the
