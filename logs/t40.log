@@ -9,7 +9,7 @@
 [t40_5000_8_r1] tests 12480 (-1) / 45 (+1), 79.9 tests/s, -1 primes 45, twins 0, expected time to next twin ~1609.5 s
 [t40_5000_8_r1] tests 15360 (-1) / 49 (+1), 80.8 tests/s, -1 primes 49, twins 0, expected time to next twin ~1591.2 s
 [t40_5000_8_r1] tests 15360 (-1) / 49 (+1), 80.8 tests/s, -1 primes 49, twins 0, expected time to next twin ~1591.2 s
-[t40_5000_8_r1] stopped: test cap; total 191.69 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\t40_5000_8_r1.json
+[t40_5000_8_r1] stopped: test cap; total 191.69 s; record results/stage2/t40_5000_8_r1.json
 t40_5000_8_r1: 0 twins, 15360 -1 tests, 49 +1 tests, 49 -1 primes, depth 67108864, 191.69 s
 vfft: 0 fallbacks, largest error 0.0674, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
 checked: 15360 Gerbicz checks, 0 failed, 49 probable primes on the -1 side, 0 of them pseudoprimes
@@ -23,7 +23,7 @@ checked: 15360 Gerbicz checks, 0 failed, 49 probable primes on the -1 side, 0 of
 [t40_5000_4_r1] tests 8832 (-1) / 34 (+1), 77.0 tests/s, -1 primes 34, twins 0, expected time to next twin ~1670.4 s
 [t40_5000_4_r1] tests 13248 (-1) / 46 (+1), 77.1 tests/s, -1 primes 46, twins 0, expected time to next twin ~1668.5 s
 [t40_5000_4_r1] tests 15360 (-1) / 49 (+1), 77.3 tests/s, -1 primes 49, twins 0, expected time to next twin ~1664.2 s
-[t40_5000_4_r1] stopped: test cap; total 199.91 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\t40_5000_4_r1.json
+[t40_5000_4_r1] stopped: test cap; total 199.91 s; record results/stage2/t40_5000_4_r1.json
 t40_5000_4_r1: 0 twins, 15360 -1 tests, 49 +1 tests, 49 -1 primes, depth 67108864, 199.91 s
 vfft: 0 fallbacks, largest error 0.0674, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
 checked: 15360 Gerbicz checks, 0 failed, 49 probable primes on the -1 side, 0 of them pseudoprimes
@@ -37,7 +37,7 @@ checked: 15360 Gerbicz checks, 0 failed, 49 probable primes on the -1 side, 0 of
 [t40_5000_4_r2] tests 9024 (-1) / 34 (+1), 77.2 tests/s, -1 primes 34, twins 0, expected time to next twin ~1666.2 s
 [t40_5000_4_r2] tests 13536 (-1) / 47 (+1), 77.3 tests/s, -1 primes 47, twins 0, expected time to next twin ~1663.2 s
 [t40_5000_4_r2] tests 15360 (-1) / 49 (+1), 77.5 tests/s, -1 primes 49, twins 0, expected time to next twin ~1660.1 s
-[t40_5000_4_r2] stopped: test cap; total 199.41 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\t40_5000_4_r2.json
+[t40_5000_4_r2] stopped: test cap; total 199.41 s; record results/stage2/t40_5000_4_r2.json
 t40_5000_4_r2: 0 twins, 15360 -1 tests, 49 +1 tests, 49 -1 primes, depth 67108864, 199.41 s
 vfft: 0 fallbacks, largest error 0.0674, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
 checked: 15360 Gerbicz checks, 0 failed, 49 probable primes on the -1 side, 0 of them pseudoprimes
@@ -51,7 +51,7 @@ checked: 15360 Gerbicz checks, 0 failed, 49 probable primes on the -1 side, 0 of
 [t40_5000_8_r2] tests 9984 (-1) / 38 (+1), 84.0 tests/s, -1 primes 38, twins 0, expected time to next twin ~1531.3 s
 [t40_5000_8_r2] tests 14976 (-1) / 49 (+1), 84.3 tests/s, -1 primes 49, twins 0, expected time to next twin ~1526.1 s
 [t40_5000_8_r2] tests 15360 (-1) / 49 (+1), 84.3 tests/s, -1 primes 49, twins 0, expected time to next twin ~1525.3 s
-[t40_5000_8_r2] stopped: test cap; total 183.82 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\t40_5000_8_r2.json
+[t40_5000_8_r2] stopped: test cap; total 183.82 s; record results/stage2/t40_5000_8_r2.json
 t40_5000_8_r2: 0 twins, 15360 -1 tests, 49 +1 tests, 49 -1 primes, depth 67108864, 183.82 s
 vfft: 0 fallbacks, largest error 0.0674, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
 checked: 15360 Gerbicz checks, 0 failed, 49 probable primes on the -1 side, 0 of them pseudoprimes
@@ -67,7 +67,7 @@ checked: 15360 Gerbicz checks, 0 failed, 49 probable primes on the -1 side, 0 of
 [t40_10000_8_r1] tests 2688 (-1) / 4 (+1), 18.6 tests/s, -1 primes 4, twins 0, expected time to next twin ~27689.6 s
 [t40_10000_8_r1] tests 3360 (-1) / 6 (+1), 18.4 tests/s, -1 primes 6, twins 0, expected time to next twin ~27892.8 s
 [t40_10000_8_r1] tests 3456 (-1) / 6 (+1), 18.5 tests/s, -1 primes 6, twins 0, expected time to next twin ~27862.1 s
-[t40_10000_8_r1] stopped: test cap; total 192.60 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\t40_10000_8_r1.json
+[t40_10000_8_r1] stopped: test cap; total 192.60 s; record results/stage2/t40_10000_8_r1.json
 t40_10000_8_r1: 0 twins, 3456 -1 tests, 6 +1 tests, 6 -1 primes, depth 67108864, 192.60 s
 vfft: 0 fallbacks, largest error 0.0898, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
 checked: 3456 Gerbicz checks, 0 failed, 6 probable primes on the -1 side, 0 of them pseudoprimes
@@ -82,7 +82,7 @@ checked: 3456 Gerbicz checks, 0 failed, 6 probable primes on the -1 side, 0 of t
 [t40_10000_4_r1] tests 2640 (-1) / 4 (+1), 17.5 tests/s, -1 primes 4, twins 0, expected time to next twin ~29476.6 s
 [t40_10000_4_r1] tests 3456 (-1) / 6 (+1), 17.6 tests/s, -1 primes 6, twins 0, expected time to next twin ~29233.3 s
 [t40_10000_4_r1] tests 3456 (-1) / 6 (+1), 17.6 tests/s, -1 primes 6, twins 0, expected time to next twin ~29233.6 s
-[t40_10000_4_r1] stopped: test cap; total 199.70 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\t40_10000_4_r1.json
+[t40_10000_4_r1] stopped: test cap; total 199.70 s; record results/stage2/t40_10000_4_r1.json
 t40_10000_4_r1: 0 twins, 3456 -1 tests, 6 +1 tests, 6 -1 primes, depth 67108864, 199.70 s
 vfft: 0 fallbacks, largest error 0.0898, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
 checked: 3456 Gerbicz checks, 0 failed, 6 probable primes on the -1 side, 0 of them pseudoprimes
@@ -96,7 +96,7 @@ checked: 3456 Gerbicz checks, 0 failed, 6 probable primes on the -1 side, 0 of t
 [t40_10000_4_r2] tests 2112 (-1) / 4 (+1), 17.9 tests/s, -1 primes 4, twins 0, expected time to next twin ~28804.7 s
 [t40_10000_4_r2] tests 3168 (-1) / 4 (+1), 18.0 tests/s, -1 primes 4, twins 0, expected time to next twin ~28554.7 s
 [t40_10000_4_r2] tests 3456 (-1) / 6 (+1), 17.9 tests/s, -1 primes 6, twins 0, expected time to next twin ~28736.8 s
-[t40_10000_4_r2] stopped: test cap; total 196.35 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\t40_10000_4_r2.json
+[t40_10000_4_r2] stopped: test cap; total 196.35 s; record results/stage2/t40_10000_4_r2.json
 t40_10000_4_r2: 0 twins, 3456 -1 tests, 6 +1 tests, 6 -1 primes, depth 67108864, 196.35 s
 vfft: 0 fallbacks, largest error 0.0898, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
 checked: 3456 Gerbicz checks, 0 failed, 6 probable primes on the -1 side, 0 of them pseudoprimes
@@ -112,7 +112,7 @@ checked: 3456 Gerbicz checks, 0 failed, 6 probable primes on the -1 side, 0 of t
 [t40_10000_8_r2] tests 2688 (-1) / 4 (+1), 18.7 tests/s, -1 primes 4, twins 0, expected time to next twin ~27557.8 s
 [t40_10000_8_r2] tests 3360 (-1) / 6 (+1), 18.5 tests/s, -1 primes 6, twins 0, expected time to next twin ~27884.2 s
 [t40_10000_8_r2] tests 3456 (-1) / 6 (+1), 18.5 tests/s, -1 primes 6, twins 0, expected time to next twin ~27845.6 s
-[t40_10000_8_r2] stopped: test cap; total 192.48 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\t40_10000_8_r2.json
+[t40_10000_8_r2] stopped: test cap; total 192.48 s; record results/stage2/t40_10000_8_r2.json
 t40_10000_8_r2: 0 twins, 3456 -1 tests, 6 +1 tests, 6 -1 primes, depth 67108864, 192.48 s
 vfft: 0 fallbacks, largest error 0.0898, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
 checked: 3456 Gerbicz checks, 0 failed, 6 probable primes on the -1 side, 0 of them pseudoprimes
@@ -126,7 +126,7 @@ checked: 3456 Gerbicz checks, 0 failed, 6 probable primes on the -1 side, 0 of t
 [t40_20000_8_r1] tests 384 (-1) / 0 (+1), 2.9 tests/s, -1 primes 0, twins 0, expected time to next twin ~698651.3 s
 [t40_20000_8_r1] tests 576 (-1) / 0 (+1), 3.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~696623.2 s
 [t40_20000_8_r1] tests 576 (-1) / 0 (+1), 3.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~696652.6 s
-[t40_20000_8_r1] stopped: test cap; total 223.39 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\t40_20000_8_r1.json
+[t40_20000_8_r1] stopped: test cap; total 223.39 s; record results/stage2/t40_20000_8_r1.json
 t40_20000_8_r1: 0 twins, 576 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 223.39 s
 vfft: 0 fallbacks, largest error 0.1121, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
 checked: 576 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
@@ -141,7 +141,7 @@ checked: 576 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of th
 [t40_20000_4_r1] tests 432 (-1) / 0 (+1), 3.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~628810.6 s
 [t40_20000_4_r1] tests 576 (-1) / 0 (+1), 3.2 tests/s, -1 primes 0, twins 0, expected time to next twin ~640583.3 s
 [t40_20000_4_r1] tests 576 (-1) / 0 (+1), 3.2 tests/s, -1 primes 0, twins 0, expected time to next twin ~640612.0 s
-[t40_20000_4_r1] stopped: test cap; total 194.47 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\t40_20000_4_r1.json
+[t40_20000_4_r1] stopped: test cap; total 194.47 s; record results/stage2/t40_20000_4_r1.json
 t40_20000_4_r1: 0 twins, 576 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 194.47 s
 vfft: 0 fallbacks, largest error 0.1121, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
 checked: 576 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
@@ -156,7 +156,7 @@ checked: 576 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of th
 [t40_20000_4_r2] tests 432 (-1) / 0 (+1), 3.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~627712.7 s
 [t40_20000_4_r2] tests 576 (-1) / 0 (+1), 3.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~628662.6 s
 [t40_20000_4_r2] tests 576 (-1) / 0 (+1), 3.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~628691.9 s
-[t40_20000_4_r2] stopped: test cap; total 191.09 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\t40_20000_4_r2.json
+[t40_20000_4_r2] stopped: test cap; total 191.09 s; record results/stage2/t40_20000_4_r2.json
 t40_20000_4_r2: 0 twins, 576 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 191.09 s
 vfft: 0 fallbacks, largest error 0.1121, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
 checked: 576 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
@@ -170,7 +170,7 @@ checked: 576 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of th
 [t40_20000_8_r2] tests 384 (-1) / 0 (+1), 3.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~692781.4 s
 [t40_20000_8_r2] tests 576 (-1) / 0 (+1), 3.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~692654.8 s
 [t40_20000_8_r2] tests 576 (-1) / 0 (+1), 3.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~692684.2 s
-[t40_20000_8_r2] stopped: test cap; total 222.06 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\t40_20000_8_r2.json
+[t40_20000_8_r2] stopped: test cap; total 222.06 s; record results/stage2/t40_20000_8_r2.json
 t40_20000_8_r2: 0 twins, 576 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 222.06 s
 vfft: 0 fallbacks, largest error 0.1121, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
 checked: 576 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
