@@ -691,3 +691,12 @@ against the records before it was changed. All were right.
 - **Not checked by the reviewer:** the content of the figures, the details of Sections 4.2 to 4.4 beyond the
   headline numbers, the T14 times per twin, the per-size expectations of T34's table, references [8] and [9],
   and whether the automatic build passes for this state.
+
+**Merged into `main` (8 Dec 2026, about 12:35 UTC)**, a fast-forward from the T35 write-up to the audited
+rewrite, with the author's yes for this merge. The front page of the repository now shows the new texts. Between
+the two states nothing differs in `generator/`, in `software/recheck_cert.py`, in its test or in the build file,
+so the program is the one already built and tested on GitHub's Windows and Linux machines, and the automatic
+build does not start for this change. On the author's PC one of the three functions of `tests/test_recheck.py`
+was run and passed; the other two need pytest, which was not at hand, and were not run. A study of the yardstick
+programs' arithmetic from their public source and documentation was started the same hour (reading only), to
+answer the author's question why they are faster. No release and no tag.
