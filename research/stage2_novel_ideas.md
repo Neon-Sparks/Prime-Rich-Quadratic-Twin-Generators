@@ -321,3 +321,23 @@ Looked at again and still rejected:
 Nothing here is a method unknown to the field. The parts of this project I have not found described elsewhere
 remain the ones marked NEW above (eight candidates per thread, one per vector lane, with the checked chain on
 top), and the search for the best k itself.
+
+### For much larger twins (institutions with bigger machines), noted 8 Dec 2026
+
+The author's point: the software may be used by institutions that can look for much larger twins. What the
+program can and cannot do there today, from the code and the measurements, and what would have to change. The
+largest twin I know of has 388,342 digits (2996863034895·2^1290000 ± 1, found in 2016; from memory, to be checked
+against the Prime Pages before it is cited).
+
+| # | Limit today | What it means at large sizes | What to do | Status |
+|---|---|---|---|---|
+| S1 | We have measured kt against PFGW only up to 20,000 digits, where it is at 0.57 of PFGW's rate | nobody knows how kt behaves at 50,000 to 400,000 digits | **a size ladder:** `kt bench` against PFGW at 20,000, 50,000, 100,000, 200,000 and 400,000 digits, a few numbers each, one thread and whole PC. Cheap, and it says where the work is | to pre-register; first of this list |
+| S2 | The own transform's table ends at length 49,152 with 20-bit digits: numbers up to about 296,000 digits. Above that a hunt falls back to the older, slower chains | a record-size twin (over 388,342 digits) is outside the fast path | longer lengths in the table, and at these sizes a transform that works in blocks fitting a core's cache (eight lanes at length 49,152 are about 6 MB of working data per thread) | follows S1 and A1 |
+| S3 | A hunt sieves one pool of at most 10^9 odd K on one machine | at 388,000 digits a twin needs of the order of 10^8 tests, months to years of machine time: only many machines can do it | **splitting a hunt over machines:** one sieve file, each machine takes a numbered slice of the test order (`--part i/n`), and a command that merges the records. Also B3 (the next range by itself) and K wider than 40 bits | idea; design before build |
+| S4 | A stop takes effect at the end of a batch, and a test in progress is not saved | at 388,000 digits one group of eight tests would run for the better part of an hour or more (my estimate); a power cut or a queue's time limit loses it | checkpoints inside a test (the Gerbicz chain already keeps a verified state per block, which is the natural thing to save) | idea |
+| S5 | A result from another machine has to be trusted or done again | an institution or a shared project wants composites verified cheaply | a short proof file per test that can be checked in a fraction of the test's time (the method PRST and the GIMPS programs use; from memory, to be read before it is designed) | idea, after S3 |
+| S6 | Built and tested on Windows only, as far as this project has run it | institutions run Linux | build and run the test suite on Linux (an automatic build on GitHub for every push would show it stays working; that uses the repository's GitHub Actions, so the author is asked first) | to do before the release |
+| S7 | Tests run on the processor only | at large sizes a graphics card gains most (the notes estimate 5-10x at 70,000 digits) | C1, GPU tests | after V2, the author's decision |
+
+The front end (E1) is designed with this in mind: it is a page served by `kt`, so it also works on a server with
+no screen through an SSH tunnel, and the command line stays the complete interface for batch systems.
