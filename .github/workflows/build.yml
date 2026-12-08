@@ -11,6 +11,7 @@ on:
     paths:
       - "generator/**"
       - "software/recheck_cert.py"
+      - ".github/report.sh"
       - ".github/workflows/build.yml"
   workflow_dispatch:
 
@@ -26,7 +27,7 @@ jobs:
       RUSTUP_TOOLCHAIN: stable
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
       - name: Tools for building GMP, and gmpy2 for the certificate checker the tests call
@@ -36,12 +37,12 @@ jobs:
           python -m pip install gmpy2==2.3.2
       - name: Build
         working-directory: generator
-        run: cargo build --release
+        run: bash ../.github/report.sh cargo build --release
       - name: Tests
         working-directory: generator
         run: |
-          cargo test -p kt-core
-          cargo test -p kt-cli
+          bash ../.github/report.sh cargo test -p kt-core
+          bash ../.github/report.sh cargo test -p kt-cli
       - name: The program runs
         run: generator/target/release/kt --help
       - uses: actions/upload-artifact@v4
@@ -57,7 +58,7 @@ jobs:
         shell: msys2 {0}
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
       - uses: msys2/setup-msys2@v2
@@ -68,14 +69,19 @@ jobs:
           install: diffutils m4 make mingw-w64-x86_64-gcc
       - name: gmpy2 for the certificate checker the tests call
         run: python -m pip install gmpy2==2.3.2
+      - name: The Rust toolchain generator/rust-toolchain.toml names
+        run: bash .github/report.sh rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+      - name: What is on the PATH
+        run: |
+          echo "::notice title=tools found::$(which cargo rustup gcc make m4 python 2>&1 | tr '\n' ' ') $(cargo --version 2>&1 | tr '\n' ' ')"
       - name: Build
         working-directory: generator
-        run: cargo build --release
+        run: bash ../.github/report.sh cargo build --release
       - name: Tests
         working-directory: generator
         run: |
-          cargo test -p kt-core
-          cargo test -p kt-cli
+          bash ../.github/report.sh cargo test -p kt-core
+          bash ../.github/report.sh cargo test -p kt-cli
       - name: The program runs
         run: generator/target/release/kt.exe --help
       - uses: actions/upload-artifact@v4
