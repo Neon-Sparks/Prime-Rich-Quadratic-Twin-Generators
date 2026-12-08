@@ -12,6 +12,7 @@ on:
       - "generator/**"
       - "software/recheck_cert.py"
       - ".github/report.sh"
+      - ".gitattributes"
       - ".github/workflows/build.yml"
   workflow_dispatch:
 
