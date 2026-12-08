@@ -515,6 +515,19 @@ workflow was written from memory of the MSYS2 setup action's options (its docume
 through the documentation tool); the first run on GitHub is the check. This is also the first time the program
 is built and tested on Linux (idea S6).
 
+**The automatic build works, and kt runs on Linux (8 Dec 2026, 05:24 UTC).** Third run on GitHub: `kt` builds
+on Windows and on Linux, and all tests of kt-core and kt-cli pass on both with the plain `cargo test` (109 and
+6). What the first two runs found: (1) the Windows machine needs the GNU toolchain installed by name before
+`cargo` runs; (2) GitHub shows a run's logs only to a signed-in user, so the workflow now repeats the telling
+lines of a failure as a note on the run (`.github/report.sh`); (3) a real fault: the test
+`vsq_layout_error_margin` stopped on an arithmetic overflow in its seed helper under the plain test profile,
+on both systems. The suite had only ever been run in release mode on the author's PC, where the product wraps
+silently, so the README's own test command would have failed for a reader. Fixed with a wrapping
+multiplication that keeps the value release builds used (test code only; the program is unchanged; not
+compiled locally because T35 was running, the GitHub run is the check). The plain test run takes 27 minutes on
+Linux and 55 on Windows there. Idea S6 (Linux) is done as far as building and the test suite go; no timing has
+been made on Linux. The built files are kept by GitHub as run artifacts; no release and no tag exist.
+
 **Choices made without the author (to be told again on return).** Standing limits kept: nothing merged into
 `main`, nothing released, no run over a day, nothing outward-facing except pushes to branch `v2`.
 
