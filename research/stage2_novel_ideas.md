@@ -381,3 +381,58 @@ whole-PC fix first (A4 below, after T43), this length choice second.
 | E6 | **Export the sieved candidates** of a hunt in a list format that PFGW, LLR and PRST read (NewPGen or ABCD style; the exact header is to be checked against those programs when it is built) | a user with a large machine can sieve with `kt` and test with the program of their choice, and can check `kt`'s verdicts with it; it also makes our yardstick runs a feature instead of a script | proposed, small |
 | A4 | **A transform that works in cache-sized blocks** (two passes over main memory per transform), or a choice of lanes and reduction by size and thread count | T39: at 50,000 digits 12 threads of `vfft` make less in total than one thread, 0.10 of PFGW. §3a had expected a milder loss ("at 70k digits 8 lanes ... fall out of L2 ... about 1.0-1.2x unless 4 lanes or cache blocking are used"); the measured loss is larger and starts earlier | T43 measures where and why; the build follows its result. Without it the larger table (S2) is of little use on a whole PC |
 | - | P−1 factoring before a test, at 100,000 digits and more | the fixed cost (about 2,900 squarings) is under 1% of a test there, for a 1-2% chance of a factor | about 1% (our estimate): noted, not planned |
+
+### The graphics card, asked again by the author (8 Dec 2026, after T39's ladder)
+
+The author's question: "can't the GPU be used in another way to search? I don't see the GPU being used
+effectively at the moment. We need a new approach." What was answered, from the notes above and
+`stage2_speedups.md` §3; nothing here is measured.
+
+- **Today `kt` does not use the card at all.** The standing decision was: graphics card after version 2.
+- **Where the time goes.** In T35 the sieve took 744 s and the tests 29,237 s (97.5%). So a sieve on the card
+  (B2) can only gain by sieving deeper: 1.24-1.35x at 10,000 digits by T34's model. The large factor can only
+  come from running the tests on the card (C1).
+- **Why the card suits the tests.** A hunt has thousands of candidates of one size. The own transform's idea
+  (one candidate per vector lane, 8 at once) is the same idea a card needs, with hundreds per launch. The card's
+  memory is not shared with the processor's cache, which is where T39 shows the processor path failing above
+  20,000 digits. An exact integer transform (as genefer and PRPLL use on such cards; this card is weak in double
+  precision) has no round-off error at all; the Gerbicz check then covers hardware faults.
+- **What exists.** proth20 (K below 10^8 only), llrCUDA (double precision; reported as little faster than a
+  processor), genefer (another form of number, batches of 8-32). A batched test on a card for K·2^m ± 1 with K
+  of 30-64 bits was not found in the search of 7 Dec 2026, which is not proof that none exists.
+- **The estimate on file:** 5-10 times the whole processor at 70,000 digits, less at 10,000 digits; scaled from
+  timings at Mersenne sizes and unverified.
+- **Costs and doubts.** High effort. The card draws up to about 200 W of its own, so the gain per joule is
+  smaller than the gain per hour. Carries and the reduction by K are the hard parts on a card. The estimate may
+  be wrong by a large factor in either direction.
+- **Proposed:** a timing trial first, with a go or stop rule written down beforehand as for T32: batched
+  squarings on the card at 10,000, 50,000 and 100,448 digits against the measured whole-PC rates (kt 18.9 tests/s
+  at 10,000 digits; PFGW 0.818 at 50,000 and 0.145 at 100,448). Whether this moves ahead of the processor work
+  (A4, A1, S2) is the author's decision; asked 8 Dec 2026.
+
+### The route after the research round of 8 Dec 2026
+
+The author approved both the graphics-card work and the processor work and left the order to be decided here
+("you need to decide what's the best route"). Three research reports came in the same afternoon
+(`stage2_speedups.md` Sections 8 to 11). The route, and why; it is reviewed after T43 and after T45:
+
+1. **T39's proofs, T40, T43** end and are written up (running).
+2. **T44: the own transform's table to about 749,000 digits** (S2). Small, asked for by the author, and it
+   makes the fast path exist at record size. Its test says honestly whether it is also faster there.
+3. **A rule that fits the groups to the cache** (threads and lanes by size, A4's small half), from T43's
+   figures. Small, and it removes the worst whole-PC numbers.
+4. **T45: the timing trial on the graphics card**, with its go or stop rule. This is the one item with a
+   chance of several times the whole processor (estimate 3 to 7 times against PFGW's rate), and the research
+   found no published batched test of this kind for K·2^m ± 1.
+5. **Then one of the two large builds, chosen by T45:** on "go", the card path in `kt`; on "stop", the
+   two-pass processor transform with more lengths (A4's large half, A1). The other waits.
+6. **A decision for the author after T45, not before:** a second mode for the cyclotomic twins
+   b^(2^n) − b^(2^(n−1)) ± 1, the form of 11 of the 20 largest known twins. It needs about half the transform
+   work per bit and no reduction by K, and it suits a card; it also needs a new sieve and new proofs. T45's
+   kernels are its starting point.
+
+Small things that fit in between, in this order: export and import of candidate lists (E6, and reading the
+lists of other sieves); round-off checked only near the digit-size limit with the Gerbicz check covering the
+rest (a few per cent, to be measured); the next-range hunt and the primes file; the front end and downloads.
+Not planned: an exact integer transform on the processor (a loss is likely), a test for both sides at once
+(none is known), faster proofs for one PC (no gain).

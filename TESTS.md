@@ -1809,3 +1809,100 @@ to test numbers in the logs and the records stay valid. Of that research this re
   is a transform that works through its data in cache-sized blocks (two passes over main memory per transform
   instead of one per stage), which is what the yardstick programs do. That goes on the ideas list with these
   figures; the larger table (S2) is only worth its rows together with it.
+
+## T44: the own transform's table extended to 500,000 digits and beyond (idea S2)
+
+- **Name:** T44. Written 8 Dec 2026 about 13:00 UTC, before any code for it exists and while T39's proofs run.
+  Asked for by the author the same day: the table "needs to be 500,000 digits if that is possible", so that the
+  software can be used above the size of the largest known twin (388,342 digits) on other people's machines.
+- **What kt can do today above 281,000 digits** (from the code and T39, so that the gain is clear): the older
+  chain (`--reduce fft`, one number per thread) has lengths up to 131,072 with 19-bit digits, which by its own
+  capacity rule is about 2.49 million bits (about 749,000 digits); T39 ran it at 388,342 digits (1,185 s per
+  test, 0.30 of PFGW's speed). It has not been run above that size. `special` (GMP) has no size limit. What is
+  missing above 281,000 digits is the own transform (`vfft`), whose table ends at length 49,152.
+- **Change:** three new rows in `VLAYOUTS`: lengths 65,536, 98,304 and 131,072. With 19-bit digits they hold
+  numbers up to about 375,000, 562,000 and 749,000 digits (with 18-bit digits 355,000, 533,000 and 710,000). No
+  new kind of length: the largest known twin's size (1,290,000 bits) just misses length 65,536 at 19 bits and
+  will run at 98,304 with about 0.69 of the length in use. Lengths of 5·2^j, which would fit it better, need a
+  new stage in the transform and belong to idea A1.
+- **Rule for the digit size of a new row, fixed now** (stricter than the rule of 7 Dec 2026, because T35's
+  hunt saw a largest error of 0.106 over 1.8·10^10 squarings at a row that measured 0.059 over 1,000): the
+  largest b ≤ 22 whose largest round-off error over 1,000 full-size squarings is below **0.07** under both of
+  two seed streams, measured through the chain's own steps (`vsq_measure_layouts`), and again below 0.07 with a
+  third seed (`vsq_layout_error_margin`). The old rows are not changed by this test.
+- **Checks** (all on the author's PC, after T40 and T43 have ended; one thread unless said):
+  1. At each new length: for three forms K·2^m − 1 of the largest size the row takes (K of 40 bits), 2,000
+     squarings with `vfft` (8 lanes, and again with 4) give the same residue as GMP's exact arithmetic.
+  2. The −1 side of the largest known twin, 2996863034895·2^1290000 − 1, and the 7 other candidates of T39's
+     list for that size: `kt bench --side fermat --reduce vfft` (one group of 8, Fermat test with the Gerbicz
+     check). The known K must come out a probable prime. PFGW tests the same 8 (several copies at once, it is
+     a verdict run, not a timing): all 8 verdicts must agree.
+  3. Timing from run 2: seconds per number for `vfft` with 8 lanes, and the same run with 4 lanes
+     (`KT_SIMD=avx2`), against T39's 1,184.6 s for the older chain and 356.2 s for PFGW at this size.
+- **Predictions** (guesses): all three rows take 19 bits, with errors of 0.03 to 0.06 over 1,000 squarings.
+  At 388,342 digits `vfft` with 8 lanes needs 710 to 1,020 s per number (0.35 to 0.50 of PFGW's speed), so it
+  is 1.15 to 1.65 times faster per number than the older chain. **The sharp one: it is faster than the older
+  chain at all (under 1,185 s).** One group of 8 at this length is about 12.6 MB, more than the processor's
+  whole shared cache, so this is not certain; if it fails, the new rows are a capability without a gain on
+  this PC, and that is what will be reported. Four lanes: within 0.8 to 1.3 times the 8-lane time per number.
+- **Pass mark:** check 1 exact at every new length and both lane counts; in check 2 the known K a probable
+  prime, all verdicts agreeing with PFGW, no failed Gerbicz check left unresolved, fallbacks counted and
+  reported; all existing tests of kt-core and kt-cli still pass. The timings are a measurement and pass
+  whatever they are.
+- **Rule for `--reduce auto`, fixed now:** above 281,000 digits `auto` takes `vfft` only if check 3 shows it
+  faster per number than the older chain on one thread; otherwise `auto` keeps the older chain there and
+  `vfft` stays available by name. Which arithmetic and how many threads to use on a whole PC at these sizes is
+  not decided here; that follows T43.
+- **What this test does not show:** that a twin of this size can be found in reasonable time with kt (T39 says
+  it cannot yet compete on a whole PC), or that a proof with a certificate at this size has been run (the
+  388,342-digit proof was taken out of T39; it takes many hours of GMP arithmetic).
+
+## T45: timing trial, batched squarings of K·2^m − 1 on the graphics card (idea C1)
+
+- **Name:** T45. Written 8 Dec 2026 about 13:05 UTC, before any code for it exists. Decided by the author the
+  same day ("I don't see the GPU being used effectively at the moment. We need a new approach"; a trial with a
+  go or stop rule first). The design follows what was read that day in the published card programs
+  (`research/stage2_speedups.md` Section 11); no code of theirs is used.
+- **What is built, and only this** (a throwaway crate `kt-gpu-spike` beside `kt-spike`, not part of `kt`): a loop
+  of modular squarings of a batch of B numbers K·2^m − 1 of the same m on the card, each number kept as
+  residue·2^m and reduced with the fold of T19 (T = H·2^m + L → H + K·L). Exact integer transform with two
+  31-bit primes (127·2^24 + 1 and 15·2^27 + 1) and 32-bit Montgomery arithmetic; zero-padded power-of-two
+  length; the lanes of one transform index side by side; nothing moved between card and host per squaring.
+  One more kernel for the product of two residues (the Gerbicz check needs it), timed apart. Kernels in
+  OpenCL, compiled at run time, called from Rust (the published programs for this kind of work all use it, and
+  it runs on other makers' cards; if the OpenCL route fails on this PC for a reason outside the kernels, CUDA
+  is the fallback and that is reported). Left out: 3^K, the Gerbicz check itself, checkpoints, the +1 side,
+  any hunt.
+- **Sizes, lengths, digits, batch:**
+
+  | digits | bits m | length | digit bits | batch B to start from |
+  |---|---|---|---|---|
+  | 10,000 | 33,178 | 4,096 | 17 | 256 |
+  | 50,000 | 166,096 | 16,384 | 21 | 64 |
+  | 100,448 | 333,645 | 32,768 | 21 | 32 |
+
+  B is varied from a quarter to four times these values; the best B per size is the result.
+- **Correctness comes first.** At each size, for 4 numbers (one with K near 2^47, one with all digits at their
+  largest value at the start): 1,000 squarings on the card give, bit for bit, the residues of exact arithmetic
+  on the processor (GMP). No timing counts before this passes.
+- **Measurement:** PC otherwise idle; the time of 2,000 squarings of the batch after 200 to warm up, three
+  rounds, the median; µs per squaring per number; from it tests per second as 1 / (µs × m), which leaves out
+  the Gerbicz check (its cost is given from the timed product kernel) and the start of the chain. The card's
+  power draw during the run as its own sensor reports it, so that tests per joule can be given beside tests
+  per second.
+- **Yardsticks, already measured (T27b, T39), whole PC, −1 side:** 18.9 tests/s at 10,000 digits (kt); 0.818
+  at 50,000 and 0.145 at 100,448 digits (PFGW, the faster program there; kt makes 0.083 and 0.013).
+- **Predictions** (from the reader's scaling of published timings, which is uncertain by about a factor of
+  two; mine are the ranges): 0.3 to 1.2 µs per squaring at 10,000 digits (25 to 100 tests/s); 1.2 to 4.5 µs at
+  50,000 (1.3 to 5 tests/s); 2.5 to 9 µs at 100,448 (0.33 to 1.2 tests/s). The best batch is larger than the
+  starting value at 10,000 digits and near it at the other two. The carries and the fold together take more
+  time than the two transforms at 10,000 digits and less at 100,448.
+- **Go or stop, fixed now.** **Go** (build the card path into `kt`: the Fermat test with the Gerbicz check on
+  the card, the proofs on the processor) if the card makes at least **twice** the yardstick at both 50,000 and
+  100,448 digits, that is at least 1.64 and 0.29 tests/s. **Stop** if it makes less than the yardstick at
+  either. In between, the numbers are put to the author with the cost of the build. The 10,000-digit figure is
+  reported and does not decide. Tests per joule are reported and do not decide.
+- **Pass mark:** the correctness check above at all three sizes and every batch size used for a timing.
+- **What the trial does not show:** a full test on the card, a hunt, or the rate with the processor testing at
+  the same time. After it, and whatever its result, the same kernels are the starting point for the
+  cyclotomic form (Section 10 of the notes), which is a separate decision.

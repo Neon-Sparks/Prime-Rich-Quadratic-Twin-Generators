@@ -361,3 +361,280 @@ Ranked by (expected speed-up) ÷ (effort). Factors are against our current singl
   - It is not packaged for MSYS2's mingw64 (only ucrt64 and clang64), so linking it into our build would also cost
     work. **Not worth adopting at our current sizes.** An own double-precision FFT (rustfft spike: about 15 µs at
     10k digits) is the better route.
+
+---
+
+## 8. gwnum's source read for the first time (8 Dec 2026, after T39)
+
+Asked by the author: "Have you looked at their software to see why it's faster?" Until this day only secondary
+sources had been read (Section 1 above). A separate reader (an AI model in its own session, reading only,
+nothing downloaded or run) went through the public source of gwnum 30.19 on a GitHub mirror of the Prime95
+source (`shafferjohn/Prime95`, folder `gwnum/`). I then checked five of its statements against the files
+myself (marked ✔). No code was copied; what follows is a description in our own words.
+
+**How far it was read.** `gwnum.h`: the comments in full. `gwnum.c`: the first 200,000 of 553,000 characters
+(`gwinfo`, the start of `gwsetup`). `mult.asm`: the AVX-512 table of lengths only, through a summarising tool,
+so the list may be incomplete. `zmult.mac`, `zr4dwpn.asm`, `zr4dwpn2.asm`, `zmult3.asm`: summarised once each.
+The pass macros themselves: not opened. PRST's README and LLR2's README: in full. One PrimeGrid forum post.
+
+**Licence.** `gwnum/readme.txt`: copyright Mersenne Research, Inc.; redistribution and use in source and
+binary form are permitted if the notice, the limitations and the disclaimer are kept; a clause on GIMPS prize
+rules if the software finds a Mersenne prime ✔. `gwnum.h` itself says "All rights reserved". PFGW's project
+page lists "Public Domain". PRST and LLR2 show no licence file. LLR's licence was not looked up. For this
+project: we read for ideas and copy nothing; our code stays our own under GPL-3.
+
+**Which transform for our K.**
+- For k of 34 bits or more gwnum never uses the weighted transform without padding: the code skips it
+  ("top carry adjust" handles k up to 34 bits) ✔. Our K has 34 to 47 bits, so PFGW runs the **zero-padded**
+  transform on all our candidates, as we do in effect.
+- The zero-padded path takes k up to 51 bits (`MAX_ZEROPAD_K`) ✔, not 45 as the forum quote in Section 1 said.
+  Above that comes the general reduction, which the header calls three times slower ✔.
+- In the zero-padded path only four words of the upper half hold data, and the multiplication by k is done on
+  the result words with the carries.
+
+**Lengths.** The AVX-512 table has many more lengths than ours: besides 2^j and 3·2^j it has multiples by 5,
+7, 9, 15, 21, 25 and 49 (for example 5K, 6K, 7K, 9K, 10K, 12K, 14K, 15K, 18K, 20K, 24K, 25K, 30K, 35K, 36K,
+40K, 42K, 48K, 56K, 60K, 72K, 80K, 84K, 96K, 120K, in doubles). The length for a number is the fastest one in
+a table of benchmarks (`gwnum.txt`): a length up to 3% larger is taken if it measured faster. Bits per word come
+from a formula with a safety margin. Which lengths PFGW took for our six sizes was not found in a source; the
+reader's own arithmetic gives about 16K-18K doubles at 50,000 digits, 32K-36K at 100,448, 48K at 144,654, 72K at
+200,700 and 128K at 388,342 (the last agrees with PrimeGrid's log lines in Section 1).
+
+**How it walks memory.**
+- **Two passes** (`PASS1_SIZE`, `PASS2_SIZE`, and "clm", cache lines grouped in pass 1 ✔). The comments of the
+  AVX-512 macros say they target a 1 MB second-level cache. Pass 2 works on blocks with gaps between 4 KB
+  pages, against aliasing; there are prefetch macros; large pages are optional.
+- **The carries, the weights and the rounding are part of pass 1** ("partial normalization"), not separate
+  sweeps. Radix 4, with a radix-8 step where a pass has an odd number of levels.
+- One number's doubles fill the vector, eight per 512-bit register (inferred from the code's stepping, not
+  stated).
+
+**Many candidates on one PC.** gwnum's defaults assume all cores busy and hyper-threading off. PRST's README:
+the number of threads should depend on the third-level cache. PrimeGrid's administrator: keep the data of all
+running tasks inside the third-level cache. No timing table by length for a processor like ours was found.
+
+**Our transform against this** (from `vsq/kernel.rs`): weight, forward transform, square, inverse transform,
+unweight and round are separate sweeps, and the carry and reduction pass is one more. The transform is
+recursive with radix-4 stages; blocks of 16 KB are finished stage by stage, and every stage above that walks its
+whole block.
+
+**The arithmetic of the collapse (ours; it agrees with T39 and is not yet a measurement of the cause).**
+One group of 8 numbers holds 16 bytes × 8 × length:
+
+| digits | our length | one thread's group | 12 threads | third-level cache | T39: 12 copies over 1 |
+|---|---|---|---|---|---|
+| 20,000 | 4,096 | 0.52 MB | 6.3 MB | 12 MB | 3.54 |
+| 50,000 | 12,288 | 1.6 MB | 19 MB | 12 MB | 0.89 |
+| 100,448 | 24,576 | 3.1 MB | 38 MB | 12 MB | 0.61 |
+
+gwnum's one number per thread at 100,448 digits is about 0.26-0.29 MB (the reader's estimate of the length × 8
+bytes), under the 512 KB second-level cache of one core, and 12 of them use about 3.5 MB. So the 8 lanes cost
+us about eleven times the memory per thread, and the collapse starts exactly where 12 groups stop fitting the
+shared cache. T43 tests this directly (fewer copies, 4 lanes, one number per thread).
+
+**What it suggests for kt (judgment, to be measured).**
+1. Choose the number of threads and lanes so that the groups fit the third-level cache (a rule of the form
+   threads × group size ≤ cache). At 50,000 digits that is about 6 to 7 threads of 8 lanes, or 12 of 4.
+   Small to build; T43 measures these very settings.
+2. More lengths (5, 7, 9, 15 times a power of two). At 100,448 digits a third of our length is unused.
+3. A two-pass transform with the weights, the rounding, the carries and the reduction fused into the passes:
+   about four sweeps over memory fewer per squaring, which counts most where the data is out of cache.
+4. The length chosen by a short benchmark at the start, with all threads busy, not from a fixed rule.
+5. What cannot be copied by a lane design: one number per thread uses an eighth of the memory. For sizes
+   where even one group per core does not fit, one number per thread with the vector used inside the number
+   (as gwnum does) is the other design, and `kt` would need both.
+
+**Corrections to earlier notes.** Section 1's "zero-padded for k of 22 to 45 bits" should read: weighted up to
+k of 34 bits at most (in practice less, see the log lines), zero-padded up to 51 bits. The ideas list's
+statement that gwnum does blocked passes and fused carries (A3, A4) is now supported by the source.
+
+---
+
+## 9. Research round of 8 Dec 2026, part 1: the mathematics
+
+Asked for by the author ("research into how we can improve the math, use the gpu and other ways"). Done by a
+separate reader (an AI model in its own session, reading only). Marks: [opened] the source was opened,
+[search] only a search summary was seen. I have not re-checked these sources myself. **Short result: the
+literature holds little that is not already in these notes; no large mathematical gain was found.**
+
+- **Lengths.** Truncated Fourier transforms (van der Hoeven; Harvey's cache-friendly version,
+  arXiv:0810.3203) remove the jumps in cost between lengths [search]. Van der Hoeven and Lecerf (2024,
+  https://texmacs.org/joris/ntt/ntt.html [opened]) did not implement it and use mixed-radix lengths instead. No
+  fast prime-search program was found that uses a truncated transform, Bluestein or Rader at these sizes; they
+  use many radix multiples and choose by benchmark (Section 8).
+- **Bits per digit.** Brent and Zimmermann (Modern Computer Arithmetic, Theorem 3.3.2 and Table 3.3) give a
+  worst-case digit size by length and note that the typical error is smaller and that a small error chance is
+  acceptable when results are checked [search; the table could not be read]. Not found: a published way to
+  gain bits cheaply with compensated arithmetic; a published trade-off of digit size against the Gerbicz
+  check. PRST checks round-off by default only near a change of transform size and relies on the Gerbicz
+  check otherwise (its README [opened]).
+- **Exact integer transforms on the processor.** Van der Hoeven and Lecerf use a 49-bit prime held in doubles
+  with FMA; their "pure SIMD" mode runs many transforms side by side, as our lanes do; 27.6 µs for length
+  16,384 on a Xeon W-2140B [opened]. FLINT's fft_small uses primes up to 50 bits in doubles with CRT, more than
+  three times GMP on very large operands, no figures at our sizes [opened]. The reader's estimate: one such
+  prime carries about 16-17 bits per coefficient at length 32K against our 19-21, so it would not beat our
+  transform. No better than §3c said.
+- **A test for both sides at once, or an early abort.** None is known as far as the reader could find (Ward's
+  and Chaves's criteria characterise twins but are not fast tests [search]).
+- **Factoring before the test.** Prime95's `Pfactor` line computes the best bounds for any k·b^n + c
+  (rieselprime.de [search]; the method on mersenne.org [opened]). Mersenne factors have a special shape that
+  helps P−1; factors of K·2^m − 1 do not, so it is weaker here (the reader's reasoning). No published figures
+  for this form.
+- **Proofs.** Li and Gallot (arXiv:2209.15623 [opened]) generalise the Gerbicz–Pietrzak proof to any
+  exponentiation: the checker does about B squarings instead of the whole chain, and PrimeGrid's throughput
+  doubled. Hoffmann, Hubáček, Kamath and Pietrzak (eprint 2023/238 [abstract]) show such proofs do not protect
+  against a tester who wants a Proth prime to look composite. For us: re-checking a certificate is under 0.01%
+  of a hunt, so a fast proof gains nothing on one PC; it would matter only for results from other machines
+  (idea S5).
+- **The choice of numbers.** Nothing beyond these notes.
+
+Ideas from it, with the reader's own estimates (none measured):
+
+| idea | gain (estimate) | effort | doubt |
+|---|---|---|---|
+| Check round-off only near the digit-size limit and let the Gerbicz check cover the rest (as PRST) | 2-5% per squaring | low | our error maximum may already be nearly free inside the rounding pass; an error is then found only per block |
+| Digit size per length chosen from error statistics over long runs | 0.5-1 bit, 3-5% | low | published warnings that empirical limits overstate safety; T35 saw 0.106 where 1,000 squarings showed 0.059 |
+| A 49-bit-prime exact transform in doubles, lanes kept, as a timed trial only | 0.8-1.0x (a loss is likely) | medium | fewer bits per coefficient |
+| Truncated transform for the last pass instead of more radices | up to 1.3x at 100,000 digits, mostly also reachable by more lengths (A1) | high | no prime-search program uses it |
+| Prime95's `Pfactor` as an oracle for whether P−1 pays at 100,000-500,000 digits | a decision, not speed | very low | what its model assumes for k > 1 |
+
+Not found: the values of Brent and Zimmermann's table; PrimeGrid P−1 data for this form; a benchmark of
+floating-point against integer transforms at these sizes.
+
+---
+
+## 10. Research round of 8 Dec 2026, part 2: how the recent record twins were found, and other ways
+
+By a separate reader (an AI model in its own session, reading only). [opened] / [search] as before. I checked
+two of its statements myself (the Prime Pages entry for Cyclo, and genefer22's front page), marked ✔. Not
+reachable for the reader: mersenneforum, the mtsieve pages, PrimeGrid's sieve figures.
+
+**The twins of 2024 to 2026 on the Prime Pages' list** (each prime's page and its proof code, t5k.org [opened]):
+- 152748736824915·2^480480 ∓ 1 (144,654 digits, Jan 2026; K has 47 bits): code A90, Vink and Brockwell, with
+  TwinGen, NewPGen, the Twin Prime Search project and PRST. That project runs a "variable twin search" at
+  144,500 to 150,500 digits, so its exponent varies.
+- 15898321815·2^333645 ∓ 1 (100,448 digits, Jun 2025): Batalov, NewPGen and OpenPFGW.
+- 1867513233·2^266698 ∓ 1 (80,294 digits, May 2025): Tornberg, TwinGen and LLR.
+- 9955858992·11^111111 ∓ 1 (115,721 digits, Apr 2025): the form the note of this morning could not read. Base
+  11; NewPGen and PRST.
+- **The eleven "other" twins are b^16384 − b^8192 ± 1 and b^8192 − b^4096 ± 1** with b of about 30 bits, found
+  by five people (codes A5, A7, A13, A18, A22) with **Cyclo** and PRST in 2024. The +1 member is the
+  cyclotomic value Φ(3·2^n)(b). Cyclo is Yves Gallot's program for exactly that form, a variant of genefer; its
+  Prime Pages entry says the test is fast because it uses a transform built with the roots of the polynomial ✔.
+  Its source is in the genefer22 repository. genefer has a processor build and an OpenCL build for graphics
+  cards using number-theoretic transforms, for b up to 2·10^9 ✔. **Whether Cyclo itself runs on graphics cards
+  is not stated in anything that was read**, and the finders' hardware is not stated.
+- Proofs: the −1 member by an N+1 test (N+1 = b^8192·(b^8192 − 1) is about 43% factored), the +1 member by an
+  N−1 test. The Prime Pages re-prove every entry themselves with PFGW.
+- How the twin condition was sieved over b: not found.
+
+**The 388,342-digit twin (2016)** came from PrimeGrid's Sophie Germain search at the fixed exponent 1,290,000
+(sieve TwinGen, tests LLR); PrimeGrid's announcement says one fast core would have needed "hundreds of years"
+(primegrid.com/download/twin-1290000.pdf [opened]). Sieve depth, number of tests and total processor time: not
+found.
+
+**Is the cyclotomic form a better road? What is known and what is a guess.**
+- Known: 11 of the 20 largest known twins, all found within a few months of 2024, have it; the program that
+  tests it uses a transform without padding; our form needs padding for K of 34 bits or more (Section 8).
+- Our note of 7 Dec 2026 (`stage2_novel_ideas.md` §1b) said "arithmetic: no gain". **That was read from PFGW's
+  re-check of such a number (a general transform, 9.7 bits per word), not from the program the finders used.**
+  It should be read as "no gain with a general library", and the question is open again.
+- The reader's estimate: about 1.5 to 2 times cheaper per twin. My own arithmetic, not from a source: a number
+  of this form with n = 14 is 16,384 "digits" in base b of about 29 bits each, so an exact integer transform
+  needs 16,384 words where a zero-padded transform for K·2^m ± 1 of the same size needs about twice that, and
+  there is no reduction by K. That is about the same factor of two, and it is the kind of arithmetic a
+  graphics card of this class does best (Section 3: strong in 32-bit integers). None of this is measured.
+- Against it: a new sieve (over b, with roots modulo p), arithmetic in base b, proofs with part-factored N ± 1,
+  and it would be a second kind of number beside K·2^m ± 1, not a faster way to do the first.
+
+**Other findings.**
+- Sieve programs: TwinGen/TwinGenX (several exponents at once), mtsieve's twinsieve (fixed exponent, variable
+  k; the framework has OpenCL, whether twinsieve does was not confirmed) [search]. Their speeds: not found.
+  Formats: LLR and PFGW read ABC lines; LLR's readme lists a NewPGen twin type [search]. The exact headers are
+  still to be checked when export (E6) is built.
+- Processor side: y-cruncher's notes say its floating-point transform is fastest while the data fits the
+  cache and then is limited by memory bandwidth, and that its AVX-512 IFMA algorithm was removed in version
+  0.8.2 [opened]. FLINT's fft_small: 50-bit primes in doubles, faster than GMP from about 10,000 digits
+  [opened]. Nothing new on hyper-threading, pinning or large pages.
+- What a finder needs to submit a twin to the Prime Pages [opened: the FAQ and the submission page]: only
+  proven primes; a prover account and a proof code that names the programs used; the Prime Pages then prove
+  the number again themselves. For kt that means: the exact expressions, and an entry for the program in
+  their list so that a code can name it. Our certificates are not required by them.
+
+**Ideas from it** (the reader's estimates; none measured):
+
+| idea | gain (estimate) | effort | doubt |
+|---|---|---|---|
+| A mode for cyclotomic twins b^(2^n) − b^(2^(n−1)) ± 1: sieve over b, test the Φ side first in a transform without padding, lanes of 8 values of b (or batches on a card) | 1.5-2x per twin | high | precision with 30-bit b; a new sieve; new proofs |
+| Import of candidate files from other sieves (ABC, NewPGen) | up to the planned card sieve's 1.24-1.35x without building it | low | whether those sieves do twins on a card |
+| Sieving several exponents with a small K (under about 20 bits), which allows a weighted transform without padding | about 1.3x | high | sieve cost over many exponents; lanes with different exponents |
+| After each −1 prime, test its Sophie Germain partner K·2^(m+1) − 1 | a second kind of record for few extra tests | low | that number is not sieved, so finds are rare |
+| An entry for kt at the Prime Pages, a submission line and the PFGW command to re-prove | usefulness, not speed | low | the author's decision; the editors' rules for new programs were not found |
+| A proof file (Gerbicz–Li) instead of a double-check, for results from other machines | 2x for a shared project (genefer's readme) | high | idea S5 |
+
+---
+
+## 11. Research round of 8 Dec 2026, part 3: tests on a graphics card
+
+By a separate reader (an AI model in its own session, reading only; source read as web pages, mostly through a
+summarising tool). [opened] / [search] as before. I have not re-checked these sources myself except where
+Section 10 says so. Nothing here is measured by us.
+
+**Corrections to Section 3.** PRPLL is not a model for this work: it handles 2^p − 1 only and its smallest
+transform has 128K words [opened: its README and `FFTConfig.cpp`]. The models are proth20, genefer26 and
+Gallot's newer program annie.
+
+**What the published programs do.**
+- **genefer26** (MIT licence; OpenCL) [opened: `transformGPU.h`, `ocl/kernel.cl`]: three primes c·2^k + 1 of 31
+  or 32 bits, 32-bit Montgomery arithmetic, the value rebuilt from the three primes inside the carry kernel;
+  lengths 2^15 to 2^18; one word per base-b digit of up to 31 bits. **Several numbers per launch, interleaved
+  in groups of 8 so that the lanes of one transform index sit side by side.** Nothing moves between card and
+  host per squaring. About five kernel launches per squaring (forward, square, backward, two carry kernels).
+- **genefer26's published gain from batching** (Gallot, PrimeGrid forum thread 15848, Sep 2026 [opened]), RTX
+  4060 at 90 W against genefer22 with one number: 32 numbers of 2^15 words 5.0x, 16 of 2^16 2.9x, 8 of 2^17
+  1.5x; for an RTX 4070 he recommends 16 of 2^16 and expects more than 3x.
+- **proth20** (MIT; OpenCL) [opened: `gpmp.h`, `reduce.cl`, `poly2int.cl`]: two primes (127·2^24 + 1 and
+  15·2^27 + 1), digits of up to 21 bits, zero-padded power-of-two length, k below 2^29 because it divides by k
+  with one-word remainders; a Gerbicz check; over ten kernel launches per squaring; it times its candidate
+  kernel plans at start-up and keeps the fastest.
+- **annie** (Gallot; MIT; OpenCL) [README only]: k·2^n + 1 and general numbers, 2 to 8 primes, a Gerbicz–Li
+  check; no timings published.
+- **A batched Proth, LLR or Fermat test for k·2^n ± 1 on a card: not found.** PrimeGrid's LLR and PRST
+  subprojects are all processor-only; genefer and AP27 have card programs [opened: primegrid.com/apps.php].
+  No official reason was found.
+- **Carries** are made parallel in two steps everywhere: each thread carries over a few positions inside its
+  block, then a fix-up across blocks (genefer's `carry1`/`carry2`; proth20's three `poly2int` kernels).
+- **Toolchain:** all of Gallot's programs use OpenCL only, with kernels compiled at run time; genefer26 says
+  it runs on AMD and Intel cards too. From Rust: the `opencl3` crate, or CUDA through `cudarc` [search]. wgpu
+  has 64-bit integers behind a feature flag but no documented 32×32→64 high multiply [opened: its docs].
+- **Faults on cards:** with an exact transform there is no round-off; memory and arithmetic faults from heat or
+  overclocking remain, which is what the Gerbicz check is for. How often it fires on cards: not found.
+
+**The reduction by K on a card.** proth20's division does not take our K of 34 to 47 bits. The reader
+suggests the Montgomery fold (T = H·2^m + L gives H + K·L): that is the reduction kt already uses on the
+processor (T19, paper Section 4.4), with the residue kept multiplied by 2^m and **one** fold per squaring (the
+reader wrote two; one is enough). On a card it is one sweep "multiply by a small constant, add, carry" with no
+division.
+
+**The reader's estimate of the rate (its arithmetic, from published timings; uncertain by about 2x because
+two published figures for the same program disagree).** Cost per transform word and prime on an RTX 4060 from
+genefer26's batched runs: 0.26 to 0.29 ns. Scaled to an RTX 4070 and to two primes with the folds added:
+0.09 to 0.14 ns per word.
+
+| bits | length, digit size | µs per squaring | tests/s on the card | whole processor today | ratio |
+|---|---|---|---|---|---|
+| 33,178 | 4,096, 17 bits | 0.36-0.57 | 53-85 | 18.9 (kt) | 2.8-4.5x |
+| 166,096 | 16,384, 21 bits | 1.43-2.28 | 2.6-4.2 | 0.818 (PFGW) | 3.2-5.2x |
+| 333,645 | 32,768, 21 bits | 2.85-4.55 | 0.66-1.05 | 0.145 (PFGW) | 4.5-7.3x |
+| 1,290,000 | 131,072, 20 bits | 11.4-18.2 | 0.043-0.068 | about 0.009 (extrapolated) | about 5-7x |
+
+So the estimate on file ("5 to 10 times at 70,000 digits") becomes about 3 to 7 times, against PFGW's
+whole-PC rate and not against kt's. The card draws about 200 W against the processor's 65 W, so per joule
+the gain is smaller, and may be none at the low end.
+
+**The cyclotomic form on a card (my arithmetic, joining this with Section 10).** A number of that form of
+480,000 bits is 16,384 words of about 29 bits with three primes: 49,152 word-primes. A number K·2^m − 1 of
+333,645 bits is 32,768 zero-padded words with two primes: 65,536 word-primes for a number two thirds the
+size. Per bit of the number that is about 1.9 times less work for the cyclotomic form, and it needs no fold
+by K. genefer26's kernels are for the neighbouring form b^N + 1. Unmeasured; it says that a card program for
+that form starts from a better place than one for ours.
