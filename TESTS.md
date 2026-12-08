@@ -2241,3 +2241,54 @@ to test numbers in the logs and the records stay valid. Of that research this re
     the route after the card path for K·2^m ∓ 1. The bar for a mode of ours is 3.0 tests/s at n = 13 and
     0.94 at n = 14 on this card. The two forms can share the kernels' arithmetic (same cost per word and
     prime) but not the primes: the second form needs three primes with a cofactor divisible by 3.
+
+## T47: a rule that picks lanes and test threads from a short trial under load (idea R1)
+
+- **Name:** T47. Written 8 Dec 2026 about 20:50 UTC, after T40 and T43 and before any code for the rule exists.
+  It was prompted by those two results, so its predictions are not blind to them.
+- **What is built.** In a new record hunt with `--reduce auto` on a size the own transform takes, when the user
+  has set neither `KT_SIMD` nor `--threads`, `kt` runs a **load trial** before the sieve, on the hunt's first
+  candidates: each of up to four settings is run for about one second with all its threads working at once,
+  and the setting with the most squarings of numbers per second is taken.
+  - Settings: 8 lanes on all T threads; 4 lanes on all T threads; 8 lanes on T/2 threads; 4 lanes on T/2
+    threads (8 lanes only where the processor has AVX-512; T/2 only where T is at least 4).
+  - A setting must beat the one listed before it by more than 2% to replace it, so that the choice is steady.
+  - Only the test threads are reduced; the sieve keeps all T.
+  - The choice is printed, stored in the record and kept when the tag is resumed. `KT_SIMD` or `--threads`
+    given by the user switch the trial off and are obeyed as today.
+  - **The older chain is not a setting.** T43 shows it does well on the whole PC, but in a hunt it runs the
+    plain order with spot checks and gives up the check of every squaring. The rule does not trade that away
+    by itself; `--reduce fft` stays the user's choice. Its rate is measured below for comparison only.
+- **Why a trial and not a formula.** A formula from the cache size would be fitted to this one processor (T43
+  already showed my arithmetic placing the edge wrongly). A trial under load measures what the hunt will see,
+  on any processor, for about four seconds.
+- **Runs** (after the rule is built and its unit tests pass; PC otherwise idle; hunts as in T40:
+  `kt hunt record --digits D --exact-digits --k-count 2e7 --depth 2^26 --max-tests N --seed 7`, rate = −1
+  tests of the record divided by its test seconds):
+  - 5,000 and 10,000 digits (N = 15,360 and 3,456): the rule against 8 lanes on 12 threads forced, order
+    forced, rule, rule, forced.
+  - 20,000 digits (N = 576): the four settings forced, `--reduce fft` on 12 threads, and the rule; two rounds.
+  - 50,000 digits (N = 96): the same six runs, one round.
+  - 100,448 digits (N = 48): 4 lanes on 12 threads, 8 lanes on 6, 4 lanes on 6, `--reduce fft` on 12, and the
+    rule; one round. 8 lanes on 12 threads is not run again (T39: 0.0126 tests/s with `kt bench`, about an
+    hour for 48 tests); T39's figure is used and named as from another harness.
+  - Expected time: about 3.5 hours.
+- **Predictions.**
+  1. The rule picks 8 lanes on 12 threads at 5,000 and 10,000 digits and 4 lanes on 12 threads at 20,000 and
+     50,000 digits.
+  2. At 100,448 digits it picks 4 lanes on 6 threads, and that setting makes 0.045 to 0.060 tests/s. (By the
+     arithmetic of T43, 12 threads of 4 lanes need 18.9 MB there and 6 threads 9.4 MB. T43 already showed
+     this arithmetic placing an edge wrongly once, so this is the prediction most likely to fail.)
+  3. **Sharp:** at every size the rule's rate is within 3% of the best forced vfft setting measured at that
+     size, and never below 8 lanes on 12 threads by more than 1% (the cost of the trial included).
+  4. The gain over today's default (8 lanes on 12 threads): 1.07 to 1.12 times at 20,000 digits, 3.0 to 3.8
+     times at 50,000, at least 3.5 times at 100,448.
+  5. `--reduce fft` on 12 threads is below the rule's rate at 20,000 digits, within 15% of it at 50,000, and
+     below it at 100,448.
+- **Pass mark:** every run ends at its test cap with no error, no fallback and no failed Gerbicz check; all
+  vfft runs of a size find the same number of −1 primes among the same tests; the rule's choice is in the
+  record; a resumed tag keeps it (unit test). The predictions are reported as met or missed.
+- **Decision rule, fixed now:** the rule becomes the default if prediction 3 holds at all five sizes. If it
+  fails at a size, the rule is not switched on there until the cause is known.
+- **What it does not show:** other processors (the reason for a trial is that it should carry over, but that
+  is not measured here), sizes above 100,448 digits, or family hunts.
