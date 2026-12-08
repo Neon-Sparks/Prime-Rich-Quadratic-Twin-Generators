@@ -499,6 +499,12 @@ this PC. T39 stays, as a measurement and not a hunt: it times a handful of tests
 twins again, so that people with stronger machines know what `kt` does there, and it decides the next speed work,
 which also pays at 20,000 digits.
 
+**A larger transform table, decided by the author the same night:** "make a larger transform table so other
+users can try breaking the record (some users will have access to better systems than just my PC)". So idea S2
+is built, after T39 and the choice-of-length fix: rows up to length 262,144 if the round-off measurements allow,
+which would cover well past the 388,342 digits of the largest known twin. Plan:
+`docs/superpowers/plans/2026-12-08-transform-length-and-table.md`. This PC still does not hunt there.
+
 **Choices made without the author (to be told again on return).** Standing limits kept: nothing merged into
 `main`, nothing released, no run over a day, nothing outward-facing except pushes to branch `v2`.
 
