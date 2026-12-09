@@ -14,3 +14,4 @@ results/progress.json
 results/*.tmp
 results/stage2/sieve/
 results/stage2/*.lock
+logs/.suite_*.txt

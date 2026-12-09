@@ -2911,3 +2911,33 @@ Round 3, 2,000 squarings per timed run, three runs each, every run equal to GMP:
   kernels' columns at 64 are best or level everywhere; 13 local stages lose at 2^18 against 12 with two
   passes. Short runs of 200 squarings read about 5% slower than runs of 2,000.
 - **Files:** `logs/t53_r2b.sh`, `logs/t53_r2b.log`, `logs/t53_r3.sh`, `logs/t53_r3.log`.
+
+## T54: hunts on the card at 200,700, 388,342 and 500,000 digits (check 6 of the card path's design, record sizes)
+
+Registered 9 Dec 2026, at night, before any of its runs. The rows are T53's; the kernels at these sizes
+equal their model and short checked chains pass (part 3, Task 3).
+
+- **Question:** do whole checked tests on the card run at the three sizes above 103,552 digits, at what
+  rate inside a real hunt, and do their verdicts agree with the yardstick program?
+- **Method:** the product program, three new tags, nothing else running, one after another:
+  1. `kt hunt record --digits 200700 --device gpu --minutes 20 --seed 54`
+  2. `kt hunt record --digits 388342 --device gpu --minutes 30 --seed 54`
+  3. `kt hunt record --digits 500000 --device gpu --minutes 40 --seed 54`
+  The rate is the -1 tests of the session divided by the wall seconds of its test phase, from the record,
+  as in T52. Afterwards the first two candidates each hunt tested are given to PFGW (probable-prime test
+  of the -1 side, one thread each, the six at once), for the verdicts and for PFGW's seconds per test.
+- **Predictions:** (1) every hunt ends by its time limit with a record, at least one whole batch tested
+  (32, 16 and 8 tests); (2) no failed check and no number sent back to the processor; (3) test-phase rates
+  of at least 0.235, 0.050 and 0.0185 tests per second (89% of the rates from T53's squarings alone: 94%
+  for the test's other steps, as seen at 10,000 digits, times 95%); (4) PFGW's verdict equals the card's on
+  all six candidates.
+- **Decision rule:** if predictions 1, 2 and 4 hold, the card's table to 2^18 stands and `--device auto`
+  may become the default (part 3, Task 5) once the save in the middle of a batch is built. A failed check
+  or a differing verdict is looked into before anything else. A rate under prediction 3 is recorded as a
+  miss and its cause looked for.
+- **What it does not show:** a prime found at these sizes (none is expected in so few tests; all six
+  compared verdicts are likely "composite", which is a weak comparison: the checks inside each test are
+  what guard the verdicts), the processor hunting the same range, PFGW's best whole-PC rate (six copies at
+  once is not its best setting), other cards, sizes between 500,000 and the table's end at about 828,500
+  digits.
+- **Any twin or probable prime found** is kept and reported at once.
