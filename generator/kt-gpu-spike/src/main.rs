@@ -88,6 +88,13 @@ struct Params {
     nvp: usize,
     plan: Vec<u32>,
     logm: u32,
+    /// Products by twiddle factors: false = Montgomery (the default), true = Shoup with
+    /// values left in [0, 2p) inside the transforms (`--mul shoup`).
+    shoup: bool,
+    /// `--local S`: the inner S stages, the square and their inverse in one work-group
+    /// in local memory (S = logm), with `lwg` threads per group.
+    local: Option<u32>,
+    lwg: usize,
 }
 
 impl Params {
@@ -104,7 +111,7 @@ impl Params {
         // Rebuilt coefficients must stay below P1*P2.
         let zmax = (1u128 << d) + (1u128 << 12);
         assert!((n as u128) * zmax * zmax < (P[0] as u128) * (P[1] as u128));
-        Params { m, d, len_log, b, q0, e, n, nvp, plan, logm }
+        Params { m, d, len_log, b, q0, e, n, nvp, plan, logm, shoup: false, local: None, lwg: 256 }
     }
     fn len(&self) -> usize {
         1 << self.len_log
@@ -321,6 +328,10 @@ fn reference(p: &Params, k: u64, start: &Integer, steps: usize) -> Integer {
 // ---------------------------------------------------------------------------
 // The card.
 
+/// A kernel, its global size, and a work-group size it must have (the local variant's
+/// kernels), which then wins over --lws.
+type Kn = (Kernel, usize, Option<usize>);
+
 struct Card {
     queue: CommandQueue,
     zd: Buffer<cl_uint>,
@@ -330,12 +341,16 @@ struct Card {
     _kd: Buffer<cl_uint>,
     _twf: Buffer<cl_uint>,
     _twi: Buffer<cl_uint>,
-    fwd_a: Vec<(Kernel, usize)>,
-    fwd_b: Vec<(Kernel, usize)>,
-    inv_a: Vec<(Kernel, usize)>,
-    mid: (Kernel, usize),
-    midmul: (Kernel, usize),
-    foldtop: (Kernel, usize),
+    fwd_a: Vec<Kn>,
+    fwd_b: Vec<Kn>,
+    inv_a: Vec<Kn>,
+    mid: Kn,
+    midmul: Kn,
+    foldtop: Kn,
+    /// Part of the memory diagnostic (mode `pass`): the second outer forward pass as it
+    /// is, with loads and stores only, and with one constant twiddle.
+    diag: Vec<Kn>,
+    info: String,
     lws: Option<usize>,
     name: String,
     _progs: Vec<Program>,
@@ -365,9 +380,38 @@ fn twiddles(len: usize) -> (Vec<u32>, Vec<u32>) {
     (twf, twi)
 }
 
-fn run(queue: &CommandQueue, k: &(Kernel, usize), lws: Option<usize>) {
+/// The same tables for `--mul shoup`: pairs (w, w') per entry, w plain and below p,
+/// w' = floor(w * 2^32 / p), so each table holds 2 * 2 * len words.
+fn twiddles_shoup(len: usize) -> (Vec<u32>, Vec<u32>) {
+    let mut twf = vec![0u32; 4 * len];
+    let mut twi = vec![0u32; 4 * len];
+    let pair = |t: &mut Vec<u32>, at: usize, x: u64, p: u64| {
+        t[2 * at] = x as u32;
+        t[2 * at + 1] = (((x as u128) << 32) / p as u128) as u32;
+    };
+    for pr in 0..2 {
+        let p = P[pr];
+        let mut h = 1usize;
+        while h < len {
+            let w = powmod(GEN[pr], (p - 1) / (2 * h as u64), p);
+            assert_eq!(powmod(w, h as u64, p), p - 1, "not a primitive root");
+            let wi = powmod(w, p - 2, p);
+            let (mut x, mut xi) = (1u64, 1u64);
+            for i in 0..h {
+                pair(&mut twf, pr * len + h + i, x, p);
+                pair(&mut twi, pr * len + h + i, xi, p);
+                x = x * w % p;
+                xi = xi * wi % p;
+            }
+            h *= 2;
+        }
+    }
+    (twf, twi)
+}
+
+fn run(queue: &CommandQueue, k: &Kn, lws: Option<usize>) {
     let gws = k.1;
-    let l = lws.filter(|l| gws % l == 0);
+    let l = k.2.or(lws.filter(|l| gws % l == 0));
     unsafe {
         queue
             .enqueue_nd_range_kernel(
@@ -409,11 +453,20 @@ impl Card {
             p.len_log, p.b, p.d, p.q0, LB,
             inv32(p1 as u32), inv32(p2 as u32), sc(p1), sc(p2), g12
         );
+        // The Shoup variant is a compile-time switch; without it the kernels are the old ones.
+        let base = if p.shoup { format!("{base} -DSHOUP") } else { base };
         let build = |extra: String| {
             Program::create_and_build_from_source(&ctx, SRC, &format!("{base} {extra}"))
                 .unwrap_or_else(|log| panic!("kernel build failed:\n{log}"))
         };
-        let main = build(format!("-DLOGM={}", p.logm));
+        let main = match p.local {
+            None => build(format!("-DLOGM={}", p.logm)),
+            Some(s) => build(format!(
+                "-DLOGM={s} -DLS={s} -DLWG={}{}",
+                p.lwg,
+                if p.plan.is_empty() { " -DLFIRST" } else { "" }
+            )),
+        };
         let mut radices: Vec<u32> = p.plan.clone();
         radices.sort();
         radices.dedup();
@@ -427,9 +480,9 @@ impl Card {
         let a = mk_u32(2 * p.b * len);
         let b2 = mk_u32(2 * p.b * len);
         let mut kdb = mk_u32(p.b * NK);
-        let mut twfb = mk_u32(2 * len);
-        let mut twib = mk_u32(2 * len);
-        let (twf, twi) = twiddles(len);
+        let (twf, twi) = if p.shoup { twiddles_shoup(len) } else { twiddles(len) };
+        let mut twfb = mk_u32(twf.len());
+        let mut twib = mk_u32(twi.len());
         unsafe {
             queue.enqueue_write_buffer(&mut kdb, CL_BLOCKING, 0, kd, &[]).expect("write");
             queue.enqueue_write_buffer(&mut twfb, CL_BLOCKING, 0, &twf, &[]).expect("write");
@@ -438,7 +491,7 @@ impl Card {
 
         let prog_of = |r: u32| &outer.iter().find(|(x, _)| *x == r).unwrap().1;
         // Forward: the first pass reads the digits; inverse: all passes in place.
-        let fwd = |digits: &Buffer<cl_uint>, data: &Buffer<cl_uint>| -> Vec<(Kernel, usize)> {
+        let fwd = |digits: &Buffer<cl_uint>, data: &Buffer<cl_uint>| -> Vec<Kn> {
             let mut out = Vec::new();
             let mut top = p.len_log;
             for (n, &r) in p.plan.iter().enumerate() {
@@ -455,7 +508,7 @@ impl Card {
                         k.set_arg(2, &lu0).unwrap();
                     }
                 }
-                out.push((k, 2 * p.b * (len >> r)));
+                out.push((k, 2 * p.b * (len >> r), None));
                 top -= r;
             }
             out
@@ -472,13 +525,14 @@ impl Card {
                 k.set_arg(1, &twib.get()).unwrap();
                 k.set_arg(2, &lu0).unwrap();
             }
-            inv_a.push((k, 2 * p.b * (len >> r)));
+            inv_a.push((k, 2 * p.b * (len >> r), None));
             top -= r;
         }
         inv_a.reverse();
 
-        let mid = Kernel::create(&main, "mid").expect("kernel");
-        let midmul = Kernel::create(&main, "midmul").expect("kernel");
+        let local = p.local.is_some();
+        let mid = Kernel::create(&main, if local { "lsq" } else { "mid" }).expect("kernel");
+        let midmul = Kernel::create(&main, if local { "lmul" } else { "midmul" }).expect("kernel");
         let foldtop = Kernel::create(&main, "foldtop").expect("kernel");
         unsafe {
             mid.set_arg(0, &a.get()).unwrap();
@@ -491,8 +545,48 @@ impl Card {
             foldtop.set_arg(0, &a.get()).unwrap();
             foldtop.set_arg(1, &kdb.get()).unwrap();
             foldtop.set_arg(2, &zd.get()).unwrap();
+            if local {
+                mid.set_arg(3, &zd.get()).unwrap();
+                midmul.set_arg(4, &zd.get()).unwrap();
+                midmul.set_arg(5, &zb.get()).unwrap();
+            }
         }
-        let gmid = 2 * p.b * (len >> p.logm);
+        // The local variant runs one work-group of lwg threads per block.
+        let (gmid, mid_lws) = if local {
+            (2 * p.b * (len >> p.logm) * p.lwg, Some(p.lwg))
+        } else {
+            (2 * p.b * (len >> p.logm), None)
+        };
+        // The memory diagnostic on the second outer pass, if there is one.
+        let mut diag = Vec::new();
+        if p.plan.len() > 1 {
+            let r = p.plan[1];
+            let lu0: cl_uint = p.len_log - p.plan[0] - r;
+            let gws = 2 * p.b * (len >> r);
+            let k = Kernel::create(prog_of(r), "fwd").expect("kernel");
+            let kc = Kernel::create(prog_of(r), "fwdcopy").expect("kernel");
+            let kk = Kernel::create(prog_of(r), "fwdconst").expect("kernel");
+            let (zero, cw): (cl_uint, cl_uint) = (0, twf[len + len / 2 + 7]);
+            unsafe {
+                k.set_arg(0, &a.get()).unwrap();
+                k.set_arg(1, &twfb.get()).unwrap();
+                k.set_arg(2, &lu0).unwrap();
+                kc.set_arg(0, &a.get()).unwrap();
+                kc.set_arg(1, &lu0).unwrap();
+                kc.set_arg(2, &zero).unwrap();
+                kk.set_arg(0, &a.get()).unwrap();
+                kk.set_arg(1, &lu0).unwrap();
+                kk.set_arg(2, &cw).unwrap();
+            }
+            diag = vec![(k, gws, None), (kc, gws, None), (kk, gws, None)];
+        }
+        let info = format!(
+            "local memory {} bytes, global memory cache {} bytes (line {} bytes), largest work-group {}",
+            dev.local_mem_size().unwrap_or(0),
+            dev.global_mem_cache_size().unwrap_or(0),
+            dev.global_mem_cacheline_size().unwrap_or(0),
+            dev.max_work_group_size().unwrap_or(0)
+        );
         let mut progs = vec![main];
         progs.extend(outer.into_iter().map(|(_, pr)| pr));
         Card {
@@ -507,9 +601,11 @@ impl Card {
             fwd_a,
             fwd_b,
             inv_a,
-            mid: (mid, gmid),
-            midmul: (midmul, gmid),
-            foldtop: (foldtop, p.b * (len / 2) / LB),
+            mid: (mid, gmid, mid_lws),
+            midmul: (midmul, gmid, mid_lws),
+            foldtop: (foldtop, p.b * (len / 2) / LB, None),
+            diag,
+            info,
             lws,
             name,
             _progs: progs,
@@ -827,7 +923,7 @@ fn mode_time(p: &Params, lws: Option<usize>, n_sq: usize, warm: usize, rounds: u
     }
 
     // Each kind of kernel alone (the values are not used afterwards).
-    let alone = |ks: &[&(Kernel, usize)], reps: usize| -> f64 {
+    let alone = |ks: &[&Kn], reps: usize| -> f64 {
         let go = |count: usize| {
             for i in 0..count {
                 for k in ks {
@@ -845,7 +941,7 @@ fn mode_time(p: &Params, lws: Option<usize>, n_sq: usize, warm: usize, rounds: u
         t.elapsed().as_secs_f64() / reps as f64
     };
     let reps = n_sq;
-    let mut tr: Vec<&(Kernel, usize)> = card.fwd_a.iter().collect();
+    let mut tr: Vec<&Kn> = card.fwd_a.iter().collect();
     tr.push(&card.mid);
     tr.extend(card.inv_a.iter());
     let t_tr = alone(&tr, reps);
@@ -956,7 +1052,7 @@ fn mode_probe(p: &Params, lws: Option<usize>, n_sq: usize, pause_secs: f64) -> b
     println!("probe power samples: {:?}", w);
     rounds(&card, "sensor reading stopped");
     // The transform kernels alone, then the carry and fold kernel alone, in rounds.
-    let mut tr: Vec<&(Kernel, usize)> = card.fwd_a.iter().collect();
+    let mut tr: Vec<&Kn> = card.fwd_a.iter().collect();
     tr.push(&card.mid);
     tr.extend(card.inv_a.iter());
     let fold = [&card.foldtop];
@@ -981,10 +1077,53 @@ fn mode_probe(p: &Params, lws: Option<usize>, n_sq: usize, pause_secs: f64) -> b
     true
 }
 
+/// Diagnostic for the memory question (not a registered measurement): the second outer
+/// forward pass (a) as it is, (b) with loads and stores only, (c) with one constant
+/// twiddle instead of the table; each repeated `reps` times, best of three rounds.
+fn mode_pass(p: &Params, lws: Option<usize>, reps: usize) -> bool {
+    let batch = make_batch(p, 1);
+    let mut card = Card::new(p, &batch.kd, lws);
+    println!("card: {}; {}", card.name, card.info);
+    if card.diag.is_empty() {
+        println!("pass: the plan needs at least two outer passes");
+        return false;
+    }
+    card.load(0, &batch.z0, p);
+    for _ in 0..50 {
+        card.square();
+    }
+    card.finish();
+    let bytes = 2.0 * p.b as f64 * p.len() as f64 * 4.0;
+    let mut out = Vec::new();
+    for k in &card.diag {
+        let mut best = f64::INFINITY;
+        for _ in 0..3 {
+            let t = Instant::now();
+            for i in 0..reps {
+                run(&card.queue, k, card.lws);
+                if i % 64 == 63 {
+                    card.queue.flush().unwrap();
+                }
+            }
+            card.finish();
+            best = best.min(t.elapsed().as_secs_f64() / reps as f64);
+        }
+        out.push(best);
+    }
+    let per = |x: f64| x / p.b as f64 * 1e6;
+    let gbs = |x: f64| 2.0 * bytes / x / 1e9;
+    println!(
+        "pass m={} len={} B={} plan={:?} lws={:?}, {:.1} MB of transform data: us per number for one pass: (a) as it is {:.4} ({:.0} GB/s), (b) loads and stores only {:.4} ({:.0} GB/s), (c) constant twiddle {:.4} ({:.0} GB/s)",
+        p.m, p.len(), p.b, p.plan, lws, bytes / 1e6,
+        per(out[0]), gbs(out[0]), per(out[1]), gbs(out[1]), per(out[2]), gbs(out[2])
+    );
+    true
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 3 {
-        eprintln!("usage: kt-gpu-spike model|trace|check|time|probe <tiny|10k|50k|72k|100k|145k> [--b N] [--plan 4,4:4] [--lws N] [--steps N] [--rounds N]");
+        eprintln!("usage: kt-gpu-spike model|trace|check|time|probe|pass <tiny|10k|50k|72k|100k|145k> [--b N] [--plan 4,4:4] [--lws N] [--steps N] [--rounds N] [--mul mont|shoup] [--local S --lwg N]");
         std::process::exit(2);
     }
     let opt = |name: &str| args.iter().position(|a| a == name).map(|i| args[i + 1].clone());
@@ -992,9 +1131,29 @@ fn main() {
     let lws = opt("--lws").map(|s| s.parse().unwrap());
     let plan = opt("--plan").map(|s| {
         let (outer, mid) = s.split_once(':').expect("plan is outer,outer:mid");
-        (outer.split(',').map(|x| x.parse().unwrap()).collect::<Vec<u32>>(), mid.parse::<u32>().unwrap())
+        let outer: Vec<u32> = if outer.is_empty() { Vec::new() } else { outer.split(',').map(|x| x.parse().unwrap()).collect() };
+        (outer, mid.parse::<u32>().unwrap())
     });
-    let p = size_params(&args[2], b, plan);
+    let mut p = size_params(&args[2], b, plan);
+    p.shoup = match opt("--mul").as_deref() {
+        None | Some("mont") => false,
+        Some("shoup") => true,
+        Some(x) => panic!("--mul must be mont or shoup, not {x}"),
+    };
+    if p.shoup {
+        println!("products by twiddle factors: Shoup, lazy reduction");
+    }
+    if let Some(s) = opt("--local").map(|s| s.parse::<u32>().unwrap()) {
+        // --plan then lists the outer passes only and its middle part must be S.
+        assert!(!p.shoup, "--local uses Montgomery products only");
+        // At least two steps of the local kernel (S >= 5); two blocks of 2^S words must
+        // fit the local memory for the product kernel (S <= 12 on a 48 KB card).
+        assert!((5..=12).contains(&s), "--local S: S from 5 to 12");
+        assert_eq!(p.logm, s, "with --local S, --plan must end in :S");
+        p.local = Some(s);
+        p.lwg = opt("--lwg").map(|s| s.parse().unwrap()).unwrap_or(256);
+        println!("local variant: {s} inner stages in one work-group of {} threads", p.lwg);
+    }
     let steps: usize = opt("--steps").map(|s| s.parse().unwrap()).unwrap_or(1000);
     let ok = match args[1].as_str() {
         "model" => mode_model(&p, opt("--steps").map(|s| s.parse().unwrap()).unwrap_or(20)),
@@ -1006,6 +1165,7 @@ fn main() {
             let secs = opt("--power-secs").map(|s| s.parse().unwrap()).unwrap_or(12.0);
             mode_time(&p, lws, n_sq, 200, rounds, secs)
         }
+        "pass" => mode_pass(&p, lws, opt("--steps").map(|s| s.parse().unwrap()).unwrap_or(2000)),
         "probe" => mode_probe(&p, lws, opt("--steps").map(|s| s.parse().unwrap()).unwrap_or(2000), opt("--pause").map(|s| s.parse().unwrap()).unwrap_or(20.0)),
         _ => panic!("unknown mode"),
     };

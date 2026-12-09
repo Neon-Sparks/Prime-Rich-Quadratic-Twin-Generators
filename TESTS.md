@@ -2508,3 +2508,62 @@ Registered 9 Dec 2026, about 05:40 UTC, before any variant was written.
   checked chains on real candidates, at most about an hour in all), registered on its own.
 - **What it does not show:** a whole hunt (sieve, start values, reading back), the power drawn (read in the
   longer test), cards of other makers, sizes above 100,448 digits.
+
+### Result, variant A (9 Dec 2026, about 06:30 UTC)
+
+Built behind `--mul shoup` in the trial program; the baseline's kernels are unchanged and stay the default.
+Every run of both kinds agreed with GMP (the check of one product, and 6,200 squarings in each of 18 timing
+runs); the trace mode matched the model for every number of a batch. Medians of three runs taken in turn,
+µs per squaring per number:
+
+| Size | Baseline | A | A over baseline | Transforms, baseline | Transforms, A | Ratio |
+|---|---|---|---|---|---|---|
+| 10,000 | 0.3935 | 0.3913 | 0.994 | 0.3135 | 0.3117 | 0.994 |
+| 50,000 | 1.7144 | 1.8862 | 1.100 | 1.3812 | 1.5561 | 1.127 |
+| 100,448 | 3.5092 | 3.8340 | 1.093 | 2.8514 | 3.1777 | 1.114 |
+
+- **Prediction 1 (10 to 25% off the transform time): missed.** A gains nothing at 10,000 digits and loses 10%
+  at the two larger sizes. By the decision rule A is not kept.
+- **What it shows instead:** taking one multiplication and one comparison out of every butterfly changes
+  nothing, and doubling the tables of twiddle factors (A stores each factor with its quotient) costs 10%. So
+  the squaring on this card is not bound by its arithmetic but by what it reads and writes. A second sign of
+  the same: T45's best batches (512, 128 and 64) all make the transform buffer 16.8 MB.
+- **What follows:** the order of the variants changes. Next is a direct measurement (a pass with its
+  butterflies taken out, and one with its table reads taken out), then the variant that makes fewer passes
+  over memory by running the inner part of the transform inside the card's local memory (part of C, moved
+  forward). Variant B stays on the list: its buffer is three quarters of the baseline's, which now looks like
+  its main merit.
+- Lazy values (kept below 2p) were part of A and are not judged apart from it.
+
+### Result, the memory measurement and the local-memory variant (9 Dec 2026, about 08:00 UTC)
+
+**The card is bound by memory traffic.** One outer forward pass timed three ways, µs per number: as it is
+0.0467, 0.1698, 0.3417 at the three sizes; with its butterflies taken out, loads and stores only, 0.0388,
+0.1569, 0.3107 (83 to 91% of the pass); with its table reads taken out 0.0451, 0.1608, 0.3216 (the tables
+cost 3 to 6%). The card reports 48 KB of local memory per work-group and a largest work-group of 1,024.
+
+**The local-memory variant** (`--local S`): the inner 2^S words of the transform of one number and one prime
+are loaded into the local memory of one work-group, which does the remaining forward stages, the square and
+the inverse stages there and stores the block once. At 10,000 digits (length 4,096) the whole transform is
+one kernel; at 100,448 the passes over the buffer fall from 7 to 3. Medians of three runs taken in turn, µs
+per squaring per number, every run agreeing with GMP after 6,200 squarings (9 baseline runs, 9 local runs and
+27 screening runs; the trace mode matched the model at four layouts):
+
+| Size | Baseline | Local | Ratio | Best setting | Tests/s it stands for |
+|---|---|---|---|---|---|
+| 10,000 | 0.3933 | 0.2807 (0.2736 at a batch of 1,024) | 0.714 (0.696) | all 12 stages local, 256 threads per block | 110.2 |
+| 50,000 | 1.7176 | 1.4424 | 0.840 | 4 outer stages, 10 local, 64 threads | 4.17 |
+| 100,448 | 3.4987 | 2.9924 | 0.855 | 4 outer stages, 11 local, 128 threads | 1.00 |
+
+I ran the three best settings once more myself: 0.2736, 1.4443 and 3.0087 µs.
+
+- By the decision rule the variant is kept: 16% and 14.5% faster at the two larger sizes, 29 to 30% at 10,000.
+- The best batch moved up to 1,024 at 10,000 digits and stayed at 128 and 64 at the others (half and double
+  were 5 to 9% slower).
+- The transforms got only 18 to 20% faster at the larger sizes although the passes more than halved, so
+  inside the local kernel something else now binds: its arithmetic, or how many work-groups the card runs at
+  once. One outer pass of five stages is twice as slow as one of four (registers), which is why 50,000 and
+  100,448 digits keep an outer pass.
+- Prediction 4's lower bar (1.0 tests per second at 100,448 digits) is reached by this variant alone, by a
+  hair (0.996 to 1.002). Variant B is tried on top of it next: half the length means the 50,000-digit
+  transform needs one outer stage and the 100,448-digit one two.
