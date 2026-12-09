@@ -2852,3 +2852,29 @@ microseconds per squaring per number, every residue equal to GMP; the row at 2^1
   holds for it. If prediction 3 fails at a length, two outer passes are built (part 3, Task 2) and that
   length is screened again before its row is taken.
 - **What it does not show:** whole tests or hunts at these sizes (T54), other cards, lengths of 3·2^k.
+
+### Rounds 1 and 2 (9 Dec 2026): one outer pass is not enough at 2^17 and 2^18
+
+Microseconds per squaring per number, 200 squarings per timed run, best setting of each split:
+
+| Length (digits) | Split | Best of round 1 | Setting | Batches in round 2 (half, table, double) |
+|---|---|---|---|---|
+| 2^16 (200,700) | `[4]+12` | 5.97 | work group 256, columns 64 | 6.76, 6.24, 6.87 |
+| 2^16 (200,700) | `[3]+13` | 6.68 | work group 256, columns 64 | |
+| 2^17 (388,342) | `[5]+12` | 24.58 | work group 256, columns 64 | |
+| 2^17 (388,342) | `[4]+13` | 14.60 | work group 128, columns 128 | 15.48, 14.61, 15.75 (work group 256, columns 64) |
+| 2^18 (500,000) | `[6]+12` | 59.44 | work group 256, columns 64 | |
+| 2^18 (500,000) | `[5]+13` | 54.49 | work group 128, columns 64 | 61.83, 54.75, 54.22 |
+
+- **Prediction 1 (residues equal GMP): met** in all 52 runs that ran. Two settings (`[6]+12` with 128
+  columns) were refused before running: the joined kernel would need 66,560 bytes of local memory and the
+  card has 49,152.
+- **Prediction 2 (2^16 at most 6.0): on the edge.** 5.97 in round 1, 6.24 for the same setting in round 2;
+  runs of 200 squarings differ by about 4%. Round 3 decides.
+- **Prediction 3 (at most 2.3 times per doubling): missed.** 2^17 is 2.4 times 2^16, and 2^18 is 3.7 times
+  2^17.
+- **Prediction 4 (13 local stages beat radix 32 at 2^17): met.** 14.6 against 24.6.
+- **Seen besides:** an outer radix of 32 or 64 is what costs; the work group and the columns change little;
+  the table's batch (length times batch = 2^21) is best or level at every length.
+- **By the rule:** two outer passes are built (part 3, Task 2) and 2^17 and 2^18 are screened again.
+- **Files:** `logs/t53.sh`, `logs/t53_r1.log`, `logs/t53_r2.sh`, `logs/t53_r2.log`.

@@ -1,0 +1,38 @@
+== 20:55:16 T53 round 2
+=== T53 r2 200700 [4]+12 batch 16 lwg 256 jw 64
+bench gpu: 6.7588 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.222 tests per second from the squarings alone
+=== T53 r2 200700 [4]+12 batch 32 lwg 256 jw 64
+bench gpu: 6.2357 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.241 tests per second from the squarings alone
+=== T53 r2 200700 [4]+12 batch 64 lwg 256 jw 64
+bench gpu: 6.8699 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.218 tests per second from the squarings alone
+=== T53 r2 200700 [4]+12 batch 16 lwg 128 jw 64
+bench gpu: 6.6392 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.226 tests per second from the squarings alone
+=== T53 r2 200700 [4]+12 batch 32 lwg 128 jw 64
+bench gpu: 6.2353 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.241 tests per second from the squarings alone
+=== T53 r2 200700 [4]+12 batch 64 lwg 128 jw 64
+bench gpu: 7.0143 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.214 tests per second from the squarings alone
+=== T53 r2 388342 [4]+13 batch 8 lwg 128 jw 128
+bench gpu: 16.6991 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.046 tests per second from the squarings alone
+=== T53 r2 388342 [4]+13 batch 16 lwg 128 jw 128
+bench gpu: 14.6640 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.053 tests per second from the squarings alone
+=== T53 r2 388342 [4]+13 batch 32 lwg 128 jw 128
+bench gpu: 16.3933 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.047 tests per second from the squarings alone
+=== T53 r2 388342 [4]+13 batch 8 lwg 256 jw 64
+bench gpu: 15.4822 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.050 tests per second from the squarings alone
+=== T53 r2 388342 [4]+13 batch 16 lwg 256 jw 64
+bench gpu: 14.6068 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.053 tests per second from the squarings alone
+=== T53 r2 388342 [4]+13 batch 32 lwg 256 jw 64
+bench gpu: 15.7501 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.049 tests per second from the squarings alone
+=== T53 r2 500000 [5]+13 batch 4 lwg 128 jw 64
+bench gpu: 61.8332 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.010 tests per second from the squarings alone
+=== T53 r2 500000 [5]+13 batch 8 lwg 128 jw 64
+bench gpu: 54.7539 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.011 tests per second from the squarings alone
+=== T53 r2 500000 [5]+13 batch 16 lwg 128 jw 64
+bench gpu: 54.2186 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.011 tests per second from the squarings alone
+=== T53 r2 500000 [5]+13 batch 4 lwg 256 jw 32
+bench gpu: 60.1818 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.010 tests per second from the squarings alone
+=== T53 r2 500000 [5]+13 batch 8 lwg 256 jw 32
+bench gpu: 54.4241 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.011 tests per second from the squarings alone
+=== T53 r2 500000 [5]+13 batch 16 lwg 256 jw 32
+bench gpu: 54.4977 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.011 tests per second from the squarings alone
+== 20:56:34 done

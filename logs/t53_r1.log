@@ -1,0 +1,74 @@
+== 20:52:59 T53 round 1
+=== T53 r1 200700 [4]+12 batch 32 lwg 128 jw 32
+bench gpu: 6.4273 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.233 tests per second from the squarings alone
+=== T53 r1 200700 [4]+12 batch 32 lwg 128 jw 64
+bench gpu: 6.0899 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.246 tests per second from the squarings alone
+=== T53 r1 200700 [4]+12 batch 32 lwg 128 jw 128
+bench gpu: 6.3840 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.235 tests per second from the squarings alone
+=== T53 r1 200700 [4]+12 batch 32 lwg 256 jw 32
+bench gpu: 6.4561 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.232 tests per second from the squarings alone
+=== T53 r1 200700 [4]+12 batch 32 lwg 256 jw 64
+bench gpu: 5.9738 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.251 tests per second from the squarings alone
+=== T53 r1 200700 [4]+12 batch 32 lwg 256 jw 128
+bench gpu: 6.1105 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.245 tests per second from the squarings alone
+=== T53 r1 200700 [3]+13 batch 32 lwg 128 jw 32
+bench gpu: 8.0680 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.186 tests per second from the squarings alone
+=== T53 r1 200700 [3]+13 batch 32 lwg 128 jw 64
+bench gpu: 7.1979 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.208 tests per second from the squarings alone
+=== T53 r1 200700 [3]+13 batch 32 lwg 128 jw 128
+bench gpu: 7.5852 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.198 tests per second from the squarings alone
+=== T53 r1 200700 [3]+13 batch 32 lwg 256 jw 32
+bench gpu: 7.6700 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.196 tests per second from the squarings alone
+=== T53 r1 200700 [3]+13 batch 32 lwg 256 jw 64
+bench gpu: 6.6773 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.225 tests per second from the squarings alone
+=== T53 r1 200700 [3]+13 batch 32 lwg 256 jw 128
+bench gpu: 6.7175 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.223 tests per second from the squarings alone
+=== T53 r1 388342 [5]+12 batch 16 lwg 128 jw 32
+bench gpu: 26.1414 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.030 tests per second from the squarings alone
+=== T53 r1 388342 [5]+12 batch 16 lwg 128 jw 64
+bench gpu: 25.9463 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.030 tests per second from the squarings alone
+=== T53 r1 388342 [5]+12 batch 16 lwg 128 jw 128
+bench gpu: 26.4712 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.029 tests per second from the squarings alone
+=== T53 r1 388342 [5]+12 batch 16 lwg 256 jw 32
+bench gpu: 24.9345 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.031 tests per second from the squarings alone
+=== T53 r1 388342 [5]+12 batch 16 lwg 256 jw 64
+bench gpu: 24.5796 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.032 tests per second from the squarings alone
+=== T53 r1 388342 [5]+12 batch 16 lwg 256 jw 128
+bench gpu: 28.5618 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.027 tests per second from the squarings alone
+=== T53 r1 388342 [4]+13 batch 16 lwg 128 jw 32
+bench gpu: 16.0892 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.048 tests per second from the squarings alone
+=== T53 r1 388342 [4]+13 batch 16 lwg 128 jw 64
+bench gpu: 15.4517 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.050 tests per second from the squarings alone
+=== T53 r1 388342 [4]+13 batch 16 lwg 128 jw 128
+bench gpu: 14.5966 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.053 tests per second from the squarings alone
+=== T53 r1 388342 [4]+13 batch 16 lwg 256 jw 32
+bench gpu: 15.0722 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.051 tests per second from the squarings alone
+=== T53 r1 388342 [4]+13 batch 16 lwg 256 jw 64
+bench gpu: 14.6157 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.053 tests per second from the squarings alone
+=== T53 r1 388342 [4]+13 batch 16 lwg 256 jw 128
+bench gpu: 14.6318 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.053 tests per second from the squarings alone
+=== T53 r1 500000 [6]+12 batch 8 lwg 128 jw 32
+bench gpu: 59.6382 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.010 tests per second from the squarings alone
+=== T53 r1 500000 [6]+12 batch 8 lwg 128 jw 64
+bench gpu: 61.8432 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.010 tests per second from the squarings alone
+=== T53 r1 500000 [6]+12 batch 8 lwg 128 jw 128
+kt: error: graphics card: the kernels need 132 threads per group and 66560 bytes of local memory; the card has 1024 and 49152
+=== T53 r1 500000 [6]+12 batch 8 lwg 256 jw 32
+bench gpu: 60.4507 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.010 tests per second from the squarings alone
+=== T53 r1 500000 [6]+12 batch 8 lwg 256 jw 64
+bench gpu: 59.4446 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.010 tests per second from the squarings alone
+=== T53 r1 500000 [6]+12 batch 8 lwg 256 jw 128
+kt: error: graphics card: the kernels need 256 threads per group and 66560 bytes of local memory; the card has 1024 and 49152
+=== T53 r1 500000 [5]+13 batch 8 lwg 128 jw 32
+bench gpu: 57.0436 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.011 tests per second from the squarings alone
+=== T53 r1 500000 [5]+13 batch 8 lwg 128 jw 64
+bench gpu: 54.4879 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.011 tests per second from the squarings alone
+=== T53 r1 500000 [5]+13 batch 8 lwg 128 jw 128
+bench gpu: 61.9962 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.010 tests per second from the squarings alone
+=== T53 r1 500000 [5]+13 batch 8 lwg 256 jw 32
+bench gpu: 54.8816 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.011 tests per second from the squarings alone
+=== T53 r1 500000 [5]+13 batch 8 lwg 256 jw 64
+bench gpu: 55.3663 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.011 tests per second from the squarings alone
+=== T53 r1 500000 [5]+13 batch 8 lwg 256 jw 128
+bench gpu: 56.4408 microseconds per squaring per number (median of 3 runs of 200 squarings, checked against GMP); 0.011 tests per second from the squarings alone
+== 20:55:02 done
