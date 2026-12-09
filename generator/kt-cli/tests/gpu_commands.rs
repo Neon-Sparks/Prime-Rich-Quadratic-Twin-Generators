@@ -1,4 +1,5 @@
-//! `kt devices`, `kt selftest --device gpu` and `kt bench --device gpu` run from the built program. The hook
+//! `kt devices`, `kt selftest --device gpu`, `kt bench --device gpu` and `kt hunt record --device gpu|auto` run
+//! from the built program. The hook
 //! KT_GPU_OPENCL_LIBRARY set to a name that does not exist makes the program behave as on a PC with no OpenCL
 //! library, so the "no card" cases run on every PC.
 
@@ -46,6 +47,110 @@ fn selftest_gpu_without_card_fails_plainly() {
     let o = kt(&["bench", "--device", "gpu", "--digits", "10000"], true);
     assert_eq!(o.status.code(), Some(1), "{}", text(&o));
     assert!(text(&o).contains("no graphics card"), "{}", text(&o));
+}
+
+/// A results folder of its own under the build's temporary folder, empty.
+fn results(name: &str) -> std::path::PathBuf {
+    let d = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("gpu_commands_{name}"));
+    let _ = std::fs::remove_dir_all(&d);
+    d
+}
+
+/// The record of a hunt as JSON.
+fn record(dir: &std::path::Path, tag: &str) -> serde_json::Value {
+    serde_json::from_str(&std::fs::read_to_string(dir.join(format!("{tag}.json"))).unwrap()).unwrap()
+}
+
+/// `--device gpu` on a PC without a card fails before the sieve, with a plain message.
+#[test]
+fn hunt_gpu_without_card_fails_before_sieve() {
+    let dir = results("nocard");
+    let r = dir.to_str().unwrap();
+    let o = kt(&["hunt", "record", "--digits", "5000", "--max-tests", "16", "--tag", "g", "--results", r, "--device", "gpu"], true);
+    let out = text(&o);
+    assert_eq!(o.status.code(), Some(1), "{out}");
+    assert!(out.contains("no graphics card"), "{out}");
+    assert!(!dir.join("sieve").join("g.sieve").exists(), "no sieve file");
+    assert!(!dir.join("g.json").exists(), "no record");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// `--device auto` on a PC without a card hunts on the processor and says so.
+#[test]
+fn hunt_auto_without_card_uses_cpu() {
+    let dir = results("auto");
+    let r = dir.to_str().unwrap();
+    let o = kt(&["hunt", "record", "--digits", "300", "--max-tests", "16", "--tag", "a", "--results", r, "--device", "auto"], true);
+    let out = text(&o);
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    assert!(out.contains("no graphics card") && out.contains("processor"), "{out}");
+    let rec = record(&dir, "a");
+    assert_eq!(rec["sessions"][0]["device"], "cpu");
+    assert_eq!(rec["tests_minus"], 16);
+    assert!(rec["device"].is_null());
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A family hunt, the plain order and a size outside the card's table are refused for `--device gpu` with a plain
+/// message (on any PC: the refusal comes before the card is looked for).
+#[test]
+fn hunt_gpu_family_mode_refused() {
+    let dir = results("family");
+    let r = dir.to_str().unwrap();
+    for no_card in [true, false] {
+        let o = kt(&["hunt", "family", "--k", "3", "--digits", "5000", "--max-tests", "4", "--tag", "f", "--results", r, "--device", "gpu"], no_card);
+        let out = text(&o);
+        assert_eq!(o.status.code(), Some(1), "{out}");
+        assert!(out.contains("family") && out.contains("processor"), "{out}");
+        assert!(!out.contains("no graphics card"), "{out}");
+        let o = kt(&["hunt", "record", "--digits", "5000", "--max-tests", "4", "--tag", "p", "--results", r, "--device", "gpu", "--chain", "plain"], no_card);
+        let out = text(&o);
+        assert_eq!(o.status.code(), Some(1), "{out}");
+        assert!(out.contains("checked"), "{out}");
+        let o = kt(&["hunt", "record", "--digits", "3000", "--max-tests", "4", "--tag", "s", "--results", r, "--device", "gpu"], no_card);
+        let out = text(&o);
+        assert_eq!(o.status.code(), Some(1), "{out}");
+        assert!(out.contains("table") && out.contains("5000 digits"), "{out}");
+    }
+    assert!(!dir.join("sieve").exists() || std::fs::read_dir(dir.join("sieve")).unwrap().next().is_none(), "no sieve");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// With a card: a 5,000-digit hunt of 256 tests on it. The session's device is the card's name, the record holds the
+/// card's report, the kernels were checked at the hunt's size before it, and a resume runs no second trial.
+#[test]
+fn hunt_gpu_small_runs() {
+    let cards = kt_gpu::devices();
+    if cards.is_empty() {
+        println!("skipped: no graphics card");
+        return;
+    }
+    let dir = results("small");
+    let r = dir.to_str().unwrap();
+    let o = kt(&["hunt", "record", "--digits", "5000", "--k-count", "1e6", "--max-tests", "256", "--tag", "g", "--results", r, "--device", "gpu"], false);
+    let out = text(&o);
+    println!("{out}");
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    assert!(out.contains("passed: kernels at m ="), "{out}");
+    assert!(out.contains("batch trial"), "{out}");
+    let rec = record(&dir, "g");
+    assert_eq!(rec["tests_minus"], 256);
+    assert_eq!(rec["sessions"][0]["device"], cards[0].name.as_str());
+    assert_eq!(rec["device"]["name"], cards[0].name.as_str());
+    assert_eq!(rec["device"]["trial"].as_array().unwrap().len(), 3);
+    let rate = rec["device"]["tests_per_second"].as_f64().unwrap();
+    assert!((rec["t_test"].as_f64().unwrap() - 1.0 / rate).abs() < 1e-12);
+    assert_eq!(rec["settings"]["chain"], "checked");
+    // The resume takes the stored report: no trial again.
+    let o = kt(&["hunt", "record", "--digits", "5000", "--k-count", "1e6", "--max-tests", "300", "--tag", "g", "--results", r, "--device", "gpu"], false);
+    let out = text(&o);
+    println!("{out}");
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    assert!(!out.contains("batch trial:"), "{out}");
+    let rec = record(&dir, "g");
+    assert_eq!(rec["tests_minus"], 300);
+    assert_eq!(rec["sessions"][1]["device"], cards[0].name.as_str());
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]

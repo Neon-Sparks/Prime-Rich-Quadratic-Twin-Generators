@@ -6,7 +6,9 @@ use kt_core::proof::{
     fermat_batch, llr_batch, llr_with, llr_with_stats, proth_batch, proth_with, proth_with_stats, resolve_auto,
     verify_certificate, vfft_lanes, ArithStats, Certificate, LlrResult, ProthResult, Reduce,
 };
-use kt_core::search::{self, Chain, DepthRule, HuntConfig, ModeSpec, Need, Target};
+use kt_core::device::FermatDevice;
+use kt_core::search::{self, Chain, DepthRule, HuntConfig, HuntRecord, ModeSpec, Need, Target};
+use kt_gpu::batch::CardDevice;
 use rug::Integer;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -226,6 +228,14 @@ struct HuntOpts {
     /// on is the default (T48). off: all threads test at the level of KT_SIMD.
     #[arg(long, value_parser = ["on", "off"], default_value = "on")]
     load_trial: String,
+    /// Where the -1 tests run. cpu (default): the processor. gpu: the graphics card (card 0 of `kt devices`), for
+    /// record hunts in the checked order inside the card's table (5000 to about 103,500 digits, K below 2^47); the
+    /// card's kernels are checked at the hunt's size and a short batch trial picks the batch and gives the test
+    /// time the sieve depth is set by; no card, or a failed check, is an error. auto: the card where one is found,
+    /// passes its check and makes more tests per second in its trial than the processor in its load trial;
+    /// otherwise the processor (and the hunt says why). The device may change when a tag is resumed.
+    #[arg(long, value_parser = ["cpu", "gpu", "auto"], default_value = "cpu")]
+    device: String,
 }
 
 #[derive(Subcommand)]
@@ -561,6 +571,121 @@ fn cmd_sieve(t: Target, o: &SieveOpts) -> Result<(), String> {
     Ok(())
 }
 
+/// Why a hunt cannot run on the card, before any card is looked for: a family hunt, the plain order (or a
+/// reduction that has no checked order), a size outside the card's table. `existing`: the tag's record, if resumed.
+fn card_refusal(cfg: &HuntConfig, plan: &search::Plan, existing: Option<&HuntRecord>) -> Result<Option<String>, String> {
+    if plan.is_family() {
+        return Ok(Some("family hunts run on the processor only (their K = k*c^2 is too large for the card)".into()));
+    }
+    let plain = existing.is_some_and(|r| r.settings.chain != Chain::Checked.name());
+    if plain || cfg.chain == Chain::Plain || !matches!(cfg.reduce, Reduce::Auto | Reduce::Vfft) {
+        return Ok(Some(
+            "the card runs the checked order only (--chain checked or auto, with --reduce vfft or auto); this hunt's \
+             order is plain"
+                .into(),
+        ));
+    }
+    let (first, last) = (plan.form_of(plan.candidate(0))?, plan.form_of(plan.candidate(plan.candidates - 1))?);
+    if kt_gpu::arith_for(&first).is_none() || kt_gpu::arith_for(&last).is_none() {
+        let top = Form { k: last.k.clone(), m: kt_gpu::arith::largest_m() }.digits();
+        return Ok(Some(format!(
+            "{} digits (K of up to {} bits) is outside the card's table, which covers 5000 digits to {top} digits \
+             with K below 2^{}",
+            plan.digits,
+            last.k.significant_bits(),
+            kt_gpu::arith::K_BITS
+        )));
+    }
+    Ok(None)
+}
+
+/// The processor's whole tests per second in its load trial for this hunt (the tag's stored trial, or a new one),
+/// or None where its trial does not run (threads or vector level set by the user, or no kernel for the size).
+fn processor_rate(cfg: &HuntConfig, plan: &search::Plan, existing: Option<&HuntRecord>) -> Option<f64> {
+    let m = f64::from(plan.form_of(plan.candidate(0)).ok()?.m);
+    let trial = match existing {
+        Some(r) => r.trial.clone()?,
+        None if cfg.lane_trial => {
+            let t = search::load_trial(plan, cfg.threads, cfg.trial_secs).ok()?;
+            for line in t.lines() {
+                println!("[{}] {line}", cfg.tag);
+            }
+            t
+        }
+        None => return None,
+    };
+    Some(trial.rows.get(trial.chosen)?.rate / m)
+}
+
+/// The card for a hunt (`--device gpu` with `required`, `--device auto` without): the refusals of
+/// [`card_refusal`], the card found and opened, its kernels checked at the hunt's size, the batch trial (or the
+/// tag's stored one for this card) and the device with the trial's batch; `cfg` gets the report and the checked
+/// order. With `required` every reason not to use the card is an error; without, the hunt says why and runs on the
+/// processor (None), as it does when the processor is faster in its load trial.
+fn card_for_hunt(cfg: &mut HuntConfig, required: bool) -> Result<Option<CardDevice>, String> {
+    let tag = cfg.tag.clone();
+    let plan = search::plan(&cfg.target)?;
+    let path = cfg.results.join(format!("{tag}.json"));
+    let existing = if path.exists() { Some(search::read_record(&path)?) } else { None };
+    let not_used = |why: String| -> Result<Option<CardDevice>, String> {
+        if required {
+            Err(format!("--device gpu: {why}; use --device cpu"))
+        } else {
+            println!("[{tag}] --device auto: {why}; the hunt runs on the processor");
+            Ok(None)
+        }
+    };
+    if !required && kt_gpu::devices().is_empty() {
+        return not_used(kt_gpu::card::NO_CARD.into());
+    }
+    if let Some(why) = card_refusal(cfg, &plan, existing.as_ref())? {
+        return not_used(why);
+    }
+    let form = plan.form_of(plan.candidate(0))?;
+    let mut card = match kt_gpu::Card::open(0) {
+        Ok(c) => c,
+        Err(e) if required => return Err(e),
+        Err(e) => return not_used(e),
+    };
+    let name = card.info().name.clone();
+    if let Err(e) = kt_gpu::selftest::kernels_for_size(&mut card, form.m, &mut |line| println!("[{tag}] {line}")) {
+        return not_used(format!("the graphics card {name} failed its check at the hunt's size ({e})"));
+    }
+    let stored = existing.as_ref().and_then(|r| r.device.clone()).filter(|d| d.name == name);
+    let report = match stored {
+        Some(r) => {
+            println!("[{tag}] the batch trial of this tag on {name} is kept: batch {}, {:.3} tests/s", r.batch, r.tests_per_second);
+            r
+        }
+        None => {
+            let r = kt_gpu::trial::batch_trial(&mut card, &form, 1.0)?;
+            for &(b, rate) in &r.trial {
+                let taken = if b == r.batch { "  <- taken" } else { "" };
+                println!("[{tag}] batch trial on {name}: batch {b}: {rate:.3} tests/s{taken}");
+            }
+            r
+        }
+    };
+    if !required {
+        if let Some(cpu) = processor_rate(cfg, &plan, existing.as_ref()) {
+            if cpu >= report.tests_per_second {
+                return not_used(format!(
+                    "the processor makes {cpu:.3} tests/s in its load trial, the card {:.3} in its batch trial",
+                    report.tests_per_second
+                ));
+            }
+        }
+        println!("[{tag}] --device auto: the hunt runs on the graphics card {name}");
+    }
+    let fallback = kt_core::device::CpuDevice::new(cfg.threads, kt_core::fftsq::simd_in_use())?;
+    let dev = CardDevice::new(card, fallback).with_batch(report.batch);
+    if cfg.chain == Chain::Auto {
+        cfg.chain = Chain::Checked;
+    }
+    cfg.device_report = Some(report);
+    Ok(Some(dev))
+}
+
 fn cmd_hunt(t: Target, o: &HuntOpts, default_tag: String) -> Result<(), String> {
     let results = o.results.clone().unwrap_or_else(|| repo_root().join("results").join("stage2"));
     let tag = o.tag.clone().unwrap_or(default_tag);
@@ -579,6 +704,11 @@ fn cmd_hunt(t: Target, o: &HuntOpts, default_tag: String) -> Result<(), String> 
     cfg.chain = o.chain;
     cfg.spot_check = o.spot_check;
     cfg.lane_trial = o.load_trial == "on" && o.threads.is_none() && !kt_core::fftsq::simd_env_given();
+    let card = match o.device.as_str() {
+        "gpu" => Some(card_for_hunt(&mut cfg, true)?.expect("gpu gives a card or an error")),
+        "auto" => card_for_hunt(&mut cfg, false)?,
+        _ => None,
+    };
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     // Ctrl+C: finish the current batch, write the checkpoint, exit.
@@ -587,7 +717,7 @@ fn cmd_hunt(t: Target, o: &HuntOpts, default_tag: String) -> Result<(), String> 
             eprintln!("Ctrl+C: stopping after this batch (checkpoint follows)");
         }
     });
-    let rec = search::hunt(&cfg, &stop)?;
+    let rec = search::hunt_with(&cfg, &stop, card.as_ref().map(|c| c as &dyn FermatDevice))?;
     println!(
         "{}: {} twins, {} -1 tests, {} +1 tests, {} -1 primes, depth {}, {:.2} s",
         rec.tag,

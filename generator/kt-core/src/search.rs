@@ -1535,7 +1535,8 @@ fn follow_up(
 }
 
 /// What the stages of a staged hunt share: the device, the hunt's pool, the plan and the test order, the positions
-/// [`from`, `to`) still to test (the test cap applied), the batch and the test fault.
+/// [`from`, `to`) still to test (the test cap applied), the batch, the test fault, and whether a stop of the kind
+/// that keeps the device's batch (the user's interrupt, the time cap) has been asked for.
 struct StagedRun<'a> {
     st: &'a dyn StagedDevice,
     pool: &'a rayon::ThreadPool,
@@ -1545,7 +1546,13 @@ struct StagedRun<'a> {
     to: usize,
     batch: usize,
     fault: Option<(u64, Fault)>,
+    requested: &'a (dyn Fn() -> bool + Sync),
 }
+
+/// The reasons to stop that come from outside the tests (the user's interrupt, the time cap): the batches the
+/// device has begun are judged and applied before the hunt ends. The others (a target reached) apply nothing beyond
+/// what the processor's hunt would have tested.
+const KEEPS_BEGUN_BATCHES: [&str; 2] = ["interrupted", "time cap"];
 
 /// A batch between two stages: its positions [start, end), its forms and the stage's work (or the error that ends
 /// it), and the seconds spent on it so far.
@@ -1559,9 +1566,14 @@ type ApplyFn<'f> =
 /// runs batch i on another, and a third judges batch i − 1 and follows up its probable primes on the hunt's pool;
 /// the hunt's thread applies the results in test order (`apply`, with the failure rule), between batches decides
 /// whether to stop (`stop_now`) and saves (`after_batch`). The channels between the stages hold nothing (each hand
-/// over waits for the next stage), so at most one batch is prepared ahead and one judged behind. Batches prepared,
-/// run or judged ahead of a stop are dropped without a trace: only the hunt's thread writes the record. A batch in
-/// the device when the hunt stops is waited for (the device's work cannot be taken back), not applied.
+/// over waits for the next stage), so at most one batch is prepared ahead and one judged behind.
+///
+/// When the stop is the user's or the time cap's ([`KEEPS_BEGUN_BATCHES`], `run.requested`), the device begins no
+/// batch after it, and every batch it has begun is judged and applied in test order before the hunt ends: the
+/// device's work is not wasted, and the record still holds whole batches only. When the hunt ends because a target
+/// is reached (twins; the test cap and the end of the survivors are never passed, since no batch reaches beyond
+/// them), the batches run or judged ahead are dropped without a trace, as is a batch prepared but not run: only the
+/// hunt's thread writes the record, so it does not depend on the device.
 ///
 /// Ok(Ok(reason)) when the hunt stops between batches, Ok(Err(e)) for an error that ends it with its session
 /// recorded, Err for one that does not (as `?` in the hunt).
@@ -1584,7 +1596,7 @@ fn staged_loop(
         // Prepare: the start values of each batch in turn, on the hunt's pool.
         s.spawn(move || {
             let mut start = run.from;
-            while start < run.to && !halt.load(Ordering::SeqCst) {
+            while start < run.to && !halt.load(Ordering::SeqCst) && !(run.requested)() {
                 let end = (start + run.batch).min(run.to);
                 let t = Instant::now();
                 let p = run.order[start..end]
@@ -1602,10 +1614,10 @@ fn staged_loop(
                 start = end;
             }
         });
-        // Run: the device's own work, one batch at a time.
+        // Run: the device's own work, one batch at a time; none is begun after a stop is asked for.
         s.spawn(move || {
             for (start, end, p, secs) in rx_p {
-                if halt.load(Ordering::SeqCst) {
+                if halt.load(Ordering::SeqCst) || (run.requested)() {
                     break;
                 }
                 let t = Instant::now();
@@ -1629,11 +1641,26 @@ fn staged_loop(
             }
         });
         let mut apply_all = || -> Result<std::result::Result<&'static str, String>> {
+            // Some(reason) once a stop that keeps the begun batches has been decided: the rest of the stages' output
+            // is applied until they end.
+            let mut draining: Option<&'static str> = None;
             loop {
-                if let Some(reason) = stop_now(rec) {
-                    return Ok(Ok(reason));
+                if draining.is_none() {
+                    match stop_now(rec) {
+                        Some(reason) if KEEPS_BEGUN_BATCHES.contains(&reason) => {
+                            halt.store(true, Ordering::SeqCst);
+                            draining = Some(reason);
+                        }
+                        Some(reason) => return Ok(Ok(reason)),
+                        None => {}
+                    }
                 }
                 let Ok((start, outs)) = rx_j.recv() else {
+                    // The stages end after the last batch they began: when draining, or when a stop was asked for
+                    // after this thread last looked.
+                    if let Some(reason) = draining.or_else(|| stop_now(rec)) {
+                        return Ok(Ok(reason));
+                    }
                     return Ok(Err(format!("device {name}: its stages ended before position {}", rec.next_index)));
                 };
                 if start as u64 != rec.next_index {
@@ -1646,6 +1673,12 @@ fn staged_loop(
                     return Ok(Err(e));
                 }
                 after_batch(rec)?;
+                // A target reached while draining (a twin in the batch the device had begun) ends the hunt there.
+                if draining.is_some() {
+                    if let Some(reason) = stop_now(rec).filter(|r| !KEEPS_BEGUN_BATCHES.contains(r)) {
+                        return Ok(Ok(reason));
+                    }
+                }
             }
         };
         let result = apply_all();
@@ -2191,6 +2224,9 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
         }
         Ok(())
     };
+    // The stops that come from outside the tests: the time cap and the user's interrupt.
+    let time_up = || cfg.max_seconds.is_some_and(|s| t0.elapsed().as_secs_f64() >= s);
+    let requested = || time_up() || stop.load(Ordering::SeqCst);
     // Why the hunt stops before its next batch, if it does.
     let stop_now = |rec: &HuntRecord| -> Option<&'static str> {
         if twins_done(rec) {
@@ -2199,7 +2235,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             Some("survivors exhausted")
         } else if cfg.max_tests.is_some_and(|mx| rec.tests_minus >= mx) {
             Some("test cap")
-        } else if cfg.max_seconds.is_some_and(|s| t0.elapsed().as_secs_f64() >= s) {
+        } else if time_up() {
             Some("time cap")
         } else if stop.load(Ordering::SeqCst) {
             Some("interrupted")
@@ -2220,6 +2256,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             },
             batch,
             fault,
+            requested: &requested,
         }, &mut rec, &stop_now, &mut |rec, start, outs, rule| apply(rec, start, outs, Some(rule)), &mut after_batch)? {
             Ok(reason) => reason,
             Err(e) => return Err(fail(&mut rec, e)),
@@ -3601,8 +3638,9 @@ mod tests {
         std::fs::remove_dir_all(&results).ok();
     }
 
-    /// A stop asked for while batch 2 is on the device: the hunt ends at a batch boundary with whole batches only;
-    /// what was prepared or run ahead leaves no trace, and the resumed hunt gives the uninterrupted record.
+    /// A stop asked for while batch 2 is on the device: the hunt ends at a batch boundary with whole batches only,
+    /// the batch on the device is judged and applied (its work is not wasted), the batch prepared ahead is never run
+    /// and leaves no trace, and the resumed hunt gives the uninterrupted record.
     #[test]
     fn staged_stop_leaves_no_trace() {
         if vfft_lanes().is_none() {
@@ -3619,9 +3657,12 @@ mod tests {
         d.twins = Some(2);
         let b1 = hunt_with(&d, &stop, Some(&dev)).unwrap();
         assert_eq!(b1.status, "interrupted");
-        assert!([8, 16].contains(&b1.next_index), "whole batches only: {}", b1.next_index);
+        assert_eq!(b1.next_index, 16, "batches 1 and 2 (the one on the device when the stop came), whole");
         assert_eq!(b1.tests_minus, b1.next_index);
         assert_eq!(b1.gerbicz_checks, b1.tests_minus);
+        assert_eq!(b1.sessions[0].tests_minus, 16);
+        let runs = dev.spans().iter().filter(|s| s.stage == Stage::Run).count();
+        assert_eq!(runs, 2, "the batch prepared ahead was not run");
         assert_eq!(read_record(&rb.join("s.json")).unwrap(), b1);
         let b = hunt_with(&d, &AtomicBool::new(false), Some(&slow(2, 8))).unwrap();
         assert_eq!(record_core(&b), record_core(&a));
@@ -3629,6 +3670,45 @@ mod tests {
         assert_eq!(check_json_twins(&rb, "s"), 2);
         std::fs::remove_dir_all(&ra).ok();
         std::fs::remove_dir_all(&rb).ok();
+    }
+
+    /// The user's stop arrives while the first batch is on the device: that batch is judged and applied before the
+    /// hunt ends (8 tests, not 0), nothing else runs, and a resume on the processor gives the uninterrupted record.
+    /// The time cap is a stop of the same kind: every batch the device began is applied.
+    #[test]
+    fn staged_interrupt_keeps_running_batch() {
+        if vfft_lanes().is_none() {
+            return;
+        }
+        let (ra, rb, rc) = (temp_results("staged_keep_a"), temp_results("staged_keep_b"), temp_results("staged_keep_c"));
+        let mut c = checked_config(record_target(7), "s", &ra, 2);
+        c.twins = Some(2);
+        let a = hunt(&c, &AtomicBool::new(false)).unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut dev = slow(2, 8);
+        dev.stop_at_run = Some((0, Arc::clone(&stop)));
+        let mut d = checked_config(record_target(7), "s", &rb, 2);
+        d.twins = Some(2);
+        let b1 = hunt_with(&d, &stop, Some(&dev)).unwrap();
+        assert_eq!((b1.status.as_str(), b1.next_index, b1.tests_minus, b1.gerbicz_checks), ("interrupted", 8, 8, 8));
+        assert_eq!(dev.spans().iter().filter(|s| s.stage == Stage::Run).count(), 1);
+        assert_eq!(dev.spans().iter().filter(|s| s.stage == Stage::Judge).count(), 1);
+        let cpu = crate::device::CpuDevice::new(2, crate::fftsq::simd_in_use()).unwrap();
+        let b = hunt_with(&d, &AtomicBool::new(false), Some(&cpu)).unwrap();
+        assert_eq!(record_core(&b), record_core(&a));
+        // The time cap (here passed before the first batch, since the sieve of a new tag takes longer than 1 ms):
+        // the device begins no batch after it, and whatever it did begin is applied, in whole batches.
+        let mut t = checked_config(record_target(7), "s", &rc, 2);
+        t.twins = Some(2);
+        t.max_seconds = Some(0.001);
+        let dev = slow(2, 8);
+        let r = hunt_with(&t, &AtomicBool::new(false), Some(&dev)).unwrap();
+        assert_eq!(r.status, "time cap");
+        let runs = dev.spans().iter().filter(|s| s.stage == Stage::Run).count() as u64;
+        assert_eq!(r.tests_minus, 8 * runs, "every batch the device ran is applied, whole");
+        for x in [ra, rb, rc] {
+            std::fs::remove_dir_all(&x).ok();
+        }
     }
 
     /// The last batch is short when the candidates left are not a multiple of the batch, and when the test cap

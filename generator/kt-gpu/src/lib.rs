@@ -3,7 +3,9 @@
 //!
 //! So far: the card's arithmetic and its size table ([`arith`]), the plain-Rust model of the card's step and
 //! product ([`model`]), checked against GMP, and the card itself ([`card`]): OpenCL loaded when the program
-//! runs, the kernels of T50's two-prime transform with T51's joins, checked against the model word for word.
+//! runs, the kernels of T50's two-prime transform with T51's joins, checked against the model word for word; the
+//! whole checked test of a batch and [`batch::CardDevice`], in three stages a hunt overlaps; the self-test and the
+//! bench ([`selftest`]); and the batch trial at the start of a hunt on the card ([`trial`]).
 #![deny(unsafe_code)]
 
 pub mod arith;
@@ -12,6 +14,7 @@ pub mod batch;
 pub mod card;
 pub mod model;
 pub mod selftest;
+pub mod trial;
 
 pub use arith::{arith_for, digits_to_int, from_r_form, int_to_digits, r_bits, to_r_form, Arith};
 pub use card::{devices, Card, CardInfo, Slot};

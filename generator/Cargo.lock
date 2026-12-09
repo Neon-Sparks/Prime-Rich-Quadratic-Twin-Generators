@@ -262,6 +262,7 @@ dependencies = [
  "kt-core",
  "kt-gpu",
  "rug",
+ "serde_json",
 ]
 
 [[package]]

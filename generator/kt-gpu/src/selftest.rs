@@ -54,11 +54,25 @@ fn same(what: String, ok: bool) -> Result<(), String> {
     }
 }
 
-/// The kernels against the model (one, four and two steps; products; edges) and 2,000 squarings against GMP.
+/// The kernels against the model (one, four and two steps; products; edges) and 2,000 squarings against GMP, at
+/// the trial program's three sizes.
 fn kernels(card: &mut Card, say: &mut dyn FnMut(String)) -> Result<(), String> {
     let mut rng = Rng(21);
-    let kmax = (1u64 << K_BITS) - 1;
     for m in SIZES {
+        kernels_at(card, m, &mut rng, say)?;
+    }
+    Ok(())
+}
+
+/// The kernel part of the self-test at one size (the hunt's, before a hunt on the card): its K are random 40-bit
+/// ones. An error names the check that failed; m outside the card's table is an error too.
+pub fn kernels_for_size(card: &mut Card, m: u32, say: &mut dyn FnMut(String)) -> Result<(), String> {
+    kernels_at(card, m, &mut Rng(21 ^ u64::from(m)), say)
+}
+
+fn kernels_at(card: &mut Card, m: u32, rng: &mut Rng, say: &mut dyn FnMut(String)) -> Result<(), String> {
+    let kmax = (1u64 << K_BITS) - 1;
+    {
         let ks: Vec<u64> = (0..LANES).map(|_| rng.k()).collect();
         let a = arith(ks[0], m)?;
         card.load(&a, &ks, m)?;
@@ -70,7 +84,7 @@ fn kernels(card: &mut Card, say: &mut dyn FnMut(String)) -> Result<(), String> {
             x.iter().zip(y).zip(&ks).map(|((x, y), &k)| model_product(&a, k, m, x, y)).collect()
         };
         // Squarings: one step, then three.
-        let x = lanes(&mut rng);
+        let x = lanes(&mut *rng);
         card.write(Slot::X, &x)?;
         card.square(Slot::X, 1)?;
         let mut want = sq(&x);
@@ -81,7 +95,7 @@ fn kernels(card: &mut Card, say: &mut dyn FnMut(String)) -> Result<(), String> {
         }
         same(format!("m = {m}: three squarings against the model"), card.read(Slot::X)? == want)?;
         // Products, into X and into another slot.
-        let (y, u) = (lanes(&mut rng), lanes(&mut rng));
+        let (y, u) = (lanes(&mut *rng), lanes(&mut *rng));
         card.write(Slot::D, &y)?;
         card.write(Slot::Start, &u)?;
         card.product(Slot::X, Slot::D)?;

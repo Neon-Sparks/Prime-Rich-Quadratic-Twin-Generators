@@ -885,3 +885,23 @@ answer the author's question why they are faster. No release and no tag.
   from the group of the vector width it happened in); no result or record field of a working hunt changes.
 - **Not built yet (part 2):** the hunt itself on the card (`--device`), the batch trial, the record's new
   fields, stop on one device and resume on the other, sizes above about 103,500 digits.
+
+### 9 Dec 2026, late: the card path, part 2: `kt hunt record --device gpu` hunts on the graphics card
+
+- **Built, tests first** (`docs/superpowers/plans/2026-12-09-card-path-part2.md`): the card's test in three
+  stages (prepare on the processor, run on the card, judge on the processor), overlapped in the hunt so the
+  card is not left idle; a short batch trial on the card whose rate is also the test's cost in the sieve's
+  depth rule; the device in the record and in every session; `--device cpu|gpu|auto` (default `cpu`).
+- **Checked:** 186 tests pass with the card and with the driver hidden. The same seed on the card and on the
+  processor gives the same record with every candidate's verdict equal (2,048 tests at 5,000 digits, 4,096
+  at 10,000). A hunt stopped on the card resumes on the processor and the other way round, to the record of
+  the uninterrupted hunt.
+- **After a review of part 1 by a separate reader** (nothing found that could give a wrong verdict): one
+  read-back at the end of a batch, kernels built once per arithmetic, counts of retested numbers kept.
+- **Stopping:** an interrupt or the time limit keeps the batch already on the card; a reached target applies
+  nothing beyond what the processor's hunt would have tested. Three failed checks in a row or ten in a
+  session stop the hunt with "not reliable".
+- **Speed seen while building (not a registered test):** in the 4,096-test hunt at 10,000 digits the card
+  made 119.2 tests per second, the processor 18.2. T52 measures it properly.
+- **Not built yet (part 3):** the card's table above about 103,500 digits, the save in the middle of a batch,
+  `auto` as the default. No option to pick a card other than the first.
