@@ -2711,3 +2711,27 @@ first candidates; the repeats are counted as tests and all gave the same verdict
   timed run with a GMP retest (680 s for one number at 100,448 digits); retests now run after the timed part.
 - **Files:** `results/stage2/t50_summary.json` and the other `results/stage2/t50_*` files, `logs/t50.log`,
   `logs/t50.sh`, `logs/t50_summary.py`, `generator/kt-gpu-spike/src/chain.rs`.
+
+## T51: fewer trips through the card's memory per squaring (idea C2, short trial)
+
+Registered 9 Dec 2026, about 12:10 UTC, before any code for it.
+
+- **Question:** T49 showed that loads and stores are 83 to 91% of a pass. One squaring now makes separate
+  trips through the card's main memory for the forward transform, the squaring of the values, the inverse
+  transform, the rebuild of the digits with carries, and the fold. How much time falls away when
+  neighbouring steps share one trip: the squaring of the values inside the local-memory kernel that ends the
+  forward transform and begins the inverse one, and the rebuild, carries and fold joined to the pass before
+  or after them where the data allow?
+- **Method:** the trial program `kt-gpu-spike`, two-prime variant with the local-memory transform (the
+  variant T50 chose for the build), settings of T49. Each joined step is a switch, measured alone and
+  together. Time per squaring per number from runs of 2,000 squarings, 3 rounds, median, at 10,000, 50,000
+  and 100,448 digits; every timed run compared with GMP bit for bit. Baseline is read again in the same
+  session (T49: 0.2748 / 1.4493 / 3.0087 microseconds).
+- **Predictions:** (1) every run agrees with GMP; (2) the squaring of the values inside the local kernel
+  saves at least 5% at 100,448 digits; (3) all joined steps together save at least 10% at 50,000 and at
+  100,448 digits.
+- **Decision rule:** a joined step is kept if it saves at least 3% at 50,000 and at 100,448 digits and
+  loses nothing at 10,000. What is kept goes into the build of the card path. If the total is under 3%,
+  the idea is closed for this transform and noted so.
+- **What it does not show:** whole tests (T50 covers those; a kept step gets a whole-test run before it
+  is used in a hunt), three primes, other cards.
