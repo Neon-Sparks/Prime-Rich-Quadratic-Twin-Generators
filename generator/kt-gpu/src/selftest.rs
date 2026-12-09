@@ -205,8 +205,8 @@ pub fn bench(index: usize, digits: u64) -> Result<Bench, String> {
     bench_tuned(index, digits, &Tuning::default(), 2000)
 }
 
-/// [`bench`] with the arithmetic's settings `t` (see [`arith_tuned`]) and `squarings` per run. Above the table the
-/// stages must be given. Settings that do not fit are refused before the card is opened.
+/// [`bench`] with the arithmetic's settings `t` (see [`arith_tuned`]) and `squarings` per run. Settings that do not
+/// fit, and sizes above the table, are refused before the card is opened.
 pub fn bench_tuned(index: usize, digits: u64, t: &Tuning, squarings: u32) -> Result<Bench, String> {
     const K: u64 = 15898321815;
     if squarings == 0 {
@@ -215,19 +215,14 @@ pub fn bench_tuned(index: usize, digits: u64, t: &Tuning, squarings: u32) -> Res
     let form = |m: u32| Form { k: Integer::from(K), m };
     let top = largest_m();
     let most = form(top).digits();
-    let m = if digits <= most {
-        (1..=top).find(|&m| form(m).digits() >= digits).expect("at most the largest size")
-    } else if t.outer.is_none() || t.local.is_none() {
+    if digits > most {
         return Err(format!(
             "{digits} digits is above the card's table: the largest size it has is {most} digits (m = {top} for K = {K})"
         ));
-    } else {
-        // The smallest m from an estimate a little below it.
-        let guess = ((digits as f64 - (K as f64).log10()) / std::f64::consts::LOG10_2) as u32;
-        (guess.saturating_sub(64).max(top)..=u32::MAX)
-            .find(|&m| form(m).digits() >= digits)
-            .ok_or_else(|| format!("{digits} digits is beyond any exponent"))?
-    };
+    }
+    // The smallest m from an estimate a little below it.
+    let guess = ((digits as f64 - (K as f64).log10()) / std::f64::consts::LOG10_2) as u32;
+    let m = (guess.saturating_sub(64).max(1)..=top).find(|&m| form(m).digits() >= digits).expect("at most the largest size");
     let a = arith_tuned(&form(m), t)?;
     let mut card = Card::open(index)?;
     let ks: Vec<u64> = (0..a.batch as u64).map(|i| K + 2 * i).collect();

@@ -704,6 +704,22 @@ mod tests {
         crate::arith::arith_for(&kt_core::family::Form { k: rug::Integer::from(1099511627791u64), m }).unwrap()
     }
 
+    /// T53's rows, at their batch and at its double (the batch trial's largest), fit a card of 12 GB with room to
+    /// spare; a card too small for a batch is told so. Needs no card.
+    #[test]
+    fn memory_check_takes_the_large_rows() {
+        let gb12 = 12u64 << 30;
+        for m in [666_674u32, 1_290_007, 1_660_927] {
+            let a = arith(m);
+            for b in [a.batch, 2 * a.batch] {
+                let need = memory_check(&a, b, gb12).unwrap_or_else(|e| panic!("m = {m}, batch {b}: {e}"));
+                assert!(need < gb12 / 16, "m = {m}, batch {b}: {} MB", need >> 20);
+                let e = memory_check(&a, b, need - 1).unwrap_err();
+                assert!(e.contains(&format!("batch of {b}")), "{e}");
+            }
+        }
+    }
+
     /// A second batch of the same arithmetic does not build the kernels again; another size does.
     #[test]
     fn programs_built_once_per_arithmetic() {

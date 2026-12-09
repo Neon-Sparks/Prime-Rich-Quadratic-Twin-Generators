@@ -35,6 +35,30 @@ fn trial_picks_a_batch_and_a_rate() {
     assert!(r.arith.contains("2^12"), "{}", r.arith);
 }
 
+/// The trial at 500,000 digits (length 2^18, the longest row), with the hunt's second per batch: the table's batch,
+/// its half and its double, and how long the whole trial takes with its check against GMP. Run with `--ignored`.
+#[test]
+#[ignore = "about a minute and a half, most of it the check against GMP; run with --ignored"]
+fn trial_at_the_longest_row() {
+    if devices().is_empty() {
+        println!("skipped: no graphics card");
+        return;
+    }
+    let mut card = Card::open(0).unwrap();
+    let form = Form { k: Integer::from(P10K), m: 1_660_927 };
+    let table = arith_for(&form).unwrap().batch;
+    let t = std::time::Instant::now();
+    let r = batch_trial(&mut card, &form, 1.0).unwrap();
+    let secs = t.elapsed().as_secs_f64();
+    for (b, rate) in &r.trial {
+        println!("trial: batch {b}: {rate:.4} tests/s");
+    }
+    println!("taken: batch {}, {:.4} tests/s; {}; whole trial {secs:.1} s", r.batch, r.tests_per_second, r.arith);
+    let batches: Vec<usize> = r.trial.iter().map(|x| x.0).collect();
+    assert_eq!(batches, [table / 2, table, 2 * table], "the table's batch, its half and its double");
+    assert!(r.arith.contains("2^18"), "{}", r.arith);
+}
+
 /// A form outside the card's table is refused with a plain message, before any work on the card.
 #[test]
 fn trial_refuses_a_size_outside_the_table() {

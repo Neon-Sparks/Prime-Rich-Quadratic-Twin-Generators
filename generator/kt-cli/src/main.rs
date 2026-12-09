@@ -105,8 +105,8 @@ enum Cmd {
     },
 }
 
-/// The card's arithmetic for `kt bench --device gpu`: each setting given replaces that of the card's table; above
-/// the table --outer and --local must be given.
+/// The card's arithmetic for `kt bench --device gpu`: each setting given replaces that of the card's table (sizes
+/// above the table are refused).
 #[derive(Args, Clone, Debug)]
 struct CardSettings {
     /// With --device gpu: stages of the outer passes, outermost first (at most two), e.g. 4 or 3,3.
@@ -279,7 +279,7 @@ struct HuntOpts {
     #[arg(long, value_parser = ["on", "off"], default_value = "on")]
     load_trial: String,
     /// Where the -1 tests run. cpu (default): the processor. gpu: the graphics card (card 0 of `kt devices`), for
-    /// record hunts in the checked order inside the card's table (5000 to about 103,500 digits, K below 2^47); the
+    /// record hunts in the checked order inside the card's table (5000 to about 828,500 digits, K below 2^47); the
     /// card's kernels are checked at the hunt's size and a short batch trial picks the batch and gives the test
     /// time the sieve depth is set by; no card, or a failed check, is an error. auto: the card where one is found,
     /// passes its check and makes more tests per second in its trial than the processor in its load trial;

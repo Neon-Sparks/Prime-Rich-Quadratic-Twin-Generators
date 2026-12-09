@@ -153,6 +153,28 @@ impl CardDevice {
         *self.fault.lock().unwrap() = f;
     }
 
+    /// Test hook: a short checked chain in place of the whole test, r squarings with GMP and t blocks of L on the
+    /// card, through the whole test's own steps (the block done again included), for forms of one m that all run on
+    /// the card in one batch: whether each lane's check passed. Nothing is tested again on the processor. For sizes
+    /// where a whole test takes minutes.
+    #[doc(hidden)]
+    pub fn short_checks(&self, forms: &[Form], (r, t, l): (u32, u32, u32), fault: Option<CardFault>) -> Result<Vec<bool>> {
+        let m = forms.first().map_or(0, |f| f.m);
+        let (on_card, on_cpu) = route(forms);
+        if on_card.is_empty() || !on_cpu.is_empty() || forms.iter().any(|f| f.m != m) {
+            return Err("a short chain takes forms of one m that all run on the card".into());
+        }
+        let a = arith_for(&forms[0]).expect("on the card");
+        let ks: Vec<u64> = on_card.iter().map(|&(_, k)| k).collect();
+        memory_check(&a, ks.len(), self.memory_bytes).map_err(in_batch(ks.len(), m))?;
+        let start = Self::start_values(&a, &ks, m, r);
+        let rb = {
+            let mut card = self.card.lock().map_err(|_| "graphics card: an earlier batch panicked".to_string())?;
+            self.run_batch(&mut card, &a, &ks, m, (t, l), &start, fault)?
+        };
+        Ok(Self::judge_batch(&a, &ks, m, (t, l), &rb)?.into_iter().map(|lane| lane.check_ok).collect())
+    }
+
     /// Test hook: the card's blocking reads in its last batch, all of them and those in the middle of its work
     /// ([`Card::read_counts`]).
     #[doc(hidden)]
@@ -167,8 +189,7 @@ impl CardDevice {
     }
 
     /// Step 1 for one card batch, on the processor's threads: x_r in R-form per number.
-    fn start_values(a: &Arith, ks: &[u64], m: u32) -> Vec<Vec<u32>> {
-        let (r, _, _) = blocks(m);
+    fn start_values(a: &Arith, ks: &[u64], m: u32, r: u32) -> Vec<Vec<u32>> {
         let rbits = r_bits(a, m);
         ks.par_iter()
             .map(|&k| {
@@ -183,20 +204,21 @@ impl CardDevice {
             .collect()
     }
 
-    /// Steps 2 to 4 of one card batch on the card, from its start values: the read-back, or an error for the whole
-    /// batch.
+    /// Steps 2 to 4 of one card batch on the card, from its start values, in t blocks of L squarings: the
+    /// read-back, or an error for the whole batch.
+    #[allow(clippy::too_many_arguments)]
     fn run_batch(
         &self,
         card: &mut Card,
         a: &Arith,
         ks: &[u64],
         m: u32,
+        (t, l): (u32, u32),
         start: &[Vec<u32>],
         fault: Option<CardFault>,
     ) -> Result<ReadBack> {
         let b = ks.len();
         let err = in_batch(b, m);
-        let (_, t, l) = blocks(m);
         let mut card_ks = ks.to_vec();
         if let Some(CardFault::WrongK { lane }) = fault {
             let k = card_ks[lane];
@@ -246,11 +268,10 @@ impl CardDevice {
         Ok(ReadBack { turn, end, dt, right, before, dprev })
     }
 
-    /// Steps 4 and 6 of one card batch on the processor: the card's word on each lane, or an error for the whole
-    /// batch when the block done again differs.
-    fn judge_batch(a: &Arith, ks: &[u64], m: u32, rb: &ReadBack) -> Result<Vec<Lane>> {
+    /// Steps 4 and 6 of one card batch of t blocks of L squarings on the processor: the card's word on each lane,
+    /// or an error for the whole batch when the block done again differs.
+    fn judge_batch(a: &Arith, ks: &[u64], m: u32, (t, l): (u32, u32), rb: &ReadBack) -> Result<Vec<Lane>> {
         let b = ks.len();
-        let (_, t, l) = blocks(m);
         let rbits = r_bits(a, m);
         let ReadBack { turn, end, dt, right, before, dprev } = rb;
         let turn = *turn;
@@ -363,7 +384,7 @@ impl StagedDevice for CardDevice {
                 memory_check(a, ks.len(), self.memory_bytes).map_err(in_batch(ks.len(), m))?;
             }
             for i in 0..call.chunks() {
-                starts.push(Self::start_values(a, &call.ks(i), m));
+                starts.push(Self::start_values(a, &call.ks(i), m, blocks(m).0));
             }
         }
         Ok(Box::new(Prepared { call, starts }))
@@ -378,7 +399,8 @@ impl StagedDevice for CardDevice {
             let mut card = self.card.lock().map_err(|_| "graphics card: an earlier batch panicked".to_string())?;
             for (i, start) in starts.iter().enumerate() {
                 let fault = self.fault.lock().unwrap().take();
-                backs.push(self.run_batch(&mut card, a, &call.ks(i), call.m, start, fault)?);
+                let (_, t, l) = blocks(call.m);
+                backs.push(self.run_batch(&mut card, a, &call.ks(i), call.m, (t, l), start, fault)?);
             }
         }
         Ok(Box::new(Ran { call, backs }))
@@ -396,7 +418,8 @@ impl StagedDevice for CardDevice {
         let mut again: Vec<(usize, ArithStats)> = Vec::new();
         if let Some(a) = &call.a {
             for (i, (chunk, rb)) in call.on_card.chunks(call.chunk).zip(&backs).enumerate() {
-                let lanes = Self::judge_batch(a, &call.ks(i), call.m, rb)?;
+                let (_, t, l) = blocks(call.m);
+                let lanes = Self::judge_batch(a, &call.ks(i), call.m, (t, l), rb)?;
                 for (&(i, _), lane) in chunk.iter().zip(lanes) {
                     let mut stats = ArithStats { fft_squarings: lane.squarings, gerbicz_checks: 1, ..Default::default() };
                     if lane.check_ok {
@@ -451,8 +474,9 @@ mod tests {
         let (card, cpu) = route(&fs);
         assert_eq!(card, vec![(1, k40)]);
         assert_eq!(cpu, vec![0, 2]);
-        // Above the longest length built (about 104,000 digits): every form to the processor.
-        let fs = [form(k40, 400_000), form(k40 + 2, 400_000)];
+        // Above the longest length built (about 828,500 digits): every form to the processor.
+        let top = crate::arith::largest_m();
+        let fs = [form(k40, top + 1), form(k40 + 2, top + 1)];
         assert_eq!(route(&fs), (vec![], vec![0, 1]));
     }
 }

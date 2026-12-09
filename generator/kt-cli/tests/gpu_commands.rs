@@ -80,7 +80,7 @@ fn bench_gpu_settings_parse_and_bad_stages_fail_plainly() {
     assert_ne!(o.status.code(), Some(0), "{}", text(&o));
 }
 
-/// With a card: a short bench above the table with the settings given prints the arithmetic and a rate.
+/// With a card: a short bench with settings in place of the table's prints the arithmetic and a rate.
 #[test]
 fn bench_gpu_tuned_runs() {
     if kt_gpu::devices().is_empty() {
@@ -163,6 +163,30 @@ fn hunt_gpu_family_mode_refused() {
         let out = text(&o);
         assert_eq!(o.status.code(), Some(1), "{out}");
         assert!(out.contains("table") && out.contains("5000 digits"), "{out}");
+    }
+    assert!(!dir.join("sieve").exists() || std::fs::read_dir(dir.join("sieve")).unwrap().next().is_none(), "no sieve");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// T53's rows: a 200,700-digit hunt is no longer refused for its size (without a card it fails for want of one,
+/// before the sieve); a size above the longest row is refused with the plain message, which names the largest size
+/// the table has (about 828,500 digits). On any PC: no hunt runs.
+#[test]
+fn hunt_gpu_takes_the_large_rows() {
+    let dir = results("large");
+    let r = dir.to_str().unwrap();
+    let o = kt(&["hunt", "record", "--digits", "200700", "--max-tests", "4", "--tag", "l", "--results", r, "--device", "gpu"], true);
+    let out = text(&o);
+    assert_eq!(o.status.code(), Some(1), "{out}");
+    assert!(out.contains("no graphics card") && !out.contains("outside the card's table"), "{out}");
+    for no_card in [true, false] {
+        let o = kt(&["hunt", "record", "--digits", "900000", "--max-tests", "4", "--tag", "h", "--results", r, "--device", "gpu"], no_card);
+        let out = text(&o);
+        assert_eq!(o.status.code(), Some(1), "{out}");
+        assert!(out.contains("outside the card's table, which covers 5000 digits to "), "{out}");
+        assert!(!out.contains("no graphics card"), "{out}");
+        let top: u64 = out.split("5000 digits to ").nth(1).and_then(|s| s.split(' ').next()).and_then(|s| s.parse().ok()).unwrap();
+        assert!((828_000..829_000).contains(&top), "{out}");
     }
     assert!(!dir.join("sieve").exists() || std::fs::read_dir(dir.join("sieve")).unwrap().next().is_none(), "no sieve");
     std::fs::remove_dir_all(&dir).ok();

@@ -89,18 +89,18 @@ pub fn batch_trial(card: &mut Card, form: &Form, secs: f64) -> Result<DeviceRepo
             squarings: probe + warm + steps,
         });
     }
-    // Every row's first and last lane against GMP, after the timing.
-    checks.par_iter().zip(&sizes).try_for_each(|(c, &b)| -> Result<()> {
+    // Every row's first and last lane against GMP, after the timing, all of them at once (at length 2^18 each takes
+    // most of a minute).
+    let lanes: Vec<_> = checks.iter().zip(&sizes).flat_map(|(c, &b)| c.lanes.iter().map(move |l| (c, b, l))).collect();
+    lanes.par_iter().try_for_each(|&(c, b, (n, x, z))| -> Result<()> {
         let e = Integer::from(1) << c.squarings;
-        for (n, x, z) in &c.lanes {
-            let card_value = from_r_form(&(digits_to_int(z, a.d) % n), n, rbits);
-            if card_value != x.clone().pow_mod(&e, n).expect("positive exponent") {
-                return Err(format!(
-                    "graphics card: the batch trial's residues differ from GMP's after {} squarings (batch {b}, m = {m}); \
-                     the card's arithmetic is not to be trusted",
-                    c.squarings
-                ));
-            }
+        let card_value = from_r_form(&(digits_to_int(z, a.d) % n), n, rbits);
+        if card_value != x.clone().pow_mod(&e, n).expect("positive exponent") {
+            return Err(format!(
+                "graphics card: the batch trial's residues differ from GMP's after {} squarings (batch {b}, m = {m}); \
+                 the card's arithmetic is not to be trusted",
+                c.squarings
+            ));
         }
         Ok(())
     })?;

@@ -207,22 +207,23 @@ fn card_edges() {
     }
 }
 
-/// Settings above the table (from `kt bench`'s options): 30 squarings and one product as the model, at 200,700
-/// digits with `[4]+12` and at 388,342 digits with `[4]+13` (13 local stages: 33,792 bytes of local memory, one
-/// prime per work group), two numbers per batch.
+/// T53's rows of the table: 30 squarings and one product as the model at 200,700 digits (`[4]+12`), 388,342
+/// digits (`[4]+13`: 33,792 bytes of local memory, one prime per work group) and 500,000 digits (`[4,2]+12`), with
+/// the table's arithmetic and two numbers per batch.
 #[test]
-fn card_tuned_rows_equal_model() {
+fn card_large_rows_equal_model() {
     let Some(mut card) = card() else { return };
     if card.local_memory() < 33_792 {
         println!("skipped: the card has {} bytes of local memory, under 33,792", card.local_memory());
         return;
     }
     let mut rng = Rng(16);
-    for (m, outer, local) in [(666_674u32, 4u32, 12u32), (1_290_007, 4, 13)] {
+    for (m, len_log) in [(666_674u32, 16u32), (1_290_007, 17), (1_660_927, 18)] {
         let ks: Vec<u64> = (0..2).map(|_| rng.k()).collect();
-        let t = Tuning { outer: Some(vec![outer]), local: Some(local), batch: Some(2), ..Tuning::default() };
-        let a = arith_tuned(&Form { k: Integer::from(ks[0]), m }, &t).unwrap();
-        assert_eq!(a.outer.iter().sum::<u32>() + a.local, a.len.trailing_zeros());
+        let f = Form { k: Integer::from(ks[0]), m };
+        let a = arith_tuned(&f, &Tuning { batch: Some(2), ..Tuning::default() }).unwrap();
+        assert_eq!(a, Arith { batch: 2, ..arith_for(&f).expect("inside the table") }, "m = {m}: the table's row");
+        assert_eq!(a.len, 1 << len_log, "m = {m}");
         card.load(&a, &ks, m).unwrap();
         let x = random_lanes(&mut rng, &a, &ks, m);
         card.write(Slot::X, &x).unwrap();

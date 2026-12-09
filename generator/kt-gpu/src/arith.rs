@@ -79,10 +79,9 @@ pub struct Tuning {
 /// The longest length the card's arithmetic is built for.
 pub const MAX_LEN_LOG: u32 = 18;
 
-/// The arithmetic for a form with the settings `t`: the table's row, or above the table d = 21 at the smallest
-/// length up to 2^18 whose digits fit (then the stages must be given); each setting given replaces the row's.
-/// An error in plain words when K or the size is out of range, no length fits, or the stages do not make the
-/// length. Only `kt bench` uses this; the hunt takes [`arith_for`].
+/// The arithmetic for a form with the settings `t`: the table's row, each setting given replacing the row's. An
+/// error in plain words when K or the size is out of range (above the table no length fits) or the stages do not
+/// make the length. Only `kt bench` uses this; the hunt takes [`arith_for`].
 pub fn arith_tuned(form: &Form, t: &Tuning) -> Result<Arith, String> {
     if form.k <= 0 || form.k.is_even() || form.k.significant_bits() > K_BITS {
         return Err(format!("the card takes odd K below 2^{K_BITS}"));
@@ -90,25 +89,13 @@ pub fn arith_tuned(form: &Form, t: &Tuning) -> Result<Arith, String> {
     if form.digits() < MIN_DIGITS {
         return Err(format!("the card takes sizes from {MIN_DIGITS} digits"));
     }
-    let mut a = match arith_for(form) {
-        Some(a) => a,
-        None => {
-            let d = 21;
-            let len_log = (1..=MAX_LEN_LOG).find(|&l| fits(d, 1 << l, form.m)).ok_or_else(|| {
-                format!("m = {} does not fit the card's longest length, 2^{MAX_LEN_LOG} at {d} bits per digit", form.m)
-            })?;
-            let len = 1usize << len_log;
-            if t.outer.is_none() || t.local.is_none() {
-                return Err(format!(
-                    "m = {} is above the card's table (length 2^{len_log}): give the stages with --outer and --local",
-                    form.m
-                ));
-            }
-            // Work group and batch as the longest row, the batch halved for each doubling of the length.
-            let &(_, tlen, _, _, lwg, batch) = TABLE.last().expect("the table has rows");
-            Arith { d, len, outer: Vec::new(), local: 0, lwg, batch: (batch * tlen / len).max(1), join: JOIN }
-        }
-    };
+    let mut a = arith_for(form).ok_or_else(|| {
+        format!(
+            "m = {} does not fit the card's longest length, 2^{MAX_LEN_LOG} at 21 bits per digit (the largest m it takes is {})",
+            form.m,
+            largest_m()
+        )
+    })?;
     if let Some(o) = &t.outer {
         a.outer = o.clone();
     }
@@ -165,11 +152,15 @@ pub fn local_memory_need(a: &Arith) -> u64 {
 /// A row of the table: d, length, outer passes, local stages, work group, batch.
 type Row = (u32, usize, &'static [u32], u32, usize, usize);
 
-/// The card's size table: T49's tuned rows (10,000, 50,000 and 100,448 digits), by length.
-const TABLE: [Row; 3] = [
+/// The card's size table, by length: T49's tuned rows (10,000, 50,000 and 100,448 digits) and T53's (200,700,
+/// 388,342 and 500,000 digits). The longest row is of length 2^[`MAX_LEN_LOG`].
+const TABLE: [Row; 6] = [
     (17, 1 << 12, &[], 12, 256, 1024),
     (21, 1 << 14, &[4], 10, 64, 128),
     (21, 1 << 15, &[4], 11, 128, 64),
+    (21, 1 << 16, &[4], 12, 256, 32),
+    (21, 1 << 17, &[4], 13, 128, 16),
+    (21, 1 << 18, &[4, 2], 12, 128, 8),
 ];
 
 /// Where a residue sits for one m: q0 digits below 2^s, e = m − s, n digits in use (the residue's digits can
@@ -420,6 +411,29 @@ pub(crate) mod tests {
         }
     }
 
+    /// T53's rows: 200,700, 388,342 and 500,000 digits take lengths 2^16, 2^17 and 2^18 with the measured
+    /// settings; 103,552 digits still the 2^15 row; the first m above [`largest_m`] none. `kt bench` with no
+    /// settings takes the same rows.
+    #[test]
+    fn arith_for_record_sizes() {
+        let row = |d, len, outer: &[u32], local, lwg, batch| Arith { d, len, outer: outer.to_vec(), local, lwg, batch, join: JOIN };
+        let rows = [
+            (200_700, row(21, 1 << 16, &[4], 12, 256, 32)),
+            (388_342, row(21, 1 << 17, &[4], 13, 128, 16)),
+            (500_000, row(21, 1 << 18, &[4, 2], 12, 128, 8)),
+        ];
+        for (digits, want) in rows {
+            let f = form(K, m_for(K, digits));
+            assert_eq!(arith_for(&f), Some(want.clone()), "{digits} digits");
+            assert_eq!(arith_tuned(&f, &Tuning::default()), Ok(want), "{digits} digits, kt bench without settings");
+        }
+        assert_eq!(arith_for(&form(K, m_for(K, 103_552))).map(|a| a.len), Some(1 << 15));
+        let top = largest_m();
+        assert_eq!(arith_for(&form(K, top)).map(|a| a.len), Some(1 << MAX_LEN_LOG));
+        assert_eq!(arith_for(&form(K, top + 1)), None);
+        assert_eq!(TABLE.last().map(|r| r.1), Some(1 << MAX_LEN_LOG), "the longest row is the longest length built");
+    }
+
     /// The smallest m whose K·2^m − 1 has at least `digits` decimal digits.
     fn m_for(k: u64, digits: u64) -> u32 {
         let guess = ((digits as f64 - (k as f64).log10()) / std::f64::consts::LOG10_2) as u32;
@@ -437,23 +451,20 @@ pub(crate) mod tests {
         // A given setting replaces the row's, the others stay.
         let a = arith_tuned(&form(K, SIZES[2]), &Tuning { batch: Some(8), jw: Some(32), ..Tuning::default() }).unwrap();
         assert_eq!((a.batch, a.join.jw, a.join.jlb, a.lwg), (8, 32, 8, 128));
-        // Above the table: 21 bits and the smallest length that fits, with the stages given.
+        // Stages given in place of the row's, at T53's rows.
         let m200 = m_for(K, 200_700);
-        let a = arith_tuned(&form(K, m200), &t(&[4], 12)).unwrap();
-        assert_eq!((a.d, a.len, a.outer.clone(), a.local), (21, 1 << 16, vec![4], 12));
+        let a = arith_tuned(&form(K, m200), &t(&[2, 2], 12)).unwrap();
+        assert_eq!((a.d, a.len, a.outer.clone(), a.local, a.lwg, a.batch), (21, 1 << 16, vec![2, 2], 12, 256, 32));
         assert_eq!(a.join, arith_for(&form(K, SIZES[2])).unwrap().join);
-        assert_eq!(arith_tuned(&form(K, m_for(K, 388_342)), &t(&[4], 13)).map(|a| a.len), Ok(1 << 17));
+        assert_eq!(arith_tuned(&form(K, m_for(K, 388_342)), &t(&[5], 12)).map(|a| a.len), Ok(1 << 17));
         assert_eq!(arith_tuned(&form(K, m_for(K, 500_000)), &t(&[5], 13)).map(|a| a.len), Ok(1 << 18));
         // Two outer passes: the outermost first, then the middle one.
         let a = arith_tuned(&form(K, m_for(K, 500_000)), &t(&[3, 3], 12)).unwrap();
         assert_eq!((a.len, a.outer.clone(), a.local), (1 << 18, vec![3, 3], 12));
         let a = arith_tuned(&form(K, m_for(K, 388_342)), &t(&[3, 2], 12)).unwrap();
         assert_eq!((a.len, a.outer.clone(), a.local), (1 << 17, vec![3, 2], 12));
-        assert_eq!(arith_tuned(&form(K, m200), &t(&[2, 2], 12)).map(|a| a.len), Ok(1 << 16));
-        // Above the table without stages, stages that do not make the length, two outer passes, no length that
-        // fits, K or size out of range: plain errors.
-        let e = arith_tuned(&form(K, m200), &Tuning::default()).unwrap_err();
-        assert!(e.contains("--outer") && e.contains("--local"), "{e}");
+        // Stages that do not make the length, more than two outer passes, above the table (no length fits, with
+        // settings or without), K or size out of range: plain errors.
         let e = arith_tuned(&form(K, m200), &t(&[4], 11)).unwrap_err();
         assert!(e.contains("[4]") && e.contains("11 local stages") && e.contains("2^16"), "{e}");
         let e = arith_tuned(&form(K, m200), &t(&[2, 2, 2], 10)).unwrap_err();
@@ -462,8 +473,10 @@ pub(crate) mod tests {
         assert!(e.contains("[3, 2]") && e.contains("12 local stages") && e.contains("2^16"), "{e}");
         let e = arith_tuned(&form(K, m200), &t(&[3, 0], 13)).unwrap_err();
         assert!(e.contains("[3, 0]"), "{e}");
-        let e = arith_tuned(&form(K, m_for(K, 900_000)), &t(&[5], 13)).unwrap_err();
-        assert!(e.contains("2^18"), "{e}");
+        for tuning in [t(&[5], 13), Tuning::default()] {
+            let e = arith_tuned(&form(K, m_for(K, 900_000)), &tuning).unwrap_err();
+            assert!(e.contains("2^18") && e.contains(&largest_m().to_string()), "{e}");
+        }
         assert!(arith_tuned(&form(1 << 47, 33178), &Tuning::default()).unwrap_err().contains("2^47"));
         assert!(arith_tuned(&form(K, 9_930), &Tuning::default()).unwrap_err().contains("5000 digits"));
         // Joined kernels' columns that do not divide.
@@ -497,9 +510,10 @@ pub(crate) mod tests {
         assert_eq!(arith_for(&form((1 << 47) + 1, 33178)), None);
         // 3,000 digits: below the table (5,000 digits).
         assert_eq!(arith_for(&form(K, 9_930)), None);
-        // Above the longest length built (2^15 at 21 bits: about 103,500 digits).
-        assert_eq!(arith_for(&form(K, 400_000)), None);
-        let top = (1..=400_000u32).rev().find(|&m| arith_for(&form(K, m)).is_some()).unwrap();
-        assert!(top > 333645 && top < 350_000, "{top}");
+        // Above the longest length built (2^18 at 21 bits: about 828,500 digits).
+        assert_eq!(arith_for(&form(K, 3_000_000)), None);
+        let top = largest_m();
+        assert!(arith_for(&form(K, top)).is_some() && arith_for(&form(K, top + 1)).is_none());
+        assert!(top > m_for(K, 800_000) && top < m_for(K, 850_000), "{top}");
     }
 }

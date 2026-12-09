@@ -298,6 +298,33 @@ fn form_outside_table_goes_to_processor() {
     assert!(r[1..].iter().all(|(_, s)| s.gerbicz_checks == 1 && s.gerbicz_failures == 0), "the rest on the card");
 }
 
+/// T53's rows (200,700, 388,342 and 500,000 digits): a short checked chain through the batch code of the whole
+/// test, r = 10 squarings with GMP and t = 8 blocks of L = 240 on the card (2,160 squarings, where a whole test
+/// takes 0.7 to 1.7 million). The check passes on every lane but one, in which one word was changed: that lane's
+/// check fails. The block done again with GMP passes too.
+#[test]
+fn short_checked_chains_at_the_large_rows() {
+    if devices().is_empty() {
+        println!("skipped: no graphics card");
+        return;
+    }
+    let card = Card::open(0).expect("a card was found, so it opens");
+    if card.local_memory() < 33_792 {
+        println!("skipped: the card has {} bytes of local memory, under 33,792", card.local_memory());
+        return;
+    }
+    let dev = CardDevice::new(card, cpu());
+    let chain = (10, 8, 240);
+    for m in [666_674u32, 1_290_007, 1_660_927] {
+        let fs = forms(&card_ks(80 + u64::from(m), 4, m), m);
+        let t = std::time::Instant::now();
+        // Lane 3 is never the lane whose block is done again here (lanes 0, 1 and 2 take their turns).
+        let checks = dev.short_checks(&fs, chain, Some(CardFault::Word { lane: 3, block: 4 })).unwrap();
+        assert_eq!(checks, [true, true, true, false], "m = {m}: the check passes but in the lane with the changed word");
+        println!("m = {m} ({} digits): short checked chain {checks:?} in {:.1} s", fs[0].digits(), t.elapsed().as_secs_f64());
+    }
+}
+
 /// Card path 2: the three stages one after the other give `fermat`'s answers, verdicts and counts.
 #[test]
 fn stages_give_fermats_answers() {
