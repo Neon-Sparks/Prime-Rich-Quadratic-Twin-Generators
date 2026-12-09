@@ -2421,3 +2421,47 @@ to test numbers in the logs and the records stay valid. Of that research this re
     list with what was seen (threads moving between cores, other work on the PC).
   - Anything between these cases: no switch, and the result says so.
 - **What it does not show:** other sizes, other processors, or why a run is slow if the forced runs differ.
+
+### Result (run 9 Dec 2026, 02:26 to 04:59 UTC; written 9 Dec)
+
+All six hunts ran to their cap of 48 tests with every check passed, no fallback and no probable prime.
+`software/t48_summary.py` gives (`results/stage2/t48_summary.json`):
+
+| Run | Start (UTC) | Test seconds | Tests per second |
+|---|---|---|---|
+| forced 4x6, 1 | 02:26 | 1,113.8 | 0.0431 |
+| rule, 1 | 02:55 | 862.2 | 0.0554 |
+| rule, 2 | 03:20 | 864.3 | 0.0553 |
+| forced 4x6, 2 | 03:45 | 936.9 | 0.0512 |
+| forced 4x6, 3 | 04:11 | 868.2 | 0.0553 |
+| rule, 3 | 04:35 | 815.3 | 0.0586 |
+
+Forced: mean 0.0499, fastest over slowest 1.283. Rule: mean 0.0564, fastest over slowest 1.060 (the rule's
+figure includes its trial's seconds). Rule mean over forced mean: 1.131.
+
+- **Prediction 1 (forced runs within 5%, mean 0.055 to 0.060): missed.** They differ by 28%, and the mean is
+  0.0499. Only the third forced run reached the range.
+- **Prediction 2 (the rule takes 4 numbers per thread on 6 threads every time): met**, three of three.
+- **Prediction 3 (rule mean within 3% of forced mean): missed as written**, on the side that does not count
+  against the rule: the rule's runs were 13% faster on average. The fair reading is that the two cannot be
+  told apart here: the fastest forced run (0.0553) equals two of the rule's runs to three figures.
+- **Decision, by the rule registered above:** the forced runs differ by more than 10%, so the setting is
+  unsteady on this PC at this size and the rule is not shown to be at fault. **The rule becomes the default**
+  (`kt hunt` runs the load trial unless `--load-trial off`, `--threads` or `KT_SIMD` is given). T47's slow
+  rule run at this size (0.0502) lies inside the spread seen here (0.0431 to 0.0586) and needs no cause of
+  its own.
+
+What else was seen:
+
+- **The PC was in light use a couple of times during the runs** (mail and a letter), at times not recorded.
+  So the 28% is an upper bound on the program's own unsteadiness, not a clean figure for it. The runs were
+  not repeated: the decision does not depend on which runs were touched.
+- **The Windows maintenance log** shows two changes of state at 03:13:24 UTC (during rule run 2, which was not
+  slow) and nothing else in these hours. It does not explain the slow first forced run.
+- **The trial's own figure wanders more than the hunt does.** For the setting taken it read 18,722, 19,132 and
+  14,404 squarings per second in the three rule runs, and the run with the lowest reading was the fastest
+  hunt. The choice was the same each time because the other settings were far behind (4,278 to 6,610), but a
+  trial of one second per setting is a poor estimate of the rate itself. This matters for idea R1b (taking
+  the test time from the trial): it would need a longer or repeated reading.
+- **The forced runs sped up in order** (0.0431, 0.0512, 0.0553) while the rule's runs between them did not
+  move the same way. No cause is known; it goes to the ideas list with the unsteadiness.

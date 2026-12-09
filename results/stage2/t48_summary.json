@@ -1,0 +1,121 @@
+{
+ "runs": [
+  {
+   "tag": "t48_100448_4x6_r1",
+   "setting": "4x6",
+   "round": "r1",
+   "started_utc": "2026-12-09T02:26:30Z",
+   "tests": 48,
+   "test_seconds": 1113.8178734,
+   "trial_seconds": 0.0,
+   "rate": 0.04309501683024437,
+   "simd": "avx2",
+   "threads": 6,
+   "taken": null,
+   "trial_rates": null,
+   "clean": true
+  },
+  {
+   "tag": "t48_100448_4x6_r2",
+   "setting": "4x6",
+   "round": "r2",
+   "started_utc": "2026-12-09T03:45:25Z",
+   "tests": 48,
+   "test_seconds": 936.9189318,
+   "trial_seconds": 0.0,
+   "rate": 0.05123175375246484,
+   "simd": "avx2",
+   "threads": 6,
+   "taken": null,
+   "trial_rates": null,
+   "clean": true
+  },
+  {
+   "tag": "t48_100448_4x6_r3",
+   "setting": "4x6",
+   "round": "r3",
+   "started_utc": "2026-12-09T04:11:09Z",
+   "tests": 48,
+   "test_seconds": 868.2332737,
+   "trial_seconds": 0.0,
+   "rate": 0.055284681495154725,
+   "simd": "avx2",
+   "threads": 6,
+   "taken": null,
+   "trial_rates": null,
+   "clean": true
+  },
+  {
+   "tag": "t48_100448_rule_r1",
+   "setting": "rule",
+   "round": "r1",
+   "started_utc": "2026-12-09T02:55:57Z",
+   "tests": 48,
+   "test_seconds": 862.2000276,
+   "trial_seconds": 4.3416389,
+   "rate": 0.05539260471325529,
+   "simd": "avx2",
+   "threads": 6,
+   "taken": "4x6",
+   "trial_rates": [
+    4315,
+    5907,
+    6025,
+    18722
+   ],
+   "clean": true
+  },
+  {
+   "tag": "t48_100448_rule_r2",
+   "setting": "rule",
+   "round": "r2",
+   "started_utc": "2026-12-09T03:20:48Z",
+   "tests": 48,
+   "test_seconds": 864.2598211,
+   "trial_seconds": 4.3243162,
+   "rate": 0.05526234930931199,
+   "simd": "avx2",
+   "threads": 6,
+   "taken": "4x6",
+   "trial_rates": [
+    4278,
+    6021,
+    6434,
+    19132
+   ],
+   "clean": true
+  },
+  {
+   "tag": "t48_100448_rule_r3",
+   "setting": "rule",
+   "round": "r3",
+   "started_utc": "2026-12-09T04:35:58Z",
+   "tests": 48,
+   "test_seconds": 815.3054121,
+   "trial_seconds": 4.349013,
+   "rate": 0.05856126500402151,
+   "simd": "avx2",
+   "threads": 6,
+   "taken": "4x6",
+   "trial_rates": [
+    4620,
+    6350,
+    6610,
+    14404
+   ],
+   "clean": true
+  }
+ ],
+ "4x6": {
+  "mean": 0.04987048402595465,
+  "spread": 1.282855549469366,
+  "runs": 3
+ },
+ "rule": {
+  "mean": 0.05640540634219626,
+  "spread": 1.0596955383898896,
+  "runs": 3
+ },
+ "rule_over_forced": 1.1310378762885192,
+ "all_clean": true
+}

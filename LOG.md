@@ -792,3 +792,22 @@ answer the author's question why they are faster. No release and no tag.
   outgrows the cache (idea R3).
 - No public text (front page, summary, paper) names the rule yet; they are brought up after T48 decides its
   default.
+
+### 9 Dec 2026, morning: T48 measured: the rule becomes the default; the card work starts with short trials
+
+- T48 (six hunts of 48 tests at 100,448 digits, 02:26 to 04:59 UTC, all clean): forced 4 numbers per thread
+  on 6 threads gave 0.0431, 0.0512 and 0.0553 tests/s; the rule gave 0.0554, 0.0553 and 0.0586 and took that
+  same setting each time. Predictions 1 and 3 missed (the forced runs are 28% apart, not within 5%; the rule
+  came out 13% above the forced mean, not within 3% of it), prediction 2 met.
+- By the decision registered before the run, forced runs more than 10% apart mean the setting is unsteady and
+  the rule is not at fault. `kt hunt` now runs the load trial by default (`--load-trial off` turns it off;
+  `--threads` or `KT_SIMD` still switch it off). Test first: `load_trial_is_on_by_default` failed on "off",
+  then passed.
+- The PC was in light use a couple of times during the runs, at times not recorded, so the spread is an upper
+  bound. Not rerun; the decision does not hang on it.
+- New idea R4 (steadier rate: why runs differ, thread pinning). R1b gets a caution: the trial's one-second
+  reading is too rough to stand in for the measured test time as it is.
+- Way of working for the card path, set by the author today: several ways tried with short tests (seconds to
+  minutes), longer tests only for the best few and kept manageable; research agents sent out for techniques
+  from other programs and other fields; every trial registered and written up as before; any twin found
+  during testing is kept and reported.

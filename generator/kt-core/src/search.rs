@@ -51,7 +51,7 @@
 //! only a test cap or the end of the survivors leaves a part group. The +1 side of a −1 prime is tested with
 //! Special at once (it is rare and would run alone in a group), so a Vfft hunt makes no +1 re-checks.
 //!
-//! **Load trial** (T47; `HuntConfig::lane_trial`, `kt hunt --load-trial on`). A new record hunt that `auto` gives
+//! **Load trial** (T47, default of `kt hunt` since T48; `HuntConfig::lane_trial`, `kt hunt --load-trial off` turns it off). A new record hunt that `auto` gives
 //! to Vfft first runs [`load_trial`]: each setting (the lanes of this CPU, 8 and 4 or only 4, on all threads and,
 //! from 4 threads up, on half of them) squares the hunt's first candidates for about a second with all its
 //! threads working at once, as the tests will. The first setting stands unless a later one is more than 2%
@@ -1315,8 +1315,8 @@ pub struct HuntConfig {
     pub verbose: bool,
     /// The rule of T47: a new record hunt that `auto` gives to the own transform runs a load trial before the
     /// sieve and tests with the lanes and threads it picks (the sieve keeps `threads`); a resumed tag keeps its
-    /// stored choice. Off (the default here; `kt` turns it off when the user sets `--threads` or `KT_SIMD`):
-    /// all `threads` test at the process's level.
+    /// stored choice. Off is the default of this struct; `kt hunt` turns it on (T48), and off again when the
+    /// user sets `--threads` or `KT_SIMD`. Off: all `threads` test at the process's level.
     pub lane_trial: bool,
     /// Seconds each setting of the load trial runs.
     pub trial_secs: f64,

@@ -204,8 +204,8 @@ struct HuntOpts {
     /// candidates per thread, on all threads or half of them, all working at once) and tests with the fastest
     /// setting; the sieve keeps all threads. The choice is stored in the record and kept when the tag is
     /// resumed. --threads or KT_SIMD set by the user are obeyed and switch the trial and a stored choice off.
-    /// off (default while T47 is measured): all threads test at the level of KT_SIMD.
-    #[arg(long, value_parser = ["on", "off"], default_value = "off")]
+    /// on is the default (T48). off: all threads test at the level of KT_SIMD.
+    #[arg(long, value_parser = ["on", "off"], default_value = "on")]
     load_trial: String,
 }
 
@@ -690,6 +690,22 @@ mod tests {
             assert!(f.iter().zip(&l).all(|(a, b)| a.0 || !b.0), "a prime is a probable prime");
             assert!(st.gerbicz_checks > 0 && st.gerbicz_failures == 0);
         }
+    }
+
+    /// T48: the load trial is on unless the user turns it off.
+    #[test]
+    fn load_trial_is_on_by_default() {
+        let hunt = |extra: &[&str]| {
+            let mut a = vec!["kt", "hunt", "record", "--digits", "300"];
+            a.extend_from_slice(extra);
+            match Cli::try_parse_from(a).unwrap().cmd {
+                Cmd::Hunt { mode: HuntMode::Record { o, .. } } => o.load_trial,
+                _ => unreachable!(),
+            }
+        };
+        assert_eq!(hunt(&[]), "on");
+        assert_eq!(hunt(&["--load-trial", "off"]), "off");
+        assert_eq!(hunt(&["--load-trial", "on"]), "on");
     }
 
     /// T27: the bench file format and the side option.
