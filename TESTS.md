@@ -2616,3 +2616,45 @@ agreeing with GMP (1,000 squarings and one product in the check, 6,200 squarings
 Dropped: cheaper butterflies. Into the longer test go the two-prime local variant and the three-prime
 variant. Not tried: the fold kernel reading its residues with fewer overlapping coefficients, a shorter
 second Montgomery step (J2 = 2), the weighted transform over the Mersenne fields (idea C4), lengths of 3·2^k.
+
+## T50: whole checked tests on the card, verdicts against the processor's (idea C2, the longer test after T49)
+
+Registered 9 Dec 2026, about 10:40 UTC, before the chain mode was written.
+
+- **Why:** T49 timed 2,000 squarings at a time. No number has yet been taken through a whole test on the
+  card. Before the card path is built in `kt` on one of T49's two kept variants, both run whole tests on real
+  candidates, and the verdicts are compared with the processor's.
+- **What runs.** The trial program gets a chain mode for both variants (two primes with the local-memory
+  transform; three primes at half the length): for a batch of candidates K·2^m − 1 of one m, all sieved as in
+  a hunt, the start value 3^K mod N from GMP, then m squarings on the card with the Gerbicz check as in
+  `fermat_batch` (blocks from `gerbicz_blocks`, the check's products and its extra squarings on the card
+  too), the final value read back and compared with 9. A number whose check fails is counted and tested
+  again with GMP.
+  - Sizes and counts, each variant: 10,000 digits, 1,365 candidates; 50,000 digits, 341; 100,448 digits, 85.
+    The same candidates for both variants and for the processor.
+  - The processor's verdicts for the same candidates come from `kt`'s own checked test (`fermat_batch`), run
+    while the card is idle. For 4 candidates per size the card's whole final residue is also compared with a
+    plain GMP chain.
+  - The three-prime variant then runs 5 more batches at 100,448 digits (425 tests) with the check only, to
+    count failed checks; any number it calls a probable prime there is tested on the processor as well.
+  - The card's power is read with `nvidia-smi` once a second during the card runs.
+  - Expected time: the card about 5 minutes per variant, the processor about 45 minutes, about an hour in
+    all.
+- **Predictions**
+  1. Every verdict agrees with the processor's, both variants, all sizes, and the 12 whole residues agree
+     with GMP.
+  2. No Gerbicz check fails in either variant (1,791 chains each, and 425 more for three primes).
+  3. Whole tests, with start values, checks and reading back: at 100,448 digits the three-prime variant
+     reaches 1.2 tests per second or more and the two-prime one 0.9 or more. The sharp one: three primes are
+     at least 1.2 times as fast as two primes in whole tests at 50,000 and 100,448 digits.
+  4. The card draws under 200 W, and at 100,448 digits it does at least 5 times the processor's tests per
+     joule (processor: 0.058 tests per second at 65 W).
+- **Decision rule:** the card path in `kt` is built on the faster variant among those whose verdicts all
+  agree and whose checks fail less often than once in 100 tests. If three primes miss the sharp part of
+  prediction 3 or fail checks more often than that, the path is built on two primes. A verdict that
+  disagrees with the processor's stops the build until its cause is found.
+- **What it does not show:** the +1 side (the Proth test, the same chain with another start and end), a
+  whole hunt with the sieve feeding the card, sizes above 100,448 digits, cards of other makers, a second
+  run for run-to-run spread.
+- **Any probable prime it finds** is kept in the results file with its K and m; a pair with both sides
+  prime is proved with `kt` and reported at once.
