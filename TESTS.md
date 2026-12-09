@@ -2465,3 +2465,46 @@ What else was seen:
   the test time from the trial): it would need a longer or repeated reading.
 - **The forced runs sped up in order** (0.0431, 0.0512, 0.0553) while the rule's runs between them did not
   move the same way. No cause is known; it goes to the ideas list with the unsteadiness.
+
+## T49: short trials of ways to do the card's arithmetic (idea C2, before the card path is built)
+
+Registered 9 Dec 2026, about 05:40 UTC, before any variant was written.
+
+- **Why:** T45 timed one way of squaring on the card: two 31-bit primes, digits of 17 or 21 bits, the product
+  zero-padded to twice the length, Montgomery products in every butterfly. The author asked for several ways
+  to be tried with short tests before the card path is built on one of them. Two research reports of today
+  (in `research/prior_work.md`, section "Card arithmetic, 9 Dec 2026") name what other programs and other
+  fields do.
+- **Baseline, measured again today** with T45's code, its tuned pass layouts and work-group size 64, 2,000
+  squarings three times (each run under a second): 0.3916, 1.7103 and 3.4834 µs per squaring per number at
+  10,000, 50,000 and 100,448 digits (batches of 512, 128 and 64), which stand for 77.0, 3.52 and 0.860 tests
+  per second. Of that the transforms take 0.3126, 1.3712 and 2.8355 µs (80 to 81%), the rebuild, carries and
+  fold 0.0742, 0.3239 and 0.6141.
+- **The variants, in the order they are tried.** Each is built in the trial program (`generator/kt-gpu-spike`,
+  not part of `kt`), must agree with GMP in the program's own check after 6,200 squarings before its time
+  counts, and is timed exactly as the baseline (same sizes, batches and 2,000 squarings three times).
+  - **A. Cheaper butterflies:** the twiddle factors get a precomputed quotient (Shoup's product: three 32-bit
+    multiplications in place of Montgomery's four, one of them 64 bits wide) and values are left unreduced
+    below 2p where that is safe (Harvey's lazy butterflies).
+  - **B. Three primes and digits of about 41 bits, signed, at half the transform length.** Three 31-bit primes
+    hold 93 bits. With signed digits a coefficient of the square is a sum of 2^12 to 2^14 products of random
+    sign; its typical size is over a hundred times below the bound, the worst case is 1.5 bits above it. So
+    this variant is exact with overwhelming probability, not always, and leans on the Gerbicz check of every
+    chain as the processor's floating-point transforms do. Work per squaring: three primes at half the length
+    against two at the full length, 0.75 of the butterflies, and half as many coefficients to rebuild, each
+    with wider arithmetic.
+  - **C. Pass layouts and batch sizes tuned again** for the best of A and B, and whole small transforms kept in
+    the card's local memory where they fit.
+- **Predictions**
+  1. A lowers the transform part by 10 to 25% at all three sizes and leaves the other part unchanged.
+  2. B on top of A lowers the time per squaring by a further 15 to 35% at 50,000 and 100,448 digits. At
+     10,000 digits (digits of 17 bits today, so less padding to save) I do not predict a gain.
+  3. B never fails the check in these trials (some hundred thousand squarings in all).
+  4. The best combination reaches 1.15 tests per second at 100,448 digits (1.33 times the baseline) or more.
+     The sharp one: if it stays below 1.0, the gain is not worth the wider arithmetic and the card path is
+     built on the baseline's arithmetic with A only.
+- **Decision rule:** a variant is kept if it lowers the time per squaring by 5% or more at 50,000 and 100,448
+  digits and loses nothing at 10,000. The two or three best combinations then go into one longer test (whole
+  checked chains on real candidates, at most about an hour in all), registered on its own.
+- **What it does not show:** a whole hunt (sieve, start values, reading back), the power drawn (read in the
+  longer test), cards of other makers, sizes above 100,448 digits.

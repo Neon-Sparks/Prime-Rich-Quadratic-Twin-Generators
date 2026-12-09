@@ -176,3 +176,56 @@ already looked up. Nothing here is a new source; the assistants gave no referenc
 | Reject composites before the end of the exponentiation | No such method is published for Fermat, Proth or LLR tests (§2, "not found"). The nearest real tool is P−1 factoring before a test; at 10,000 digits it is a loss (idea list, 8 Dec), at 100,000 digits and more it turns into a gain of about one per cent (our estimate), so it is noted, not planned. |
 | New families with cheaper tests | The forms K·2^m ± 1 already have the cheapest proofs known (one exponentiation each, N ∓ 1 fully factored to one half). The cyclotomic family used by most top-20 twins is noted in §1b. |
 | Run the primality tests on the graphics card | Known and on the list (C1, S7; proth20, llrCUDA, genefer and PRPLL are in `stage2_speedups.md`). The author's decision stands: after V2. |
+
+## Card arithmetic, 9 Dec 2026: what other programs and other fields do
+
+Two research passes (source code, documentation, forum posts and papers; nothing downloaded or run). Speed
+figures are the sources' own, mostly on cards larger than ours; none is measured here. They feed T49.
+
+**Prime-testing programs on cards**
+
+| Technique | Who uses it | Source |
+|---|---|---|
+| Transforms in whole numbers, not doubles. Consumer cards run doubles at 1/32 to 1/64 of their integer rate; Gallot's rule of thumb: doubles win at 1:8 or better, whole numbers at 1:16 or worse. PRPLL's version over the fields of 2^31 − 1 and 2^61 − 1 carries about 37 bits per word against 17.6 with doubles and is reported about 6 times faster at a 4M transform on a large card | PRPLL (Woltman's branch of gpuowl) | https://forums.developer.nvidia.com/t/prpll-ntt-now-supports-both-cuda-and-opencl/367918 , https://forums.developer.nvidia.com/t/integer-ntt-on-rtx-20xx-a100-vs-rtx-30xx-40xx-50xx/350124 |
+| Single-precision floats beside a whole-number transform, so that both kinds of arithmetic unit work at once (32.5 to 47 bits per word) | PRPLL | same thread |
+| Carries done inside the transform's passes: one kernel removes the weights, rounds, carries, weights again and runs the next pass | gpuowl `carryfused.cl` | https://raw.githubusercontent.com/preda/gpuowl/master/src/cl/carryfused.cl |
+| Last forward pass, square and first inverse pass in one kernel, in registers or local memory | gpuowl `tailsquare.cl`; genefer22; proth20 | https://raw.githubusercontent.com/galloty/genefer22/main/src/transformGPU.h , https://raw.githubusercontent.com/galloty/proth20/master/src/gpmp.h |
+| Carries in two parallel passes | genefer22 | https://raw.githubusercontent.com/galloty/genefer22/main/src/ocl/kernel.h |
+| **K > 1 without a weighted transform:** two 31-bit primes, digits of at most 21 bits, a plain product at twice the length, then a division by K done in parallel with precomputed reciprocals | proth20 | `gpmp.h` above. This is the layout T45 arrived at on its own, with a different reduction (ours folds with a Montgomery step) |
+| Twiddle factors with precomputed quotients; tables in constant memory | genefer22, proth20; papers | https://arxiv.org/abs/2012.01968 |
+| No waiting on the card inside a test; only the residue is read back | proth20 `proth.h` | https://raw.githubusercontent.com/galloty/proth20/master/src/proth.h |
+| The pass layout timed and chosen at start | genefer22, proth20, PRPLL | as above |
+| Speed is bound by the card's cache, not its arithmetic, once the data outgrows it | forum measurements | second Nvidia thread above |
+
+Not found: any prime-testing program that runs many independent numbers in one kernel (all run one number per
+launch; T45's batches are new in that respect), published rates at 50,000 to 500,000 digits for proth20,
+genefer or Cyclo on named cards, and how Cyclo's card transform is built.
+
+**Other fields**
+
+| Idea | Field and source | How it would apply here | Main doubt |
+|---|---|---|---|
+| Three primes below 2^31 in 32-bit arithmetic, signed Montgomery | homomorphic encryption on cards: Cheddar https://arxiv.org/html/2407.13055v2 , FIDESlib https://arxiv.org/pdf/2512.18345v2 | 93 bits of room, so digits of about 41 bits and half the length: T49's variant B | the rebuild from three residues and the wider carries |
+| Lazy reduction in the butterflies | Harvey https://arxiv.org/pdf/1205.2926 | T49's variant A | only helps a whole-number transform |
+| 52-bit whole-number transforms on the processor (AVX-512 IFMA) | Intel HEXL https://arxiv.org/pdf/2103.16400 | a processor path with no rounding error | its baseline was plain code, not a tuned floating-point transform; needs IFMA |
+| The prime 2^64 − 2^32 + 1, where small roots of unity are shifts | proof systems https://ethresear.ch/t/qingming-g64-ntt-cuda-rtx4090-24g-results-for-native-goldilocks-g64-stark-lde-ntt/25373 | one prime in place of two | 64-bit products cost about four 32-bit ones on a card; about 23 bits per word |
+| One kernel per squaring for small sizes, the number held in local memory | https://par.nsf.gov/servlets/purl/10440770 | T49's variant C at 5,000 to 20,000 digits | local memory is small |
+| Checks built into the transform | TurboFFT https://arxiv.org/pdf/2412.05824 | a fault found and redone at once | 7 to 16% overhead against the Gerbicz check's fraction of a percent |
+| Pairs of single-precision floats; transforms on tensor cores; truncated transforms | Nvidia docs; https://arxiv.org/pdf/2504.08009 ; https://arxiv.org/pdf/1001.5272 | none now | each looks worse than three primes for our sizes |
+
+Checked and rejected: sharing work inside a twin pair (the moduli differ; nothing published); the same
+exponent with different moduli (batch methods need one modulus); early abort of a Fermat test (no verdict
+before the end).
+
+**A point of our own, from thinking this through (9 Dec 2026): a weighted transform exists for every K over
+the fields of 2^31 − 1 and 2^61 − 1.** A weighted transform without the zero half needs an N-th root of K (and
+of 2) in the field. Modulo an ordinary prime p with N dividing p − 1 only about one K in N has one, which is
+why proth20 and T45 pad. In the field of p² elements for a Mersenne prime p, the nonzero elements of the base
+field are exactly the (p + 1)-th powers, and p + 1 is a power of two: so every K, and 2, has N-th roots for
+every power of two N. With weights g^i, g^N = 1/K, the cyclic product of the digits gives K·A + B (A the part
+that does not wrap, B the part that does), which is K·z² modulo K·2^m − 1; the chain u → u² runs on u = K·z.
+The cost is room: the coefficients are larger by the factor K, so with 92 bits and K of 40 bits the digits
+are about 20 bits, the same count of digits as T49's variant B has at half the length. By a count of 32-bit
+multiplications the two come out about equal at 40-bit K; the weighted form wins for small K and needs the
+arithmetic of the squared fields and a table of weights per candidate. Not found in any program read; idea C4
+carries the estimate. Unmeasured.
