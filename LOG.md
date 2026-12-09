@@ -811,3 +811,22 @@ answer the author's question why they are faster. No release and no tag.
   minutes), longer tests only for the best few and kept manageable; research agents sent out for techniques
   from other programs and other fields; every trial registered and written up as before; any twin found
   during testing is kept and reported.
+
+### 9 Dec 2026, midday: T49's short trials: the card is bound by memory traffic; two changes kept, 1.5 times faster
+
+- **Cheaper butterflies (Shoup products, lazy values): dropped.** No gain at 10,000 digits, 10% slower at
+  50,000 and 100,448. So the card was not bound by its arithmetic.
+- **Measured why:** one pass with its butterflies taken out, loads and stores only, takes 83 to 91% of the
+  pass's time. The card is bound by moving the numbers.
+- **Local-memory transform: kept.** The inner 2^10 to 2^12 words of one number's transform are loaded into
+  one work-group's local memory (48 KB on this card), all inner stages, the square and the inverse stages are
+  done there, and the block is stored once. 30% faster at 10,000 digits, 16% and 14.5% at the larger sizes.
+- **Three primes at half the length: kept.** Signed digits of 33 or 41 bits in place of 17 or 21, a third
+  31-bit prime, the rebuild in 128 bits. A further 18, 23 and 25% faster. Exact with overwhelming probability
+  (the limit is about 100 standard deviations from a coefficient's typical size), with the Gerbicz check as
+  the net, as with the processor's floating-point transforms.
+- **Together:** 0.392 to 0.225, 1.710 to 1.117 and 3.483 to 2.262 µs per squaring per number at 10,000,
+  50,000 and 100,448 digits, which stands for 134, 5.4 and 1.33 tests per second (this morning 77, 3.5 and
+  0.86). Every timed run agreed with GMP bit for bit; I repeated each best setting myself.
+- These are times of the squaring, 2,000 at a time. No whole test has run on the card yet. Next: one longer
+  test of whole checked chains on real candidates for the two kept variants, registered on its own.

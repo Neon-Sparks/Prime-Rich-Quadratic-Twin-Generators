@@ -2567,3 +2567,52 @@ I ran the three best settings once more myself: 0.2736, 1.4443 and 3.0087 µs.
 - Prediction 4's lower bar (1.0 tests per second at 100,448 digits) is reached by this variant alone, by a
   hair (0.996 to 1.002). Variant B is tried on top of it next: half the length means the 50,000-digit
   transform needs one outer stage and the 100,448-digit one two.
+
+### Result, variant B: three primes at half the length (9 Dec 2026, about 10:15 UTC)
+
+Built on top of the local-memory variant (`--primes 3`; `src/three.rs`, `src/kernels3.cl`; the two-prime code
+is unchanged). Third prime 1711276033 = 51·2^25 + 1. Signed digits of D bits, D = 33 at 10,000 digits (length
+2,048) and D = 41 at 50,000 and 100,448 (lengths 8,192 and 16,384). The rebuild is Garner's with the third
+digit centred, so a coefficient is exact while it stays below half the primes' product (2^91.57). A 128-bit
+value is held as a low and a high word and split at once into a balanced low digit and a carry that fits 64
+bits; only the rebuild, K'·t and m·K' use 128 bits. The chain is the baseline's, z to z²/R, with R the power
+of the digit base next to the baseline's.
+
+Medians of three runs taken in turn, µs per squaring per number, work-group size 64, every run agreeing with
+GMP after 6,200 squarings (the agent's runs; mine below):
+
+| Size | Two primes, local | Three primes | Ratio | Transforms / carries and fold | Setting | Tests/s |
+|---|---|---|---|---|---|---|
+| 10,000 | 0.2748 | 0.2246 | 0.817 | 0.1562 / 0.0851 | all 11 stages local, 64 threads, batch 1,365 | 133.8 |
+| 50,000 | 1.4493 | 1.1198 | 0.773 | 0.8232 / 0.3249 | all 13 stages local, 256 threads, batch 341 | 5.39 |
+| 100,448 | 3.0087 | 2.2470 | 0.747 | 1.7299 / 0.4723 | 4 outer stages, 10 local, 64 threads, batch 85 | 1.33 |
+
+I ran the check and the timing once more myself at the three settings: 0.2253, 1.1173 and 2.2619 µs, all
+agreeing with GMP (1,000 squarings and one product in the check, 6,200 squarings in the timing).
+
+- **Prediction 2** (a further 15 to 35% at 50,000 and 100,448 digits): met, 22.7% and 25.3%, on top of the
+  local-memory variant and not on top of A, which was dropped. At 10,000 digits, where I predicted no gain,
+  it is 18% faster.
+- **Prediction 3** (never fails the check): met. Every run agreed with GMP: the trace against the model at
+  five layouts, the checks, 45 screening runs of 1,700 squarings and the timed runs of 6,200.
+- **Prediction 4** (1.15 tests per second or more at 100,448 digits): met, 1.33 (1.325 in my run), which is
+  1.54 times the baseline of this morning and 9 times the yardstick of T45 (0.145).
+- By the decision rule the variant is kept.
+- **Room below the limit**, from the model (100 squarings of 4 numbers at each size): the largest coefficient
+  was 2^69.96, 2^87.18 and 2^87.69, so 21.6, 4.38 and 3.88 bits below the limit. With the digits seen, the
+  worst case would be 17.6 bits below, 0.42 above and 1.42 above. A coefficient at 100,448 digits is a sum of
+  8,137 products of digits of random sign; its standard deviation is about 2^84.9, so the limit is about 100
+  standard deviations away. The card does not detect a coefficient over the limit; the Gerbicz check of the
+  chain is the net, and the longer test counts how often it is needed.
+- **The fold kernel's digits per work item** mattered most in the tuning: 8 in place of 16 lowered the fold
+  part at 100,448 digits from 0.77 to 0.47 µs, below the two-prime kernel's 0.62; 32 doubled it. Not yet tried
+  on the two-prime kernel.
+- At 100,448 digits one outer pass and a local block of 2^10 (2.25 µs) beat the whole transform of 2^13 per
+  prime in one block (2.94); at 50,000 the whole transform in one block of 2^13 was best.
+- Batches: 4/3 of the two-prime batch was best at 10,000 and 100,448 digits, double at 50,000.
+
+**Where T49 stands.** From the baseline to the best variant: 0.3916 to 0.2253, 1.7103 to 1.1173 and 3.4834 to
+2.2619 µs (ratios 0.575, 0.653, 0.649). Kept: the local-memory transform and three primes at half the length.
+Dropped: cheaper butterflies. Into the longer test go the two-prime local variant and the three-prime
+variant. Not tried: the fold kernel reading its residues with fewer overlapping coefficients, a shorter
+second Montgomery step (J2 = 2), the weighted transform over the Mersenne fields (idea C4), lengths of 3·2^k.

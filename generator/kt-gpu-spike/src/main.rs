@@ -31,6 +31,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
+mod three;
+
 const SRC: &str = include_str!("kernels.cl");
 const P: [u64; 2] = [2130706433, 2013265921];
 const GEN: [u64; 2] = [3, 31];
@@ -1123,10 +1125,16 @@ fn mode_pass(p: &Params, lws: Option<usize>, reps: usize) -> bool {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 3 {
-        eprintln!("usage: kt-gpu-spike model|trace|check|time|probe|pass <tiny|10k|50k|72k|100k|145k> [--b N] [--plan 4,4:4] [--lws N] [--steps N] [--rounds N] [--mul mont|shoup] [--local S --lwg N]");
+        eprintln!("usage: kt-gpu-spike model|trace|check|time|probe|pass <tiny|10k|50k|72k|100k|145k> [--b N] [--plan 4,4:4] [--lws N] [--steps N] [--rounds N] [--mul mont|shoup] [--local S --lwg N] [--primes 2|3 [--lb N]]");
         std::process::exit(2);
     }
     let opt = |name: &str| args.iter().position(|a| a == name).map(|i| args[i + 1].clone());
+    // T49 variant B: three primes, signed digits, half the length (src/three.rs).
+    match opt("--primes").as_deref() {
+        None | Some("2") => {}
+        Some("3") => std::process::exit(if three::main3(&args) { 0 } else { 1 }),
+        Some(x) => panic!("--primes must be 2 or 3, not {x}"),
+    }
     let b = opt("--b").map(|s| s.parse().unwrap());
     let lws = opt("--lws").map(|s| s.parse().unwrap());
     let plan = opt("--plan").map(|s| {
