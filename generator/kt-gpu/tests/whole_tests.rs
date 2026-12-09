@@ -298,6 +298,60 @@ fn form_outside_table_goes_to_processor() {
     assert!(r[1..].iter().all(|(_, s)| s.gerbicz_checks == 1 && s.gerbicz_failures == 0), "the rest on the card");
 }
 
+/// Card path 2: the three stages one after the other give `fermat`'s answers, verdicts and counts.
+#[test]
+fn stages_give_fermats_answers() {
+    let Some(dev) = device() else { return };
+    let staged = dev.staged().expect("the card has a staged form");
+    let fs = forms(&card_ks(72, 64, M5K), M5K);
+    let whole = dev.fermat(&fs).unwrap();
+    let parts = staged.judge(staged.run(staged.prepare(&fs).unwrap()).unwrap()).unwrap();
+    report_prps(&fs, &parts);
+    assert_eq!(verdicts(&parts), verdicts(&whole));
+    let counts = |r: &[(FermatResult, ArithStats)]| r.iter().map(|(_, s)| (s.gerbicz_checks, s.gerbicz_failures)).collect::<Vec<_>>();
+    assert_eq!(counts(&parts), counts(&whole));
+    assert_eq!(verdicts(&parts), verdicts(&cpu().fermat(&fs).unwrap()));
+    assert_eq!(staged.batch(&fs[0]), kt_gpu::arith::arith_for(&fs[0]).unwrap().batch, "the table's batch");
+    assert_eq!(dev.with_batch(48).staged().unwrap().batch(&fs[0]), 48, "the batch asked for");
+}
+
+/// Card path 2: preparing a batch (the start values) is processor work only: no call reaches the card, so it can
+/// run while the card works on another batch.
+#[test]
+fn prepare_needs_no_card_call() {
+    let Some(dev) = device() else { return };
+    let staged = dev.staged().unwrap();
+    let fs = forms(&card_ks(73, 16, M5K), M5K);
+    let before = dev.card_calls();
+    let p = staged.prepare(&fs).unwrap();
+    assert_eq!(dev.card_calls(), before, "prepare made no call to the card");
+    let r = staged.run(p).unwrap();
+    assert!(dev.card_calls() > before, "run works on the card");
+    assert_eq!(verdicts(&staged.judge(r).unwrap()), verdicts(&cpu().fermat(&fs).unwrap()));
+}
+
+/// Card path 2: judging a batch (the checks, the verdicts, the retests) is processor work only.
+#[test]
+fn judge_needs_no_card_call() {
+    let Some(dev) = device() else { return };
+    let staged = dev.staged().unwrap();
+    let fs = forms(&card_ks(74, 16, M5K), M5K);
+    let r = staged.run(staged.prepare(&fs).unwrap()).unwrap();
+    let before = dev.card_calls();
+    // With a failed check, so that the retest on the processor is part of what is judged.
+    let (_, t, _) = blocks(M5K);
+    dev.set_fault(Some(CardFault::Word { lane: 1, block: t / 2 }));
+    let r2 = staged.run(staged.prepare(&fs).unwrap()).unwrap();
+    let mid = dev.card_calls();
+    assert!(mid > before);
+    let a = staged.judge(r).unwrap();
+    let b = staged.judge(r2).unwrap();
+    assert_eq!(dev.card_calls(), mid, "judge made no call to the card");
+    let want = verdicts(&cpu().fermat(&fs).unwrap());
+    assert_eq!((verdicts(&a), verdicts(&b)), (want.clone(), want));
+    assert_eq!((failures(&a), failures(&b), b[1].1.gerbicz_failures), (0, 1, 1));
+}
+
 /// Whole-test speed through `CardDevice::fermat`, one batch of the table's size at 10,000, 50,000 and 100,448
 /// digits: tests per second with the start values, the read-back and the judging (T50's trial program made
 /// 101.8, 4.00 and 0.97 without T51's joins). About two minutes; run with `--ignored`, nothing else running.

@@ -91,6 +91,8 @@ pub struct Card {
     /// Programs built from the kernels' source (test-visible count).
     compiles: u64,
     reads: Cell<Reads>,
+    /// Calls that reach the driver (test-visible count).
+    calls: Cell<u64>,
 }
 
 /// The blocking reads since the last [`Card::load`]: all of them, and those after which more kernels ran (the card
@@ -115,7 +117,7 @@ fn open_from(lib: Option<&OsStr>, index: usize) -> Result<Card, String> {
     let (dev, info) = list.swap_remove(index);
     let ctx = Context::from_device(&dev).map_err(cl_err("making a context"))?;
     let queue = CommandQueue::create_default_with_properties(&ctx, 0, 0).map_err(cl_err("making a queue"))?;
-    Ok(Card { info, device: dev, set: None, queue, ctx, programs: HashMap::new(), compiles: 0, reads: Cell::new(Reads::default()) })
+    Ok(Card { info, device: dev, set: None, queue, ctx, programs: HashMap::new(), compiles: 0, reads: Cell::new(Reads::default()), calls: Cell::new(0) })
 }
 
 /// The digit buffers of a batch: the chain (X, which the squarings and products work on), the running product
@@ -218,6 +220,23 @@ struct Setup {
     _bufs: Vec<Buffer<cl_uint>>,
 }
 
+/// The card memory a batch of `b` numbers in the arithmetic `a` needs (the digit buffers, two transform buffers, t,
+/// the twiddles and K'), in bytes; an error naming the batch and the memory when the card's `memory_bytes` are too
+/// few. Needs no call to the card, so a batch can be refused before the processor's work for it.
+pub fn memory_check(a: &Arith, b: usize, memory_bytes: u64) -> Result<u64, String> {
+    let (len, half) = (a.len, a.len / 2);
+    let words = DIGIT_BUFS * b * half + 2 * 2 * b * len + if a.outer.is_empty() { 0 } else { b * len } + 2 * 2 * len + b * NK;
+    let need = 4 * words as u64;
+    if need > memory_bytes {
+        return Err(format!(
+            "graphics card: a batch of {b} numbers at length {len} needs {} MB of card memory; the card has {} MB",
+            need >> 20,
+            memory_bytes >> 20
+        ));
+    }
+    Ok(need)
+}
+
 /// Programs kept at most (a few sizes' worth); more, and those kept are dropped before the next are built.
 const PROGRAMS_KEPT: usize = 12;
 
@@ -254,6 +273,7 @@ impl Card {
     /// the arithmetic, the batch size and m's layout) and sets up a batch of the numbers K·2^m − 1, K in `ks` (one
     /// number per K). The digit slots hold nothing defined until written. Replaces an earlier batch.
     pub fn load(&mut self, a: &Arith, ks: &[u64], m: u32) -> Result<(), String> {
+        self.called();
         self.set = None;
         self.reads.set(Reads::default());
         let b = ks.len();
@@ -274,16 +294,7 @@ impl Card {
         }
         let j = a.join();
         let half = len / 2;
-        // Memory: the digit buffers, two transform buffers, t, the twiddles and K'.
-        let words = DIGIT_BUFS * b * half + 2 * 2 * b * len + if lfirst { 0 } else { b * len } + 2 * 2 * len + b * NK;
-        let need = 4 * words as u64;
-        if need > self.info.memory_bytes {
-            return Err(format!(
-                "graphics card: a batch of {b} numbers at length {len} needs {} MB of card memory; the card has {} MB",
-                need >> 20,
-                self.info.memory_bytes >> 20
-            ));
-        }
+        let need = memory_check(a, b, self.info.memory_bytes)?;
         let max_wg = self.device.max_work_group_size().map_err(cl_err("asking the work-group size"))?;
         let lmem = self.device.local_mem_size().map_err(cl_err("asking the local memory"))?;
         let lnp = (1usize << a.local) + (1usize << a.local >> 5);
@@ -485,6 +496,7 @@ impl Card {
     /// Writes the digits of every number into a slot: one lane per number, each `a.len` digits of which only
     /// the first n (the digits a residue uses) may be nonzero; digits may be a little above 2^d.
     pub fn write(&mut self, slot: Slot, lanes: &[Vec<u32>]) -> Result<(), String> {
+        self.called();
         let set = self.set.as_mut().ok_or("graphics card: no batch loaded")?;
         let (len, n) = (set.a.len, set.n);
         if lanes.len() != set.b {
@@ -502,6 +514,7 @@ impl Card {
 
     /// The digits of every number in a slot, one lane of `a.len` digits per number (waits for the card).
     pub fn read(&self, slot: Slot) -> Result<Vec<Vec<u32>>, String> {
+        self.called();
         let set = self.setup()?;
         let mut r = self.reads.get();
         r.total += 1;
@@ -523,6 +536,7 @@ impl Card {
 
     /// `times` squarings z → z²·R⁻¹ mod N of every number in `slot`.
     pub fn square(&mut self, slot: Slot, times: u32) -> Result<(), String> {
+        self.called();
         self.setup()?;
         if times == 0 {
             return Ok(());
@@ -546,6 +560,7 @@ impl Card {
 
     /// into ← into·by·R⁻¹ mod N for every number; `by` keeps its digits (it may be `into` itself).
     pub fn product(&mut self, into: Slot, by: Slot) -> Result<(), String> {
+        self.called();
         self.copy_index(by.index(), BY)?;
         self.on_x(into, |card| {
             let set = card.setup()?;
@@ -558,6 +573,7 @@ impl Card {
 
     /// to ← from.
     pub fn copy(&mut self, from: Slot, to: Slot) -> Result<(), String> {
+        self.called();
         self.copy_index(from.index(), to.index())
     }
 
@@ -567,6 +583,16 @@ impl Card {
     pub fn read_counts(&self) -> (u64, u64) {
         let r = self.reads.get();
         (r.total, r.mid)
+    }
+
+    fn called(&self) {
+        self.calls.set(self.calls.get() + 1);
+    }
+
+    /// Test hook: the calls of this card's methods that reach the driver since it was opened.
+    #[doc(hidden)]
+    pub fn calls(&self) -> u64 {
+        self.calls.get()
     }
 
     /// Test hook: the programs built from the kernels' source since the card was opened.
@@ -579,6 +605,7 @@ impl Card {
     /// OpenCL error comes back through the same path as any other.
     #[doc(hidden)]
     pub fn provoke_error(&self) -> Result<(), String> {
+        self.called();
         let set = self.setup()?;
         let mut word = [0u32; 1];
         let past = 4 * set.b * set.a.len;

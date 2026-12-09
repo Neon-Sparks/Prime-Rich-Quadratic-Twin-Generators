@@ -7,6 +7,8 @@ use crate::family::{Form, Result};
 use crate::fftsq::Simd;
 use crate::proof::{fermat_batch, ArithStats, FermatResult};
 use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+use std::any::Any;
 use std::sync::Arc;
 
 /// A device that runs checked Fermat tests to base 3 of the −1 sides of a list of forms.
@@ -18,6 +20,79 @@ pub trait FermatDevice: Send + Sync {
     /// Checked Fermat tests of the −1 sides, one answer per form, in order. All forms have one m (the
     /// processor takes several, a card refuses them). An empty list gives an empty answer.
     fn fermat(&self, forms: &[Form]) -> Result<Vec<(FermatResult, ArithStats)>>;
+    /// The same test in three stages that may overlap between batches, where the device has them (a card);
+    /// None for the processor, which the hunt asks once per batch.
+    fn staged(&self) -> Option<&dyn StagedDevice> {
+        None
+    }
+}
+
+/// The same checked test as [`FermatDevice::fermat`], in three stages that may overlap between batches: while the
+/// device runs batch i, the processor prepares batch i + 1 and judges batch i − 1. `judge(run(prepare(forms)))`
+/// gives what `fermat(forms)` gives.
+pub trait StagedDevice: FermatDevice {
+    /// Processor work before the device: start values. May run while another batch is on the device.
+    fn prepare(&self, forms: &[Form]) -> Result<Box<dyn Any + Send>>;
+    /// The device's own work for one prepared batch. One at a time.
+    fn run(&self, prepared: Box<dyn Any + Send>) -> Result<Box<dyn Any + Send>>;
+    /// Processor work after the device: checks, verdicts, retests. May run while the next batch is on the device.
+    fn judge(&self, ran: Box<dyn Any + Send>) -> Result<Vec<(FermatResult, ArithStats)>>;
+    /// The batch the device wants for this form (the hunt's batch on this device).
+    fn batch(&self, form: &Form) -> usize;
+}
+
+/// What a hunt knows of the device its tests run on (a card): its name, its batch, its arithmetic, its batch trial
+/// (numbers per batch and the tests per second each made) and the tests per second taken from it, which is the test
+/// time of the sieve's depth rule. Stored in the record of a tag the device made.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DeviceReport {
+    pub name: String,
+    pub batch: usize,
+    pub arith: String,
+    pub trial: Vec<(usize, f64)>,
+    pub tests_per_second: f64,
+}
+
+/// The spec's rule for a device whose checks fail (a card): three numbers in a row whose check failed, or ten in a
+/// hunt (the session on that device), stop the hunt with an error that says the device is not reliable. Each
+/// failed number was tested again on the processor, so its verdict stands; the rule is about trusting the device
+/// with the numbers still to come.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FailureRule {
+    in_a_row: u32,
+    total: u32,
+}
+
+impl FailureRule {
+    /// Numbers in a row whose check failed that stop the hunt.
+    pub const IN_A_ROW: u32 = 3;
+    /// Numbers whose check failed in a hunt that stop it.
+    pub const TOTAL: u32 = 10;
+
+    pub fn new() -> Self {
+        FailureRule::default()
+    }
+
+    /// Feeds one applied number's failed checks (in test order); an error naming `device` once the rule is met.
+    pub fn feed(&mut self, failures: u64, device: &str) -> Result<()> {
+        if failures == 0 {
+            self.in_a_row = 0;
+            return Ok(());
+        }
+        self.in_a_row += 1;
+        self.total += 1;
+        let why = if self.in_a_row >= Self::IN_A_ROW {
+            format!("{} numbers in a row", self.in_a_row)
+        } else if self.total >= Self::TOTAL {
+            format!("{} numbers in this hunt", self.total)
+        } else {
+            return Ok(());
+        };
+        Err(format!(
+            "device {device}: the check failed for {why} (each was tested again on the processor); the device is \
+             not reliable, hunt stopped. The record keeps what was tested; resume on the processor or after a selftest"
+        ))
+    }
 }
 
 /// The processor: [`fermat_batch`] per group of the vector width, the groups spread over a thread pool whose
@@ -114,5 +189,185 @@ mod tests {
     #[test]
     fn cpu_device_name_is_cpu() {
         assert_eq!(CpuDevice::new(1, level()).unwrap().name(), "cpu");
+    }
+
+    /// Card path 2: the processor has no staged form; the hunt asks it once per batch as before.
+    #[test]
+    fn staged_default_is_none() {
+        assert!(CpuDevice::new(1, level()).unwrap().staged().is_none());
+    }
+}
+
+/// A test device for the hunt's stages (`search.rs`): the processor's verdicts in three stages (`prepare` keeps
+/// the forms, `run` tests them on the processor, `judge` hands the answers back), with the start and end of every
+/// stage recorded. Hooks: gates that hold a stage until the next batch's earlier stage has begun (so that a
+/// pipeline shows its overlap without any fixed sleep), an error in `run` of one batch, a stop request raised when
+/// `run` of one batch begins, and failed checks reported for chosen numbers (in the order they are judged).
+#[cfg(test)]
+pub(crate) mod slow {
+    use super::*;
+    use std::collections::HashSet;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Condvar, Mutex};
+    use std::time::{Duration, Instant};
+
+    /// The three stages.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub enum Stage {
+        Prepare,
+        Run,
+        Judge,
+    }
+
+    /// One stage of one batch (batches counted from 0 per stage, in the order the stage met them).
+    #[derive(Clone, Copy, Debug)]
+    pub struct Span {
+        pub stage: Stage,
+        pub batch: usize,
+        pub start: Instant,
+        pub end: Instant,
+    }
+
+    #[derive(Default)]
+    struct State {
+        spans: Vec<Span>,
+        /// Batches each stage has begun.
+        begun: [usize; 3],
+        judged_numbers: usize,
+    }
+
+    pub struct Slow {
+        pub inner: CpuDevice,
+        pub batch: usize,
+        /// With the number of batches the hunt will run: `run` of batch i waits until `prepare` of batch i + 1 has
+        /// begun, `judge` of batch i until `run` of batch i + 1 has (for i + 1 below that number), at most `WAIT`.
+        pub gate: Option<usize>,
+        pub fail_run: Option<usize>,
+        pub stop_at_run: Option<(usize, Arc<AtomicBool>)>,
+        /// Numbers (counted from 0 in the order judged) whose check is reported failed.
+        pub failed: HashSet<usize>,
+        state: Mutex<State>,
+        moved: Condvar,
+    }
+
+    /// The longest a gate waits: only a pipeline without overlap ever reaches it, and its test then fails.
+    const WAIT: Duration = Duration::from_secs(20);
+
+    fn ix(s: Stage) -> usize {
+        match s {
+            Stage::Prepare => 0,
+            Stage::Run => 1,
+            Stage::Judge => 2,
+        }
+    }
+
+    impl Slow {
+        pub fn new(inner: CpuDevice, batch: usize) -> Slow {
+            Slow {
+                inner,
+                batch,
+                gate: None,
+                fail_run: None,
+                stop_at_run: None,
+                failed: HashSet::new(),
+                state: Mutex::new(State::default()),
+                moved: Condvar::new(),
+            }
+        }
+
+        pub fn spans(&self) -> Vec<Span> {
+            self.state.lock().unwrap().spans.clone()
+        }
+
+        /// Marks the start of a stage: its batch number.
+        fn begin(&self, s: Stage) -> usize {
+            let mut st = self.state.lock().unwrap();
+            let b = st.begun[ix(s)];
+            st.begun[ix(s)] += 1;
+            self.moved.notify_all();
+            b
+        }
+
+        fn end(&self, stage: Stage, batch: usize, start: Instant) {
+            self.state.lock().unwrap().spans.push(Span { stage, batch, start, end: Instant::now() });
+        }
+
+        /// Waits (at most `WAIT`) until `other` has begun batch `batch + 1`, when that batch exists.
+        fn wait_for(&self, other: Stage, batch: usize) {
+            let Some(n) = self.gate else { return };
+            if batch + 1 >= n {
+                return;
+            }
+            let st = self.state.lock().unwrap();
+            let _ = self.moved.wait_timeout_while(st, WAIT, |st| st.begun[ix(other)] < batch + 2);
+        }
+    }
+
+    impl FermatDevice for Slow {
+        fn name(&self) -> String {
+            "slow".into()
+        }
+        fn accepts(&self, form: &Form) -> bool {
+            self.inner.accepts(form)
+        }
+        fn fermat(&self, forms: &[Form]) -> Result<Vec<(FermatResult, ArithStats)>> {
+            let p = self.prepare(forms)?;
+            let r = self.run(p)?;
+            self.judge(r)
+        }
+        fn staged(&self) -> Option<&dyn StagedDevice> {
+            Some(self)
+        }
+    }
+
+    impl StagedDevice for Slow {
+        fn prepare(&self, forms: &[Form]) -> Result<Box<dyn Any + Send>> {
+            let t = Instant::now();
+            let b = self.begin(Stage::Prepare);
+            self.end(Stage::Prepare, b, t);
+            Ok(Box::new(forms.to_vec()))
+        }
+
+        fn run(&self, prepared: Box<dyn Any + Send>) -> Result<Box<dyn Any + Send>> {
+            let t = Instant::now();
+            let b = self.begin(Stage::Run);
+            if let Some((at, stop)) = &self.stop_at_run {
+                if *at == b {
+                    stop.store(true, Ordering::SeqCst);
+                }
+            }
+            let forms = prepared.downcast::<Vec<Form>>().map_err(|_| "slow: not a prepared batch".to_string())?;
+            let r = if self.fail_run == Some(b) {
+                Err(format!("slow: device error in run of batch {b}"))
+            } else {
+                self.inner.fermat(&forms)
+            };
+            self.wait_for(Stage::Prepare, b);
+            self.end(Stage::Run, b, t);
+            Ok(Box::new(r?))
+        }
+
+        fn judge(&self, ran: Box<dyn Any + Send>) -> Result<Vec<(FermatResult, ArithStats)>> {
+            let t = Instant::now();
+            let b = self.begin(Stage::Judge);
+            let mut r =
+                *ran.downcast::<Vec<(FermatResult, ArithStats)>>().map_err(|_| "slow: not a batch run".to_string())?;
+            {
+                let mut st = self.state.lock().unwrap();
+                for (_, s) in r.iter_mut() {
+                    if self.failed.contains(&st.judged_numbers) {
+                        s.gerbicz_failures += 1;
+                    }
+                    st.judged_numbers += 1;
+                }
+            }
+            self.wait_for(Stage::Run, b);
+            self.end(Stage::Judge, b, t);
+            Ok(r)
+        }
+
+        fn batch(&self, _form: &Form) -> usize {
+            self.batch
+        }
     }
 }

@@ -85,7 +85,7 @@
 //! record also sums `fft_fallbacks` (FFT squares redone with GMP) and keeps `max_fft_error` (largest accepted
 //! round-off error).
 
-use crate::device::{CpuDevice, FermatDevice};
+use crate::device::{CpuDevice, DeviceReport, FailureRule, FermatDevice, StagedDevice};
 use crate::family::{family_sizing, record_sizing, record_sizing_exact, Form, Result};
 use crate::proof::{
     fermat_batch, llr_batch, llr_with, llr_with_stats, proth_batch, proth_with, proth_with_stats, resolve_auto, utc_now,
@@ -95,6 +95,7 @@ use crate::sieve::{FamilySieve, RecordSieve, Sieve, StageStats};
 use rayon::prelude::*;
 use rug::Integer;
 use serde::{Deserialize, Serialize};
+use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Barrier};
@@ -1200,6 +1201,14 @@ pub struct Session {
     /// not an Fft hunt (or in records written before T20).
     #[serde(default)]
     pub simd: String,
+    /// The device the −1 tests of this session ran on: "cpu" or the card's name. Records written before the field
+    /// existed ran on the processor.
+    #[serde(default = "device_before_field")]
+    pub device: String,
+}
+
+fn device_before_field() -> String {
+    "cpu".into()
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1266,6 +1275,10 @@ pub struct HuntRecord {
     /// the choice unless the user sets the threads or the vector level.
     #[serde(default)]
     pub trial: Option<Trial>,
+    /// The device of the session that made the tag, with its trial and rate (the test time of the depth rule); None
+    /// when the processor made it.
+    #[serde(default)]
+    pub device: Option<DeviceReport>,
 }
 
 pub fn read_record(path: &Path) -> Result<HuntRecord> {
@@ -1323,6 +1336,10 @@ pub struct HuntConfig {
     pub lane_trial: bool,
     /// Seconds each setting of the load trial runs.
     pub trial_secs: f64,
+    /// The device the tests run on, as its trial found it: for a new tag the test time is 1 / its tests per second
+    /// (no test is timed on the processor and no load trial runs), and the report goes into the record. Not a
+    /// setting: a resume may run on another device.
+    pub device_report: Option<DeviceReport>,
     /// Test-only fault injected at one test position (`spot_check_disagreement_stops`,
     /// `plus_side_checked_with_special`, `test_error_records_session`).
     #[cfg(test)]
@@ -1363,6 +1380,7 @@ impl HuntConfig {
             verbose: true,
             lane_trial: false,
             trial_secs: 1.0,
+            device_report: None,
             #[cfg(test)]
             fault: None,
         }
@@ -1447,16 +1465,38 @@ fn test_batch_checked(
     let forms: Result<Vec<Form>> = cands.iter().map(|&c| plan.form_of(c)).collect();
     let answer = forms.and_then(|fs| {
         let r = device.fermat(&fs)?;
+        Ok((fs, r))
+    });
+    follow_up(&device.name(), pool, cands.len(), answer, idx0, t.elapsed().as_secs_f64(), fault)
+}
+
+/// A batch's forms and the device's verdicts for them.
+type Answer = (Vec<Form>, Vec<(crate::proof::FermatResult, ArithStats)>);
+
+/// The rest of a batch of the checked order after the device's answer (`answer`: the forms and the device's
+/// verdicts, or its error) for `count` candidates at positions `idx0`, …: on `pool`, for a probable prime the LLR
+/// test with Special, and if that is prime the Proth test with Special. One result per candidate, in order; an
+/// error of the device is the result of each of them. `secs`: the device's wall time, shared equally.
+fn follow_up(
+    device: &str,
+    pool: &rayon::ThreadPool,
+    count: usize,
+    answer: Result<Answer>,
+    idx0: u64,
+    secs: f64,
+    fault: Option<(u64, Fault)>,
+) -> Vec<Result<Outcome>> {
+    let answer = answer.and_then(|(fs, r)| {
         if r.len() != fs.len() {
-            return Err(format!("device {} gave {} answers for {} forms", device.name(), r.len(), fs.len()));
+            return Err(format!("device {device} gave {} answers for {} forms", r.len(), fs.len()));
         }
         Ok((fs, r))
     });
     let (forms, fermat) = match answer {
         Ok(x) => x,
-        Err(e) => return cands.iter().map(|_| Err(e.clone())).collect(),
+        Err(e) => return (0..count).map(|_| Err(e.clone())).collect(),
     };
-    let share = t.elapsed().as_secs_f64() / cands.len() as f64;
+    let share = secs / count as f64;
     pool.install(|| {
         forms
             .par_iter()
@@ -1491,6 +1531,128 @@ fn test_batch_checked(
                 Ok(o)
             })
             .collect()
+    })
+}
+
+/// What the stages of a staged hunt share: the device, the hunt's pool, the plan and the test order, the positions
+/// [`from`, `to`) still to test (the test cap applied), the batch and the test fault.
+struct StagedRun<'a> {
+    st: &'a dyn StagedDevice,
+    pool: &'a rayon::ThreadPool,
+    plan: &'a Plan,
+    order: &'a [u64],
+    from: usize,
+    to: usize,
+    batch: usize,
+    fault: Option<(u64, Fault)>,
+}
+
+/// A batch between two stages: its positions [start, end), its forms and the stage's work (or the error that ends
+/// it), and the seconds spent on it so far.
+type InFlight = (usize, usize, Result<(Vec<Form>, Box<dyn Any + Send>)>, f64);
+
+/// Applies one batch's results (see `staged_loop`).
+type ApplyFn<'f> =
+    dyn FnMut(&mut HuntRecord, usize, Vec<Result<Outcome>>, &mut FailureRule) -> Result<std::result::Result<(), String>> + 'f;
+
+/// The checked order on a staged device (the spec's "never idle"): a thread prepares batch i + 1 while the device
+/// runs batch i on another, and a third judges batch i − 1 and follows up its probable primes on the hunt's pool;
+/// the hunt's thread applies the results in test order (`apply`, with the failure rule), between batches decides
+/// whether to stop (`stop_now`) and saves (`after_batch`). The channels between the stages hold nothing (each hand
+/// over waits for the next stage), so at most one batch is prepared ahead and one judged behind. Batches prepared,
+/// run or judged ahead of a stop are dropped without a trace: only the hunt's thread writes the record. A batch in
+/// the device when the hunt stops is waited for (the device's work cannot be taken back), not applied.
+///
+/// Ok(Ok(reason)) when the hunt stops between batches, Ok(Err(e)) for an error that ends it with its session
+/// recorded, Err for one that does not (as `?` in the hunt).
+fn staged_loop(
+    run: &StagedRun,
+    rec: &mut HuntRecord,
+    stop_now: &dyn Fn(&HuntRecord) -> Option<&'static str>,
+    apply: &mut ApplyFn,
+    after_batch: &mut dyn FnMut(&mut HuntRecord) -> Result<()>,
+) -> Result<std::result::Result<&'static str, String>> {
+    use std::sync::mpsc::sync_channel;
+    let halt = AtomicBool::new(false);
+    let name = run.st.name();
+    let mut rule = FailureRule::new();
+    std::thread::scope(|s| {
+        let (halt, name) = (&halt, &name);
+        let (tx_p, rx_p) = sync_channel::<InFlight>(0);
+        let (tx_r, rx_r) = sync_channel::<InFlight>(0);
+        let (tx_j, rx_j) = sync_channel::<(usize, Vec<Result<Outcome>>)>(0);
+        // Prepare: the start values of each batch in turn, on the hunt's pool.
+        s.spawn(move || {
+            let mut start = run.from;
+            while start < run.to && !halt.load(Ordering::SeqCst) {
+                let end = (start + run.batch).min(run.to);
+                let t = Instant::now();
+                let p = run.order[start..end]
+                    .iter()
+                    .map(|&c| run.plan.form_of(c))
+                    .collect::<Result<Vec<Form>>>()
+                    .and_then(|fs| {
+                        let p = run.pool.install(|| run.st.prepare(&fs))?;
+                        Ok((fs, p))
+                    });
+                let failed = p.is_err();
+                if tx_p.send((start, end, p, t.elapsed().as_secs_f64())).is_err() || failed {
+                    break;
+                }
+                start = end;
+            }
+        });
+        // Run: the device's own work, one batch at a time.
+        s.spawn(move || {
+            for (start, end, p, secs) in rx_p {
+                if halt.load(Ordering::SeqCst) {
+                    break;
+                }
+                let t = Instant::now();
+                let r = p.and_then(|(fs, p)| Ok((fs, run.st.run(p)?)));
+                let failed = r.is_err();
+                if tx_r.send((start, end, r, secs + t.elapsed().as_secs_f64())).is_err() || failed {
+                    break;
+                }
+            }
+        });
+        // Judge, and follow up the probable primes, on the hunt's pool.
+        s.spawn(move || {
+            for (start, end, r, secs) in rx_r {
+                let t = Instant::now();
+                let answer = r.and_then(|(fs, r)| Ok((fs, run.pool.install(|| run.st.judge(r))?)));
+                let secs = secs + t.elapsed().as_secs_f64();
+                let outs = follow_up(name, run.pool, end - start, answer, start as u64, secs, run.fault);
+                if tx_j.send((start, outs)).is_err() {
+                    break;
+                }
+            }
+        });
+        let mut apply_all = || -> Result<std::result::Result<&'static str, String>> {
+            loop {
+                if let Some(reason) = stop_now(rec) {
+                    return Ok(Ok(reason));
+                }
+                let Ok((start, outs)) = rx_j.recv() else {
+                    return Ok(Err(format!("device {name}: its stages ended before position {}", rec.next_index)));
+                };
+                if start as u64 != rec.next_index {
+                    return Ok(Err(format!(
+                        "device {name}: a batch from position {start} arrived where position {} was due",
+                        rec.next_index
+                    )));
+                }
+                if let Err(e) = apply(rec, start, outs, &mut rule)? {
+                    return Ok(Err(e));
+                }
+                after_batch(rec)?;
+            }
+        };
+        let result = apply_all();
+        // Stop the stages: nothing more is prepared or run, and what is in flight is dropped.
+        halt.store(true, Ordering::SeqCst);
+        drop(rx_j);
+        result
     })
 }
 
@@ -1723,7 +1885,12 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
         }
         let mut settings = plan.settings(&cfg.depth, cfg.reduce, resolved);
         settings.chain = chain.name().into();
-        let trial = if cfg.lane_trial && cfg.reduce == Reduce::Auto && taken {
+        if let Some(r) = &cfg.device_report {
+            if !(r.tests_per_second > 0.0 && r.tests_per_second.is_finite()) {
+                return Err(format!("device {}: {} tests per second is not a rate to sieve by", r.name, r.tests_per_second));
+            }
+        }
+        let trial = if cfg.lane_trial && cfg.reduce == Reduce::Auto && taken && cfg.device_report.is_none() {
             let t = load_trial(&plan, cfg.threads, cfg.trial_secs)?;
             for line in t.lines() {
                 say(&format!("[{}] {line}", cfg.tag));
@@ -1737,9 +1904,19 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             Some(t) => Some(crate::fftsq::ThreadLevel::set(t.choice()?.0)?),
             None => None,
         };
-        let t_samples = measure_test(&plan, 3, resolved, chain == Chain::Checked)?;
-        let t_test = median(&t_samples);
-        say(&format!("[{}] t_test = {t_test:.6} s (median of {:?})", cfg.tag, t_samples));
+        let (t_samples, t_test) = match &cfg.device_report {
+            Some(r) => {
+                let t = 1.0 / r.tests_per_second;
+                say(&format!("[{}] t_test = {t:.6} s ({}: {:.3} tests/s in its trial)", cfg.tag, r.name, r.tests_per_second));
+                (Vec::new(), t)
+            }
+            None => {
+                let t_samples = measure_test(&plan, 3, resolved, chain == Chain::Checked)?;
+                let t_test = median(&t_samples);
+                say(&format!("[{}] t_test = {t_test:.6} s (median of {:?})", cfg.tag, t_samples));
+                (t_samples, t_test)
+            }
+        };
         let ts = Instant::now();
         let mut sieve = plan.new_sieve()?;
         // A fresh record has no twins yet: the whole twin target is still to be found.
@@ -1800,6 +1977,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             fermat_prp: 0,
             fermat_pseudoprimes: 0,
             trial,
+            device: cfg.device_report.clone(),
         };
         say(&format!(
             "[{}] depth {depth}: {survivors} survivors of {}, expected {:.0} tests per twin",
@@ -1856,15 +2034,24 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
     }
     permute(&mut order, rec.settings.seed);
 
-    // Whole groups per batch; the default batch a whole number of groups per thread, so that the workers end a
-    // batch together.
-    let batch = match cfg.batch {
-        Some(b) => b.next_multiple_of(group),
-        None => auto_batch(test_threads, rec.t_test).next_multiple_of(group * test_threads),
-    };
     let pool = Arc::new(test_pool(test_threads, level)?);
     let cpu = CpuDevice::on_pool(Arc::clone(&pool), level);
     let device: &dyn FermatDevice = device.unwrap_or(&cpu);
+    // A device with stages (a card) runs the checked order as a pipeline, in batches of its own size.
+    let staged = if checked { device.staged() } else { None };
+    // Whole groups per batch; the default batch a whole number of groups per thread, so that the workers end a
+    // batch together. On a staged device: the batch asked for, or the device's.
+    let batch = match (staged, cfg.batch) {
+        (Some(_), Some(b)) => b,
+        (Some(st), None) => st.batch(&plan.form_of(plan.candidate(0))?).max(1),
+        (None, Some(b)) => b.next_multiple_of(group),
+        (None, None) => auto_batch(test_threads, rec.t_test).next_multiple_of(group * test_threads),
+    };
+    // The device the tests of this session run on: the one handed in where the checked order asks it.
+    let device_name = if checked { device.name() } else { cpu.name() };
+    if let Some(st) = staged {
+        say(&format!("[{}] tests on {} in batches of {batch}: prepared, run and judged at once", cfg.tag, st.name()));
+    }
     let tl0 = Instant::now();
     let prior_test = rec.test_seconds;
     let tests0 = rec.tests_minus;
@@ -1886,6 +2073,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             stop: format!("error: {e}"),
             spot_check: spot,
             simd: simd.clone(),
+            device: device_name.clone(),
         });
         match save(rec, &format!("error: {e}")) {
             Ok(()) => e,
@@ -1894,51 +2082,18 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
     };
     let twins_done = |rec: &HuntRecord| cfg.twins.is_some_and(|t| rec.twins.len() as u64 >= t);
 
-    let reason = loop {
-        if twins_done(&rec) {
-            break "twins target reached";
-        }
-        if rec.next_index >= order.len() as u64 {
-            break "survivors exhausted";
-        }
-        if cfg.max_tests.is_some_and(|mx| rec.tests_minus >= mx) {
-            break "test cap";
-        }
-        if cfg.max_seconds.is_some_and(|s| t0.elapsed().as_secs_f64() >= s) {
-            break "time cap";
-        }
-        if stop.load(Ordering::SeqCst) {
-            break "interrupted";
-        }
-        let start = rec.next_index as usize;
-        let mut end = (start + batch).min(order.len());
-        if let Some(mx) = cfg.max_tests {
-            end = end.min(start + (mx - rec.tests_minus) as usize);
-        }
-        let outs: Vec<Result<Outcome>> = if checked {
-            test_batch_checked(device, &pool, &plan, &order[start..end], start as u64, fault)
-        } else {
-            pool.install(|| {
-                if reduce == Reduce::Vfft {
-                    order[start..end]
-                        .par_chunks(group)
-                        .enumerate()
-                        .flat_map_iter(|(g, cs)| test_group(&plan, cs, (start + g * group) as u64, spot, fault))
-                        .collect()
-                } else {
-                    order[start..end]
-                        .par_iter()
-                        .enumerate()
-                        .map(|(j, &c)| test_one(&plan, c, (start + j) as u64, reduce, spot, fault))
-                        .collect()
-                }
-            })
-        };
+    // Applies the results of the batch that starts at position `start`, in test order: Ok(Err(e)) for an error
+    // that stops the hunt with its session recorded; the failure rule is fed where one is given.
+    let apply = |rec: &mut HuntRecord,
+                 start: usize,
+                 outs: Vec<Result<Outcome>>,
+                 mut rule: Option<&mut FailureRule>|
+     -> Result<std::result::Result<(), String>> {
         for (j, out) in outs.into_iter().enumerate() {
             let idx = start + j;
             let out = match out {
                 Ok(o) => o,
-                Err(e) => return Err(fail(&mut rec, e)),
+                Err(e) => return Ok(Err(e)),
             };
             if let Some((f, sp)) = out.spot {
                 rec.spot_checks += 1;
@@ -1957,7 +2112,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
                         sp.prime,
                         sp.x
                     );
-                    return Err(fail(&mut rec, e));
+                    return Ok(Err(e));
                 }
             }
             if let Some((f, sp)) = out.plus_check {
@@ -1971,7 +2126,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
                          with special: prime={} a={}; hunt stopped",
                         form.k, form.m, f.prime, f.base, sp.prime, sp.base
                     );
-                    return Err(fail(&mut rec, e));
+                    return Ok(Err(e));
                 }
             }
             rec.tests_minus += 1;
@@ -1986,6 +2141,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             rec.gerbicz_failures += out.stats.gerbicz_failures;
             rec.fermat_prp += u64::from(out.prp);
             rec.fermat_pseudoprimes += u64::from(out.prp && !out.minus);
+            let failures = out.stats.gerbicz_failures;
             if out.minus && out.plus {
                 let form = plan.form_of(order[idx])?;
                 let name = format!("{}_{}_{}.cert", cfg.tag, form.k, form.m);
@@ -2008,21 +2164,99 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
                         rec.rejected.push(Rejected { k: form.k.to_string(), m: form.m, index: idx as u64, reason: e });
                     }
                 }
-                if twins_done(&rec) {
+                if twins_done(rec) {
                     break;
                 }
             }
+            if let Some(rule) = rule.as_deref_mut() {
+                if let Err(e) = rule.feed(failures, &device.name()) {
+                    return Ok(Err(e));
+                }
+            }
         }
+        Ok(Ok(()))
+    };
+    // After each applied batch: the test fault that raises the stop request, the progress line, the checkpoint.
+    let mut after_batch = |rec: &mut HuntRecord| -> Result<()> {
         if cfg!(test) && matches!(fault, Some((i, Fault::Stop)) if rec.next_index > i) {
             stop.store(true, Ordering::SeqCst);
         }
         if last_prog.elapsed().as_secs_f64() >= cfg.progress_secs {
-            say(&progress_line(&rec, rec.tests_minus - tests0, tl0.elapsed().as_secs_f64()));
+            say(&progress_line(rec, rec.tests_minus - tests0, tl0.elapsed().as_secs_f64()));
             last_prog = Instant::now();
         }
         if last_ckpt.elapsed().as_secs_f64() >= cfg.checkpoint_secs {
-            save(&mut rec, "running")?;
+            save(rec, "running")?;
             last_ckpt = Instant::now();
+        }
+        Ok(())
+    };
+    // Why the hunt stops before its next batch, if it does.
+    let stop_now = |rec: &HuntRecord| -> Option<&'static str> {
+        if twins_done(rec) {
+            Some("twins target reached")
+        } else if rec.next_index >= order.len() as u64 {
+            Some("survivors exhausted")
+        } else if cfg.max_tests.is_some_and(|mx| rec.tests_minus >= mx) {
+            Some("test cap")
+        } else if cfg.max_seconds.is_some_and(|s| t0.elapsed().as_secs_f64() >= s) {
+            Some("time cap")
+        } else if stop.load(Ordering::SeqCst) {
+            Some("interrupted")
+        } else {
+            None
+        }
+    };
+    let reason = if let Some(st) = staged {
+        match staged_loop(&StagedRun {
+            st,
+            pool: &pool,
+            plan: &plan,
+            order: &order,
+            from: rec.next_index as usize,
+            to: match cfg.max_tests {
+                Some(mx) => (rec.next_index + mx.saturating_sub(rec.tests_minus)).min(order.len() as u64) as usize,
+                None => order.len(),
+            },
+            batch,
+            fault,
+        }, &mut rec, &stop_now, &mut |rec, start, outs, rule| apply(rec, start, outs, Some(rule)), &mut after_batch)? {
+            Ok(reason) => reason,
+            Err(e) => return Err(fail(&mut rec, e)),
+        }
+    } else {
+        loop {
+            if let Some(reason) = stop_now(&rec) {
+                break reason;
+            }
+            let start = rec.next_index as usize;
+            let mut end = (start + batch).min(order.len());
+            if let Some(mx) = cfg.max_tests {
+                end = end.min(start + (mx - rec.tests_minus) as usize);
+            }
+            let outs: Vec<Result<Outcome>> = if checked {
+                test_batch_checked(device, &pool, &plan, &order[start..end], start as u64, fault)
+            } else {
+                pool.install(|| {
+                    if reduce == Reduce::Vfft {
+                        order[start..end]
+                            .par_chunks(group)
+                            .enumerate()
+                            .flat_map_iter(|(g, cs)| test_group(&plan, cs, (start + g * group) as u64, spot, fault))
+                            .collect()
+                    } else {
+                        order[start..end]
+                            .par_iter()
+                            .enumerate()
+                            .map(|(j, &c)| test_one(&plan, c, (start + j) as u64, reduce, spot, fault))
+                            .collect()
+                    }
+                })
+            };
+            if let Err(e) = apply(&mut rec, start, outs, None)? {
+                return Err(fail(&mut rec, e));
+            }
+            after_batch(&mut rec)?;
         }
     };
     rec.sessions.push(Session {
@@ -2034,6 +2268,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
         stop: reason.into(),
         spot_check: spot,
         simd,
+        device: device_name,
     });
     save(&mut rec, reason)?;
     say(&progress_line(&rec, rec.tests_minus - tests0, tl0.elapsed().as_secs_f64()));
@@ -3245,7 +3480,13 @@ mod tests {
         if !crate::fftsq::simd_available().contains(&Simd::Avx2) || crate::vsq::lanes(Simd::Avx2).is_none() {
             return;
         }
-        let want: serde_json::Value = serde_json::from_str(CHECKED_RECORD_BEFORE_DEVICE).unwrap();
+        let mut want: serde_json::Value = serde_json::from_str(CHECKED_RECORD_BEFORE_DEVICE).unwrap();
+        // Card path 2 added two fields: no device report (the processor ran no card trial), and each session's
+        // device, "cpu" for the hunt's own and the name of the device handed in.
+        want["device"] = serde_json::Value::Null;
+        let mut want_given = want.clone();
+        want["sessions"][0]["device"] = "cpu".into();
+        want_given["sessions"][0]["device"] = "counting".into();
         crate::fftsq::force_level(Some(Simd::Avx2));
         let results = temp_results("devrec");
         let stop = AtomicBool::new(false);
@@ -3264,10 +3505,352 @@ mod tests {
         let given = hunt_with(&c, &stop, Some(&dev));
         crate::fftsq::force_level(None);
         assert_eq!(record_without_times(&own.unwrap()), want);
-        assert_eq!(record_without_times(&given.unwrap()), want);
+        assert_eq!(record_without_times(&given.unwrap()), want_given);
         // Two batches of 16; the twin at position 26 ends the hunt inside the second.
         assert_eq!((dev.calls.load(Ordering::SeqCst), dev.forms.load(Ordering::SeqCst)), (2, 32));
         assert_eq!(check_json_twins(&results, "d"), 1);
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    // -----------------------------------------------------------------------------------------------------
+    // Card path 2: the hunt's three stages, with the test device `Slow` (device.rs).
+
+    use crate::device::slow::{Slow, Stage};
+
+    /// `Slow` on a processor device of `threads` workers at the level in use, `batch` numbers per batch.
+    fn slow(threads: usize, batch: usize) -> Slow {
+        Slow::new(crate::device::CpuDevice::new(threads, crate::fftsq::simd_in_use()).unwrap(), batch)
+    }
+
+    /// A checked hunt (the order a staged device needs).
+    fn checked_config(target: Target, tag: &str, results: &Path, threads: usize) -> HuntConfig {
+        let mut c = config(target, tag, results, threads);
+        c.reduce = Reduce::Vfft;
+        c.chain = Chain::Checked;
+        c
+    }
+
+    /// A record without its times and without its sessions: what does not depend on the device, the batch or the
+    /// threads.
+    fn record_core(rec: &HuntRecord) -> serde_json::Value {
+        let mut v = record_without_times(rec);
+        let o = v.as_object_mut().unwrap();
+        for key in ["sessions", "status"] {
+            o.remove(key).expect("a field of the record");
+        }
+        v
+    }
+
+    /// The parts of the sessions that are not times.
+    fn session_counts(rec: &HuntRecord) -> Vec<(usize, u64, String, usize)> {
+        rec.sessions.iter().map(|s| (s.threads, s.tests_minus, s.stop.clone(), s.batch)).collect()
+    }
+
+    /// The staged hunt's record equals the processor hunt's (same seed, same batch), times aside; the twin target
+    /// is reached inside a batch while the next one is already on its way.
+    #[test]
+    fn staged_hunt_record_equals_plain() {
+        if vfft_lanes().is_none() {
+            return;
+        }
+        let (ra, rb) = (temp_results("staged_eq_a"), temp_results("staged_eq_b"));
+        let stop = AtomicBool::new(false);
+        let mut c = checked_config(record_target(7), "s", &ra, 2);
+        c.twins = Some(2);
+        c.batch = Some(8);
+        let a = hunt(&c, &stop).unwrap();
+        assert!(a.tests_minus > 24 && !a.tests_minus.is_multiple_of(8), "{}", a.tests_minus);
+        let dev = slow(2, 8);
+        let mut d = checked_config(record_target(7), "s", &rb, 2);
+        d.twins = Some(2);
+        let b = hunt_with(&d, &stop, Some(&dev)).unwrap();
+        assert_eq!(record_core(&b), record_core(&a));
+        assert_eq!(b.status, a.status);
+        assert_eq!(session_counts(&b), session_counts(&a), "the hunt's batch is the device's");
+        assert_eq!(check_json_twins(&rb, "s"), 2);
+        let judged = dev.spans().iter().filter(|s| s.stage == Stage::Judge).count() as u64;
+        assert!(judged >= a.tests_minus.div_ceil(8), "every applied batch was judged");
+        std::fs::remove_dir_all(&ra).ok();
+        std::fs::remove_dir_all(&rb).ok();
+    }
+
+    /// The stages overlap: the device runs batch i + 1 before batch i is judged, and batch i + 1 is prepared
+    /// before the device ends batch i. (The device holds each stage until the next batch's earlier stage has
+    /// begun, at most 20 s: a hunt that runs the stages one after the other fails here on the recorded times.)
+    #[test]
+    fn staged_stages_overlap() {
+        if vfft_lanes().is_none() {
+            return;
+        }
+        let results = temp_results("staged_overlap");
+        let n = 4;
+        let mut dev = slow(2, 8);
+        dev.gate = Some(n);
+        let mut c = checked_config(record_target(1), "o", &results, 2);
+        c.twins = None;
+        c.max_tests = Some(8 * n as u64);
+        let rec = hunt_with(&c, &AtomicBool::new(false), Some(&dev)).unwrap();
+        assert_eq!((rec.tests_minus, rec.status.as_str()), (8 * n as u64, "test cap"));
+        let spans = dev.spans();
+        let span = |stage: Stage, batch: usize| *spans.iter().find(|s| s.stage == stage && s.batch == batch).expect("a stage ran");
+        for i in 0..n - 1 {
+            assert!(span(Stage::Run, i + 1).start < span(Stage::Judge, i).end, "run {} begins before judge {i} ends", i + 1);
+            assert!(span(Stage::Prepare, i + 1).start < span(Stage::Run, i).end, "prepare {} begins before run {i} ends", i + 1);
+        }
+        assert_eq!(spans.iter().filter(|s| s.stage == Stage::Run).count(), n, "no batch beyond the cap was run");
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// A stop asked for while batch 2 is on the device: the hunt ends at a batch boundary with whole batches only;
+    /// what was prepared or run ahead leaves no trace, and the resumed hunt gives the uninterrupted record.
+    #[test]
+    fn staged_stop_leaves_no_trace() {
+        if vfft_lanes().is_none() {
+            return;
+        }
+        let (ra, rb) = (temp_results("staged_stop_a"), temp_results("staged_stop_b"));
+        let mut c = checked_config(record_target(7), "s", &ra, 2);
+        c.twins = Some(2);
+        let a = hunt(&c, &AtomicBool::new(false)).unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut dev = slow(2, 8);
+        dev.stop_at_run = Some((1, Arc::clone(&stop)));
+        let mut d = checked_config(record_target(7), "s", &rb, 2);
+        d.twins = Some(2);
+        let b1 = hunt_with(&d, &stop, Some(&dev)).unwrap();
+        assert_eq!(b1.status, "interrupted");
+        assert!([8, 16].contains(&b1.next_index), "whole batches only: {}", b1.next_index);
+        assert_eq!(b1.tests_minus, b1.next_index);
+        assert_eq!(b1.gerbicz_checks, b1.tests_minus);
+        assert_eq!(read_record(&rb.join("s.json")).unwrap(), b1);
+        let b = hunt_with(&d, &AtomicBool::new(false), Some(&slow(2, 8))).unwrap();
+        assert_eq!(record_core(&b), record_core(&a));
+        assert_eq!(b.sessions.len(), 2);
+        assert_eq!(check_json_twins(&rb, "s"), 2);
+        std::fs::remove_dir_all(&ra).ok();
+        std::fs::remove_dir_all(&rb).ok();
+    }
+
+    /// The last batch is short when the candidates left are not a multiple of the batch, and when the test cap
+    /// is smaller than one batch; with no candidate left the hunt ends at once. Nothing waits for a batch that
+    /// never comes.
+    #[test]
+    fn staged_last_short_batch() {
+        if vfft_lanes().is_none() {
+            return;
+        }
+        let (ra, rb) = (temp_results("staged_short_a"), temp_results("staged_short_b"));
+        let small = Target { mode: ModeSpec::Record { k_bits: 40, k_count: Some(20_000), exact: false }, digits: 300, seed: 3 };
+        let stop = AtomicBool::new(false);
+        let mut c = checked_config(small.clone(), "s", &ra, 2);
+        c.twins = None;
+        let a = hunt(&c, &stop).unwrap();
+        assert_eq!(a.status, "survivors exhausted");
+        let n = a.survivors;
+        let batch = (5..).find(|&b| !n.is_multiple_of(b) && n / b >= 2).unwrap() as usize;
+        let b = hunt_with(&c_for(&small, &rb), &stop, Some(&slow(2, batch))).unwrap();
+        assert_eq!(record_core(&b), record_core(&a), "{n} candidates in batches of {batch}");
+        assert_eq!((b.status.as_str(), b.tests_minus), ("survivors exhausted", n));
+        // Nothing left: the resumed hunt ends at once.
+        let dev = slow(2, batch);
+        let e = hunt_with(&c_for(&small, &rb), &stop, Some(&dev)).unwrap();
+        assert_eq!((e.status.as_str(), e.tests_minus, e.sessions.len(), e.sessions[1].tests_minus), ("survivors exhausted", n, 2, 0));
+        assert!(dev.spans().is_empty(), "no batch was prepared");
+        // A test cap smaller than one batch.
+        let (rc, rd) = (temp_results("staged_short_c"), temp_results("staged_short_d"));
+        let mut p = checked_config(small.clone(), "s", &rc, 2);
+        p.twins = None;
+        p.max_tests = Some(3);
+        let pa = hunt(&p, &stop).unwrap();
+        let mut q = checked_config(small, "s", &rd, 2);
+        q.twins = None;
+        q.max_tests = Some(3);
+        let qb = hunt_with(&q, &stop, Some(&slow(2, 16))).unwrap();
+        assert_eq!((qb.status.as_str(), qb.tests_minus, qb.next_index), ("test cap", 3, 3));
+        assert_eq!(record_core(&qb), record_core(&pa));
+        for r in [ra, rb, rc, rd] {
+            std::fs::remove_dir_all(&r).ok();
+        }
+    }
+
+    /// The checked hunt of `staged_last_short_batch` to the end, in `results`.
+    fn c_for(t: &Target, results: &Path) -> HuntConfig {
+        let mut c = checked_config(t.clone(), "s", results, 2);
+        c.twins = None;
+        c
+    }
+
+    /// An error of the device in its run of batch 3: the session records it, batches 1 and 2 are applied, and the
+    /// hunt resumed on the processor completes with the uninterrupted record.
+    #[test]
+    fn staged_device_error_stops_cleanly() {
+        if vfft_lanes().is_none() {
+            return;
+        }
+        let (ra, rb) = (temp_results("staged_err_a"), temp_results("staged_err_b"));
+        let mut c = checked_config(record_target(7), "s", &ra, 2);
+        c.twins = Some(2);
+        let a = hunt(&c, &AtomicBool::new(false)).unwrap();
+        let mut dev = slow(2, 8);
+        dev.fail_run = Some(2);
+        let mut d = checked_config(record_target(7), "s", &rb, 2);
+        d.twins = Some(2);
+        let err = hunt_with(&d, &AtomicBool::new(false), Some(&dev)).unwrap_err();
+        assert!(err.contains("slow: device error in run of batch 2"), "{err}");
+        let rec = read_record(&rb.join("s.json")).unwrap();
+        assert!(rec.status.starts_with("error: slow"), "{}", rec.status);
+        assert_eq!((rec.next_index, rec.tests_minus, rec.gerbicz_checks), (16, 16, 16));
+        assert_eq!(rec.sessions.len(), 1);
+        assert!(rec.sessions[0].stop.starts_with("error: slow"), "{}", rec.sessions[0].stop);
+        assert_eq!(rec.sessions[0].tests_minus, 16);
+        let cpu = crate::device::CpuDevice::new(2, crate::fftsq::simd_in_use()).unwrap();
+        let b = hunt_with(&d, &AtomicBool::new(false), Some(&cpu)).unwrap();
+        assert_eq!(record_core(&b), record_core(&a));
+        assert_eq!(check_json_twins(&rb, "s"), 2);
+        std::fs::remove_dir_all(&ra).ok();
+        std::fs::remove_dir_all(&rb).ok();
+    }
+
+    /// The failure rule: three numbers in a row whose check failed, or ten in a hunt, stop the hunt with an error
+    /// that says the device is not reliable; the record keeps what was tested up to the last of them. Two in a
+    /// row and three in all do not stop it.
+    #[test]
+    fn failures_stop_the_hunt() {
+        if vfft_lanes().is_none() {
+            return;
+        }
+        let results = temp_results("staged_failures");
+        let run = |tag: &str, failed: &[usize], max: u64| {
+            let mut dev = slow(2, 8);
+            dev.failed = failed.iter().copied().collect();
+            let mut c = checked_config(record_target(1), tag, &results, 2);
+            c.twins = None;
+            c.max_tests = Some(max);
+            let r = hunt_with(&c, &AtomicBool::new(false), Some(&dev));
+            (r, read_record(&results.join(format!("{tag}.json"))).unwrap())
+        };
+        let (r, rec) = run("row", &[5, 6, 7], 64);
+        let e = r.unwrap_err();
+        assert!(e.contains("not reliable") && e.contains("slow") && e.contains("in a row"), "{e}");
+        assert_eq!((rec.next_index, rec.tests_minus, rec.gerbicz_failures), (8, 8, 3));
+        assert!(rec.status.contains("not reliable"), "{}", rec.status);
+        let spread: Vec<usize> = (0..10).map(|i| 1 + 3 * i).collect();
+        let (r, rec) = run("spread", &spread, 64);
+        let e = r.unwrap_err();
+        assert!(e.contains("not reliable") && e.contains("10"), "{e}");
+        assert_eq!((rec.next_index, rec.gerbicz_failures), (29, 10));
+        let (r, rec) = run("few", &[1, 2, 5], 16);
+        assert_eq!(r.unwrap().status, "test cap");
+        assert_eq!((rec.tests_minus, rec.gerbicz_failures), (16, 3));
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    // -----------------------------------------------------------------------------------------------------
+    // Card path 2: the device in the record, and the device's rate in the depth rule.
+
+    /// A device report as a card's trial would give it, with `rate` tests per second.
+    fn report(rate: f64) -> crate::device::DeviceReport {
+        crate::device::DeviceReport {
+            name: "test card".into(),
+            batch: 64,
+            arith: "d = 17, length 2^12".into(),
+            trial: vec![(32, 0.9 * rate), (64, rate), (128, 0.95 * rate)],
+            tests_per_second: rate,
+        }
+    }
+
+    /// A record written before the device fields existed reads without error: no device report, and every
+    /// session on the processor.
+    #[test]
+    fn record_without_device_fields_reads() {
+        let results = temp_results("device_old");
+        let mut c = config(record_target(1), "o", &results, 2);
+        c.twins = None;
+        c.max_tests = Some(4);
+        let rec = hunt(&c, &AtomicBool::new(false)).unwrap();
+        assert_eq!((rec.device.as_ref(), rec.sessions[0].device.as_str()), (None, "cpu"));
+        let mut v = serde_json::to_value(&rec).unwrap();
+        let o = v.as_object_mut().unwrap();
+        o.remove("device").expect("the record has the field");
+        for s in o["sessions"].as_array_mut().unwrap() {
+            s.as_object_mut().unwrap().remove("device").expect("a session has the field");
+        }
+        let text = serde_json::to_string_pretty(&v).unwrap();
+        assert!(!text.contains("\"device\""));
+        let back: HuntRecord = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, rec);
+        // And it resumes.
+        std::fs::write(results.join("o.json"), text).unwrap();
+        c.max_tests = Some(8);
+        let r = hunt(&c, &AtomicBool::new(false)).unwrap();
+        assert_eq!((r.tests_minus, r.sessions.len(), r.sessions[1].device.as_str()), (8, 2, "cpu"));
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// With a device report of 50 tests per second the new tag's test time is 0.02 s: no test is timed on the
+    /// processor and no load trial runs, the sieve's depth rule uses 0.02 s (its recorded factor f of a time budget
+    /// is x·threads/t over the survivors), and the report is in the record.
+    #[test]
+    fn device_rate_sets_t_test() {
+        let results = temp_results("device_rate");
+        let mut c = config(record_target(1), "r", &results, 2);
+        c.reduce = Reduce::Auto;
+        c.lane_trial = true;
+        c.trial_secs = 0.05;
+        c.depth = DepthRule::Auto;
+        c.twins = None;
+        c.max_seconds = Some(0.01);
+        c.device_report = Some(report(50.0));
+        let rec = hunt(&c, &AtomicBool::new(false)).unwrap();
+        assert_eq!(rec.t_test, 0.02);
+        assert!(rec.t_test_samples.is_empty(), "no test was timed: {:?}", rec.t_test_samples);
+        assert!(rec.trial.is_none(), "no load trial ran");
+        assert_eq!(rec.device, Some(report(50.0)));
+        let t = 0.02;
+        let stages = &rec.sieve_stages;
+        assert!(!stages.is_empty());
+        for s in stages {
+            let f = s.value_factor.expect("auto stages record f");
+            let want = (0.01 * 2.0 / t / s.survivors as f64).min(1.0);
+            assert!((f - want).abs() <= 1e-9 * want, "f {f}, want {want} for t = {t}");
+        }
+        let cost = |s: &StageRec| s.thread_seconds_per_removed.unwrap_or(f64::INFINITY);
+        for s in &stages[..stages.len() - 1] {
+            assert!(cost(s) <= t * s.value_factor.unwrap());
+        }
+        let last = stages.last().unwrap();
+        assert!(cost(last) > t * last.value_factor.unwrap() || last.to_p == 1 << 40);
+        let stored = read_record(&results.join("r.json")).unwrap();
+        assert_eq!(stored.device, rec.device);
+        // A rate of zero is refused before anything is written.
+        let mut z = config(record_target(1), "z", &results, 2);
+        z.device_report = Some(report(0.0));
+        let e = hunt(&z, &AtomicBool::new(false)).unwrap_err();
+        assert!(e.contains("tests per second"), "{e}");
+        assert!(!results.join("z.json").exists());
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// Each session names the device its tests ran on: a hunt on `Slow`, resumed on the processor, has two
+    /// sessions, "slow" and "cpu", and one set of settings.
+    #[test]
+    fn session_names_its_device() {
+        if vfft_lanes().is_none() {
+            return;
+        }
+        let results = temp_results("device_sessions");
+        let stop = AtomicBool::new(false);
+        let mut c = checked_config(record_target(1), "n", &results, 2);
+        c.twins = None;
+        c.max_tests = Some(16);
+        let a = hunt_with(&c, &stop, Some(&slow(2, 8))).unwrap();
+        assert_eq!(a.sessions[0].device, "slow");
+        c.max_tests = Some(32);
+        let b = hunt(&c, &stop).unwrap();
+        let names: Vec<&str> = b.sessions.iter().map(|s| s.device.as_str()).collect();
+        assert_eq!(names, ["slow", "cpu"]);
+        assert_eq!(b.settings, a.settings);
+        assert_eq!(read_record(&results.join("n.json")).unwrap().sessions[1].device, "cpu");
         std::fs::remove_dir_all(&results).ok();
     }
 }

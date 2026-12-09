@@ -24,12 +24,13 @@
 //! Every OpenCL error inside a batch is an error for the call, never a verdict.
 
 use crate::arith::{arith_for, digits_to_int, from_r_form, int_to_digits, r_bits, to_r_form, Arith, K_BITS};
-use crate::card::{Card, Slot};
-use kt_core::device::{CpuDevice, FermatDevice};
+use crate::card::{memory_check, Card, Slot};
+use kt_core::device::{CpuDevice, FermatDevice, StagedDevice};
 use kt_core::family::{Form, Result};
 use kt_core::proof::{gerbicz_blocks_at, ArithStats, FermatResult};
 use rayon::prelude::*;
 use rug::Integer;
+use std::any::Any;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
@@ -56,6 +57,8 @@ pub enum CardFault {
 pub struct CardDevice {
     card: Mutex<Card>,
     name: String,
+    /// The card's memory: a batch it has no room for is refused before the processor's work for it.
+    memory_bytes: u64,
     fallback: CpuDevice,
     batch: Option<usize>,
     /// Card batches run so far: whose turn the block done again is.
@@ -88,13 +91,49 @@ fn in_batch(b: usize, m: u32) -> impl Fn(String) -> String {
     move |e| format!("{e} (batch of {b} numbers at m = {m}; no verdicts from it)")
 }
 
+/// A call's forms as the stages pass them on: which go to the card (index and K, in card batches of `chunks`) and
+/// which to the processor.
+struct Call {
+    forms: Vec<Form>,
+    m: u32,
+    /// The arithmetic of the forms on the card (None when none go there).
+    a: Option<Arith>,
+    on_card: Vec<(usize, u64)>,
+    on_cpu: Vec<usize>,
+    /// Numbers per card batch.
+    chunk: usize,
+}
+
+/// Stage 1's work: the call, and the start values of each card batch.
+struct Prepared {
+    call: Call,
+    starts: Vec<Vec<Vec<u32>>>,
+}
+
+/// What one card batch read back at its end (step 4), and the lane whose last block is done again.
+struct ReadBack {
+    turn: usize,
+    end: Vec<Vec<u32>>,
+    dt: Vec<Vec<u32>>,
+    right: Vec<Vec<u32>>,
+    before: Vec<Vec<u32>>,
+    dprev: Vec<Vec<u32>>,
+}
+
+/// Stage 2's work: the call, and the read-back of each card batch.
+struct Ran {
+    call: Call,
+    backs: Vec<ReadBack>,
+}
+
 impl CardDevice {
     /// The card, with `fallback` for the forms the card does not take and the numbers whose check fails.
     pub fn new(card: Card, fallback: CpuDevice) -> Self {
-        let name = card.info().name.clone();
+        let (name, memory_bytes) = (card.info().name.clone(), card.info().memory_bytes);
         CardDevice {
             card: Mutex::new(card),
             name,
+            memory_bytes,
             fallback,
             batch: None,
             turns: AtomicUsize::new(0),
@@ -121,24 +160,17 @@ impl CardDevice {
         self.card.lock().unwrap().read_counts()
     }
 
-    /// One batch on the card: the card's word on each lane, or an error for the whole batch.
-    fn run_batch(&self, card: &mut Card, a: &Arith, ks: &[u64], m: u32, fault: Option<CardFault>) -> Result<Vec<Lane>> {
-        let b = ks.len();
-        let err = in_batch(b, m);
-        let (r, t, l) = blocks(m);
-        let rbits = r_bits(a, m);
-        let mut card_ks = ks.to_vec();
-        if let Some(CardFault::WrongK { lane }) = fault {
-            let k = card_ks[lane];
-            card_ks[lane] = if (k + 2) >> K_BITS == 0 { k + 2 } else { k - 2 };
-        }
-        // Set up first: a batch the card has no memory for is refused before the processor's work.
-        card.load(a, &card_ks, m).map_err(&err)?;
-        let turn = self.turns.fetch_add(1, Ordering::Relaxed) % b;
+    /// Test hook: the calls that reached the card since it was opened ([`Card::calls`]).
+    #[doc(hidden)]
+    pub fn card_calls(&self) -> u64 {
+        self.card.lock().unwrap().calls()
+    }
 
-        // 1. x_r in R-form, on the processor's threads.
-        let start: Vec<Vec<u32>> = ks
-            .par_iter()
+    /// Step 1 for one card batch, on the processor's threads: x_r in R-form per number.
+    fn start_values(a: &Arith, ks: &[u64], m: u32) -> Vec<Vec<u32>> {
+        let (r, _, _) = blocks(m);
+        let rbits = r_bits(a, m);
+        ks.par_iter()
             .map(|&k| {
                 let n = modulus(k, m);
                 let mut x = Integer::from(3).pow_mod(&Integer::from(k), &n).expect("positive exponent");
@@ -148,11 +180,34 @@ impl CardDevice {
                 }
                 int_to_digits(&to_r_form(&x, &n, rbits), a.d, a.len)
             })
-            .collect();
+            .collect()
+    }
+
+    /// Steps 2 to 4 of one card batch on the card, from its start values: the read-back, or an error for the whole
+    /// batch.
+    fn run_batch(
+        &self,
+        card: &mut Card,
+        a: &Arith,
+        ks: &[u64],
+        m: u32,
+        start: &[Vec<u32>],
+        fault: Option<CardFault>,
+    ) -> Result<ReadBack> {
+        let b = ks.len();
+        let err = in_batch(b, m);
+        let (_, t, l) = blocks(m);
+        let mut card_ks = ks.to_vec();
+        if let Some(CardFault::WrongK { lane }) = fault {
+            let k = card_ks[lane];
+            card_ks[lane] = if (k + 2) >> K_BITS == 0 { k + 2 } else { k - 2 };
+        }
+        card.load(a, &card_ks, m).map_err(&err)?;
+        let turn = self.turns.fetch_add(1, Ordering::Relaxed) % b;
         let mut c = || -> std::result::Result<_, String> {
-            card.write(Slot::X, &start)?;
-            card.write(Slot::D, &start)?;
-            card.write(Slot::Start, &start)?;
+            card.write(Slot::X, start)?;
+            card.write(Slot::D, start)?;
+            card.write(Slot::Start, start)?;
             let word = |card: &mut Card, blk: u32| -> std::result::Result<(), String> {
                 if let Some(CardFault::Word { lane, block }) = fault {
                     if block == blk {
@@ -188,7 +243,17 @@ impl CardDevice {
             Ok((card.read(Slot::X)?, card.read(Slot::D)?, card.read(Slot::Start)?, card.read(Slot::Kept)?, card.read(Slot::Prev)?))
         };
         let (end, dt, right, before, dprev) = c().map_err(&err)?;
+        Ok(ReadBack { turn, end, dt, right, before, dprev })
+    }
 
+    /// Steps 4 and 6 of one card batch on the processor: the card's word on each lane, or an error for the whole
+    /// batch when the block done again differs.
+    fn judge_batch(a: &Arith, ks: &[u64], m: u32, rb: &ReadBack) -> Result<Vec<Lane>> {
+        let b = ks.len();
+        let (_, t, l) = blocks(m);
+        let rbits = r_bits(a, m);
+        let ReadBack { turn, end, dt, right, before, dprev } = rb;
+        let turn = *turn;
         // 6. The block done again with GMP, beside the judging.
         let replay = || -> Result<()> {
             let n = modulus(ks[turn], m);
@@ -248,6 +313,17 @@ fn route(forms: &[Form]) -> (Vec<(usize, u64)>, Vec<usize>) {
     (on_card, on_cpu)
 }
 
+impl Call {
+    /// The K of card batch `i`.
+    fn ks(&self, i: usize) -> Vec<u64> {
+        self.on_card.chunks(self.chunk).nth(i).expect("a card batch of the call").iter().map(|&(_, k)| k).collect()
+    }
+
+    fn chunks(&self) -> usize {
+        self.on_card.len().div_ceil(self.chunk)
+    }
+}
+
 impl FermatDevice for CardDevice {
     fn name(&self) -> String {
         self.name.clone()
@@ -258,25 +334,69 @@ impl FermatDevice for CardDevice {
         card_takes(form)
     }
 
+    /// The three stages one after the other.
     fn fermat(&self, forms: &[Form]) -> Result<Vec<(FermatResult, ArithStats)>> {
-        let Some(m) = forms.first().map(|f| f.m) else {
-            return Ok(Vec::new());
-        };
+        self.judge(self.run(self.prepare(forms)?)?)
+    }
+
+    fn staged(&self) -> Option<&dyn StagedDevice> {
+        Some(self)
+    }
+}
+
+impl StagedDevice for CardDevice {
+    /// Routes the forms, refuses a card batch the card has no memory for, and makes the start values (step 1) on
+    /// the processor's threads. No call reaches the card.
+    fn prepare(&self, forms: &[Form]) -> Result<Box<dyn Any + Send>> {
+        let m = forms.first().map_or(0, |f| f.m);
         if let Some(f) = forms.iter().find(|f| f.m != m) {
             return Err(format!("the graphics card tests a batch of one m; this one has m = {m} and m = {}", f.m));
         }
         let (on_card, on_cpu) = route(forms);
+        let a = on_card.first().map(|&(i, _)| arith_for(&forms[i]).expect("accepted"));
+        let chunk = a.as_ref().map_or(1, |a| self.batch.unwrap_or(a.batch));
+        let call = Call { forms: forms.to_vec(), m, a, on_card, on_cpu, chunk };
+        let mut starts = Vec::new();
+        if let Some(a) = &call.a {
+            for i in 0..call.chunks() {
+                let ks = call.ks(i);
+                memory_check(a, ks.len(), self.memory_bytes).map_err(in_batch(ks.len(), m))?;
+            }
+            for i in 0..call.chunks() {
+                starts.push(Self::start_values(a, &call.ks(i), m));
+            }
+        }
+        Ok(Box::new(Prepared { call, starts }))
+    }
+
+    /// Steps 2 to 4 of every card batch of the call on the card, each with one read-back at its end.
+    fn run(&self, prepared: Box<dyn Any + Send>) -> Result<Box<dyn Any + Send>> {
+        let Prepared { call, starts } =
+            *prepared.downcast::<Prepared>().map_err(|_| "graphics card: run was given no prepared batch".to_string())?;
+        let mut backs = Vec::new();
+        if let Some(a) = &call.a {
+            let mut card = self.card.lock().map_err(|_| "graphics card: an earlier batch panicked".to_string())?;
+            for (i, start) in starts.iter().enumerate() {
+                let fault = self.fault.lock().unwrap().take();
+                backs.push(self.run_batch(&mut card, a, &call.ks(i), call.m, start, fault)?);
+            }
+        }
+        Ok(Box::new(Ran { call, backs }))
+    }
+
+    /// Steps 4 to 6 on the processor: the checks and verdicts of every card batch, the block done again, and the
+    /// processor's tests of its own forms and of the numbers whose check failed.
+    fn judge(&self, ran: Box<dyn Any + Send>) -> Result<Vec<(FermatResult, ArithStats)>> {
+        let Ran { call, backs } =
+            *ran.downcast::<Ran>().map_err(|_| "graphics card: judge was given no batch run on the card".to_string())?;
+        let forms = &call.forms;
         let mut out: Vec<Option<(FermatResult, ArithStats)>> = vec![None; forms.len()];
         // Lanes whose check failed: the verdict and counts from the processor, with the card's added (its squarings
         // and its failed check, and one test done again).
         let mut again: Vec<(usize, ArithStats)> = Vec::new();
-        if let Some(&(first, _)) = on_card.first() {
-            let a = arith_for(&forms[first]).expect("accepted");
-            let mut card = self.card.lock().map_err(|_| "graphics card: an earlier batch panicked".to_string())?;
-            for chunk in on_card.chunks(self.batch.unwrap_or(a.batch)) {
-                let ks: Vec<u64> = chunk.iter().map(|&(_, k)| k).collect();
-                let fault = self.fault.lock().unwrap().take();
-                let lanes = self.run_batch(&mut card, &a, &ks, m, fault)?;
+        if let Some(a) = &call.a {
+            for (i, (chunk, rb)) in call.on_card.chunks(call.chunk).zip(&backs).enumerate() {
+                let lanes = Self::judge_batch(a, &call.ks(i), call.m, rb)?;
                 for (&(i, _), lane) in chunk.iter().zip(lanes) {
                     let mut stats = ArithStats { fft_squarings: lane.squarings, gerbicz_checks: 1, ..Default::default() };
                     if lane.check_ok {
@@ -290,7 +410,7 @@ impl FermatDevice for CardDevice {
             }
         }
         // 5. The processor: its own forms and the numbers tested again.
-        let idx: Vec<usize> = on_cpu.iter().copied().chain(again.iter().map(|&(i, _)| i)).collect();
+        let idx: Vec<usize> = call.on_cpu.iter().copied().chain(again.iter().map(|&(i, _)| i)).collect();
         if !idx.is_empty() {
             let fs: Vec<Form> = idx.iter().map(|&i| forms[i].clone()).collect();
             let res = self.fallback.fermat(&fs)?;
@@ -302,6 +422,11 @@ impl FermatDevice for CardDevice {
             }
         }
         Ok(out.into_iter().map(|o| o.expect("every form was answered")).collect())
+    }
+
+    /// The table's batch for the form (or the one set with [`CardDevice::with_batch`]).
+    fn batch(&self, form: &Form) -> usize {
+        self.batch.or_else(|| arith_for(form).map(|a| a.batch)).unwrap_or(1)
     }
 }
 
