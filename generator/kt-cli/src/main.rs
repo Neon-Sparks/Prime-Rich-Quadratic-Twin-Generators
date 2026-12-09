@@ -79,6 +79,8 @@ enum Cmd {
         /// seconds of a pair are its group's seconds per number.
         #[arg(long, value_parser = parse_reduce, default_value = "fft")]
         reduce: Reduce,
+        #[command(flatten)]
+        card: CardSettings,
     },
     /// Run only the sieve and print its stages.
     Sieve {
@@ -101,6 +103,54 @@ enum Cmd {
         #[arg(long, default_value_t = 0)]
         card: usize,
     },
+}
+
+/// The card's arithmetic for `kt bench --device gpu`: each setting given replaces that of the card's table; above
+/// the table --outer and --local must be given.
+#[derive(Args, Clone, Debug)]
+struct CardSettings {
+    /// With --device gpu: stages of the outer pass (one pass so far), e.g. 4.
+    #[arg(long, value_delimiter = ',', requires = "digits")]
+    outer: Option<Vec<u32>>,
+    /// With --device gpu: stages done in local memory (outer and local stages make the length).
+    #[arg(long, requires = "digits")]
+    local: Option<u32>,
+    /// With --device gpu: work-group size of the local kernel.
+    #[arg(long, requires = "digits")]
+    lwg: Option<usize>,
+    /// With --device gpu: numbers per batch.
+    #[arg(long, requires = "digits")]
+    batch: Option<usize>,
+    /// With --device gpu: the joined kernels' columns per work group.
+    #[arg(long, requires = "digits")]
+    jw: Option<usize>,
+    /// With --device gpu: the joined kernels' digits per fold item.
+    #[arg(long, requires = "digits")]
+    jlb: Option<usize>,
+    /// With --device gpu: the joined kernels' threads per group.
+    #[arg(long, requires = "digits")]
+    jlwg: Option<usize>,
+    /// With --device gpu: the joined kernels' coefficients per rebuild item.
+    #[arg(long, requires = "digits")]
+    jtj: Option<usize>,
+    /// With --device gpu: squarings per timed run.
+    #[arg(long, requires = "digits", default_value_t = 2000)]
+    squarings: u32,
+}
+
+impl CardSettings {
+    fn tuning(&self) -> kt_gpu::arith::Tuning {
+        kt_gpu::arith::Tuning {
+            outer: self.outer.clone(),
+            local: self.local,
+            lwg: self.lwg,
+            batch: self.batch,
+            jw: self.jw,
+            jlb: self.jlb,
+            jlwg: self.jlwg,
+            jtj: self.jtj,
+        }
+    }
 }
 
 #[derive(Args, Clone)]
@@ -482,13 +532,14 @@ fn cmd_selftest(card: usize) -> Result<(), String> {
     Ok(())
 }
 
-fn cmd_bench_gpu(digits: u64) -> Result<(), String> {
-    let b = kt_gpu::selftest::bench(0, digits)?;
+fn cmd_bench_gpu(digits: u64, card: &CardSettings) -> Result<(), String> {
+    let b = kt_gpu::selftest::bench_tuned(0, digits, &card.tuning(), card.squarings)?;
     println!("{}: K = {}, m = {} ({} digits), batch {}", b.card, b.k, b.m, b.digits, b.batch);
+    println!("arithmetic: {}", b.arith);
     println!(
-        "bench gpu: {:.4} microseconds per squaring per number (median of 3 runs of 2,000 squarings, checked against GMP); \
+        "bench gpu: {:.4} microseconds per squaring per number (median of 3 runs of {} squarings, checked against GMP); \
          {:.3} tests per second from the squarings alone",
-        b.us_per_squaring, b.tests_per_s
+        b.us_per_squaring, b.squarings, b.tests_per_s
     );
     Ok(())
 }
@@ -759,7 +810,7 @@ fn run() -> Result<(), String> {
     match cli.cmd {
         Cmd::Time { digits, k, reduce } => cmd_time(digits, k, reduce),
         Cmd::Test { k, m, cert, reduce } => cmd_test(&k, m, cert, reduce),
-        Cmd::Bench { device, digits: Some(d), .. } if device == "gpu" => cmd_bench_gpu(d),
+        Cmd::Bench { device, digits: Some(d), card, .. } if device == "gpu" => cmd_bench_gpu(d, &card),
         Cmd::Bench { device, .. } if device == "gpu" => Err("kt bench --device gpu needs --digits N".into()),
         Cmd::Bench { digits: Some(_), .. } => Err("kt bench --digits needs --device gpu".into()),
         Cmd::Bench { file, side, reduce, .. } => match (file, side) {

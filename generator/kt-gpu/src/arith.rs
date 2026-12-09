@@ -36,6 +36,8 @@ pub struct Arith {
     pub local: u32,
     pub lwg: usize,
     pub batch: usize,
+    /// The joined kernels' settings.
+    pub join: Join,
 }
 
 /// The settings of T51's joined kernels (rebuild and carries in the last inverse pass, fold in the next
@@ -56,7 +58,105 @@ const JOIN: Join = Join { jw: 64, jlb: 8, jlwg: 132, jtj: 4, lws: 64 };
 impl Arith {
     /// The joined kernels' settings for this size.
     pub fn join(&self) -> Join {
-        JOIN
+        self.join
+    }
+}
+
+/// Settings given on the command line of `kt bench --device gpu`: each one given replaces the table's.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Tuning {
+    pub outer: Option<Vec<u32>>,
+    pub local: Option<u32>,
+    pub lwg: Option<usize>,
+    pub batch: Option<usize>,
+    pub jw: Option<usize>,
+    pub jlb: Option<usize>,
+    pub jlwg: Option<usize>,
+    pub jtj: Option<usize>,
+}
+
+/// The longest length the card's arithmetic is built for.
+pub const MAX_LEN_LOG: u32 = 18;
+
+/// The arithmetic for a form with the settings `t`: the table's row, or above the table d = 21 at the smallest
+/// length up to 2^18 whose digits fit (then the stages must be given); each setting given replaces the row's.
+/// An error in plain words when K or the size is out of range, no length fits, or the stages do not make the
+/// length. Only `kt bench` uses this; the hunt takes [`arith_for`].
+pub fn arith_tuned(form: &Form, t: &Tuning) -> Result<Arith, String> {
+    if form.k <= 0 || form.k.is_even() || form.k.significant_bits() > K_BITS {
+        return Err(format!("the card takes odd K below 2^{K_BITS}"));
+    }
+    if form.digits() < MIN_DIGITS {
+        return Err(format!("the card takes sizes from {MIN_DIGITS} digits"));
+    }
+    let mut a = match arith_for(form) {
+        Some(a) => a,
+        None => {
+            let d = 21;
+            let len_log = (1..=MAX_LEN_LOG).find(|&l| fits(d, 1 << l, form.m)).ok_or_else(|| {
+                format!("m = {} does not fit the card's longest length, 2^{MAX_LEN_LOG} at {d} bits per digit", form.m)
+            })?;
+            let len = 1usize << len_log;
+            if t.outer.is_none() || t.local.is_none() {
+                return Err(format!(
+                    "m = {} is above the card's table (length 2^{len_log}): give the stages with --outer and --local",
+                    form.m
+                ));
+            }
+            // Work group and batch as the longest row, the batch halved for each doubling of the length.
+            let &(_, tlen, _, _, lwg, batch) = TABLE.last().expect("the table has rows");
+            Arith { d, len, outer: Vec::new(), local: 0, lwg, batch: (batch * tlen / len).max(1), join: JOIN }
+        }
+    };
+    if let Some(o) = &t.outer {
+        a.outer = o.clone();
+    }
+    a.local = t.local.unwrap_or(a.local);
+    a.lwg = t.lwg.unwrap_or(a.lwg);
+    a.batch = t.batch.unwrap_or(a.batch);
+    let j = &mut a.join;
+    j.jw = t.jw.unwrap_or(j.jw);
+    j.jlb = t.jlb.unwrap_or(j.jlb);
+    j.jlwg = t.jlwg.unwrap_or(j.jlwg);
+    j.jtj = t.jtj.unwrap_or(j.jtj);
+    let len_log = a.len.trailing_zeros();
+    if a.outer.len() > 1 {
+        return Err(format!("outer passes {:?}: the card takes at most one outer pass so far", a.outer));
+    }
+    if a.outer.iter().sum::<u32>() + a.local != len_log || a.outer.contains(&0) {
+        return Err(format!(
+            "outer passes {:?} and {} local stages do not make length 2^{len_log} (they must add up to {len_log})",
+            a.outer, a.local
+        ));
+    }
+    if a.lwg == 0 || a.batch == 0 {
+        return Err("the work group and the batch must be at least 1".into());
+    }
+    if let Some(&r) = a.outer.first() {
+        let (j, cols) = (a.join, a.len >> r);
+        if j.jw == 0 || j.jlb == 0 || j.jtj == 0 || j.jlwg == 0 || !cols.is_multiple_of(j.jw) || !j.jw.is_multiple_of(j.jlb) || !j.jw.is_multiple_of(j.jtj) {
+            return Err(format!(
+                "the joined kernels' columns do not fit: --jw {} must divide the {cols} columns, and --jlb {} and --jtj {} must divide --jw",
+                j.jw, j.jlb, j.jtj
+            ));
+        }
+    }
+    Ok(a)
+}
+
+/// The largest local memory a kernel of the arithmetic `a` declares, in bytes: the local kernel's block of
+/// LNP = 2^local + 2^local/32 words per prime (one prime per work group with an outer pass, both without one;
+/// the product's local kernel holds one block too),
+/// and with an outer pass the joined kernels' `invr` (two rows of RR·(JW + 2) words, RR = 2^outer) and
+/// `foldtfwd` ((RR/2)·JW words).
+pub fn local_memory_need(a: &Arith) -> u64 {
+    let lnp = (1u64 << a.local) + ((1u64 << a.local) >> 5);
+    match a.outer.first() {
+        None => 8 * lnp,
+        Some(&r) => {
+            let (rr, jw) = (1u64 << r, a.join.jw as u64);
+            (4 * lnp).max(8 * rr * (jw + 2)).max(4 * (rr / 2) * jw)
+        }
     }
 }
 
@@ -112,6 +212,7 @@ pub fn arith_for(form: &Form) -> Option<Arith> {
         local,
         lwg,
         batch,
+        join: JOIN,
     })
 }
 
@@ -301,7 +402,7 @@ pub(crate) mod tests {
 
     #[test]
     fn arith_for_known_sizes() {
-        let row = |d, len, outer: &[u32], local, lwg, batch| Arith { d, len, outer: outer.to_vec(), local, lwg, batch };
+        let row = |d, len, outer: &[u32], local, lwg, batch| Arith { d, len, outer: outer.to_vec(), local, lwg, batch, join: JOIN };
         assert_eq!(arith_for(&form(800339819235, 33178)), Some(row(17, 1 << 12, &[], 12, 256, 1024)));
         assert_eq!(arith_for(&form(K, 166096)), Some(row(21, 1 << 14, &[4], 10, 64, 128)));
         assert_eq!(arith_for(&form(K, 333645)), Some(row(21, 1 << 15, &[4], 11, 128, 64)));
@@ -315,6 +416,63 @@ pub(crate) mod tests {
             let a = arith_for(&form(K, m)).unwrap();
             assert_eq!(a.outer.iter().sum::<u32>() + a.local, a.len.trailing_zeros(), "the passes make the length");
         }
+    }
+
+    /// The smallest m whose K·2^m − 1 has at least `digits` decimal digits.
+    fn m_for(k: u64, digits: u64) -> u32 {
+        let guess = ((digits as f64 - (k as f64).log10()) / std::f64::consts::LOG10_2) as u32;
+        (guess.saturating_sub(10)..).find(|&m| form(k, m).digits() >= digits).unwrap()
+    }
+
+    #[test]
+    fn arith_tuned_settings() {
+        let t = |outer: &[u32], local| Tuning { outer: Some(outer.to_vec()), local: Some(local), ..Tuning::default() };
+        // Without settings, the table's rows.
+        for m in SIZES {
+            let f = form(K, m);
+            assert_eq!(arith_tuned(&f, &Tuning::default()), Ok(arith_for(&f).unwrap()), "m = {m}");
+        }
+        // A given setting replaces the row's, the others stay.
+        let a = arith_tuned(&form(K, SIZES[2]), &Tuning { batch: Some(8), jw: Some(32), ..Tuning::default() }).unwrap();
+        assert_eq!((a.batch, a.join.jw, a.join.jlb, a.lwg), (8, 32, 8, 128));
+        // Above the table: 21 bits and the smallest length that fits, with the stages given.
+        let m200 = m_for(K, 200_700);
+        let a = arith_tuned(&form(K, m200), &t(&[4], 12)).unwrap();
+        assert_eq!((a.d, a.len, a.outer.clone(), a.local), (21, 1 << 16, vec![4], 12));
+        assert_eq!(a.join, arith_for(&form(K, SIZES[2])).unwrap().join);
+        assert_eq!(arith_tuned(&form(K, m_for(K, 388_342)), &t(&[4], 13)).map(|a| a.len), Ok(1 << 17));
+        assert_eq!(arith_tuned(&form(K, m_for(K, 500_000)), &t(&[5], 13)).map(|a| a.len), Ok(1 << 18));
+        // Above the table without stages, stages that do not make the length, two outer passes, no length that
+        // fits, K or size out of range: plain errors.
+        let e = arith_tuned(&form(K, m200), &Tuning::default()).unwrap_err();
+        assert!(e.contains("--outer") && e.contains("--local"), "{e}");
+        let e = arith_tuned(&form(K, m200), &t(&[4], 11)).unwrap_err();
+        assert!(e.contains("[4]") && e.contains("11 local stages") && e.contains("2^16"), "{e}");
+        let e = arith_tuned(&form(K, m200), &t(&[3, 2], 11)).unwrap_err();
+        assert!(e.contains("one outer pass"), "{e}");
+        let e = arith_tuned(&form(K, m_for(K, 900_000)), &t(&[5], 13)).unwrap_err();
+        assert!(e.contains("2^18"), "{e}");
+        assert!(arith_tuned(&form(1 << 47, 33178), &Tuning::default()).unwrap_err().contains("2^47"));
+        assert!(arith_tuned(&form(K, 9_930), &Tuning::default()).unwrap_err().contains("5000 digits"));
+        // Joined kernels' columns that do not divide.
+        let e = arith_tuned(&form(K, m200), &Tuning { jw: Some(48), ..t(&[4], 12) }).unwrap_err();
+        assert!(e.contains("48"), "{e}");
+    }
+
+    #[test]
+    fn local_memory_needs() {
+        let need = |m: u32, outer: &[u32], local, jw| {
+            let t = Tuning { outer: Some(outer.to_vec()), local: Some(local), jw: Some(jw), ..Tuning::default() };
+            local_memory_need(&arith_tuned(&form(K, m), &t).unwrap())
+        };
+        // The local kernel at 13 stages (one prime per group): 4·(8192 + 256).
+        assert_eq!(need(m_for(K, 388_342), &[4], 13, 64), 33_792);
+        // invr at an outer radix of 64: 8·64·(64 + 2).
+        assert_eq!(need(m_for(K, 500_000), &[6], 12, 64), 33_792);
+        // Without an outer pass the local kernel holds both primes: 8·(4096 + 128).
+        assert_eq!(local_memory_need(&arith_for(&form(800339819235, 33178)).unwrap()), 33_792);
+        // Today's rows.
+        assert_eq!(local_memory_need(&arith_for(&form(K, SIZES[2])).unwrap()), 8 * 16 * 66);
     }
 
     #[test]

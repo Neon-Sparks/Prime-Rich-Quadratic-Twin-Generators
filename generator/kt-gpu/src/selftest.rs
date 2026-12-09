@@ -2,7 +2,10 @@
 //! model word for word and against GMP (check 2 of the spec), a short whole test with one changed word (checks
 //! 3 and 4 in small), and the short timing of the squarings.
 
-use crate::arith::{arith_for, digits_to_int, largest_m, from_r_form, int_to_digits, layout, r_bits, to_r_form, Arith, DIGIT_SLACK, K_BITS};
+use crate::arith::{
+    arith_for, arith_tuned, digits_to_int, from_r_form, int_to_digits, largest_m, layout, r_bits, to_r_form, Arith, Tuning, DIGIT_SLACK,
+    K_BITS,
+};
 use crate::batch::{blocks, CardDevice, CardFault};
 use crate::card::{Card, Slot};
 use crate::model::{model_product, model_square};
@@ -186,7 +189,11 @@ pub struct Bench {
     pub m: u32,
     pub digits: u64,
     pub batch: usize,
-    /// Microseconds per squaring per number (the median of three runs of 2,000).
+    /// The arithmetic, as [`crate::trial::describe`] gives it.
+    pub arith: String,
+    /// Squarings per run.
+    pub squarings: u32,
+    /// Microseconds per squaring per number (the median of three runs).
     pub us_per_squaring: f64,
     /// The tests per second that stands for (m squarings per test).
     pub tests_per_s: f64,
@@ -195,16 +202,33 @@ pub struct Bench {
 /// 2,000 squarings of a batch of the table's size at `digits` digits after a warm-up, three times; the result
 /// of the last run compared with GMP.
 pub fn bench(index: usize, digits: u64) -> Result<Bench, String> {
+    bench_tuned(index, digits, &Tuning::default(), 2000)
+}
+
+/// [`bench`] with the arithmetic's settings `t` (see [`arith_tuned`]) and `squarings` per run. Above the table the
+/// stages must be given. Settings that do not fit are refused before the card is opened.
+pub fn bench_tuned(index: usize, digits: u64, t: &Tuning, squarings: u32) -> Result<Bench, String> {
     const K: u64 = 15898321815;
+    if squarings == 0 {
+        return Err("the bench needs at least one squaring".into());
+    }
+    let form = |m: u32| Form { k: Integer::from(K), m };
     let top = largest_m();
-    let most = Form { k: Integer::from(K), m: top }.digits();
-    if digits > most {
+    let most = form(top).digits();
+    let m = if digits <= most {
+        (1..=top).find(|&m| form(m).digits() >= digits).expect("at most the largest size")
+    } else if t.outer.is_none() || t.local.is_none() {
         return Err(format!(
             "{digits} digits is above the card's table: the largest size it has is {most} digits (m = {top} for K = {K})"
         ));
-    }
-    let m = (1..=top).find(|&m| Form { k: Integer::from(K), m }.digits() >= digits).expect("at most the largest size");
-    let a = arith(K, m)?;
+    } else {
+        // The smallest m from an estimate a little below it.
+        let guess = ((digits as f64 - (K as f64).log10()) / std::f64::consts::LOG10_2) as u32;
+        (guess.saturating_sub(64).max(top)..=u32::MAX)
+            .find(|&m| form(m).digits() >= digits)
+            .ok_or_else(|| format!("{digits} digits is beyond any exponent"))?
+    };
+    let a = arith_tuned(&form(m), t)?;
     let mut card = Card::open(index)?;
     let ks: Vec<u64> = (0..a.batch as u64).map(|i| K + 2 * i).collect();
     card.load(&a, &ks, m)?;
@@ -220,17 +244,17 @@ pub fn bench(index: usize, digits: u64) -> Result<Bench, String> {
     for _ in 0..3 {
         card.write(Slot::X, &lanes)?;
         let t = Instant::now();
-        card.square(Slot::X, 2000)?;
+        card.square(Slot::X, squarings)?;
         card.read(Slot::X)?;
-        times.push(t.elapsed().as_secs_f64() * 1e6 / (2000.0 * a.batch as f64));
+        times.push(t.elapsed().as_secs_f64() * 1e6 / (f64::from(squarings) * a.batch as f64));
     }
     // The first and the last number of the batch against GMP.
     let got = card.read(Slot::X)?;
-    let e = Integer::from(1) << 2000;
+    let e = Integer::from(1) << squarings;
     let check = |i: usize| {
         let n = modulus(ks[i], m);
         let v = from_r_form(&(digits_to_int(&got[i], a.d) % &n), &n, rbits);
-        same(format!("K = {}: 2,000 squarings against GMP", ks[i]), v == starts[i].clone().pow_mod(&e, &n).unwrap())
+        same(format!("K = {}: {squarings} squarings against GMP", ks[i]), v == starts[i].clone().pow_mod(&e, &n).unwrap())
     };
     let (first, last) = rayon::join(|| check(0), || check(ks.len() - 1));
     first?;
@@ -241,8 +265,10 @@ pub fn bench(index: usize, digits: u64) -> Result<Bench, String> {
         card: card.info().name.clone(),
         k: K,
         m,
-        digits: Form { k: Integer::from(K), m }.digits(),
+        digits: form(m).digits(),
         batch: a.batch,
+        arith: crate::trial::describe(&a),
+        squarings,
         us_per_squaring: us,
         tests_per_s: 1e6 / (us * f64::from(m)),
     })

@@ -9,7 +9,7 @@
 //! is asked anything. A name that does not exist makes the program behave as on a PC with no OpenCL library
 //! (so a run of the whole test suite can show that nothing fails for want of one).
 
-use crate::arith::{fits, layout, Arith, J2, K_BITS, LB, NK, PRIMES};
+use crate::arith::{fits, layout, local_memory_need, Arith, J2, K_BITS, LB, NK, PRIMES};
 use crate::model::kdigits;
 use opencl3::command_queue::CommandQueue;
 use opencl3::context::Context;
@@ -265,6 +265,11 @@ impl Card {
         &self.info
     }
 
+    /// The card's local memory per work group, in bytes (0 when the driver does not say).
+    pub fn local_memory(&self) -> u64 {
+        self.device.local_mem_size().unwrap_or(0)
+    }
+
     fn setup(&self) -> Result<&Setup, String> {
         self.set.as_ref().ok_or_else(|| "graphics card: no batch loaded".to_string())
     }
@@ -297,12 +302,11 @@ impl Card {
         let need = memory_check(a, b, self.info.memory_bytes)?;
         let max_wg = self.device.max_work_group_size().map_err(cl_err("asking the work-group size"))?;
         let lmem = self.device.local_mem_size().map_err(cl_err("asking the local memory"))?;
-        let lnp = (1usize << a.local) + (1usize << a.local >> 5);
-        if a.lwg > max_wg || (!lfirst && j.jlwg > max_wg) || 2 * 4 * lnp as u64 > lmem {
+        let lneed = local_memory_need(a);
+        if a.lwg > max_wg || (!lfirst && j.jlwg > max_wg) || lneed > lmem {
             return Err(format!(
-                "graphics card: the kernels need {} threads per group and {} bytes of local memory; the card has {max_wg} and {lmem}",
-                a.lwg.max(j.jlwg),
-                2 * 4 * lnp
+                "graphics card: the kernels need {} threads per group and {lneed} bytes of local memory; the card has {max_wg} and {lmem}",
+                if lfirst { a.lwg } else { a.lwg.max(j.jlwg) }
             ));
         }
         let r = a.outer.first().copied().unwrap_or(0);

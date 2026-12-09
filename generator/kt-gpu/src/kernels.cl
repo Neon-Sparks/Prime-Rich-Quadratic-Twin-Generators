@@ -371,14 +371,18 @@ void lsq(__global uint* a, __global const uint* twf, __global const uint* twi,
 }
 
 // Product a <- a * b, both already through the outer forward pass (or, with LFIRST, both read from the
-// digit buffers zd and zb). Not tuned.
+// digit buffers zd and zb). Not tuned. With an outer pass it holds one block in local memory, as lsq: the
+// second factor goes through the local steps first and its transform is written back to b2 (which the next
+// product fills again), then the first, and each thread multiplies by the words it wrote itself.
 __kernel __attribute__((reqd_work_group_size(LWG, 1, 1)))
-void lmul(__global uint* a, __global const uint* b2,
+void lmul(__global uint* a, __global uint* b2,
           __global const uint* twf, __global const uint* twi,
           __global const uint* zd, __global const uint* zb)
 {
     __local uint s[LNP];
+#ifdef LFIRST
     __local uint s2[LNP];
+#endif
     const uint grp = (uint)get_group_id(0);
     const uint tid = (uint)get_local_id(0);
     const uint pn = grp >> (LEN_LOG - LS);
@@ -397,10 +401,6 @@ void lmul(__global uint* a, __global const uint* b2,
         s[PADI(k)] = (k < LN / 2) ? src[k] : 0u;
         s2[PADI(k)] = (k < LN / 2) ? src2[k] : 0u;
     }
-#else
-    __global const uint* y2 = b2 + (size_t)pn * LEN + ((size_t)blk << LS);
-    for (uint k = tid; k < LN; k += LWG) { s[PADI(k)] = x[k]; s2[PADI(k)] = y2[k]; }
-#endif
     barrier(CLK_LOCAL_MEM_FENCE);
     LFWD_ALL(s, tf);
     LFWD_ALL(s2, tf);
@@ -410,6 +410,25 @@ void lmul(__global uint* a, __global const uint* b2,
     barrier(CLK_LOCAL_MEM_FENCE);
     for (uint k = tid; k < LN; k += LWG)
         s[PADI(k)] = mm(mm(s[PADI(k)], s2[PADI(k)], p, pinv), sc, p, pinv);
+#else
+    __global uint* y2 = b2 + (size_t)pn * LEN + ((size_t)blk << LS);
+    // The second factor's local steps, written back to b2.
+    for (uint k = tid; k < LN; k += LWG) s[PADI(k)] = y2[k];
+    barrier(CLK_LOCAL_MEM_FENCE);
+    LFWD_ALL(s, tf);
+    lfwd(s, tf, 0, 4, tid, p, pinv);
+    barrier(CLK_LOCAL_MEM_FENCE);
+    for (uint k = tid; k < LN; k += LWG) y2[k] = s[PADI(k)];
+    barrier(CLK_LOCAL_MEM_FENCE);
+    // The first factor's, then the pointwise product with the words this thread wrote.
+    for (uint k = tid; k < LN; k += LWG) s[PADI(k)] = x[k];
+    barrier(CLK_LOCAL_MEM_FENCE);
+    LFWD_ALL(s, tf);
+    lfwd(s, tf, 0, 4, tid, p, pinv);
+    barrier(CLK_LOCAL_MEM_FENCE);
+    for (uint k = tid; k < LN; k += LWG)
+        s[PADI(k)] = mm(mm(s[PADI(k)], y2[k], p, pinv), sc, p, pinv);
+#endif
     barrier(CLK_LOCAL_MEM_FENCE);
     linv(s, ti, 0, 4, tid, p, pinv);
     barrier(CLK_LOCAL_MEM_FENCE);

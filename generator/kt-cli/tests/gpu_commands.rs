@@ -49,6 +49,43 @@ fn selftest_gpu_without_card_fails_plainly() {
     assert!(text(&o).contains("no graphics card"), "{}", text(&o));
 }
 
+/// `kt bench --device gpu` takes the arithmetic's settings; stages that do not make the length are a plain error
+/// before the card is looked for (so on any PC).
+#[test]
+fn bench_gpu_settings_parse_and_bad_stages_fail_plainly() {
+    for no_card in [true, false] {
+        let o = kt(
+            &[
+                "bench", "--device", "gpu", "--digits", "200700", "--outer", "4", "--local", "11", "--lwg", "256", "--batch", "4",
+                "--jw", "64", "--jlb", "8", "--jlwg", "132", "--jtj", "4", "--squarings", "50",
+            ],
+            no_card,
+        );
+        let out = text(&o);
+        assert_eq!(o.status.code(), Some(1), "{out}");
+        assert!(out.contains("[4] and 11 local stages do not make length 2^16"), "{out}");
+        assert!(!out.contains("no graphics card") && !out.contains("building the kernels"), "{out}");
+    }
+    // The settings need --device gpu.
+    let o = kt(&["bench", "--file", "f.txt", "--side", "minus", "--outer", "4"], true);
+    assert_ne!(o.status.code(), Some(0), "{}", text(&o));
+}
+
+/// With a card: a short bench above the table with the settings given prints the arithmetic and a rate.
+#[test]
+fn bench_gpu_tuned_runs() {
+    if kt_gpu::devices().is_empty() {
+        println!("skipped: no graphics card");
+        return;
+    }
+    let o = kt(&["bench", "--device", "gpu", "--digits", "200700", "--outer", "4", "--local", "12", "--batch", "4", "--squarings", "50"], false);
+    let out = text(&o);
+    println!("{out}");
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    assert!(out.contains("arithmetic: d = 21, length 2^16, outer passes [4], 12 local stages"), "{out}");
+    assert!(out.contains("batch 4") && out.contains("microseconds per squaring per number") && out.contains("50 squarings"), "{out}");
+}
+
 /// A results folder of its own under the build's temporary folder, empty.
 fn results(name: &str) -> std::path::PathBuf {
     let d = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("gpu_commands_{name}"));

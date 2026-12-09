@@ -2,7 +2,7 @@
 //! test skips itself with a printed line when no graphics card is found.
 
 use kt_core::family::Form;
-use kt_gpu::arith::{layout, DIGIT_SLACK, K_BITS};
+use kt_gpu::arith::{arith_tuned, layout, Tuning, DIGIT_SLACK, K_BITS};
 use kt_gpu::card::{devices, Card, Slot};
 use kt_gpu::{arith_for, digits_to_int, from_r_form, int_to_digits, model_product, model_square, r_bits, to_r_form, Arith};
 use rug::integer::Order;
@@ -204,6 +204,40 @@ fn card_edges() {
         let want: Vec<Vec<u32>> =
             lanes.iter().zip(&rev).zip(&ks).map(|((x, y), &k)| model_product(&a, k, m, x, y)).collect();
         assert_eq!(card.read(Slot::X).unwrap(), want, "m = {m}: products of the edges");
+    }
+}
+
+/// Settings above the table (from `kt bench`'s options): 30 squarings and one product as the model, at 200,700
+/// digits with `[4]+12` and at 388,342 digits with `[4]+13` (13 local stages: 33,792 bytes of local memory, one
+/// prime per work group), two numbers per batch.
+#[test]
+fn card_tuned_rows_equal_model() {
+    let Some(mut card) = card() else { return };
+    if card.local_memory() < 33_792 {
+        println!("skipped: the card has {} bytes of local memory, under 33,792", card.local_memory());
+        return;
+    }
+    let mut rng = Rng(16);
+    for (m, outer, local) in [(666_674u32, 4u32, 12u32), (1_290_007, 4, 13)] {
+        let ks: Vec<u64> = (0..2).map(|_| rng.k()).collect();
+        let t = Tuning { outer: Some(vec![outer]), local: Some(local), batch: Some(2), ..Tuning::default() };
+        let a = arith_tuned(&Form { k: Integer::from(ks[0]), m }, &t).unwrap();
+        assert_eq!(a.outer.iter().sum::<u32>() + a.local, a.len.trailing_zeros());
+        card.load(&a, &ks, m).unwrap();
+        let x = random_lanes(&mut rng, &a, &ks, m);
+        card.write(Slot::X, &x).unwrap();
+        card.square(Slot::X, 30).unwrap();
+        let mut want = x;
+        for _ in 0..30 {
+            want = want.iter().zip(&ks).map(|(z, &k)| model_square(&a, k, m, z)).collect();
+        }
+        assert_eq!(card.read(Slot::X).unwrap(), want, "m = {m}: 30 squarings");
+        let y = random_lanes(&mut rng, &a, &ks, m);
+        card.write(Slot::D, &y).unwrap();
+        card.product(Slot::X, Slot::D).unwrap();
+        let want: Vec<Vec<u32>> = want.iter().zip(&y).zip(&ks).map(|((x, y), &k)| model_product(&a, k, m, x, y)).collect();
+        assert_eq!(card.read(Slot::X).unwrap(), want, "m = {m}: a product");
+        println!("m = {m}: {} as the model", kt_gpu::trial::describe(&a));
     }
 }
 
