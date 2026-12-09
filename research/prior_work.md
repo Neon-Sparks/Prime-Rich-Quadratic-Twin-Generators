@@ -229,3 +229,28 @@ are about 20 bits, the same count of digits as T49's variant B has at half the l
 multiplications the two come out about equal at 40-bit K; the weighted form wins for small K and needs the
 arithmetic of the squared fields and a table of weights per candidate. Not found in any program read; idea C4
 carries the estimate. Unmeasured.
+
+## The author's earlier report on primes made on a graphics card (read 9 Dec 2026)
+
+Source: the report "Woven polynomials with large Bateman–Horn constants, and GPU generation of primes just
+below a power of two" (draft of 1 December 2026, not peer reviewed) and its programs, at
+https://github.com/Neon-Sparks/prime-rich-polynomials (branch `full-record-2026-12-03` holds the full record).
+Read for techniques that bear on the card path and on later kinds of primes; no speeds are carried over.
+
+- **Transform squaring in whole numbers** modulo P = 2^64 − 2^32 + 1 (Section 7.9): digits of 17 to 25 bits,
+  one card thread squares one whole candidate, several stages at a time on values held in registers.
+- **Memory traffic as the limit, and passes folded together** (Section 8.9): counting bytes moved per digit
+  showed the card at about half of what its memory can move; packing the digits inside the first forward pass,
+  unpacking inside the last inverse pass and the small multiplication inside the carry pass removed three
+  sweeps. T49 reached the same diagnosis by a different measurement; folding the fold and carries into the
+  passes is the step T49 has not yet tried.
+- **Forms with their own proofs:** N = 2^(2m) − k·2^m + 1, proved by a Proth test to base 3 and squared with a
+  weighted transform over a field of P² elements with no reduction step (compare idea C4); N = |z^L − i|²
+  over the Gaussian integers, L a power of two, with factors ≡ 1 (mod 4L) and a proof with the curve
+  y² = x³ − x (Sections 8.1 to 8.8). Section 8.10 carries each digit in two transform words (the two square
+  roots of −1 modulo P) to reach every size.
+- **Montgomery's method in McLaughlin's form** (reference: P. B. McLaughlin Jr., Math. Comp. 73 (2004),
+  899–906) for moduli with no special shape (Section 9.8). This is what pairs and groups at other distances
+  (idea P5) would need.
+- **A sieve over the exponent on the card** to 10^13 (Sections 7.7 and 7.8).
+- Ideas P1 to P6 in `research/stage2_novel_ideas.md` list what follows from this for later stages.
