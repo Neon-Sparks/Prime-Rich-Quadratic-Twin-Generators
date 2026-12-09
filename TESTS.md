@@ -2774,3 +2774,28 @@ squarings (ratio to the baseline read first in the same session):
   (`--jw 64 --jlb 8 --jlwg 132 --jtj 4`) come from short screening runs. The product of two residues is not
   joined. No whole test has run with the joins: that is owed before a hunt uses them.
 - **Files:** `results/stage2/t51_summary.json`, `logs/t51.log`, `logs/t51.sh`, `logs/t51_summary.py`.
+
+## T52: hunts on the card with `kt hunt record --device gpu` (check 6 of the card path's design)
+
+Registered 9 Dec 2026, about 17:50 UTC, before any of its runs.
+
+- **Question:** what does a real hunt make on the card, with the sieve, the start values, the checks, the
+  read-backs and the follow-up of probable primes all in it, and does a hunt on the card find and prove a
+  twin as the processor's hunts do?
+- **Method:** the product program, three new tags, nothing else running:
+  1. `--digits 10000 --device gpu --twins 1` (seed 52): to its first proven twin.
+  2. `--digits 50000 --device gpu --minutes 8` (seed 52).
+  3. `--digits 100448 --device gpu --minutes 10` (seed 52).
+  The rate is the -1 tests of the session divided by the wall seconds of its test phase (the session's
+  seconds less the sieve's and the trial's), from the record.
+- **Predictions:** (1) run 1 ends with a twin proved on both sides with its certificate, in under 2 hours
+  (about 300,000 tests are expected for one twin at this size); (2) test-phase rates of at least 105, 4.1
+  and 0.98 tests per second at the three sizes (95% of the single batches seen while building: 110, 4.28,
+  1.03); (3) the design's goal 3 is met: at least 3.0 at 50,000 and 0.74 at 100,448 digits; (4) no failed
+  check and no number sent back to the processor in any run.
+- **Decision rule:** if predictions 1, 3 and 4 hold, the card path of parts 1 and 2 stands and part 3 (the
+  card's table to 500,000 digits) is next. A failed check is looked into before anything else. A rate under
+  prediction 2 is recorded as a miss and its cause looked for, without holding up part 3.
+- **What it does not show:** the processor hunting the same range (T50 and the build's tests compared
+  verdicts), power per test (T50 read it), sizes above 100,448 digits, other cards.
+- **Any twin found** is kept with its certificate and reported at once.
