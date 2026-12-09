@@ -918,3 +918,16 @@ answer the author's question why they are faster. No release and no tag.
   times those.
 - **Decided by the rule:** the card path stands; part 3 (the card's table to 500,000 digits, the save in the
   middle of a batch, `auto` as the default) is next.
+
+### 9 Dec 2026, night: T53: the card squares at 200,700, 388,342 and 500,000 digits; rows chosen
+
+- **Built for it (part 3, Tasks 1 and 2):** the card's arithmetic can be set from the command line of
+  `kt bench --device gpu` (stages, work group, batch, the joined kernels' settings); the local memory a row
+  needs is checked kernel by kernel; the product kernel holds one block in local memory, so 13 local stages
+  fit a card with 48 KB; the transform takes two outer passes.
+- **Result:** 5.69, 13.77 and 28.28 microseconds per squaring per number at lengths 2^16, 2^17 and 2^18
+  (rows `[4]+12`, `[4]+13`, `[4,2]+12`; batches 32, 16, 8), every run equal to GMP. From the squarings
+  alone that is 0.264, 0.056 and 0.021 tests per second.
+- **What cost:** an outer pass of radix 32 or 64 (24.6 and 59.4 before). 2^17 stays 5% above twice-per-
+  doubling; nothing tried beat it.
+- **Next:** the rows into the table (Task 3), then whole tests and a short hunt at these sizes (T54).

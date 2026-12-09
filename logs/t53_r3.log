@@ -1,0 +1,26 @@
+== 21:37:29 T53 round 3
+=== T53 r3 200700 [4]+12 batch 32 lwg 256 jw 64 run 1
+bench gpu: 5.6913 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.264 tests per second from the squarings alone
+=== T53 r3 200700 [4]+12 batch 32 lwg 256 jw 64 run 2
+bench gpu: 5.6692 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.265 tests per second from the squarings alone
+=== T53 r3 200700 [4]+12 batch 32 lwg 256 jw 64 run 3
+bench gpu: 5.6971 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.263 tests per second from the squarings alone
+=== T53 r3 388342 [4]+13 batch 16 lwg 128 jw 64 run 1
+bench gpu: 13.8145 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.056 tests per second from the squarings alone
+=== T53 r3 388342 [4]+13 batch 16 lwg 128 jw 64 run 2
+bench gpu: 13.7491 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.056 tests per second from the squarings alone
+=== T53 r3 388342 [4]+13 batch 16 lwg 128 jw 64 run 3
+bench gpu: 13.7672 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.056 tests per second from the squarings alone
+=== T53 r3 500000 [4,2]+12 batch 8 lwg 128 jw 64 run 1
+bench gpu: 28.3013 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.021 tests per second from the squarings alone
+=== T53 r3 500000 [4,2]+12 batch 8 lwg 128 jw 64 run 2
+bench gpu: 28.2543 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.021 tests per second from the squarings alone
+=== T53 r3 500000 [4,2]+12 batch 8 lwg 128 jw 64 run 3
+bench gpu: 28.2752 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.021 tests per second from the squarings alone
+=== T53 r3 500000 [3,3]+12 batch 8 lwg 128 jw 64 run 1
+bench gpu: 28.5499 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.021 tests per second from the squarings alone
+=== T53 r3 500000 [3,3]+12 batch 8 lwg 128 jw 64 run 2
+bench gpu: 28.5930 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.021 tests per second from the squarings alone
+=== T53 r3 500000 [3,3]+12 batch 8 lwg 128 jw 64 run 3
+bench gpu: 28.5762 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.021 tests per second from the squarings alone
+== 21:42:06 done

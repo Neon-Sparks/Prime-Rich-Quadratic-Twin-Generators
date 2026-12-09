@@ -2878,3 +2878,36 @@ Microseconds per squaring per number, 200 squarings per timed run, best setting 
   the table's batch (length times batch = 2^21) is best or level at every length.
 - **By the rule:** two outer passes are built (part 3, Task 2) and 2^17 and 2^18 are screened again.
 - **Files:** `logs/t53.sh`, `logs/t53_r1.log`, `logs/t53_r2.sh`, `logs/t53_r2.log`.
+
+### Round 2b and round 3, and the result (9 Dec 2026)
+
+Two outer passes were built (part 3, Task 2) and lengths 2^17 and 2^18 screened again (37 short runs, all
+equal to GMP). Best of each split, microseconds per squaring per number, 200 squarings:
+
+| Length | Splits, best first |
+|---|---|
+| 2^17 | `[4]+13` 14.47, `[4,1]+12` 15.06, `[3,2]+12` 15.13, `[2,3]+12` 16.93, `[3,1]+13` 17.44, `[1,4]+12` 18.95, `[1,3]+13` 21.35 |
+| 2^18 | `[4,2]+12` 30.30, `[3,3]+12` 30.87, `[2,4]+12` 32.54, `[3,2]+13` 34.17, `[4,1]+13` 34.90, `[1,4]+13` 41.34 (one pass: 54.2) |
+| 2^16 | `[4]+12` 6.28, `[3,1]+12` 7.58, `[2,2]+12` 7.64 |
+
+Round 3, 2,000 squarings per timed run, three runs each, every run equal to GMP:
+
+| Size | Row | Batch | Work group | Three runs | Tests/s from the squarings |
+|---|---|---|---|---|---|
+| 200,700 digits (2^16) | `[4]+12` | 32 | 256 | 5.691, 5.669, 5.697 | 0.264 |
+| 388,342 digits (2^17) | `[4]+13` | 16 | 128 | 13.815, 13.749, 13.767 | 0.056 |
+| 500,000 digits (2^18) | `[4,2]+12` | 8 | 128 | 28.301, 28.254, 28.275 | 0.021 |
+| 500,000 digits (2^18) | `[3,3]+12` | 8 | 128 | 28.550, 28.593, 28.576 | 0.021 |
+
+- **Prediction 1 (residues equal GMP): met** in every run of every round.
+- **Prediction 2 (2^16 at most 6.0): met.** 5.69.
+- **Prediction 3 (at most 2.3 times per doubling): missed at 2^17, met at 2^18.** 2^17 is 2.42 times 2^16
+  (13.77 against a limit of 13.09); 2^18 is 2.05 times 2^17. Two outer passes did not help at 2^17: its
+  best split stays one radix-16 pass with 13 local stages.
+- **Prediction 4: met** (rounds 1 and 2).
+- **Decision, by the rule:** the three rows of round 3 go into the card's table (`[4,2]+12` at 2^18). The
+  miss at 2^17 is recorded and left: the rule's second look was taken and found nothing faster.
+- **Seen besides:** a pass of radix 2 as the outermost one is the worst choice at both lengths; the joined
+  kernels' columns at 64 are best or level everywhere; 13 local stages lose at 2^18 against 12 with two
+  passes. Short runs of 200 squarings read about 5% slower than runs of 2,000.
+- **Files:** `logs/t53_r2b.sh`, `logs/t53_r2b.log`, `logs/t53_r3.sh`, `logs/t53_r3.log`.
