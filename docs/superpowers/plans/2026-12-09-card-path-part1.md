@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - The arithmetic is T50's choice: two 31-bit primes (2130706433 and 2013265921), unsigned digits, zero-padded power-of-two length, the transform's inner part in the card's local memory. Three primes are not built here.
-- Any joined step that T51's rule keeps is taken into Task 5; one it does not keep is left out.
+- T51 kept both joins together (rebuild with carries in the last inverse pass, fold in the next squaring's first forward pass; at 10,000 digits the whole squaring is one kernel). Task 5 takes those kernels (`--join-rebuild --join-fold --jw 64 --jlb 8 --jlwg 132 --jtj 4` in the trial program). Neither join alone is used.
 - K below 2^47. A form with a larger K is refused by the card with a plain message and tested on the processor.
 - Every "prime" still comes from GMP on the processor. The card only ever says "probable prime" or "composite", and only after its check has passed.
 - `kt` must build and run its whole test suite on a machine with no OpenCL library and no card. Tests that need a card skip themselves with a printed line when none is found; they never fail for that reason.

@@ -2735,3 +2735,42 @@ Registered 9 Dec 2026, about 12:10 UTC, before any code for it.
   the idea is closed for this transform and noted so.
 - **What it does not show:** whole tests (T50 covers those; a kept step gets a whole-test run before it
   is used in a hunt), three primes, other cards.
+
+### Result (9 Dec 2026, about 13:30 UTC)
+
+Run as registered by `logs/t51.sh`. Microseconds per squaring per number, median of 3 rounds of 2,000
+squarings (ratio to the baseline read first in the same session):
+
+| Setting | 10,000 digits | 50,000 digits | 100,448 digits |
+|---|---|---|---|
+| baseline (T49's local-memory variant) | 0.2735 | 1.4448 | 2.9954 |
+| squaring of the values in a trip of its own (`--split-sq`) | 0.3916 (1.432) | 1.8004 (1.246) | 3.7132 (1.240) |
+| b1: rebuild and carries in the last inverse pass (`--join-rebuild`) | 0.2857 (1.045) | 1.4943 (1.034) | 3.0936 (1.033) |
+| b2: fold in the next squaring's first forward pass (`--join-fold`) | 0.2749 (1.005) | 1.3343 (0.924) | 2.7396 (0.915) |
+| b1 and b2 together | 0.2335 (0.854) | 1.2824 (0.888) | 2.6467 (0.884) |
+| baseline read again | 0.2734 | 1.4460 | 2.9881 |
+
+- **Not as registered, part (a):** T49's local kernel already squares the values between its inner forward
+  and inverse stages, so there was nothing to join. The trial measured the join backwards, by taking the
+  squaring out into a trip of its own.
+- **Not as registered, part (b):** the fold cannot join the last inverse pass. Digit j needs coefficients j
+  and Q0 + j, which lie in different columns of that pass, and a column's outputs need all 16 of its
+  inputs. So (b) was built as two halves, b1 and b2. In b1 two columns below each block are done again, so
+  that no carry crosses a work group. At 10,000 digits, where there is no outer pass, b1 and b2 together
+  make the whole squaring one kernel.
+- **Prediction 1: met.** All 18 timed runs agree with GMP bit for bit after 6,200 squarings, and all 18
+  check runs (1,000 squarings and one product).
+- **Prediction 2: met, read backwards.** The squaring inside the local kernel is worth 19.3% at 100,448
+  digits (3.7132 against 2.9954).
+- **Prediction 3: met.** Both joins together save 11.2% at 50,000 and 11.6% at 100,448 digits (14.6% at
+  10,000).
+- **Decision by the rule:** b1 alone is not kept (3 to 4% slower). b2 alone is not kept (it saves 7.6% and
+  8.5% but loses 0.5% at 10,000 digits, against a spread of 0.04% between the two baseline reads). **b1 and
+  b2 together are kept** and go into the build of the card path. The squarings alone then stand for 129.2,
+  4.69 and 1.13 tests per second with two primes (T49: 110, 4.14 and 1.00).
+- **Repeated by me after the run:** both joins at 100,448 digits 2.6425, at 10,000 digits 0.2333; the GMP
+  check at 50,000 digits passed.
+- **Seen besides:** b1 loses alone yet adds about 4% on top of b2. The settings of the joined kernels
+  (`--jw 64 --jlb 8 --jlwg 132 --jtj 4`) come from short screening runs. The product of two residues is not
+  joined. No whole test has run with the joins: that is owed before a hunt uses them.
+- **Files:** `results/stage2/t51_summary.json`, `logs/t51.log`, `logs/t51.sh`, `logs/t51_summary.py`.

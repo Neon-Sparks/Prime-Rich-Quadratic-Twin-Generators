@@ -848,3 +848,18 @@ answer the author's question why they are faster. No release and no tag.
   m = 166096); both +1 sides composite, no twin.
 - **Not as planned:** the processor's part took 3 hours instead of 45 minutes, since the trial program ran
   8 lanes on 12 threads and not the best setting; verdicts are not touched by that.
+
+### 9 Dec 2026, afternoon: T51: two steps joined to the transform's passes, 11 to 15% faster squaring
+
+- **Tried:** letting neighbouring steps of a squaring share one trip through the card's memory, on the
+  two-prime variant chosen for the build.
+- **Kept:** the rebuild with carries joined to the last inverse pass, and the fold joined to the next
+  squaring's first forward pass, both together: 0.2335 / 1.2824 / 2.6467 microseconds per squaring per
+  number at 10,000 / 50,000 / 100,448 digits, 14.6%, 11.2% and 11.6% less than the baseline of the session.
+  Each alone fails the rule.
+- **Learnt:** the squaring of the values was already inside the local kernel since T49; taking it out costs
+  24 to 43%. The fold cannot join the last inverse pass (its two inputs lie in different columns).
+- All three predictions met; every run agreed with GMP; I repeated the best setting at two sizes. Whole
+  tests with the joins have not run yet.
+- The build plan of the card path, part 1, is written
+  (`docs/superpowers/plans/2026-12-09-card-path-part1.md`); the build starts with the interface in `kt-core`.

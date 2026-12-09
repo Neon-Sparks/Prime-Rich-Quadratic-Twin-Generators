@@ -1,0 +1,322 @@
+{
+  "test": "T51",
+  "method": "two primes with the local-memory transform, T49 settings; median of 3 rounds of 2,000 squarings after 200 warm-up; check mode (1,000 squarings and one product) and the timed run's 6,200 squarings compared with GMP bit for bit",
+  "t49_baseline_us": {
+    "10k": 0.2748,
+    "50k": 1.4493,
+    "100k": 3.0087
+  },
+  "sizes": {
+    "10k": {
+      "base": {
+        "args": "--plan :12 --local 12 --lwg 256 --b 1024 --lws 64",
+        "check_squarings_agree": true,
+        "check_product_agrees": true,
+        "rounds_s": [
+          0.559,
+          0.56,
+          0.56
+        ],
+        "us_per_squaring_per_number": 0.2735,
+        "timed_run_agrees_after_6200": true,
+        "ratio_to_session_base": 1.0,
+        "saving_percent": 0.0
+      },
+      "split": {
+        "args": "--plan :12 --local 12 --lwg 256 --b 1024 --lws 64 --split-sq",
+        "check_squarings_agree": true,
+        "check_product_agrees": true,
+        "rounds_s": [
+          0.798,
+          0.803,
+          0.802
+        ],
+        "us_per_squaring_per_number": 0.3916,
+        "timed_run_agrees_after_6200": true,
+        "ratio_to_session_base": 1.4318,
+        "saving_percent": -43.18
+      },
+      "b1": {
+        "args": "--plan :12 --local 12 --lwg 256 --b 1024 --lws 64 --join-rebuild --jw 64 --jlwg 132 --jtj 4",
+        "check_squarings_agree": true,
+        "check_product_agrees": true,
+        "rounds_s": [
+          0.584,
+          0.585,
+          0.586
+        ],
+        "us_per_squaring_per_number": 0.2857,
+        "timed_run_agrees_after_6200": true,
+        "ratio_to_session_base": 1.0446,
+        "saving_percent": -4.46
+      },
+      "b2": {
+        "args": "--plan :12 --local 12 --lwg 256 --b 1024 --lws 64 --join-fold --jw 64 --jlb 8 --jlwg 128",
+        "check_squarings_agree": true,
+        "check_product_agrees": true,
+        "rounds_s": [
+          0.562,
+          0.563,
+          0.563
+        ],
+        "us_per_squaring_per_number": 0.2749,
+        "timed_run_agrees_after_6200": true,
+        "ratio_to_session_base": 1.0051,
+        "saving_percent": -0.51
+      },
+      "b1b2": {
+        "args": "--plan :12 --local 12 --lwg 256 --b 1024 --lws 64 --join-rebuild --join-fold --jw 64 --jlb 8 --jlwg 132 --jtj 4",
+        "check_squarings_agree": true,
+        "check_product_agrees": true,
+        "rounds_s": [
+          0.478,
+          0.478,
+          0.48
+        ],
+        "us_per_squaring_per_number": 0.2335,
+        "timed_run_agrees_after_6200": true,
+        "ratio_to_session_base": 0.8537,
+        "saving_percent": 14.63
+      },
+      "base_again": {
+        "args": "--plan :12 --local 12 --lwg 256 --b 1024 --lws 64",
+        "check_squarings_agree": true,
+        "check_product_agrees": true,
+        "rounds_s": [
+          0.559,
+          0.56,
+          0.561
+        ],
+        "us_per_squaring_per_number": 0.2734,
+        "timed_run_agrees_after_6200": true,
+        "ratio_to_session_base": 0.9996,
+        "saving_percent": 0.04
+      }
+    },
+    "50k": {
+      "base": {
+        "args": "--plan 4:10 --local 10 --lwg 64 --b 128 --lws 64",
+        "check_squarings_agree": true,
+        "check_product_agrees": true,
+        "rounds_s": [
+          0.373,
+          0.369,
+          0.37
+        ],
+        "us_per_squaring_per_number": 1.4448,
+        "timed_run_agrees_after_6200": true,
+        "ratio_to_session_base": 1.0,
+        "saving_percent": 0.0
+      },
+      "split": {
+        "args": "--plan 4:10 --local 10 --lwg 64 --b 128 --lws 64 --split-sq",
+        "check_squarings_agree": true,
+        "check_product_agrees": true,
+        "rounds_s": [
+          0.461,
+          0.46,
+          0.461
+        ],
+        "us_per_squaring_per_number": 1.8004,
+        "timed_run_agrees_after_6200": true,
+        "ratio_to_session_base": 1.2461,
+        "saving_percent": -24.61
+      },
+      "b1": {
+        "args": "--plan 4:10 --local 10 --lwg 64 --b 128 --lws 64 --join-rebuild --jw 64 --jlwg 132 --jtj 4",
+        "check_squarings_agree": true,
+        "check_product_agrees": true,
+        "rounds_s": [
+          0.383,
+          0.381,
+          0.383
+        ],
+        "us_per_squaring_per_number": 1.4943,
+        "timed_run_agrees_after_6200": true,
+        "ratio_to_session_base": 1.0343,
+        "saving_percent": -3.43
+      },
+      "b2": {
+        "args": "--plan 4:10 --local 10 --lwg 64 --b 128 --lws 64 --join-fold --jw 64 --jlb 8 --jlwg 128",
+        "check_squarings_agree": true,
+        "check_product_agrees": true,
+        "rounds_s": [
+          0.344,
+          0.341,
+          0.342
+        ],
+        "us_per_squaring_per_number": 1.3343,
+        "timed_run_agrees_after_6200": true,
+        "ratio_to_session_base": 0.9235,
+        "saving_percent": 7.65
+      },
+      "b1b2": {
+        "args": "--plan 4:10 --local 10 --lwg 64 --b 128 --lws 64 --join-rebuild --join-fold --jw 64 --jlb 8 --jlwg 132 --jtj 4",
+        "check_squarings_agree": true,
+        "check_product_agrees": true,
+        "rounds_s": [
+          0.329,
+          0.328,
+          0.328
+        ],
+        "us_per_squaring_per_number": 1.2824,
+        "timed_run_agrees_after_6200": true,
+        "ratio_to_session_base": 0.8876,
+        "saving_percent": 11.24
+      },
+      "base_again": {
+        "args": "--plan 4:10 --local 10 --lwg 64 --b 128 --lws 64",
+        "check_squarings_agree": true,
+        "check_product_agrees": true,
+        "rounds_s": [
+          0.376,
+          0.37,
+          0.37
+        ],
+        "us_per_squaring_per_number": 1.446,
+        "timed_run_agrees_after_6200": true,
+        "ratio_to_session_base": 1.0008,
+        "saving_percent": -0.08
+      }
+    },
+    "100k": {
+      "base": {
+        "args": "--plan 4:11 --local 11 --lwg 128 --b 64 --lws 64",
+        "check_squarings_agree": true,
+        "check_product_agrees": true,
+        "rounds_s": [
+          0.389,
+          0.383,
+          0.383
+        ],
+        "us_per_squaring_per_number": 2.9954,
+        "timed_run_agrees_after_6200": true,
+        "ratio_to_session_base": 1.0,
+        "saving_percent": 0.0
+      },
+      "split": {
+        "args": "--plan 4:11 --local 11 --lwg 128 --b 64 --lws 64 --split-sq",
+        "check_squarings_agree": true,
+        "check_product_agrees": true,
+        "rounds_s": [
+          0.484,
+          0.474,
+          0.475
+        ],
+        "us_per_squaring_per_number": 3.7132,
+        "timed_run_agrees_after_6200": true,
+        "ratio_to_session_base": 1.2396,
+        "saving_percent": -23.96
+      },
+      "b1": {
+        "args": "--plan 4:11 --local 11 --lwg 128 --b 64 --lws 64 --join-rebuild --jw 64 --jlwg 132 --jtj 4",
+        "check_squarings_agree": true,
+        "check_product_agrees": true,
+        "rounds_s": [
+          0.399,
+          0.395,
+          0.396
+        ],
+        "us_per_squaring_per_number": 3.0936,
+        "timed_run_agrees_after_6200": true,
+        "ratio_to_session_base": 1.0328,
+        "saving_percent": -3.28
+      },
+      "b2": {
+        "args": "--plan 4:11 --local 11 --lwg 128 --b 64 --lws 64 --join-fold --jw 64 --jlb 8 --jlwg 128",
+        "check_squarings_agree": true,
+        "check_product_agrees": true,
+        "rounds_s": [
+          0.352,
+          0.35,
+          0.351
+        ],
+        "us_per_squaring_per_number": 2.7396,
+        "timed_run_agrees_after_6200": true,
+        "ratio_to_session_base": 0.9146,
+        "saving_percent": 8.54
+      },
+      "b1b2": {
+        "args": "--plan 4:11 --local 11 --lwg 128 --b 64 --lws 64 --join-rebuild --join-fold --jw 64 --jlb 8 --jlwg 132 --jtj 4",
+        "check_squarings_agree": true,
+        "check_product_agrees": true,
+        "rounds_s": [
+          0.339,
+          0.339,
+          0.339
+        ],
+        "us_per_squaring_per_number": 2.6467,
+        "timed_run_agrees_after_6200": true,
+        "ratio_to_session_base": 0.8836,
+        "saving_percent": 11.64
+      },
+      "base_again": {
+        "args": "--plan 4:11 --local 11 --lwg 128 --b 64 --lws 64",
+        "check_squarings_agree": true,
+        "check_product_agrees": true,
+        "rounds_s": [
+          0.386,
+          0.382,
+          0.382
+        ],
+        "us_per_squaring_per_number": 2.9881,
+        "timed_run_agrees_after_6200": true,
+        "ratio_to_session_base": 0.9976,
+        "saving_percent": 0.24
+      }
+    }
+  },
+  "every_run_agrees_with_gmp": true,
+  "configurations": {
+    "base": "T49's two-prime local variant as it is; it already squares the transformed values inside the local kernel (join (a) was part of T49's variant)",
+    "split": "join (a) undone: the square in its own trip (local forward, pointwise square, local inverse), to measure what (a) is worth",
+    "b1": "rebuild and two rounds of carries joined to the last inverse pass (writes one word per coefficient); at 10,000 digits one work-group per number holds both primes",
+    "b2": "the fold joined to the next squaring's first forward pass; at 10,000 digits the next local kernel reads the residues, folds, then transforms",
+    "b1b2": "both; at 10,000 digits the whole squaring is one kernel per number",
+    "base_again": "the baseline read once more at the end of the size"
+  },
+  "not_possible": "The fold cannot join the last inverse pass: digit j needs coefficients j and Q0+j, which lie in different columns of that pass (Q0 is not a multiple of the column count), and each output of a column needs all its 16 inputs, so it would need every column done twice or a barrier across the whole card. The carries alone could join it (b1), with two columns below each block done again.",
+  "predictions": {
+    "1_every_run_agrees_with_gmp": {
+      "met": true
+    },
+    "2_square_inside_local_kernel_saves_5pct_at_100k": {
+      "saving_percent_base_against_split": 19.33,
+      "met": true,
+      "note": "already in the baseline, so measured in reverse: the time of the split variant against the joined one"
+    },
+    "3_all_joined_save_10pct_at_50k_and_100k": {
+      "saving_percent": {
+        "50k": 11.24,
+        "100k": 11.64
+      },
+      "met": true
+    }
+  },
+  "decision_rule": {
+    "b1": {
+      "saving_percent_10k_50k_100k": [
+        -4.46,
+        -3.43,
+        -3.28
+      ],
+      "kept": false
+    },
+    "b2": {
+      "saving_percent_10k_50k_100k": [
+        -0.51,
+        7.65,
+        8.54
+      ],
+      "kept": false
+    },
+    "b1b2": {
+      "saving_percent_10k_50k_100k": [
+        14.63,
+        11.24,
+        11.64
+      ],
+      "kept": true
+    }
+  }
+}

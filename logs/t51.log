@@ -1,0 +1,85 @@
+=== T51 10k base: --plan :12 --local 12 --lwg 256 --b 1024 --lws 64 
+check, m = 33178, length 4096, 17 bits per digit, batch 1024: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=33178 len=4096 d=17 B=1024 plan=[]+12 lws=Some(64): rounds [0.559, 0.56, 0.56] s; median 0.2735 us per squaring per number; 110.2092 tests/s; long run NaN us, card NaN W (0 samples), NaN tests/J; parts (us per number): transforms 0.2039, carries and fold 0.0883; product 0.4000; check after 6200 squarings: agrees with GMP
+=== T51 10k split: --plan :12 --local 12 --lwg 256 --b 1024 --lws 64 --split-sq
+joined: square in its own trip (split)
+check, m = 33178, length 4096, 17 bits per digit, batch 1024: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=33178 len=4096 d=17 B=1024 plan=[]+12 lws=Some(64): rounds [0.798, 0.803, 0.802] s; median 0.3916 us per squaring per number; 76.9578 tests/s; long run NaN us, card NaN W (0 samples), NaN tests/J; parts (us per number): transforms NaN, carries and fold NaN; product 0.4004; check after 6200 squarings: agrees with GMP
+=== T51 10k b1: --plan :12 --local 12 --lwg 256 --b 1024 --lws 64 --join-rebuild --jw 64 --jlwg 132 --jtj 4
+joined: b1: rebuild in the local kernel, both primes per group
+check, m = 33178, length 4096, 17 bits per digit, batch 1024: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=33178 len=4096 d=17 B=1024 plan=[]+12 lws=Some(64): rounds [0.584, 0.585, 0.586] s; median 0.2857 us per squaring per number; 105.5036 tests/s; long run NaN us, card NaN W (0 samples), NaN tests/J; parts (us per number): transforms NaN, carries and fold NaN; product 0.3983; check after 6200 squarings: agrees with GMP
+=== T51 10k b2: --plan :12 --local 12 --lwg 256 --b 1024 --lws 64 --join-fold --jw 64 --jlb 8 --jlwg 128
+joined: b2: fold in the local kernel, both primes per group
+check, m = 33178, length 4096, 17 bits per digit, batch 1024: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=33178 len=4096 d=17 B=1024 plan=[]+12 lws=Some(64): rounds [0.562, 0.563, 0.563] s; median 0.2749 us per squaring per number; 109.6248 tests/s; long run NaN us, card NaN W (0 samples), NaN tests/J; parts (us per number): transforms NaN, carries and fold NaN; product 0.4003; check after 6200 squarings: agrees with GMP
+=== T51 10k b1b2: --plan :12 --local 12 --lwg 256 --b 1024 --lws 64 --join-rebuild --join-fold --jw 64 --jlb 8 --jlwg 132 --jtj 4
+joined: b1+b2: whole squaring in one kernel
+check, m = 33178, length 4096, 17 bits per digit, batch 1024: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=33178 len=4096 d=17 B=1024 plan=[]+12 lws=Some(64): rounds [0.478, 0.478, 0.48] s; median 0.2335 us per squaring per number; 129.0665 tests/s; long run NaN us, card NaN W (0 samples), NaN tests/J; parts (us per number): transforms NaN, carries and fold NaN; product 0.3981; check after 6200 squarings: agrees with GMP
+=== T51 10k base_again: --plan :12 --local 12 --lwg 256 --b 1024 --lws 64 
+check, m = 33178, length 4096, 17 bits per digit, batch 1024: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=33178 len=4096 d=17 B=1024 plan=[]+12 lws=Some(64): rounds [0.559, 0.56, 0.561] s; median 0.2734 us per squaring per number; 110.2238 tests/s; long run NaN us, card NaN W (0 samples), NaN tests/J; parts (us per number): transforms 0.2044, carries and fold 0.0883; product 0.3994; check after 6200 squarings: agrees with GMP
+=== T51 50k base: --plan 4:10 --local 10 --lwg 64 --b 128 --lws 64 
+check, m = 166096, length 16384, 21 bits per digit, batch 128: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=166096 len=16384 d=21 B=128 plan=[4]+10 lws=Some(64): rounds [0.373, 0.369, 0.37] s; median 1.4448 us per squaring per number; 4.1672 tests/s; long run NaN us, card NaN W (0 samples), NaN tests/J; parts (us per number): transforms 1.1057, carries and fold 0.3218; product 2.1229; check after 6200 squarings: agrees with GMP
+=== T51 50k split: --plan 4:10 --local 10 --lwg 64 --b 128 --lws 64 --split-sq
+joined: square in its own trip (split)
+check, m = 166096, length 16384, 21 bits per digit, batch 128: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=166096 len=16384 d=21 B=128 plan=[4]+10 lws=Some(64): rounds [0.461, 0.46, 0.461] s; median 1.8004 us per squaring per number; 3.3440 tests/s; long run NaN us, card NaN W (0 samples), NaN tests/J; parts (us per number): transforms NaN, carries and fold NaN; product 2.1193; check after 6200 squarings: agrees with GMP
+=== T51 50k b1: --plan 4:10 --local 10 --lwg 64 --b 128 --lws 64 --join-rebuild --jw 64 --jlwg 132 --jtj 4
+joined: b1: rebuild and carries in the last inverse pass
+check, m = 166096, length 16384, 21 bits per digit, batch 128: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=166096 len=16384 d=21 B=128 plan=[4]+10 lws=Some(64): rounds [0.383, 0.381, 0.383] s; median 1.4943 us per squaring per number; 4.0290 tests/s; long run NaN us, card NaN W (0 samples), NaN tests/J; parts (us per number): transforms NaN, carries and fold NaN; product 2.1197; check after 6200 squarings: agrees with GMP
+=== T51 50k b2: --plan 4:10 --local 10 --lwg 64 --b 128 --lws 64 --join-fold --jw 64 --jlb 8 --jlwg 128
+joined: b2: fold in the next first forward pass
+check, m = 166096, length 16384, 21 bits per digit, batch 128: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=166096 len=16384 d=21 B=128 plan=[4]+10 lws=Some(64): rounds [0.344, 0.341, 0.342] s; median 1.3343 us per squaring per number; 4.5121 tests/s; long run NaN us, card NaN W (0 samples), NaN tests/J; parts (us per number): transforms NaN, carries and fold NaN; product 2.1230; check after 6200 squarings: agrees with GMP
+=== T51 50k b1b2: --plan 4:10 --local 10 --lwg 64 --b 128 --lws 64 --join-rebuild --join-fold --jw 64 --jlb 8 --jlwg 132 --jtj 4
+joined: b1+b2: rebuild in the last inverse pass, fold in the next forward pass
+check, m = 166096, length 16384, 21 bits per digit, batch 128: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=166096 len=16384 d=21 B=128 plan=[4]+10 lws=Some(64): rounds [0.329, 0.328, 0.328] s; median 1.2824 us per squaring per number; 4.6947 tests/s; long run NaN us, card NaN W (0 samples), NaN tests/J; parts (us per number): transforms NaN, carries and fold NaN; product 2.1173; check after 6200 squarings: agrees with GMP
+=== T51 50k base_again: --plan 4:10 --local 10 --lwg 64 --b 128 --lws 64 
+check, m = 166096, length 16384, 21 bits per digit, batch 128: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=166096 len=16384 d=21 B=128 plan=[4]+10 lws=Some(64): rounds [0.376, 0.37, 0.37] s; median 1.4460 us per squaring per number; 4.1638 tests/s; long run NaN us, card NaN W (0 samples), NaN tests/J; parts (us per number): transforms 1.1036, carries and fold 0.3218; product 2.1206; check after 6200 squarings: agrees with GMP
+=== T51 100k base: --plan 4:11 --local 11 --lwg 128 --b 64 --lws 64 
+check, m = 333645, length 32768, 21 bits per digit, batch 64: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=333645 len=32768 d=21 B=64 plan=[4]+11 lws=Some(64): rounds [0.389, 0.383, 0.383] s; median 2.9954 us per squaring per number; 1.0006 tests/s; long run NaN us, card NaN W (0 samples), NaN tests/J; parts (us per number): transforms 2.3327, carries and fold 0.6161; product 4.3957; check after 6200 squarings: agrees with GMP
+=== T51 100k split: --plan 4:11 --local 11 --lwg 128 --b 64 --lws 64 --split-sq
+joined: square in its own trip (split)
+check, m = 333645, length 32768, 21 bits per digit, batch 64: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=333645 len=32768 d=21 B=64 plan=[4]+11 lws=Some(64): rounds [0.484, 0.474, 0.475] s; median 3.7132 us per squaring per number; 0.8072 tests/s; long run NaN us, card NaN W (0 samples), NaN tests/J; parts (us per number): transforms NaN, carries and fold NaN; product 4.3775; check after 6200 squarings: agrees with GMP
+=== T51 100k b1: --plan 4:11 --local 11 --lwg 128 --b 64 --lws 64 --join-rebuild --jw 64 --jlwg 132 --jtj 4
+joined: b1: rebuild and carries in the last inverse pass
+check, m = 333645, length 32768, 21 bits per digit, batch 64: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=333645 len=32768 d=21 B=64 plan=[4]+11 lws=Some(64): rounds [0.399, 0.395, 0.396] s; median 3.0936 us per squaring per number; 0.9688 tests/s; long run NaN us, card NaN W (0 samples), NaN tests/J; parts (us per number): transforms NaN, carries and fold NaN; product 4.3669; check after 6200 squarings: agrees with GMP
+=== T51 100k b2: --plan 4:11 --local 11 --lwg 128 --b 64 --lws 64 --join-fold --jw 64 --jlb 8 --jlwg 128
+joined: b2: fold in the next first forward pass
+check, m = 333645, length 32768, 21 bits per digit, batch 64: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=333645 len=32768 d=21 B=64 plan=[4]+11 lws=Some(64): rounds [0.352, 0.35, 0.351] s; median 2.7396 us per squaring per number; 1.0940 tests/s; long run NaN us, card NaN W (0 samples), NaN tests/J; parts (us per number): transforms NaN, carries and fold NaN; product 4.3739; check after 6200 squarings: agrees with GMP
+=== T51 100k b1b2: --plan 4:11 --local 11 --lwg 128 --b 64 --lws 64 --join-rebuild --join-fold --jw 64 --jlb 8 --jlwg 132 --jtj 4
+joined: b1+b2: rebuild in the last inverse pass, fold in the next forward pass
+check, m = 333645, length 32768, 21 bits per digit, batch 64: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=333645 len=32768 d=21 B=64 plan=[4]+11 lws=Some(64): rounds [0.339, 0.339, 0.339] s; median 2.6467 us per squaring per number; 1.1324 tests/s; long run NaN us, card NaN W (0 samples), NaN tests/J; parts (us per number): transforms NaN, carries and fold NaN; product 4.3634; check after 6200 squarings: agrees with GMP
+=== T51 100k base_again: --plan 4:11 --local 11 --lwg 128 --b 64 --lws 64 
+check, m = 333645, length 32768, 21 bits per digit, batch 64: 1000 squarings of 4 numbers: all agree with GMP bit for bit
+check, one product of two residues: agrees with GMP
+time m=333645 len=32768 d=21 B=64 plan=[4]+11 lws=Some(64): rounds [0.386, 0.382, 0.382] s; median 2.9881 us per squaring per number; 1.0031 tests/s; long run NaN us, card NaN W (0 samples), NaN tests/J; parts (us per number): transforms 2.3304, carries and fold 0.6141; product 4.3694; check after 6200 squarings: agrees with GMP
+=== T51 done

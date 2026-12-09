@@ -98,6 +98,19 @@ struct Params {
     /// in local memory (S = logm), with `lwg` threads per group.
     local: Option<u32>,
     lwg: usize,
+    /// T51 switches. `split`: the square taken out of the local kernel into its own trip
+    /// (the reverse of join (a), to measure what (a) is worth). `jr` (b1): rebuild and
+    /// carries joined to the last inverse pass. `jf` (b2): the fold joined to the next
+    /// forward pass. With no outer pass (10,000 digits) both are done by one work-group
+    /// per number that holds both primes.
+    split: bool,
+    jr: bool,
+    jf: bool,
+    /// Columns per work-group, digits per fold item, threads, coefficients per rebuild item.
+    jw: usize,
+    jlb: usize,
+    jlwg: usize,
+    jtj: usize,
 }
 
 impl Params {
@@ -114,7 +127,10 @@ impl Params {
         // Rebuilt coefficients must stay below P1*P2.
         let zmax = (1u128 << d) + (1u128 << 12);
         assert!((n as u128) * zmax * zmax < (P[0] as u128) * (P[1] as u128));
-        Params { m, d, len_log, b, q0, e, n, nvp, plan, logm, shoup: false, local: None, lwg: 256 }
+        Params {
+            m, d, len_log, b, q0, e, n, nvp, plan, logm, shoup: false, local: None, lwg: 256,
+            split: false, jr: false, jf: false, jw: 64, jlb: 8, jlwg: 128, jtj: 4,
+        }
     }
     fn len(&self) -> usize {
         1 << self.len_log
@@ -335,6 +351,15 @@ fn reference(p: &Params, k: u64, start: &Integer, steps: usize) -> Integer {
 /// kernels), which then wins over --lws.
 type Kn = (Kernel, usize, Option<usize>);
 
+/// T51: a joined squaring. `first` runs once before a run of squarings; squaring i runs
+/// body[i % body.len()], the last one last[...] if given (the ping-pong of b2 alone).
+struct Joined {
+    first: Vec<Kn>,
+    body: Vec<Vec<Kn>>,
+    last: Option<Vec<Vec<Kn>>>,
+    what: String,
+}
+
 struct Card {
     queue: CommandQueue,
     zd: Buffer<cl_uint>,
@@ -353,6 +378,9 @@ struct Card {
     /// Part of the memory diagnostic (mode `pass`): the second outer forward pass as it
     /// is, with loads and stores only, and with one constant twiddle.
     diag: Vec<Kn>,
+    joined: Option<Joined>,
+    _a2: Option<Buffer<cl_uint>>,
+    _tb: Option<Buffer<cl_uint>>,
     info: String,
     lws: Option<usize>,
     name: String,
@@ -590,7 +618,183 @@ impl Card {
             dev.global_mem_cacheline_size().unwrap_or(0),
             dev.max_work_group_size().unwrap_or(0)
         );
-        let mut progs = vec![main];
+        // T51: the joined squarings.
+        let mut progs = vec![];
+        let (mut a2, mut tbuf) = (None, None);
+        let joined = if p.split || p.jr || p.jf {
+            let s = p.local.expect("the T51 switches need --local");
+            let lfirst = p.plan.is_empty();
+            let jprog = build(format!(
+                "-DJOIN -DJW={} -DJLB={} -DJLWG={} -DJTJ={}{}",
+                p.jw, p.jlb, p.jlwg, p.jtj,
+                if lfirst { String::new() } else { format!(" -DLOGR={}", p.plan[0]) }
+            ));
+            let tb = mk_u32(p.b * len);
+            let a2b = mk_u32(2 * p.b * len);
+            let lsq_on = |buf: &Buffer<cl_uint>| -> Kn {
+                let k = Kernel::create(&main, "lsq").expect("kernel");
+                unsafe {
+                    k.set_arg(0, &buf.get()).unwrap();
+                    k.set_arg(1, &twfb.get()).unwrap();
+                    k.set_arg(2, &twib.get()).unwrap();
+                    k.set_arg(3, &zd.get()).unwrap();
+                }
+                (k, gmid, mid_lws)
+            };
+            let foldtop_on = |buf: &Buffer<cl_uint>| -> Kn {
+                let k = Kernel::create(&main, "foldtop").expect("kernel");
+                unsafe {
+                    k.set_arg(0, &buf.get()).unwrap();
+                    k.set_arg(1, &kdb.get()).unwrap();
+                    k.set_arg(2, &zd.get()).unwrap();
+                }
+                (k, p.b * (len / 2) / LB, None)
+            };
+            let foldt = || -> Kn {
+                let k = Kernel::create(&jprog, "foldt").expect("kernel");
+                unsafe {
+                    k.set_arg(0, &tb.get()).unwrap();
+                    k.set_arg(1, &kdb.get()).unwrap();
+                    k.set_arg(2, &zd.get()).unwrap();
+                }
+                (k, p.b * (len / 2) / LB, None)
+            };
+            let fwd0_on = |buf: &Buffer<cl_uint>| -> Kn {
+                let r = p.plan[0];
+                let k = Kernel::create(prog_of(r), "fwd0").expect("kernel");
+                unsafe {
+                    k.set_arg(0, &zd.get()).unwrap();
+                    k.set_arg(1, &buf.get()).unwrap();
+                    k.set_arg(2, &twfb.get()).unwrap();
+                }
+                (k, 2 * p.b * (len >> r), None)
+            };
+            let inv_on = |buf: &Buffer<cl_uint>| -> Kn {
+                let r = p.plan[0];
+                let lu0: cl_uint = p.len_log - r;
+                let k = Kernel::create(prog_of(r), "inv").expect("kernel");
+                unsafe {
+                    k.set_arg(0, &buf.get()).unwrap();
+                    k.set_arg(1, &twib.get()).unwrap();
+                    k.set_arg(2, &lu0).unwrap();
+                }
+                (k, 2 * p.b * (len >> r), None)
+            };
+            let jgroups = if lfirst { 0 } else { p.b * ((len >> p.plan[0]) / p.jw) };
+            let invr = || -> Kn {
+                let k = Kernel::create(&jprog, "invr").expect("kernel");
+                unsafe {
+                    k.set_arg(0, &a.get()).unwrap();
+                    k.set_arg(1, &twib.get()).unwrap();
+                    k.set_arg(2, &tb.get()).unwrap();
+                }
+                (k, jgroups * p.jlwg, Some(p.jlwg))
+            };
+            let foldfwd = |name: &str, src: &Buffer<cl_uint>, dst: &Buffer<cl_uint>| -> Kn {
+                let k = Kernel::create(&jprog, name).expect("kernel");
+                unsafe {
+                    k.set_arg(0, &src.get()).unwrap();
+                    k.set_arg(1, &kdb.get()).unwrap();
+                    k.set_arg(2, &twfb.get()).unwrap();
+                    k.set_arg(3, &dst.get()).unwrap();
+                }
+                (k, jgroups * p.jlwg, Some(p.jlwg))
+            };
+            let mut lprogs = Vec::new();
+            let mut lnum = |lin: u32, lout: u32| -> Kn {
+                let pr = build(format!(
+                    "-DLOGM={s} -DLS={s} -DLWG={} -DLFIRST -DLNUM -DLIN={lin} -DLOUT={lout}",
+                    p.lwg
+                ));
+                let k = Kernel::create(&pr, "lnum").expect("kernel");
+                unsafe {
+                    k.set_arg(0, &a.get()).unwrap();
+                    k.set_arg(1, &twfb.get()).unwrap();
+                    k.set_arg(2, &twib.get()).unwrap();
+                    k.set_arg(3, &zd.get()).unwrap();
+                    k.set_arg(4, &kdb.get()).unwrap();
+                    k.set_arg(5, &tb.get()).unwrap();
+                }
+                lprogs.push(pr);
+                (k, p.b * p.lwg, Some(p.lwg))
+            };
+            let split_seq = || -> Vec<Kn> {
+                let kf = Kernel::create(&main, "lfwdk").expect("kernel");
+                let kq = Kernel::create(&main, "lsqpt").expect("kernel");
+                let ki = Kernel::create(&main, "linvk").expect("kernel");
+                unsafe {
+                    kf.set_arg(0, &a.get()).unwrap();
+                    kf.set_arg(1, &twfb.get()).unwrap();
+                    kf.set_arg(2, &zd.get()).unwrap();
+                    kq.set_arg(0, &a.get()).unwrap();
+                    ki.set_arg(0, &a.get()).unwrap();
+                    ki.set_arg(1, &twib.get()).unwrap();
+                }
+                vec![(kf, gmid, mid_lws), (kq, 2 * p.b * len, None), (ki, gmid, mid_lws)]
+            };
+            let (first, body, last, what): (Vec<Kn>, Vec<Vec<Kn>>, Option<Vec<Vec<Kn>>>, &str) =
+                match (lfirst, p.split, p.jr, p.jf) {
+                    (_, true, false, false) => {
+                        let mut v = Vec::new();
+                        if !lfirst {
+                            v.push(fwd0_on(&a));
+                        }
+                        v.extend(split_seq());
+                        if !lfirst {
+                            v.push(inv_on(&a));
+                        }
+                        v.push(foldtop_on(&a));
+                        (vec![], vec![v], None, "square in its own trip (split)")
+                    }
+                    (true, false, true, false) => (vec![], vec![vec![lnum(0, 1), foldt()]], None, "b1: rebuild in the local kernel, both primes per group"),
+                    (true, false, false, true) => (
+                        vec![lsq_on(&a)],
+                        vec![vec![lnum(1, 0)]],
+                        Some(vec![vec![foldtop_on(&a)]]),
+                        "b2: fold in the local kernel, both primes per group",
+                    ),
+                    (true, false, true, true) => (vec![], vec![vec![lnum(0, 2)]], None, "b1+b2: whole squaring in one kernel"),
+                    (false, false, true, false) => (
+                        vec![],
+                        vec![vec![fwd0_on(&a), lsq_on(&a), invr(), foldt()]],
+                        None,
+                        "b1: rebuild and carries in the last inverse pass",
+                    ),
+                    (false, false, false, true) => (
+                        vec![fwd0_on(&a)],
+                        vec![
+                            vec![lsq_on(&a), inv_on(&a), foldfwd("foldfwd", &a, &a2b)],
+                            vec![lsq_on(&a2b), inv_on(&a2b), foldfwd("foldfwd", &a2b, &a)],
+                        ],
+                        Some(vec![
+                            vec![lsq_on(&a), inv_on(&a), foldtop_on(&a)],
+                            vec![lsq_on(&a2b), inv_on(&a2b), foldtop_on(&a2b)],
+                        ]),
+                        "b2: fold in the next first forward pass",
+                    ),
+                    (false, false, true, true) => (
+                        vec![fwd0_on(&a)],
+                        vec![vec![lsq_on(&a), invr(), foldfwd("foldtfwd", &tb, &a)]],
+                        Some(vec![vec![lsq_on(&a), invr(), foldt()]]),
+                        "b1+b2: rebuild in the last inverse pass, fold in the next forward pass",
+                    ),
+                    _ => panic!("--split-sq goes alone"),
+                };
+            if !lfirst {
+                assert_eq!(p.plan.len(), 1, "the joined kernels take one outer pass");
+                assert_eq!((len >> p.plan[0]) % p.jw, 0, "--jw must divide the columns");
+                assert_eq!(p.jw % p.jlb, 0);
+                assert_eq!(p.jw % p.jtj, 0);
+            }
+            progs.push(jprog);
+            progs.extend(lprogs);
+            a2 = Some(a2b);
+            tbuf = Some(tb);
+            Some(Joined { first, body, last, what: what.to_string() })
+        } else {
+            None
+        };
+        progs.push(main);
         progs.extend(outer.into_iter().map(|(_, pr)| pr));
         Card {
             queue,
@@ -608,6 +812,9 @@ impl Card {
             midmul: (midmul, gmid, mid_lws),
             foldtop: (foldtop, p.b * (len / 2) / LB, None),
             diag,
+            joined,
+            _a2: a2,
+            _tb: tbuf,
             info,
             lws,
             name,
@@ -688,6 +895,35 @@ impl Card {
 
     fn finish(&self) {
         self.queue.finish().expect("finish");
+    }
+
+    /// `count` squarings of zd in place, flushed every 64; joined if a T51 switch is on.
+    fn squares(&self, count: usize) {
+        let Some(j) = &self.joined else {
+            for i in 0..count {
+                self.square();
+                if i % 64 == 63 {
+                    self.queue.flush().unwrap();
+                }
+            }
+            return;
+        };
+        for k in &j.first {
+            run(&self.queue, k, self.lws);
+        }
+        for i in 0..count {
+            let par = i % j.body.len();
+            let seq = match (&j.last, i + 1 == count) {
+                (Some(l), true) => &l[par % l.len()],
+                _ => &j.body[par],
+            };
+            for k in seq {
+                run(&self.queue, k, self.lws);
+            }
+            if i % 64 == 63 {
+                self.queue.flush().unwrap();
+            }
+        }
     }
 }
 
@@ -900,12 +1136,10 @@ fn mode_check(p: &Params, steps: usize, lws: Option<usize>) -> bool {
     let mut card = Card::new(p, &batch.kd, lws);
     println!("card: {}", card.name);
     card.load(0, &batch.z0, p);
-    for i in 0..steps {
-        card.square();
-        if i % 64 == 63 {
-            card.queue.flush().unwrap();
-        }
+    if let Some(j) = &card.joined {
+        println!("joined: {}", j.what);
     }
+    card.squares(steps);
     card.finish();
     let a = card.read_z(p);
     let which: Vec<usize> = (0..p.b.min(4)).collect();
@@ -967,13 +1201,11 @@ fn mode_time(p: &Params, lws: Option<usize>, n_sq: usize, warm: usize, rounds: u
     let len = p.len();
     let mut card = Card::new(p, &batch.kd, lws);
     card.load(0, &batch.z0, p);
+    if let Some(j) = &card.joined {
+        println!("joined: {}", j.what);
+    }
     let burst = |card: &Card, count: usize| {
-        for i in 0..count {
-            card.square();
-            if i % 64 == 63 {
-                card.queue.flush().unwrap();
-            }
-        }
+        card.squares(count);
         card.finish();
     };
     burst(&card, warm);
@@ -986,7 +1218,12 @@ fn mode_time(p: &Params, lws: Option<usize>, n_sq: usize, warm: usize, rounds: u
     let total = warm + rounds * n_sq;
     let a = card.read_z(p);
     let which: Vec<usize> = (0..p.b.min(4)).collect();
-    let ok = verify(p, &batch, &a, &which, total, "timed run");
+    // T51 screening runs only (not the registered timings): --no-verify skips the GMP check.
+    let screen = std::env::args().any(|a| a == "--no-verify");
+    let ok = screen || verify(p, &batch, &a, &which, total, "timed run");
+    if screen {
+        println!("screening run: not compared with GMP");
+    }
     if std::env::var("KT_SPIKE_AFTER").is_ok() {
         // Diagnostic: the same rounds again straight after the check on the processor.
         let mut us = Vec::new();
@@ -1039,8 +1276,12 @@ fn mode_time(p: &Params, lws: Option<usize>, n_sq: usize, warm: usize, rounds: u
     let mut tr: Vec<&Kn> = card.fwd_a.iter().collect();
     tr.push(&card.mid);
     tr.extend(card.inv_a.iter());
-    let t_tr = alone(&tr, reps);
-    let t_fold = alone(&[&card.foldtop], reps);
+    // With a T51 switch the parts are not separate kernels; not measured then.
+    let (t_tr, t_fold) = if card.joined.is_some() {
+        (f64::NAN, f64::NAN)
+    } else {
+        (alone(&tr, reps), alone(&[&card.foldtop], reps))
+    };
 
     // The product kernel, timed apart.
     card.load(0, &batch.z0, p);
@@ -1289,6 +1530,20 @@ fn main() {
         p.local = Some(s);
         p.lwg = opt("--lwg").map(|s| s.parse().unwrap()).unwrap_or(256);
         println!("local variant: {s} inner stages in one work-group of {} threads", p.lwg);
+    }
+    // T51 switches.
+    p.split = args.iter().any(|a| a == "--split-sq");
+    p.jr = args.iter().any(|a| a == "--join-rebuild");
+    p.jf = args.iter().any(|a| a == "--join-fold");
+    if let Some(x) = opt("--jw") { p.jw = x.parse().unwrap(); }
+    if let Some(x) = opt("--jlb") { p.jlb = x.parse().unwrap(); }
+    if let Some(x) = opt("--jlwg") { p.jlwg = x.parse().unwrap(); }
+    if let Some(x) = opt("--jtj") { p.jtj = x.parse().unwrap(); }
+    if p.split || p.jr || p.jf {
+        println!(
+            "T51 switches: split-sq {}, join-rebuild {}, join-fold {} (jw {}, jlb {}, jlwg {}, jtj {})",
+            p.split, p.jr, p.jf, p.jw, p.jlb, p.jlwg, p.jtj
+        );
     }
     let steps: usize = opt("--steps").map(|s| s.parse().unwrap()).unwrap_or(1000);
     let ok = match args[1].as_str() {
