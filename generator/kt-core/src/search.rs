@@ -70,7 +70,9 @@
 //! every "composite" from a checked chain, and no spot checks are made. The order is a stored setting (`chain`:
 //! "plain" or "checked"; "plain" in records written before it existed); a resume must use the stored order
 //! (`--chain auto` keeps it). The record counts `gerbicz_checks`, `gerbicz_failures`, `fermat_prp` and
-//! `fermat_pseudoprimes`.
+//! `fermat_pseudoprimes`. The Fermat tests of a batch are asked of a [`FermatDevice`] in one call (the processor,
+//! [`CpuDevice`], unless [`hunt_with`] is given another); the follow-up of each probable prime runs on the test
+//! threads, and the results are applied in test order, so the record does not depend on the device.
 //!
 //! **Spot checks** (resolved Fft or Vfft, plain order). With `--spot-check N` (default 100; 0 disables) a −1 test at test-order
 //! position i ≡ 0 (mod N) that Fft found composite is tested again with Special in the same worker, so about 1 in N
@@ -83,6 +85,7 @@
 //! record also sums `fft_fallbacks` (FFT squares redone with GMP) and keeps `max_fft_error` (largest accepted
 //! round-off error).
 
+use crate::device::{CpuDevice, FermatDevice};
 use crate::family::{family_sizing, record_sizing, record_sizing_exact, Form, Result};
 use crate::proof::{
     fermat_batch, llr_batch, llr_with, llr_with_stats, proth_batch, proth_with, proth_with_stats, resolve_auto, utc_now,
@@ -94,7 +97,7 @@ use rug::Integer;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Barrier;
+use std::sync::{Arc, Barrier};
 use std::time::{Duration, Instant};
 
 pub const EULER_GAMMA: f64 = 0.577_215_664_901_532_9;
@@ -708,7 +711,7 @@ pub fn load_trial(plan: &Plan, threads: usize, secs: f64) -> Result<Trial> {
 }
 
 /// The thread pool of a hunt's tests: `threads` workers, each at the vector level `level`.
-fn test_pool(threads: usize, level: crate::fftsq::Simd) -> Result<rayon::ThreadPool> {
+pub(crate) fn test_pool(threads: usize, level: crate::fftsq::Simd) -> Result<rayon::ThreadPool> {
     // Only to refuse a level this CPU lacks before a worker meets it (the guard goes at once).
     drop(crate::fftsq::ThreadLevel::set(level)?);
     rayon::ThreadPoolBuilder::new()
@@ -1427,50 +1430,68 @@ fn test_group(plan: &Plan, cands: &[u64], idx0: u64, spot: u64, fault: Option<(u
         .collect()
 }
 
-/// The candidates at the test-order positions `idx0`, `idx0 + 1`, … as one group of the checked order: the
-/// checked Fermat test of their −1 sides side by side; for a probable prime the LLR test with Special, and if
-/// that is prime the Proth test with Special. One result per candidate, in order, as [`test_group`].
-fn test_group_checked(plan: &Plan, cands: &[u64], idx0: u64, fault: Option<(u64, Fault)>) -> Vec<Result<Outcome>> {
+/// The candidates at the test-order positions `idx0`, `idx0 + 1`, … as one batch of the checked order: the
+/// checked Fermat tests of their −1 sides by `device` in one call; then on `pool`, for a probable prime the LLR
+/// test with Special, and if that is prime the Proth test with Special. One result per candidate, in order, as
+/// [`test_group`]; an error of the device is the result of each of them. Each candidate's seconds are its share
+/// of the device's wall time, plus its own follow-up.
+fn test_batch_checked(
+    device: &dyn FermatDevice,
+    pool: &rayon::ThreadPool,
+    plan: &Plan,
+    cands: &[u64],
+    idx0: u64,
+    fault: Option<(u64, Fault)>,
+) -> Vec<Result<Outcome>> {
     let t = Instant::now();
     let forms: Result<Vec<Form>> = cands.iter().map(|&c| plan.form_of(c)).collect();
-    let (forms, fermat) = match forms.and_then(|fs| fermat_batch(&fs).map(|r| (fs, r))) {
+    let answer = forms.and_then(|fs| {
+        let r = device.fermat(&fs)?;
+        if r.len() != fs.len() {
+            return Err(format!("device {} gave {} answers for {} forms", device.name(), r.len(), fs.len()));
+        }
+        Ok((fs, r))
+    });
+    let (forms, fermat) = match answer {
         Ok(x) => x,
         Err(e) => return cands.iter().map(|_| Err(e.clone())).collect(),
     };
     let share = t.elapsed().as_secs_f64() / cands.len() as f64;
-    forms
-        .iter()
-        .zip(fermat)
-        .enumerate()
-        .map(|(j, (form, (f, stats)))| {
-            let idx = idx0 + j as u64;
-            if cfg!(test) && fault == Some((idx, Fault::Error)) {
-                return Err(format!("test fault: error at position {idx}"));
-            }
-            let t = Instant::now();
-            let mut o = Outcome {
-                minus: false,
-                x: 0,
-                plus: false,
-                base: 0,
-                seconds: share,
-                stats,
-                spot: None,
-                plus_check: None,
-                prp: f.probable_prime || (cfg!(test) && fault == Some((idx, Fault::Prp))),
-            };
-            if o.prp {
-                let l = llr_with(form, Reduce::Special)?;
-                (o.minus, o.x) = (l.prime, l.x);
-                if l.prime {
-                    let p = proth_with(form, Reduce::Special)?;
-                    (o.plus, o.base) = (p.prime, p.base);
+    pool.install(|| {
+        forms
+            .par_iter()
+            .zip(fermat)
+            .enumerate()
+            .map(|(j, (form, (f, stats)))| {
+                let idx = idx0 + j as u64;
+                if cfg!(test) && fault == Some((idx, Fault::Error)) {
+                    return Err(format!("test fault: error at position {idx}"));
                 }
-                o.seconds += t.elapsed().as_secs_f64();
-            }
-            Ok(o)
-        })
-        .collect()
+                let t = Instant::now();
+                let mut o = Outcome {
+                    minus: false,
+                    x: 0,
+                    plus: false,
+                    base: 0,
+                    seconds: share,
+                    stats,
+                    spot: None,
+                    plus_check: None,
+                    prp: f.probable_prime || (cfg!(test) && fault == Some((idx, Fault::Prp))),
+                };
+                if o.prp {
+                    let l = llr_with(form, Reduce::Special)?;
+                    (o.minus, o.x) = (l.prime, l.x);
+                    if l.prime {
+                        let p = proth_with(form, Reduce::Special)?;
+                        (o.plus, o.base) = (p.prime, p.base);
+                    }
+                    o.seconds += t.elapsed().as_secs_f64();
+                }
+                Ok(o)
+            })
+            .collect()
+    })
 }
 
 /// What follows the −1 test (`minus`: its result, counts and seconds) of the candidate at position `idx`: the
@@ -1615,6 +1636,13 @@ fn progress_line(rec: &HuntRecord, session_tests: u64, secs: f64) -> String {
 
 /// Run (or resume) a hunt; see the module notes. `stop` is checked at batch boundaries (Ctrl+C).
 pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
+    hunt_with(cfg, stop, None)
+}
+
+/// [`hunt`], with the checked Fermat tests of the checked order run by `device`; None: the processor, on the
+/// hunt's own threads ([`CpuDevice`]). The device is asked once per batch; the rest of each test (LLR and Proth
+/// of a probable prime) runs on the hunt's threads, and the results are applied in test order.
+pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn FermatDevice>) -> Result<HuntRecord> {
     let t0 = Instant::now();
     let started_utc = utc_now();
     check_tag(&cfg.tag)?;
@@ -1834,7 +1862,9 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
         Some(b) => b.next_multiple_of(group),
         None => auto_batch(test_threads, rec.t_test).next_multiple_of(group * test_threads),
     };
-    let pool = test_pool(test_threads, level)?;
+    let pool = Arc::new(test_pool(test_threads, level)?);
+    let cpu = CpuDevice::on_pool(Arc::clone(&pool), level);
+    let device: &dyn FermatDevice = device.unwrap_or(&cpu);
     let tl0 = Instant::now();
     let prior_test = rec.test_seconds;
     let tests0 = rec.tests_minus;
@@ -1885,27 +1915,25 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
         if let Some(mx) = cfg.max_tests {
             end = end.min(start + (mx - rec.tests_minus) as usize);
         }
-        let outs: Vec<Result<Outcome>> = pool.install(|| {
-            if checked {
-                order[start..end]
-                    .par_chunks(group)
-                    .enumerate()
-                    .flat_map_iter(|(g, cs)| test_group_checked(&plan, cs, (start + g * group) as u64, fault))
-                    .collect()
-            } else if reduce == Reduce::Vfft {
-                order[start..end]
-                    .par_chunks(group)
-                    .enumerate()
-                    .flat_map_iter(|(g, cs)| test_group(&plan, cs, (start + g * group) as u64, spot, fault))
-                    .collect()
-            } else {
-                order[start..end]
-                    .par_iter()
-                    .enumerate()
-                    .map(|(j, &c)| test_one(&plan, c, (start + j) as u64, reduce, spot, fault))
-                    .collect()
-            }
-        });
+        let outs: Vec<Result<Outcome>> = if checked {
+            test_batch_checked(device, &pool, &plan, &order[start..end], start as u64, fault)
+        } else {
+            pool.install(|| {
+                if reduce == Reduce::Vfft {
+                    order[start..end]
+                        .par_chunks(group)
+                        .enumerate()
+                        .flat_map_iter(|(g, cs)| test_group(&plan, cs, (start + g * group) as u64, spot, fault))
+                        .collect()
+                } else {
+                    order[start..end]
+                        .par_iter()
+                        .enumerate()
+                        .map(|(j, &c)| test_one(&plan, c, (start + j) as u64, reduce, spot, fault))
+                        .collect()
+                }
+            })
+        };
         for (j, out) in outs.into_iter().enumerate() {
             let idx = start + j;
             let out = match out {
@@ -3159,6 +3187,87 @@ mod tests {
         v.as_object_mut().unwrap().remove("trial").expect("the record has the field");
         let back: HuntRecord = serde_json::from_value(v).unwrap();
         assert_eq!(back, rec);
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// A record as JSON without its times (and without the results folder, which is a temporary one).
+    fn record_without_times(rec: &HuntRecord) -> serde_json::Value {
+        let mut v = serde_json::to_value(rec).unwrap();
+        let o = v.as_object_mut().unwrap();
+        for key in ["sieve_seconds", "t_test", "t_test_samples", "test_seconds", "total_seconds"] {
+            o.remove(key).expect("a field of the record");
+        }
+        for (list, keys) in [
+            ("sieve_stages", &["seconds", "thread_seconds_per_removed"][..]),
+            ("sessions", &["started_utc", "seconds"][..]),
+            ("twins", &["seconds"][..]),
+        ] {
+            for item in o[list].as_array_mut().unwrap() {
+                for key in keys {
+                    item.as_object_mut().unwrap().remove(*key).expect("a field of the list");
+                }
+            }
+        }
+        v
+    }
+
+    /// The record of the hunt below, times left out, as the code before the device interface (Card path 1)
+    /// wrote it: the checked order on 2 threads at AVX2, batches of 16, position 3 a stand-in pseudoprime.
+    const CHECKED_RECORD_BEFORE_DEVICE: &str = r#"{"candidates":3595368,"depth":1048576,"depth_rule":"fixed: sieve straight to B = 1048576","expected_tests_per_twin":777.2656819409344,"fermat_prp":4,"fermat_pseudoprimes":1,"fft_fallbacks":0,"format":"kt-hunt-1","gerbicz_checks":27,"gerbicz_failures":0,"k_label":null,"max_fft_error":0.0234375,"minus_primes":3,"next_index":27,"pair_digits":[299,299],"plus_checks":0,"plus_disagreements":0,"rejected":[],"sessions":[{"batch":16,"simd":"avx2","spot_check":0,"stop":"twins target reached","tests_minus":27,"threads":2}],"settings":{"chain":"checked","depth":"1048576","digits":300,"e":null,"exact_digits":false,"k":null,"k_bits":40,"m":954,"mode":"record","range_hi":592343365228,"range_lo":592336174492,"reduce":"vfft","reduce_resolved":"vfft","seed":1},"sieve_file":"sieve/d.sieve","sieve_stages":[{"from_p":3,"removed":3579707,"survivors":15661,"threads":2,"to_p":1048576,"value_factor":null}],"spot_checks":0,"spot_disagreements":0,"status":"twins target reached","survivors":15661,"tag":"d","tests_minus":27,"tests_plus":3,"threads":2,"trial":null,"twins":[{"c":null,"cert":"certs/d_592339604955_954.cert","digits":299,"index":26,"k":"592339604955","m":954,"status":"proven"}],"twins_target":1}"#;
+
+    /// A device that hands every batch to the processor and counts the batches and forms it was given.
+    struct Counting {
+        inner: crate::device::CpuDevice,
+        calls: std::sync::atomic::AtomicUsize,
+        forms: std::sync::atomic::AtomicUsize,
+    }
+
+    impl FermatDevice for Counting {
+        fn name(&self) -> String {
+            "counting".into()
+        }
+        fn accepts(&self, form: &Form) -> bool {
+            self.inner.accepts(form)
+        }
+        fn fermat(&self, forms: &[Form]) -> Result<Vec<(crate::proof::FermatResult, ArithStats)>> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            self.forms.fetch_add(forms.len(), Ordering::SeqCst);
+            self.inner.fermat(forms)
+        }
+    }
+
+    /// Card path 1: the checked order asks a [`FermatDevice`] once per batch; through the processor's device,
+    /// whether the hunt's own or one handed in, the record is the one the code before the interface wrote,
+    /// field for field except the times.
+    #[test]
+    fn checked_hunt_record_same_through_device() {
+        use crate::fftsq::Simd;
+        if !crate::fftsq::simd_available().contains(&Simd::Avx2) || crate::vsq::lanes(Simd::Avx2).is_none() {
+            return;
+        }
+        let want: serde_json::Value = serde_json::from_str(CHECKED_RECORD_BEFORE_DEVICE).unwrap();
+        crate::fftsq::force_level(Some(Simd::Avx2));
+        let results = temp_results("devrec");
+        let stop = AtomicBool::new(false);
+        let mut c = config(record_target(1), "d", &results, 2);
+        c.reduce = Reduce::Vfft;
+        c.chain = Chain::Checked;
+        c.batch = Some(16);
+        c.fault = Some((3, Fault::Prp));
+        let own = hunt(&c, &stop);
+        std::fs::remove_dir_all(&results).ok();
+        let dev = Counting {
+            inner: crate::device::CpuDevice::new(2, Simd::Avx2).unwrap(),
+            calls: Default::default(),
+            forms: Default::default(),
+        };
+        let given = hunt_with(&c, &stop, Some(&dev));
+        crate::fftsq::force_level(None);
+        assert_eq!(record_without_times(&own.unwrap()), want);
+        assert_eq!(record_without_times(&given.unwrap()), want);
+        // Two batches of 16; the twin at position 26 ends the hunt inside the second.
+        assert_eq!((dev.calls.load(Ordering::SeqCst), dev.forms.load(Ordering::SeqCst)), (2, 32));
+        assert_eq!(check_json_twins(&results, "d"), 1);
         std::fs::remove_dir_all(&results).ok();
     }
 }

@@ -241,6 +241,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kt-gpu"
+version = "0.1.0"
+dependencies = [
+ "kt-core",
+ "rug",
+]
+
+[[package]]
 name = "kt-spike"
 version = "0.1.0"
 dependencies = [
