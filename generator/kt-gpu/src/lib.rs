@@ -7,9 +7,11 @@
 #![deny(unsafe_code)]
 
 pub mod arith;
+pub mod batch;
 #[allow(unsafe_code)] // OpenCL buffers and kernel launches go through unsafe calls of opencl3.
 pub mod card;
 pub mod model;
+pub mod selftest;
 
 pub use arith::{arith_for, digits_to_int, from_r_form, int_to_digits, r_bits, to_r_form, Arith};
 pub use card::{devices, Card, CardInfo, Slot};

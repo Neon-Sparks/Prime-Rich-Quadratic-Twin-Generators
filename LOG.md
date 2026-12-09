@@ -863,3 +863,25 @@ answer the author's question why they are faster. No release and no tag.
   tests with the joins have not run yet.
 - The build plan of the card path, part 1, is written
   (`docs/superpowers/plans/2026-12-09-card-path-part1.md`); the build starts with the interface in `kt-core`.
+
+### 9 Dec 2026, evening: the card path, part 1, is built: `kt` can test a batch on a graphics card
+
+- **Built, tests first, seven tasks** (`docs/superpowers/plans/2026-12-09-card-path-part1.md`): the interface
+  "a device that runs checked Fermat tests" in `kt-core` with the processor behind it; the crate `kt-gpu` with
+  the arithmetic's table (5,000 to about 103,500 digits), its plain-Rust model against GMP, OpenCL found at
+  run time, the two-prime kernels with T51's joins against the model word for word, the whole checked test
+  of a batch (`CardDevice`), and the commands `kt devices`, `kt selftest --device gpu`, `kt bench --device gpu`.
+- **Checked:** 156 tests pass here with the card and with the driver hidden; the build machines, which have no
+  OpenCL at all, built and passed on Linux and Windows. 512 verdicts at 5,000 digits and 128 at 50,000 equal
+  the processor's; the two known primes pass and their neighbours fail; a changed word is caught and the
+  number tested again with the right verdict; an OpenCL error is an error for the batch, never a verdict.
+- **Found by the fault test:** a lane given the wrong K is NOT caught by the Gerbicz check alone (both sides
+  come back equal as whole numbers). A guard was added: for every lane GMP does the last product of the
+  check again modulo the true N. With it the wrong K is caught and the number tested again on the processor.
+- **Speed seen while building (not a registered test):** one batch through `CardDevice::fermat` made 110.0,
+  4.28 and 1.03 whole tests per second at 10,000, 50,000 and 100,448 digits (the trial program in T50: 101.8,
+  4.00 and 0.97, without T51's joins). The registered timing is still owed.
+- **Changed for the processor too:** an error of the device now fails the hunt's batch as a whole (before:
+  from the group of the vector width it happened in); no result or record field of a working hunt changes.
+- **Not built yet (part 2):** the hunt itself on the card (`--device`), the batch trial, the record's new
+  fields, stop on one device and resume on the other, sizes above about 103,500 digits.

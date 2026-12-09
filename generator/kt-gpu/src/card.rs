@@ -509,6 +509,18 @@ impl Card {
     pub fn copy(&mut self, from: Slot, to: Slot) -> Result<(), String> {
         self.copy_index(from.index(), to.index())
     }
+
+    /// Test hook: asks the driver for something it must refuse (a read past the end of a buffer), so that a real
+    /// OpenCL error comes back through the same path as any other.
+    #[doc(hidden)]
+    pub fn provoke_error(&self) -> Result<(), String> {
+        let set = self.setup()?;
+        let mut word = [0u32; 1];
+        let past = 4 * set.b * set.a.len;
+        unsafe { self.queue.enqueue_read_buffer(&set.digits[Slot::X.index()], CL_BLOCKING, past, &mut word, &[]) }
+            .map(drop)
+            .map_err(cl_err("reading digits (test fault)"))
+    }
 }
 
 #[cfg(test)]

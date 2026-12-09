@@ -1,0 +1,271 @@
+//! Whole checked tests of batches on the card through `CardDevice` (checks 3 and 4 of the spec): the card's
+//! verdicts equal the processor's, the known primes pass and their neighbours fail, a changed word and a wrong K
+//! are caught, and every way a batch can go wrong is an error, never a verdict. Every test skips itself with a
+//! printed line when no graphics card is found.
+
+use kt_core::device::{CpuDevice, FermatDevice};
+use kt_core::family::Form;
+use kt_core::fftsq::simd_detected;
+use kt_core::proof::{ArithStats, FermatResult};
+use kt_gpu::batch::{blocks, CardDevice, CardFault};
+use kt_gpu::card::{devices, Card};
+use rug::Integer;
+
+/// 5,000, 10,000, 50,000 and 100,448 digits for 40-bit K (the last three are the trial program's sizes).
+const M5K: u32 = 16568;
+const M10K: u32 = 33178;
+const M50K: u32 = 166096;
+const M100K: u32 = 333645;
+
+/// The two known probable primes of the plan.
+const P10K: u64 = 800339819235;
+const P100K: u64 = 15898321815;
+
+fn threads() -> usize {
+    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1)
+}
+
+fn cpu() -> CpuDevice {
+    CpuDevice::new(threads(), simd_detected()).unwrap()
+}
+
+/// The card device on the first card, or None after printing the skip line.
+fn device() -> Option<CardDevice> {
+    if devices().is_empty() {
+        println!("skipped: no graphics card");
+        return None;
+    }
+    Some(CardDevice::new(Card::open(0).expect("a card was found, so it opens"), cpu()))
+}
+
+fn forms(ks: &[u64], m: u32) -> Vec<Form> {
+    ks.iter().map(|&k| Form { k: Integer::from(k), m }).collect()
+}
+
+/// `count` odd 40-bit K from a seed (splitmix64), all different.
+fn random_ks(seed: u64, count: usize) -> Vec<u64> {
+    let mut s = seed;
+    let mut out: Vec<u64> = Vec::new();
+    while out.len() < count {
+        s = s.wrapping_add(0x9E3779B97F4A7C15);
+        let mut z = s;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
+        let k = ((z ^ (z >> 31)) >> 24) | 1 | (1 << 39);
+        if !out.contains(&k) {
+            out.push(k);
+        }
+    }
+    out
+}
+
+/// K·2^m − 1 has neither the factor 3 nor 5.
+fn no_3_or_5(k: u64, m: u32) -> bool {
+    let n = (Integer::from(k) << m) - 1u32;
+    !n.is_divisible_u(3) && !n.is_divisible_u(5)
+}
+
+/// `count` random K that all run on the card (form i is lane i of the card's batch).
+fn card_ks(seed: u64, count: usize, m: u32) -> Vec<u64> {
+    random_ks(seed, 4 * count + 8).into_iter().filter(|&k| no_3_or_5(k, m)).take(count).collect()
+}
+
+fn verdicts(r:&[(FermatResult, ArithStats)]) -> Vec<FermatResult> {
+    r.iter().map(|(f, _)| *f).collect()
+}
+
+fn failures(r: &[(FermatResult, ArithStats)]) -> u64 {
+    r.iter().map(|(_, s)| s.gerbicz_failures).sum()
+}
+
+/// Any probable prime besides the two known ones is printed so that it is not lost.
+fn report_prps(fs: &[Form], r: &[(FermatResult, ArithStats)]) {
+    for (f, (v, _)) in fs.iter().zip(r) {
+        let known = (f.m == M10K && f.k == P10K) || (f.m == M100K && f.k == P100K);
+        if v.probable_prime && !known {
+            println!("NEW PROBABLE PRIME: K = {}, m = {}", f.k, f.m);
+        }
+    }
+}
+
+/// The card's verdicts against the processor's for `count` random K at m.
+fn compare_with_processor(dev: &CardDevice, seed: u64, count: usize, m: u32) {
+    let fs = forms(&card_ks(seed, count, m), m);
+    assert!(fs.iter().all(|f| dev.accepts(f)));
+    let t = std::time::Instant::now();
+    let card = dev.fermat(&fs).unwrap();
+    let tc = t.elapsed().as_secs_f64();
+    let t = std::time::Instant::now();
+    let proc = cpu().fermat(&fs).unwrap();
+    let tp = t.elapsed().as_secs_f64();
+    report_prps(&fs, &card);
+    assert_eq!(card.len(), fs.len());
+    assert_eq!(verdicts(&card), verdicts(&proc), "m = {m}: the card's verdicts differ from the processor's");
+    assert_eq!(failures(&card), 0, "m = {m}: no check fails without a fault");
+    let checked = card.iter().filter(|(_, s)| s.gerbicz_checks == 1).count();
+    let prps = card.iter().filter(|(v, _)| v.probable_prime).count();
+    println!(
+        "m = {m}: {count} candidates, {checked} checked on the card, {prps} probable primes; card {tc:.1} s, processor {tp:.1} s"
+    );
+}
+
+#[test]
+fn verdicts_equal_processor() {
+    let Some(dev) = device() else { return };
+    compare_with_processor(&dev, 61, 512, M5K);
+}
+
+/// The 50,000-digit half of `verdicts_equal_processor`: the processor needs about 20 minutes for its 128
+/// tests, so it runs with `--ignored`.
+#[test]
+#[ignore = "about 20 minutes on the processor; run with --ignored"]
+fn verdicts_equal_processor_50k() {
+    let Some(dev) = device() else { return };
+    compare_with_processor(&dev, 62, 128, M50K);
+}
+
+#[test]
+fn known_primes_pass_neighbours_fail() {
+    let Some(dev) = device() else { return };
+    for (k, m) in [(P10K, M10K), (P100K, M100K)] {
+        let fs = forms(&[k, k + 2], m);
+        let t = std::time::Instant::now();
+        let r = dev.fermat(&fs).unwrap();
+        println!("K = {k}, m = {m}: {:?} in {:.1} s", verdicts(&r), t.elapsed().as_secs_f64());
+        assert!(r[0].0.probable_prime && r[0].0.base == 3, "{k}*2^{m}-1 is a probable prime");
+        assert!(!r[1].0.probable_prime, "{}*2^{m}-1 is composite", k + 2);
+        assert_eq!(r[0].1.gerbicz_checks, 1, "the prime was tested on the card");
+        assert_eq!(failures(&r), 0);
+    }
+}
+
+#[test]
+fn changed_word_is_caught_and_verdict_right() {
+    let Some(dev) = device() else { return };
+    // Lane 5 holds the 10,000-digit prime, so the verdict after the retest must be "probable prime".
+    let mut ks = card_ks(63, 16, M10K);
+    ks[5] = P10K;
+    let fs = forms(&ks, M10K);
+    let want = verdicts(&cpu().fermat(&fs).unwrap());
+    let (_, t, _) = blocks(M10K);
+    for (lane, block) in [(5, t / 2), (5, t), (9, t / 2)] {
+        dev.set_fault(Some(CardFault::Word { lane, block }));
+        let r = dev.fermat(&fs).unwrap();
+        assert_eq!(verdicts(&r), want, "fault in lane {lane}, block {block}: verdicts as the processor's");
+        assert_eq!(failures(&r), 1, "fault in lane {lane}, block {block}: one failed check");
+        assert_eq!(r[lane].1.gerbicz_failures, 1, "the faulted lane's check failed");
+        assert_eq!(r[lane].1.fft_fallbacks, 1, "the faulted lane was tested again on the processor");
+        println!("changed word in lane {lane}, block {block} of {t}: caught by the check, verdict {:?}", r[lane].0);
+    }
+    assert!(want[5].probable_prime);
+    // The fault was used once: the next batch is clean.
+    assert_eq!(failures(&dev.fermat(&fs).unwrap()), 0);
+}
+
+#[test]
+fn wrong_k_is_caught() {
+    let Some(dev) = device() else { return };
+    // Lane 3 holds the 10,000-digit prime: a wrong K there that nothing caught would lose a prime.
+    let mut ks = card_ks(64, 16, M10K);
+    ks[3] = P10K;
+    let fs = forms(&ks, M10K);
+    let want = verdicts(&cpu().fermat(&fs).unwrap());
+    assert!(want[3].probable_prime);
+    // The block done again takes lane (batches so far) mod B: lane 0 for this device's first batch, lane 1 for
+    // its second. A wrong K in lane 3 is not that batch's turn. The Gerbicz check alone did not catch it (its two
+    // sides came back equal as integers; first run of this test); the last product done again with GMP modulo the
+    // true N does.
+    dev.set_fault(Some(CardFault::WrongK { lane: 3 }));
+    let r = dev.fermat(&fs).unwrap();
+    assert_eq!(verdicts(&r), want, "the prime in the wrong-K lane is found by the processor's retest");
+    assert_eq!((r[3].1.gerbicz_failures, r[3].1.fft_fallbacks, failures(&r)), (1, 1, 1));
+    println!(
+        "wrong K in lane 3 (not the block-again lane): caught by the check of step 4 through its new part, the last product done again with GMP (the Gerbicz identity alone passed); tested again, verdict {:?}",
+        r[3].0
+    );
+    // A wrong K in the lane whose block is done again: that guard sees it and the batch is an error.
+    dev.set_fault(Some(CardFault::WrongK { lane: 1 }));
+    let e = dev.fermat(&fs).expect_err("the block done again differs: an error, no verdicts");
+    assert!(e.contains("block done again"), "{e}");
+    println!("wrong K in lane 1 (the block-again lane): caught by the block done again with GMP: {e}");
+}
+
+#[test]
+fn large_k_goes_to_processor() {
+    let Some(dev) = device() else { return };
+    let big = (1u64 << 47) + 1;
+    assert!(!dev.accepts(&Form { k: Integer::from(big), m: M5K }), "K = 2^47 + 1 is refused");
+    let mut ks = random_ks(65, 8);
+    ks[2] = big;
+    let fs = forms(&ks, M5K);
+    let r = dev.fermat(&fs).unwrap();
+    assert_eq!(verdicts(&r), verdicts(&cpu().fermat(&fs).unwrap()));
+    assert_eq!(failures(&r), 0);
+}
+
+#[test]
+fn mixed_m_is_an_error() {
+    let Some(dev) = device() else { return };
+    let mut fs = forms(&random_ks(66, 4), M5K);
+    fs.push(Form { k: Integer::from(P10K), m: M5K + 2 });
+    let e = dev.fermat(&fs).expect_err("forms of two m are an error");
+    assert!(e.contains("one m"), "{e}");
+}
+
+#[test]
+fn empty_batch_is_empty() {
+    let Some(dev) = device() else { return };
+    assert!(dev.fermat(&[]).unwrap().is_empty());
+}
+
+#[test]
+fn batch_too_large_for_memory_is_an_error() {
+    let Some(dev) = device() else { return };
+    // About 1 MB of card memory per number at 100,448 digits: more numbers than the card has megabytes.
+    let mem = devices()[0].memory_bytes;
+    let b = (mem >> 20) as usize + 64;
+    let dev = dev.with_batch(b);
+    // K whose N has no factor 3 or 5, so all of them go to the card (the processor answers the others).
+    let ks: Vec<u64> = (0..).map(|i| P100K + 2 * i).filter(|&k| no_3_or_5(k, M100K)).take(b).collect();
+    let t = std::time::Instant::now();
+    let e = dev.fermat(&forms(&ks, M100K)).expect_err("a batch larger than the card's memory is an error");
+    assert!(e.contains(&format!("batch of {b}")) && e.contains("MB"), "{e}");
+    assert!(t.elapsed().as_secs_f64() < 30.0, "refused before the start values are made");
+    println!("{e}");
+}
+
+#[test]
+fn opencl_error_is_an_error_not_a_verdict() {
+    let Some(dev) = device() else { return };
+    let fs = forms(&card_ks(67, 8, M5K), M5K);
+    dev.set_fault(Some(CardFault::Lost { block: 2 }));
+    let e = dev.fermat(&fs).expect_err("an OpenCL error in a batch is an error for the batch");
+    assert!(e.contains("graphics card"), "{e}");
+    println!("{e}");
+    // The card works again for the next batch.
+    let r = dev.fermat(&fs).unwrap();
+    assert_eq!(verdicts(&r), verdicts(&cpu().fermat(&fs).unwrap()));
+}
+
+/// Whole-test speed through `CardDevice::fermat`, one batch of the table's size at 10,000, 50,000 and 100,448
+/// digits: tests per second with the start values, the read-back and the judging (T50's trial program made
+/// 101.8, 4.00 and 0.97 without T51's joins). About two minutes; run with `--ignored`, nothing else running.
+#[test]
+#[ignore = "about two minutes of the card; run with --ignored, nothing else running"]
+fn whole_test_speed() {
+    let Some(dev) = device() else { return };
+    for (m, b) in [(M10K, 1024usize), (M50K, 128), (M100K, 64)] {
+        // K with no factor 3 or 5 in N, so every number runs on the card.
+        let ks: Vec<u64> = card_ks(70 + m as u64, b, m);
+        let fs = forms(&ks, m);
+        // Warm-up: the kernels built and the card awake.
+        dev.fermat(&fs[..2]).unwrap();
+        let t = std::time::Instant::now();
+        let r = dev.fermat(&fs).unwrap();
+        let s = t.elapsed().as_secs_f64();
+        report_prps(&fs, &r);
+        assert_eq!(failures(&r), 0);
+        assert!(r.iter().all(|(_, st)| st.gerbicz_checks == 1));
+        println!("m = {m}: {b} tests in {s:.2} s: {:.3} tests/s whole-test", b as f64 / s);
+    }
+}

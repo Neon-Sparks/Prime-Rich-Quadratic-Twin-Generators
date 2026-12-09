@@ -54,16 +54,24 @@ enum Cmd {
         #[arg(long, value_parser = parse_reduce, default_value = "auto")]
         reduce: Reduce,
     },
-    /// Time one test per line of a file of pairs "K M" (T27): verdict and seconds of each, one thread.
+    /// Time one test per line of a file of pairs "K M" (T27): verdict and seconds of each, one thread. With
+    /// --device gpu --digits N: 2,000 squarings of a batch on the graphics card after a warm-up, checked against
+    /// GMP, in microseconds per squaring per number and the tests per second that stands for.
     Bench {
         /// Text file, one pair per line: K and M separated by a space; empty lines and lines starting with # are
         /// skipped.
-        #[arg(long)]
-        file: PathBuf,
+        #[arg(long, required_unless_present = "digits")]
+        file: Option<PathBuf>,
         /// minus: the LLR test of K*2^M - 1; plus: the Proth test of K*2^M + 1; fermat: the checked Fermat test
         /// to base 3 of K*2^M - 1 (with --reduce vfft only; "prime" then means probable prime).
-        #[arg(long, value_parser = parse_side)]
-        side: Side,
+        #[arg(long, value_parser = parse_side, required_unless_present = "digits")]
+        side: Option<Side>,
+        /// cpu (default): the tests of --file on the processor; gpu: the card's squarings at --digits.
+        #[arg(long, value_parser = ["cpu", "gpu"], default_value = "cpu")]
+        device: String,
+        /// With --device gpu: the size in decimal digits.
+        #[arg(long, conflicts_with = "file")]
+        digits: Option<u64>,
         /// Squaring and reduction: special, generic, fft, vfft or auto (see `kt time --help`; auto is resolved on
         /// the first pair). With vfft the pairs are tested in groups of 8 in file order (4 with AVX2) and the
         /// seconds of a pair are its group's seconds per number.
@@ -79,6 +87,17 @@ enum Cmd {
     Hunt {
         #[command(subcommand)]
         mode: HuntMode,
+    },
+    /// List the graphics cards found (index, name, maker, memory).
+    Devices,
+    /// Check that a device computes right: with --device gpu the card's kernels against their model and GMP,
+    /// and a short run of whole checked tests with one changed word. Exit code 1 on any failure or no card.
+    Selftest {
+        #[arg(long, value_parser = ["gpu"])]
+        device: String,
+        /// The card's number in `kt devices`.
+        #[arg(long, default_value_t = 0)]
+        card: usize,
     },
 }
 
@@ -434,6 +453,36 @@ fn cmd_bench(file: &Path, side: Side, reduce: Reduce) -> Result<(), String> {
     Ok(())
 }
 
+fn cmd_devices() -> Result<(), String> {
+    let cards = kt_gpu::devices();
+    if cards.is_empty() {
+        println!("{}", kt_gpu::card::NO_CARD);
+    }
+    for (i, c) in cards.iter().enumerate() {
+        println!("card {i}: {} ({}), {} MB", c.name, c.vendor, c.memory_bytes >> 20);
+    }
+    Ok(())
+}
+
+fn cmd_selftest(card: usize) -> Result<(), String> {
+    let t = std::time::Instant::now();
+    kt_gpu::selftest::selftest(card, threads_or_all(None), &mut |line| println!("{line}"))
+        .map_err(|e| format!("self-test of the graphics card failed: {e}"))?;
+    println!("self-test passed ({:.1} s)", t.elapsed().as_secs_f64());
+    Ok(())
+}
+
+fn cmd_bench_gpu(digits: u64) -> Result<(), String> {
+    let b = kt_gpu::selftest::bench(0, digits)?;
+    println!("{}: K = {}, m = {} ({} digits), batch {}", b.card, b.k, b.m, b.digits, b.batch);
+    println!(
+        "bench gpu: {:.4} microseconds per squaring per number (median of 3 runs of 2,000 squarings, checked against GMP); \
+         {:.3} tests per second from the squarings alone",
+        b.us_per_squaring, b.tests_per_s
+    );
+    Ok(())
+}
+
 fn cmd_test(k: &str, m: u32, cert: Option<PathBuf>, reduce: Reduce) -> Result<(), String> {
     let form = Form::normalise(parse_int(k)?, m)?;
     form.check_proth_range()?;
@@ -580,7 +629,15 @@ fn run() -> Result<(), String> {
     match cli.cmd {
         Cmd::Time { digits, k, reduce } => cmd_time(digits, k, reduce),
         Cmd::Test { k, m, cert, reduce } => cmd_test(&k, m, cert, reduce),
-        Cmd::Bench { file, side, reduce } => cmd_bench(&file, side, reduce),
+        Cmd::Bench { device, digits: Some(d), .. } if device == "gpu" => cmd_bench_gpu(d),
+        Cmd::Bench { device, .. } if device == "gpu" => Err("kt bench --device gpu needs --digits N".into()),
+        Cmd::Bench { digits: Some(_), .. } => Err("kt bench --digits needs --device gpu".into()),
+        Cmd::Bench { file, side, reduce, .. } => match (file, side) {
+            (Some(file), Some(side)) => cmd_bench(&file, side, reduce),
+            _ => Err("kt bench needs --file and --side".into()),
+        },
+        Cmd::Devices => cmd_devices(),
+        Cmd::Selftest { card, .. } => cmd_selftest(card),
         Cmd::Sieve { mode: SieveMode::Record { a, o } } => cmd_sieve(record_target(&a), &o),
         Cmd::Sieve { mode: SieveMode::Family { a, o } } => cmd_sieve(family_target(&a)?, &o),
         Cmd::Hunt { mode: HuntMode::Record { a, o } } => {
@@ -657,7 +714,7 @@ mod tests {
         assert!(v.starts_with("verdict: twin primes") && v.contains("re-checked with GMP"), "{v}");
         let ok = Cli::try_parse_from(["kt", "bench", "--file", "f.txt", "--side", "plus", "--reduce", "vfft"]).unwrap();
         match ok.cmd {
-            Cmd::Bench { side, reduce, .. } => assert_eq!((side, reduce), (Side::Plus, Reduce::Vfft)),
+            Cmd::Bench { side, reduce, .. } => assert_eq!((side, reduce), (Some(Side::Plus), Reduce::Vfft)),
             _ => unreachable!(),
         }
     }
@@ -723,7 +780,7 @@ mod tests {
         assert!(parse_side("both").is_err());
         let ok = Cli::try_parse_from(["kt", "bench", "--file", "f.txt", "--side", "minus"]).unwrap();
         match ok.cmd {
-            Cmd::Bench { side, reduce, .. } => assert_eq!((side, reduce), (Side::Minus, Reduce::Fft)),
+            Cmd::Bench { side, reduce, .. } => assert_eq!((side, reduce), (Some(Side::Minus), Reduce::Fft)),
             _ => unreachable!(),
         }
         assert!(Cli::try_parse_from(["kt", "bench", "--file", "f.txt"]).is_err());

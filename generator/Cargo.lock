@@ -260,6 +260,7 @@ dependencies = [
  "clap",
  "ctrlc",
  "kt-core",
+ "kt-gpu",
  "rug",
 ]
 
@@ -281,6 +282,7 @@ dependencies = [
  "dlopen2",
  "kt-core",
  "opencl3",
+ "rayon",
  "rug",
 ]
 

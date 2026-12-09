@@ -1187,7 +1187,13 @@ pub struct FermatResult {
 /// leaves the shortest head r = n mod t (the first of them on a tie). The cost of the check is t GMP products and
 /// L more squarings; with a product at about 5 squarings' cost the two are equal at t = √(n/5).
 pub fn gerbicz_blocks(n: u32) -> (u32, u32, u32) {
-    let t0 = ((f64::from(n) / 5.0).sqrt().round() as u32).max(1);
+    gerbicz_blocks_at(n, 5.0)
+}
+
+/// [`gerbicz_blocks`] for a device whose product of two residues costs `product_cost` squarings (5 with GMP on
+/// the processor, about 1.45 on the graphics card): t from √(n/product_cost) on.
+pub fn gerbicz_blocks_at(n: u32, product_cost: f64) -> (u32, u32, u32) {
+    let t0 = ((f64::from(n) / product_cost).sqrt().round() as u32).max(1);
     let t = (t0..t0 + 9).filter(|&t| t <= n).min_by_key(|&t| n % t).unwrap_or(1);
     (n % t, t, n / t)
 }
@@ -2105,6 +2111,21 @@ mod tests {
         }
         assert_eq!(gerbicz_blocks(33178), (2, 88, 377));
         assert_eq!(gerbicz_blocks(1), (0, 1, 1));
+    }
+
+    /// The same rule with another cost of the check's product (the card's product is about 1.45 squarings): t
+    /// from √(n/cost) on; at cost 5 it is `gerbicz_blocks`.
+    #[test]
+    fn gerbicz_blocks_at_a_product_cost() {
+        for n in (1u32..2000).chain((2000..400_000).step_by(997)).chain([16568, 33178, 166096, 333645]) {
+            assert_eq!(gerbicz_blocks_at(n, 5.0), gerbicz_blocks(n), "n {n}");
+            let (r, t, l) = gerbicz_blocks_at(n, 1.45);
+            assert_eq!(r + t * l, n, "n {n}");
+            assert_eq!(r, n % t, "n {n}");
+            let t0 = ((f64::from(n) / 1.45).sqrt().round() as u32).max(1);
+            assert!((t0..t0 + 9).contains(&t), "n {n}: t {t}, t0 {t0}");
+            assert!((t0..t0 + 9).filter(|&c| c <= n).all(|c| n % c >= r), "n {n}: a shorter head exists");
+        }
     }
 
     /// What `fermat_against_gmp` returns: verdicts, summed counts, forms that ran a chain, squarings of those
