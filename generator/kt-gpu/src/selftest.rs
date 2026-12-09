@@ -2,7 +2,7 @@
 //! model word for word and against GMP (check 2 of the spec), a short whole test with one changed word (checks
 //! 3 and 4 in small), and the short timing of the squarings.
 
-use crate::arith::{arith_for, digits_to_int, from_r_form, int_to_digits, layout, r_bits, to_r_form, Arith, DIGIT_SLACK, K_BITS};
+use crate::arith::{arith_for, digits_to_int, largest_m, from_r_form, int_to_digits, layout, r_bits, to_r_form, Arith, DIGIT_SLACK, K_BITS};
 use crate::batch::{blocks, CardDevice, CardFault};
 use crate::card::{Card, Slot};
 use crate::model::{model_product, model_square};
@@ -182,9 +182,14 @@ pub struct Bench {
 /// of the last run compared with GMP.
 pub fn bench(index: usize, digits: u64) -> Result<Bench, String> {
     const K: u64 = 15898321815;
-    let m = (1..u32::MAX)
-        .find(|&m| Form { k: Integer::from(K), m }.digits() >= digits)
-        .ok_or("no such size")?;
+    let top = largest_m();
+    let most = Form { k: Integer::from(K), m: top }.digits();
+    if digits > most {
+        return Err(format!(
+            "{digits} digits is above the card's table: the largest size it has is {most} digits (m = {top} for K = {K})"
+        ));
+    }
+    let m = (1..=top).find(|&m| Form { k: Integer::from(K), m }.digits() >= digits).expect("at most the largest size");
     let a = arith(K, m)?;
     let mut card = Card::open(index)?;
     let ks: Vec<u64> = (0..a.batch as u64).map(|i| K + 2 * i).collect();
@@ -227,4 +232,20 @@ pub fn bench(index: usize, digits: u64) -> Result<Bench, String> {
         us_per_squaring: us,
         tests_per_s: 1e6 / (us * f64::from(m)),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A size far above the card's table fails at once (no scan of every m) and names the largest size the table
+    /// has. Needs no card: the size is refused before the card is opened.
+    #[test]
+    fn bench_above_the_table_fails_at_once() {
+        let t = Instant::now();
+        let e = bench(0, 10_000_000).err().expect("10,000,000 digits is above the card's table");
+        assert!(t.elapsed().as_secs_f64() < 0.1, "refused at once, not after {:.2} s", t.elapsed().as_secs_f64());
+        assert!(e.contains("largest size") && e.contains("digits"), "{e}");
+        println!("{e}");
+    }
 }

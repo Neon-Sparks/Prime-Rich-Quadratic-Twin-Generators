@@ -6,10 +6,10 @@
 //!
 //! 1. **Processor** (its threads): x_r = 3^K mod N and r squarings with GMP, into the R-form.
 //! 2. **Card:** blocks 1 to t − 1 of L squarings, after each d ← d·x (d_0 = x_r).
-//! 3. **Card**, the check's right side: d_{t−1} squared L times, times x_r. Then d_{t−1} is read back (the one
-//!    read inside the batch), and the last block: x_m, and d_t = d_{t−1}·x_m. The residue before the last block
-//!    stays on the card for the block done again.
-//! 4. **Read-back** at the end: x_m, d_t, the right side and the residue before the last block.
+//! 3. **Card**, the check's right side: d_{t−1} squared L times, times x_r. d_{t−1} is kept in a spare slot, and
+//!    the last block: x_m, and d_t = d_{t−1}·x_m. The residue before the last block stays on the card for the
+//!    block done again. Nothing is read inside the batch: the card never waits for the processor.
+//! 4. **Read-back** at the end: x_m, d_t, the right side, the residue before the last block and d_{t−1}.
 //!    **Processor:** both sides reduced with GMP modulo the true N; equal and not zero, and the last product
 //!    d_t = d_{t−1}·x_m done again with GMP modulo the true N equal to the card's, means the chain stands; then
 //!    x_m against 9 (all in R-form, which is a bijection). The product done again is a guard the spec did not
@@ -114,6 +114,13 @@ impl CardDevice {
         *self.fault.lock().unwrap() = f;
     }
 
+    /// Test hook: the card's blocking reads in its last batch, all of them and those in the middle of its work
+    /// ([`Card::read_counts`]).
+    #[doc(hidden)]
+    pub fn read_counts(&self) -> (u64, u64) {
+        self.card.lock().unwrap().read_counts()
+    }
+
     /// One batch on the card: the card's word on each lane, or an error for the whole batch.
     fn run_batch(&self, card: &mut Card, a: &Arith, ks: &[u64], m: u32, fault: Option<CardFault>) -> Result<Vec<Lane>> {
         let b = ks.len();
@@ -171,14 +178,14 @@ impl CardDevice {
             card.copy(Slot::D, Slot::X)?;
             card.square(Slot::X, l)?;
             card.product(Slot::Start, Slot::X)?;
-            // d_{t−1}, for the last product done again with GMP (the card waits only for this read).
-            let dprev = card.read(Slot::D)?;
+            // d_{t−1} kept for the last product done again with GMP, read back with the rest at the end.
+            card.copy(Slot::D, Slot::Prev)?;
             card.copy(Slot::Kept, Slot::X)?;
             card.square(Slot::X, l)?;
             word(card, t)?;
             card.product(Slot::D, Slot::X)?;
             // 4. The read-back.
-            Ok((card.read(Slot::X)?, card.read(Slot::D)?, card.read(Slot::Start)?, card.read(Slot::Kept)?, dprev))
+            Ok((card.read(Slot::X)?, card.read(Slot::D)?, card.read(Slot::Start)?, card.read(Slot::Kept)?, card.read(Slot::Prev)?))
         };
         let (end, dt, right, before, dprev) = c().map_err(&err)?;
 
@@ -222,6 +229,25 @@ impl CardDevice {
     }
 }
 
+/// Whether the card takes a form: inside its table (5,000 digits to the longest length built), K odd and below 2^47.
+fn card_takes(form: &Form) -> bool {
+    form.check_proth_range().is_ok() && arith_for(form).is_some()
+}
+
+/// The forms of a batch of one m for the card (index and K), and those for the processor: outside the card's table
+/// or range, or N with the factor 3 or 5 (the processor answers those without a test).
+fn route(forms: &[Form]) -> (Vec<(usize, u64)>, Vec<usize>) {
+    let mut on_card: Vec<(usize, u64)> = Vec::new();
+    let mut on_cpu: Vec<usize> = Vec::new();
+    for (i, f) in forms.iter().enumerate() {
+        match f.k.to_u64() {
+            Some(k) if card_takes(f) && !has_3_or_5(k, f.m) => on_card.push((i, k)),
+            _ => on_cpu.push(i),
+        }
+    }
+    (on_card, on_cpu)
+}
+
 impl FermatDevice for CardDevice {
     fn name(&self) -> String {
         self.name.clone()
@@ -229,7 +255,7 @@ impl FermatDevice for CardDevice {
 
     /// Forms inside the card's table (5,000 digits to the longest length built) with K below 2^47.
     fn accepts(&self, form: &Form) -> bool {
-        form.check_proth_range().is_ok() && arith_for(form).is_some()
+        card_takes(form)
     }
 
     fn fermat(&self, forms: &[Form]) -> Result<Vec<(FermatResult, ArithStats)>> {
@@ -239,18 +265,10 @@ impl FermatDevice for CardDevice {
         if let Some(f) = forms.iter().find(|f| f.m != m) {
             return Err(format!("the graphics card tests a batch of one m; this one has m = {m} and m = {}", f.m));
         }
-        // The card's forms, and those for the processor: outside the card's table or range, or N with the factor
-        // 3 or 5 (the processor answers those without a test).
-        let mut on_card: Vec<(usize, u64)> = Vec::new();
-        let mut on_cpu: Vec<usize> = Vec::new();
-        for (i, f) in forms.iter().enumerate() {
-            match f.k.to_u64() {
-                Some(k) if self.accepts(f) && !has_3_or_5(k, m) => on_card.push((i, k)),
-                _ => on_cpu.push(i),
-            }
-        }
+        let (on_card, on_cpu) = route(forms);
         let mut out: Vec<Option<(FermatResult, ArithStats)>> = vec![None; forms.len()];
-        // Lanes whose check failed: the card's counts, the verdict from the processor.
+        // Lanes whose check failed: the verdict and counts from the processor, with the card's added (its squarings
+        // and its failed check, and one test done again).
         let mut again: Vec<(usize, ArithStats)> = Vec::new();
         if let Some(&(first, _)) = on_card.first() {
             let a = arith_for(&forms[first]).expect("accepted");
@@ -279,10 +297,37 @@ impl FermatDevice for CardDevice {
             for (&i, (v, s)) in idx.iter().zip(res) {
                 out[i] = Some((v, s));
             }
-            for &(i, s) in &again {
-                out[i].as_mut().expect("answered").1 = s;
+            for (i, s) in &again {
+                out[*i].as_mut().expect("answered").1.add(s);
             }
         }
         Ok(out.into_iter().map(|o| o.expect("every form was answered")).collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn form(k: u64, m: u32) -> Form {
+        Form { k: Integer::from(k), m }
+    }
+
+    /// A form outside the card's table inside a batch of one m goes to the processor with the rest still on the
+    /// card; a batch whose m is above the longest length goes to the processor whole. Needs no card.
+    #[test]
+    fn forms_outside_the_table_are_routed_to_the_processor() {
+        // At m = 16,568 a 40-bit K makes 5,000 digits, K = 3 only 4,989.
+        let m = 16568;
+        let k40 = ((1u64 << 39) + 1..).step_by(2).find(|&k| !has_3_or_5(k, m)).unwrap();
+        assert!(!has_3_or_5(3, m));
+        let fs = [form(3, m), form(k40, m), form((1 << 47) + 1, m)];
+        assert!(fs[0].digits() < 5000 && fs[1].digits() >= 5000);
+        let (card, cpu) = route(&fs);
+        assert_eq!(card, vec![(1, k40)]);
+        assert_eq!(cpu, vec![0, 2]);
+        // Above the longest length built (about 104,000 digits): every form to the processor.
+        let fs = [form(k40, 400_000), form(k40 + 2, 400_000)];
+        assert_eq!(route(&fs), (vec![], vec![0, 1]));
     }
 }

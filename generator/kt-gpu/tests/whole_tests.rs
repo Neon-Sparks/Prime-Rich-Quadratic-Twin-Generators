@@ -247,6 +247,57 @@ fn opencl_error_is_an_error_not_a_verdict() {
     assert_eq!(verdicts(&r), verdicts(&cpu().fermat(&fs).unwrap()));
 }
 
+/// One read-back per batch, at the end: the card is never made to wait in the middle of its chain (the spec's
+/// "one read-back per test, the card never waits").
+#[test]
+fn reads_only_at_the_end() {
+    let Some(dev) = device() else { return };
+    let fs = forms(&card_ks(68, 16, M5K), M5K);
+    let r = dev.fermat(&fs).unwrap();
+    assert_eq!(failures(&r), 0);
+    let (total, mid) = dev.read_counts();
+    println!("blocking reads in the batch: {total}, of them in the middle of the card's work: {mid}");
+    assert_eq!(mid, 0, "no read between the first block and the last");
+    assert_eq!(total, 5, "x_m, d_t, the right side, the residue before the last block and d_(t-1), at the end");
+}
+
+/// A lane tested again on the processor after its check failed carries the processor's counts and the card's
+/// failed check: nothing of either is lost.
+#[test]
+fn retested_lane_keeps_processor_counts() {
+    let Some(dev) = device() else { return };
+    let fs = forms(&card_ks(69, 8, M5K), M5K);
+    let p = cpu().fermat(&fs).unwrap();
+    let (_, t, l) = blocks(M5K);
+    dev.set_fault(Some(CardFault::Word { lane: 2, block: t / 2 }));
+    let r = dev.fermat(&fs).unwrap();
+    assert_eq!(verdicts(&r), verdicts(&p));
+    let (got, cpu) = (&r[2].1, &p[2].1);
+    println!("lane 2 tested again: {got:?}; the processor alone: {cpu:?}");
+    assert_eq!(got.fft_squarings, cpu.fft_squarings + u64::from((t + 1) * l), "the processor's and the card's squarings");
+    assert_eq!(got.gerbicz_checks, cpu.gerbicz_checks + 1, "the processor's checks and the card's");
+    assert_eq!(got.gerbicz_failures, cpu.gerbicz_failures + 1, "the card's failed check");
+    assert_eq!(got.fft_fallbacks, cpu.fft_fallbacks + 1, "the test done again");
+    assert_eq!(got.max_error, cpu.max_error, "the processor's largest rounding error");
+    assert_eq!(failures(&r), 1 + failures(&p));
+}
+
+/// A form below 5,000 digits inside a batch of one m (a small K) is answered by the processor, the rest of the
+/// batch by the card; no error.
+#[test]
+fn form_outside_table_goes_to_processor() {
+    let Some(dev) = device() else { return };
+    let mut ks = card_ks(71, 8, M5K);
+    ks[0] = 3;
+    let fs = forms(&ks, M5K);
+    assert!(fs[0].digits() < 5000 && !dev.accepts(&fs[0]) && dev.accepts(&fs[1]));
+    let r = dev.fermat(&fs).expect("a form outside the table goes to the processor, not an error");
+    let p = cpu().fermat(&fs).unwrap();
+    assert_eq!(verdicts(&r), verdicts(&p));
+    assert_eq!(r[0].1, p[0].1, "the small form's answer is the processor's");
+    assert!(r[1..].iter().all(|(_, s)| s.gerbicz_checks == 1 && s.gerbicz_failures == 0), "the rest on the card");
+}
+
 /// Whole-test speed through `CardDevice::fermat`, one batch of the table's size at 10,000, 50,000 and 100,448
 /// digits: tests per second with the start values, the read-back and the judging (T50's trial program made
 /// 101.8, 4.00 and 0.97 without T51's joins). About two minutes; run with `--ignored`, nothing else running.

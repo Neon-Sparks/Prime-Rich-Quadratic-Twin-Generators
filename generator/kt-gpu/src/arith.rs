@@ -115,6 +115,13 @@ pub fn arith_for(form: &Form) -> Option<Arith> {
     })
 }
 
+/// The largest m the card's table takes: that of the longest length built.
+pub fn largest_m() -> u32 {
+    let &(d, len, ..) = TABLE.last().expect("the table has rows");
+    // Every m above (len / 2)·d has more than len / 2 digits in use, which do not fit.
+    (1..=(len / 2) as u32 * d).rev().find(|&m| fits(d, len, m)).expect("the longest row takes some m")
+}
+
 /// Bits of R = 2^(d·(q0 + J2)), the factor of the R-form for m.
 pub fn r_bits(a: &Arith, m: u32) -> u32 {
     (layout(a.d, m).q0 + J2) as u32 * a.d

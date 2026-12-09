@@ -18,6 +18,8 @@ use opencl3::kernel::Kernel;
 use opencl3::memory::{Buffer, ClMem, CL_MEM_READ_WRITE};
 use opencl3::program::Program;
 use opencl3::types::{cl_mem, cl_uint, CL_BLOCKING};
+use std::cell::Cell;
+use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::ptr;
 
@@ -84,6 +86,22 @@ pub struct Card {
     set: Option<Setup>,
     queue: CommandQueue,
     ctx: Context,
+    /// The programs built so far, by their whole build options (the arithmetic, the batch size and m's layout).
+    programs: HashMap<String, Program>,
+    /// Programs built from the kernels' source (test-visible count).
+    compiles: u64,
+    reads: Cell<Reads>,
+}
+
+/// The blocking reads since the last [`Card::load`]: all of them, and those after which more kernels ran (the card
+/// waited for each of those in the middle of its work).
+#[derive(Clone, Copy, Debug, Default)]
+struct Reads {
+    total: u64,
+    mid: u64,
+    /// Reads since the last kernel, and whether a kernel has run since the load.
+    pending: u64,
+    started: bool,
 }
 
 fn open_from(lib: Option<&OsStr>, index: usize) -> Result<Card, String> {
@@ -97,18 +115,19 @@ fn open_from(lib: Option<&OsStr>, index: usize) -> Result<Card, String> {
     let (dev, info) = list.swap_remove(index);
     let ctx = Context::from_device(&dev).map_err(cl_err("making a context"))?;
     let queue = CommandQueue::create_default_with_properties(&ctx, 0, 0).map_err(cl_err("making a queue"))?;
-    Ok(Card { info, device: dev, set: None, queue, ctx })
+    Ok(Card { info, device: dev, set: None, queue, ctx, programs: HashMap::new(), compiles: 0, reads: Cell::new(Reads::default()) })
 }
 
 /// The digit buffers of a batch: the chain (X, which the squarings and products work on), the running product
-/// of the check (D), the product kept for the check (Kept) and the start value (Start). Each holds the
-/// digits of every number of the batch.
+/// of the check (D), the product kept for the check (Kept), the start value (Start) and a spare (Prev, where the
+/// batch test keeps d_(t-1) until the read-back at the end). Each holds the digits of every number of the batch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
     X,
     D,
     Kept,
     Start,
+    Prev,
 }
 
 impl Slot {
@@ -117,10 +136,12 @@ impl Slot {
     }
 }
 
-/// Digit buffers besides the four slots: the product's second factor, and where X waits while another slot
+/// Digit buffers besides the five slots: the product's second factor, and where X waits while another slot
 /// is worked on.
-const BY: usize = 4;
-const SAVE: usize = 5;
+const BY: usize = 5;
+const SAVE: usize = 6;
+/// Digit buffers in all.
+const DIGIT_BUFS: usize = 7;
 
 /// The generator of each prime's multiplicative group.
 const GEN: [u64; 2] = [3, 31];
@@ -185,7 +206,7 @@ struct Setup {
     b: usize,
     /// Digits in use per number (the rest of each lane is zero).
     n: usize,
-    /// X, D, Kept, Start, the product's second factor, the place X waits in.
+    /// X, D, Kept, Start, Prev, the product's second factor, the place X waits in.
     digits: Vec<Buffer<cl_uint>>,
     /// The squarings: `first` once before a run, then `body` for every squaring but the last, `last` for it.
     first: Vec<Kn>,
@@ -195,8 +216,10 @@ struct Setup {
     product: Vec<Kn>,
     /// Kept alive while the kernels hold them.
     _bufs: Vec<Buffer<cl_uint>>,
-    _progs: Vec<Program>,
 }
+
+/// Programs kept at most (a few sizes' worth); more, and those kept are dropped before the next are built.
+const PROGRAMS_KEPT: usize = 12;
 
 const SRC: &str = include_str!("kernels.cl");
 
@@ -227,10 +250,12 @@ impl Card {
         self.set.as_ref().ok_or_else(|| "graphics card: no batch loaded".to_string())
     }
 
-    /// Builds the kernels for the arithmetic `a` and sets up a batch of the numbers K·2^m − 1, K in `ks` (one
+    /// Builds the kernels for the arithmetic `a` (or takes them from an earlier load with the same build options:
+    /// the arithmetic, the batch size and m's layout) and sets up a batch of the numbers K·2^m − 1, K in `ks` (one
     /// number per K). The digit slots hold nothing defined until written. Replaces an earlier batch.
     pub fn load(&mut self, a: &Arith, ks: &[u64], m: u32) -> Result<(), String> {
         self.set = None;
+        self.reads.set(Reads::default());
         let b = ks.len();
         if b == 0 {
             return Err("graphics card: an empty batch".into());
@@ -249,8 +274,8 @@ impl Card {
         }
         let j = a.join();
         let half = len / 2;
-        // Memory: six digit buffers, two transform buffers, t, the twiddles and K'.
-        let words = 6 * b * half + 2 * 2 * b * len + if lfirst { 0 } else { b * len } + 2 * 2 * len + b * NK;
+        // Memory: the digit buffers, two transform buffers, t, the twiddles and K'.
+        let words = DIGIT_BUFS * b * half + 2 * 2 * b * len + if lfirst { 0 } else { b * len } + 2 * 2 * len + b * NK;
         let need = 4 * words as u64;
         if need > self.info.memory_bytes {
             return Err(format!(
@@ -292,19 +317,41 @@ impl Card {
             sc(p1),
             sc(p2)
         );
-        let build = |extra: String| -> Result<Program, String> {
-            Program::create_and_build_from_source(ctx, SRC, &format!("{base} {extra}"))
-                .map_err(|log| format!("graphics card: building the kernels failed:\n{log}"))
-        };
+        // The programs, each by its whole build options: built once, then taken from those kept.
         let local = format!("-DLOGM={s} -DLS={s} -DLWG={}{}", a.lwg, if lfirst { " -DLFIRST" } else { "" }, s = a.local);
-        let main = build(local.clone())?;
-        let mut progs = Vec::new();
+        let opts: Vec<String> = if lfirst {
+            vec![format!("{base} {local}"), format!("{base} {local} -DLNUM")]
+        } else {
+            vec![
+                format!("{base} {local}"),
+                format!("{base} -DLOGR={r}"),
+                format!("{base} -DJOIN -DJW={} -DJLB={} -DJLWG={} -DJTJ={} -DLOGR={r}", j.jw, j.jlb, j.jlwg, j.jtj),
+            ]
+        };
+        if self.programs.len() + opts.len() > PROGRAMS_KEPT {
+            self.programs.clear();
+        }
+        for o in &opts {
+            if !self.programs.contains_key(o) {
+                let p = Program::create_and_build_from_source(ctx, SRC, o)
+                    .map_err(|log| format!("graphics card: building the kernels failed:\n{log}"))?;
+                self.compiles += 1;
+                self.programs.insert(o.clone(), p);
+            }
+        }
+        let progs = &self.programs;
+        let main = &progs[&opts[0]];
 
         let mk = |count: usize| -> Result<Buffer<cl_uint>, String> {
-            unsafe { Buffer::<cl_uint>::create(ctx, CL_MEM_READ_WRITE, count, ptr::null_mut()) }
-                .map_err(cl_err("making a buffer"))
+            unsafe { Buffer::<cl_uint>::create(ctx, CL_MEM_READ_WRITE, count, ptr::null_mut()) }.map_err(|e| {
+                format!(
+                    "graphics card: making a buffer of {} MB for a batch of {b} numbers at length {len} ({} MB in all) failed: {e}",
+                    (4 * count as u64) >> 20,
+                    need >> 20
+                )
+            })
         };
-        let digits = (0..6).map(|_| mk(b * half)).collect::<Result<Vec<_>, _>>()?;
+        let digits = (0..DIGIT_BUFS).map(|_| mk(b * half)).collect::<Result<Vec<_>, _>>()?;
         let abuf = mk(2 * b * len)?;
         let b2 = mk(2 * b * len)?;
         let tb = mk(if lfirst { 1 } else { b * len })?;
@@ -346,41 +393,35 @@ impl Card {
         let gfold = b * half / LB;
 
         let (first, body, last, product) = if lfirst {
-            let pnum = build(format!("{local} -DLNUM"))?;
-            let lnum = || kern(&pnum, "lnum", &[Mem(tfm), Mem(tim), Mem(zd), Mem(kdm)], b * a.lwg, Some(a.lwg));
+            let pnum = &progs[&opts[1]];
+            let lnum = || kern(pnum, "lnum", &[Mem(tfm), Mem(tim), Mem(zd), Mem(kdm)], b * a.lwg, Some(a.lwg));
             let product = vec![
-                kern(&main, "lmul", &[Mem(am), Mem(b2m), Mem(tfm), Mem(tim), Mem(zd), Mem(zb)], gloc, Some(a.lwg))?,
-                kern(&main, "foldtop", &[Mem(am), Mem(kdm), Mem(zd)], gfold, None)?,
+                kern(main, "lmul", &[Mem(am), Mem(b2m), Mem(tfm), Mem(tim), Mem(zd), Mem(zb)], gloc, Some(a.lwg))?,
+                kern(main, "foldtop", &[Mem(am), Mem(kdm), Mem(zd)], gfold, None)?,
             ];
-            let s = (vec![], vec![lnum()?], vec![lnum()?], product);
-            progs.push(pnum);
-            s
+            (vec![], vec![lnum()?], vec![lnum()?], product)
         } else {
-            let outer = build(format!("-DLOGR={r}"))?;
-            let jprog = build(format!("-DJOIN -DJW={} -DJLB={} -DJLWG={} -DJTJ={} -DLOGR={r}", j.jw, j.jlb, j.jlwg, j.jtj))?;
+            let (outer, jprog) = (&progs[&opts[1]], &progs[&opts[2]]);
             let gouter = 2 * b * (len >> r);
             let jgroups = b * ((len >> r) / j.jw);
-            let lsq = || kern(&main, "lsq", &[Mem(am), Mem(tfm), Mem(tim), Mem(zd)], gloc, Some(a.lwg));
-            let invr = || kern(&jprog, "invr", &[Mem(am), Mem(tim), Mem(tbm)], jgroups * j.jlwg, Some(j.jlwg));
-            let first = vec![kern(&outer, "fwd0", &[Mem(zd), Mem(am), Mem(tfm)], gouter, None)?];
+            let lsq = || kern(main, "lsq", &[Mem(am), Mem(tfm), Mem(tim), Mem(zd)], gloc, Some(a.lwg));
+            let invr = || kern(jprog, "invr", &[Mem(am), Mem(tim), Mem(tbm)], jgroups * j.jlwg, Some(j.jlwg));
+            let first = vec![kern(outer, "fwd0", &[Mem(zd), Mem(am), Mem(tfm)], gouter, None)?];
             let body = vec![
                 lsq()?,
                 invr()?,
-                kern(&jprog, "foldtfwd", &[Mem(tbm), Mem(kdm), Mem(tfm), Mem(am)], jgroups * j.jlwg, Some(j.jlwg))?,
+                kern(jprog, "foldtfwd", &[Mem(tbm), Mem(kdm), Mem(tfm), Mem(am)], jgroups * j.jlwg, Some(j.jlwg))?,
             ];
-            let last = vec![lsq()?, invr()?, kern(&jprog, "foldt", &[Mem(tbm), Mem(kdm), Mem(zd)], gfold, None)?];
+            let last = vec![lsq()?, invr()?, kern(jprog, "foldt", &[Mem(tbm), Mem(kdm), Mem(zd)], gfold, None)?];
             let product = vec![
-                kern(&outer, "fwd0", &[Mem(zd), Mem(am), Mem(tfm)], gouter, None)?,
-                kern(&outer, "fwd0", &[Mem(zb), Mem(b2m), Mem(tfm)], gouter, None)?,
-                kern(&main, "lmul", &[Mem(am), Mem(b2m), Mem(tfm), Mem(tim), Mem(zd), Mem(zb)], gloc, Some(a.lwg))?,
-                kern(&outer, "inv", &[Mem(am), Mem(tim), U(len_log - r)], gouter, None)?,
-                kern(&main, "foldtop", &[Mem(am), Mem(kdm), Mem(zd)], gfold, None)?,
+                kern(outer, "fwd0", &[Mem(zd), Mem(am), Mem(tfm)], gouter, None)?,
+                kern(outer, "fwd0", &[Mem(zb), Mem(b2m), Mem(tfm)], gouter, None)?,
+                kern(main, "lmul", &[Mem(am), Mem(b2m), Mem(tfm), Mem(tim), Mem(zd), Mem(zb)], gloc, Some(a.lwg))?,
+                kern(outer, "inv", &[Mem(am), Mem(tim), U(len_log - r)], gouter, None)?,
+                kern(main, "foldtop", &[Mem(am), Mem(kdm), Mem(zd)], gfold, None)?,
             ];
-            progs.push(outer);
-            progs.push(jprog);
             (first, body, last, product)
         };
-        progs.push(main);
         self.set = Some(Setup {
             a: a.clone(),
             b,
@@ -391,12 +432,18 @@ impl Card {
             last,
             product,
             _bufs: vec![abuf, b2, tb, kdb, twfb, twib],
-            _progs: progs,
         });
         Ok(())
     }
 
     fn run(&self, k: &Kn) -> Result<(), String> {
+        let mut r = self.reads.get();
+        if r.started {
+            r.mid += r.pending;
+        }
+        r.pending = 0;
+        r.started = true;
+        self.reads.set(r);
         let lws = k.2;
         unsafe {
             self.queue.enqueue_nd_range_kernel(
@@ -456,6 +503,10 @@ impl Card {
     /// The digits of every number in a slot, one lane of `a.len` digits per number (waits for the card).
     pub fn read(&self, slot: Slot) -> Result<Vec<Vec<u32>>, String> {
         let set = self.setup()?;
+        let mut r = self.reads.get();
+        r.total += 1;
+        r.pending += 1;
+        self.reads.set(r);
         let (len, half) = (set.a.len, set.a.len / 2);
         let mut words = vec![0u32; set.b * half];
         unsafe { self.queue.enqueue_read_buffer(&set.digits[slot.index()], CL_BLOCKING, 0, &mut words, &[]) }
@@ -510,6 +561,20 @@ impl Card {
         self.copy_index(from.index(), to.index())
     }
 
+    /// Test hook: the blocking reads since the last [`Card::load`], and how many of them were followed by more
+    /// kernels (the card sat idle for each of those until the read was done).
+    #[doc(hidden)]
+    pub fn read_counts(&self) -> (u64, u64) {
+        let r = self.reads.get();
+        (r.total, r.mid)
+    }
+
+    /// Test hook: the programs built from the kernels' source since the card was opened.
+    #[doc(hidden)]
+    pub fn compiles(&self) -> u64 {
+        self.compiles
+    }
+
     /// Test hook: asks the driver for something it must refuse (a read past the end of a buffer), so that a real
     /// OpenCL error comes back through the same path as any other.
     #[doc(hidden)]
@@ -562,4 +627,56 @@ mod tests {
     }
 
     const NO_SUCH_LIBRARY: &str = "kt-no-such-opencl-library";
+
+    /// The first card, or None after printing the skip line.
+    fn card() -> Option<Card> {
+        if devices().is_empty() {
+            println!("skipped: no graphics card");
+            return None;
+        }
+        Some(Card::open(0).expect("a card was found, so it opens"))
+    }
+
+    fn arith(m: u32) -> Arith {
+        crate::arith::arith_for(&kt_core::family::Form { k: rug::Integer::from(1099511627791u64), m }).unwrap()
+    }
+
+    /// A second batch of the same arithmetic does not build the kernels again; another size does.
+    #[test]
+    fn programs_built_once_per_arithmetic() {
+        let Some(mut c) = card() else { return };
+        let m = 33178;
+        let a = arith(m);
+        let ks: Vec<u64> = (0..8).map(|i| 1099511627791 + 2 * i).collect();
+        let ks2: Vec<u64> = (0..8).map(|i| 1099511627791 + 1000 + 2 * i).collect();
+        c.load(&a, &ks, m).unwrap();
+        let first = c.compiles();
+        assert!(first > 0);
+        c.load(&a, &ks2, m).unwrap();
+        assert_eq!(c.compiles(), first, "the same arithmetic with other K: nothing built again");
+        let m2 = 166096;
+        c.load(&arith(m2), &ks, m2).unwrap();
+        assert!(c.compiles() > first, "another size builds its kernels");
+        println!("{first} programs for the first load, {} after another size", c.compiles());
+    }
+
+    /// A buffer the driver refuses (larger than one allocation may be): the error names the batch and the
+    /// megabytes asked for.
+    #[test]
+    fn buffer_error_names_batch_and_megabytes() {
+        let Some(mut c) = card() else { return };
+        let m = 33178;
+        let a = arith(m);
+        let max_alloc = c.device.max_mem_alloc_size().unwrap();
+        // The product's buffer holds 2·B·len words: one more number than fits one allocation.
+        let b = (max_alloc / (8 * a.len as u64)) as usize + 1;
+        let ks: Vec<u64> = (0..b as u64).map(|i| 3 + 2 * i).collect();
+        let e = c.load(&a, &ks, m).expect_err("a buffer above the largest allocation is refused");
+        if e.contains("of card memory; the card has") {
+            println!("skipped: this card's largest allocation is not below a quarter of its memory ({e})");
+            return;
+        }
+        assert!(e.contains(&format!("batch of {b}")) && e.contains("MB"), "{e}");
+        println!("{e}");
+    }
 }
