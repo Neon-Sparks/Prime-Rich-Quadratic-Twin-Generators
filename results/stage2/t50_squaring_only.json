@@ -1,0 +1,2 @@
+{"two_10k": 110.06, "three_10k": 133.77, "two_50k": 4.144, "three_50k": 5.382, "two_100k": 0.9965, "three_100k": 1.3273,
+ "_note": "T50, this session: `time` mode, 2,000 squarings three times, median; tests/s = 1/(us per squaring per number * m); no check, start or read-back"}

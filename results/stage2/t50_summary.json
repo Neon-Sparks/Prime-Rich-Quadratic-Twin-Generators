@@ -1,0 +1,276 @@
+{
+  "test": "T50",
+  "runs": {
+    "two_10k": {
+      "variant": "two",
+      "size": "10k",
+      "digits": 10000,
+      "m": 33178,
+      "candidates": 1365,
+      "tests_run": 2048,
+      "batch": 1024,
+      "wall_s": 20.128,
+      "tests_per_s_whole_test": 101.7508,
+      "candidates_per_s": 67.8173,
+      "tests_per_s_squaring_only": 110.06,
+      "failed_checks": 0,
+      "failed_check_k": [],
+      "probable_primes": [],
+      "verdict_disagreements": [],
+      "without_processor_verdict": [],
+      "mean_card_w": 189.3,
+      "tests_per_j": 0.5374,
+      "power_samples": 21,
+      "repeat_mismatches": 0
+    },
+    "three_10k": {
+      "variant": "three",
+      "size": "10k",
+      "digits": 10000,
+      "m": 33178,
+      "candidates": 1365,
+      "tests_run": 1365,
+      "batch": 1365,
+      "wall_s": 12.814,
+      "tests_per_s_whole_test": 106.5251,
+      "candidates_per_s": 106.5251,
+      "tests_per_s_squaring_only": 133.77,
+      "failed_checks": 0,
+      "failed_check_k": [],
+      "probable_primes": [],
+      "verdict_disagreements": [],
+      "without_processor_verdict": [],
+      "mean_card_w": 178.0,
+      "tests_per_j": 0.59835,
+      "power_samples": 13,
+      "repeat_mismatches": 0
+    },
+    "cpu_10k": {
+      "candidates": 1365,
+      "wall_s": 71.9,
+      "tests_per_s": 18.9948,
+      "threads": 12,
+      "lanes": 8,
+      "probable_primes": [],
+      "gerbicz_failures": 0,
+      "fallbacks": 0
+    },
+    "residues_10k": {
+      "compared": 8,
+      "all_same_as_gmp": true
+    },
+    "two_50k": {
+      "variant": "two",
+      "size": "50k",
+      "digits": 50000,
+      "m": 166096,
+      "candidates": 341,
+      "tests_run": 384,
+      "batch": 128,
+      "wall_s": 96.066,
+      "tests_per_s_whole_test": 3.9973,
+      "candidates_per_s": 3.5497,
+      "tests_per_s_squaring_only": 4.144,
+      "failed_checks": 0,
+      "failed_check_k": [],
+      "probable_primes": [
+        {
+          "k": 1099511680293,
+          "m": 166096
+        },
+        {
+          "k": 1099511815767,
+          "m": 166096
+        }
+      ],
+      "verdict_disagreements": [],
+      "without_processor_verdict": [],
+      "mean_card_w": 192.9,
+      "tests_per_j": 0.02073,
+      "power_samples": 97,
+      "repeat_mismatches": 0
+    },
+    "three_50k": {
+      "variant": "three",
+      "size": "50k",
+      "digits": 50000,
+      "m": 166096,
+      "candidates": 341,
+      "tests_run": 341,
+      "batch": 341,
+      "wall_s": 74.87,
+      "tests_per_s_whole_test": 4.5545,
+      "candidates_per_s": 4.5545,
+      "tests_per_s_squaring_only": 5.382,
+      "failed_checks": 0,
+      "failed_check_k": [],
+      "probable_primes": [
+        {
+          "k": 1099511680293,
+          "m": 166096
+        },
+        {
+          "k": 1099511815767,
+          "m": 166096
+        }
+      ],
+      "verdict_disagreements": [],
+      "without_processor_verdict": [],
+      "mean_card_w": 177.3,
+      "tests_per_j": 0.02569,
+      "power_samples": 75,
+      "repeat_mismatches": 0
+    },
+    "cpu_50k": {
+      "candidates": 341,
+      "wall_s": 3822.9,
+      "tests_per_s": 0.0892,
+      "threads": 12,
+      "lanes": 8,
+      "probable_primes": [
+        {
+          "k": 1099511680293,
+          "m": 166096
+        },
+        {
+          "k": 1099511815767,
+          "m": 166096
+        }
+      ],
+      "gerbicz_failures": 0,
+      "fallbacks": 0
+    },
+    "residues_50k": {
+      "compared": 8,
+      "all_same_as_gmp": true
+    },
+    "two_100k": {
+      "variant": "two",
+      "size": "100k",
+      "digits": 100448,
+      "m": 333645,
+      "candidates": 85,
+      "tests_run": 128,
+      "batch": 64,
+      "wall_s": 131.54,
+      "tests_per_s_whole_test": 0.9731,
+      "candidates_per_s": 0.6462,
+      "tests_per_s_squaring_only": 0.9965,
+      "failed_checks": 0,
+      "failed_check_k": [],
+      "probable_primes": [],
+      "verdict_disagreements": [],
+      "without_processor_verdict": [],
+      "mean_card_w": 195.7,
+      "tests_per_j": 0.00497,
+      "power_samples": 132,
+      "repeat_mismatches": 0
+    },
+    "three_100k": {
+      "variant": "three",
+      "size": "100k",
+      "digits": 100448,
+      "m": 333645,
+      "candidates": 85,
+      "tests_run": 85,
+      "batch": 85,
+      "wall_s": 71.925,
+      "tests_per_s_whole_test": 1.1818,
+      "candidates_per_s": 1.1818,
+      "tests_per_s_squaring_only": 1.3273,
+      "failed_checks": 0,
+      "failed_check_k": [],
+      "probable_primes": [],
+      "verdict_disagreements": [],
+      "without_processor_verdict": [],
+      "mean_card_w": 186.5,
+      "tests_per_j": 0.00634,
+      "power_samples": 72,
+      "repeat_mismatches": 0
+    },
+    "cpu_100k": {
+      "candidates": 85,
+      "wall_s": 6880.2,
+      "tests_per_s": 0.0124,
+      "threads": 12,
+      "lanes": 8,
+      "probable_primes": [],
+      "gerbicz_failures": 0,
+      "fallbacks": 0
+    },
+    "residues_100k": {
+      "compared": 8,
+      "all_same_as_gmp": true
+    },
+    "three_100k_extra": {
+      "candidates": 425,
+      "batches": 5,
+      "wall_s": 355.873,
+      "tests_per_s_whole_test": 1.1942,
+      "failed_checks": 0,
+      "failed_check_k": [],
+      "probable_primes": [],
+      "probable_primes_confirmed_by_processor": {},
+      "mean_card_w": 185.9,
+      "tests_per_j": 0.00643
+    }
+  },
+  "predictions": {
+    "1_verdicts_and_residues": {
+      "verdict_disagreements": 0,
+      "residues_all_same": true,
+      "met": true
+    },
+    "2_no_failed_check": {
+      "failed_checks": 0,
+      "met": true
+    },
+    "3_whole_test_rates": {
+      "three_100k": 1.1818,
+      "two_100k": 0.9731,
+      "three_over_two": {
+        "50k": 1.139,
+        "100k": 1.214
+      },
+      "met_three_ge_1.2": false,
+      "met_two_ge_0.9": true,
+      "met_sharp_ratio_ge_1.2": false
+    },
+    "4_power": {
+      "max_mean_card_w": 195.7,
+      "processor_tests_per_j_100k": 0.000892,
+      "card_over_processor_tests_per_j_100k": {
+        "two": 5.57,
+        "three": 7.11
+      },
+      "met_under_200w": true,
+      "met_5x_processor": true
+    }
+  },
+  "probable_primes_minus_side": [
+    {
+      "k": 1099511680293,
+      "m": 166096
+    },
+    {
+      "k": 1099511815767,
+      "m": 166096
+    }
+  ],
+  "plus_side_of_probable_primes": {
+    "m": 166096,
+    "results": [
+      [
+        1099511680293,
+        false
+      ],
+      [
+        1099511815767,
+        false
+      ]
+    ],
+    "size": "50k",
+    "test": "T50",
+    "what": "+1 side of the probable primes found, Fermat base 3 with GMP"
+  }
+}

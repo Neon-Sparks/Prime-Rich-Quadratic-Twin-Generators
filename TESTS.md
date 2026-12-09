@@ -2658,3 +2658,56 @@ Registered 9 Dec 2026, about 10:40 UTC, before the chain mode was written.
   run for run-to-run spread.
 - **Any probable prime it finds** is kept in the results file with its K and m; a pair with both sides
   prime is proved with `kt` and reported at once.
+
+### Result (9 Dec 2026, card runs about 08:30 UTC, processor runs to about 11:45 UTC)
+
+Run as registered, by `logs/t50.sh` on the trial program's new `chain` mode: start values 3^K from GMP,
+the squarings and the Gerbicz check on the card, a retest with GMP for any number whose check fails.
+Whole-test speed counts start values, checks and read-back; "squaring only" is the `time` mode of the same
+session. Two primes ran in its tuned batches (1024, 128, 64), the last batch filled with repeats of the
+first candidates; the repeats are counted as tests and all gave the same verdict as the first run.
+
+| Variant | Size | Candidates | Tests/s, whole | Tests/s, squaring only | Failed checks | Probable primes | Card W | Tests/J |
+|---|---|---|---|---|---|---|---|---|
+| two primes | 10,000 | 1,365 | 101.75 | 110.06 | 0 | 0 | 189.3 | 0.537 |
+| three primes | 10,000 | 1,365 | 106.53 | 133.77 | 0 | 0 | 178.0 | 0.598 |
+| two primes | 50,000 | 341 | 3.997 | 4.144 | 0 | 2 | 192.9 | 0.0207 |
+| three primes | 50,000 | 341 | 4.555 | 5.382 | 0 | 2 | 177.3 | 0.0257 |
+| two primes | 100,448 | 85 | 0.973 | 0.997 | 0 | 0 | 195.7 | 0.00497 |
+| three primes | 100,448 | 85 | 1.182 | 1.327 | 0 | 0 | 186.5 | 0.00634 |
+| three primes, 5 more batches | 100,448 | 425 | 1.194 | | 0 | 0 | 185.9 | 0.00643 |
+
+- **Prediction 1: met.** Every verdict of both variants agrees with `fermat_batch` on the processor, and
+  all 24 whole residues kept (4 per size per variant, twice the number registered) equal GMP's.
+- **Prediction 2: met.** No check failed in 2,216 three-prime tests or 2,560 two-prime tests (repeats
+  counted).
+- **Prediction 3: missed in two of its three parts.** Three primes made 1.182 tests/s at 100,448 digits
+  (1.194 over the five further batches), under the 1.2 predicted. Two primes made 0.973, over its 0.9. The
+  sharp part is missed: three primes were 1.214 times two primes at 100,448 digits but 1.139 times at
+  50,000, under the 1.2 predicted.
+- **Prediction 4: met.** Highest mean draw 195.7 W. Against the processor's best measured setting (0.058
+  tests/s at 65 W, T48) the card does 5.6 times (two primes) and 7.1 times (three primes) the tests per joule.
+- **Decision, by the rule fixed above:** the card path in `kt` is built on two primes, since three primes
+  missed the sharp part of prediction 3. Three primes stay a candidate for a later, separately measured
+  addition: they were faster in whole tests at every size (1.05, 1.14 and 1.21 times) with the same verdicts.
+- **Found:** two probable primes on the -1 side at 50,000 digits, 1099511680293*2^166096-1 and
+  1099511815767*2^166096-1, by both variants and the processor. Their +1 sides are composite (Fermat test
+  to base 3 with GMP, `results/stage2/t50_plus_side.json`), so no twin.
+- **Proof of the chain before the run:** at a tiny size 128 candidates agreed with GMP and `fermat_batch`
+  in verdict and residue; two known primes (800339819235*2^33178-1 and 15898321815*2^333645-1) were
+  reported prime by both variants; a digit overwritten on the card after block 5, in the last block, inside
+  the check's own squarings, at block 40 (10,000 digits) and at block 100 (100,448 digits) was caught by the
+  check every time, and each such number, retested with GMP, kept its right verdict.
+- **Repeated by me after the run:** three primes at 50,000 digits, 4.557 tests/s with the same two probable
+  primes; two primes at 100,448 digits (one batch of 64), 0.962 tests/s.
+- **Not as registered:** the processor's runs took about 3 hours, not 45 minutes. The trial program ran
+  `fermat_batch` in groups of 8 on 12 threads, which made 18.99, 0.089 and 0.0124 tests/s; at 100,448 digits
+  that is the setting T39 measured at 0.0126, not the best one (4 lanes on 6 threads, 0.058, T48). The
+  verdicts do not depend on the setting. The speed comparison above uses the best setting, as registered.
+- **Seen besides:** whole tests lose most against squaring alone where one batch is short: 20% for three
+  primes at 10,000 digits (12.8 s in all, start values and read-back of one batch of 1,365), 15% at 50,000,
+  11% at 100,448; two primes lose 8%, 4% and 2%. In a hunt the start values of the next batch can be made on
+  the processor while the card squares, which this trial did not do. A first version of the chain held up the
+  timed run with a GMP retest (680 s for one number at 100,448 digits); retests now run after the timed part.
+- **Files:** `results/stage2/t50_summary.json` and the other `results/stage2/t50_*` files, `logs/t50.log`,
+  `logs/t50.sh`, `logs/t50_summary.py`, `generator/kt-gpu-spike/src/chain.rs`.

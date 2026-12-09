@@ -830,3 +830,21 @@ answer the author's question why they are faster. No release and no tag.
   0.86). Every timed run agreed with GMP bit for bit; I repeated each best setting myself.
 - These are times of the squaring, 2,000 at a time. No whole test has run on the card yet. Next: one longer
   test of whole checked chains on real candidates for the two kept variants, registered on its own.
+
+### 9 Dec 2026, afternoon: T50: whole checked tests on the card agree with the processor's in every verdict
+
+- **What ran:** both kept variants of T49 as whole Fermat tests with the Gerbicz check on the card, on the
+  same sieved candidates: 1,365 at 10,000 digits, 341 at 50,000, 85 at 100,448, and 425 more at 100,448
+  for three primes.
+- **Right:** every verdict agrees with the processor's `fermat_batch`; all 24 kept residues equal GMP's; no
+  check failed in 4,776 tests. Faults put in on purpose were caught every time.
+- **Speed, whole tests per second:** three primes 106.5 / 4.55 / 1.18; two primes 101.8 / 4.00 / 0.97.
+  That is about 5.6, 13.8 and 20 times the processor's best (18.99 here, 0.33 and 0.058 from T48).
+- **Predictions:** 1, 2 and 4 met. 3 missed in two parts: three primes just under 1.2 tests/s at 100,448
+  digits (1.18 to 1.19), and only 1.14 times two primes at 50,000 digits where 1.2 was predicted.
+- **Decision by the rule fixed before the run:** the card path in `kt` is built on two primes. Three primes
+  stay a candidate for a later addition measured on its own.
+- **Found:** two probable primes on the -1 side at 50,000 digits (K = 1099511680293 and 1099511815767,
+  m = 166096); both +1 sides composite, no twin.
+- **Not as planned:** the processor's part took 3 hours instead of 45 minutes, since the trial program ran
+  8 lanes on 12 threads and not the best setting; verdicts are not touched by that.

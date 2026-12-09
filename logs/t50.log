@@ -1,0 +1,98 @@
+cands tiny: m = 1500, K odd in [1099511627777, 1099511730177), sieved to 10000000000: 81 survivors in 5.3 s
+cands tiny: m = 1500, K odd in [1099511627777, 1099511832577), sieved to 10000000000: 173 survivors in 5.2 s
+cands 10k: m = 33178, K odd in [1099511627777, 1099512719777), sieved to 10000000000: 858 survivors in 5.9 s
+cands 10k: m = 33178, K odd in [1099511627777, 1099513811777), sieved to 10000000000: 1694 survivors in 6.0 s
+cands 50k: m = 166096, K odd in [1099511627777, 1099511900577), sieved to 10000000000: 192 survivors in 7.2 s
+cands 50k: m = 166096, K odd in [1099511627777, 1099512173377), sieved to 10000000000: 430 survivors in 7.3 s
+cands 100k: m = 333645, K odd in [1099511627777, 1099512035777), sieved to 10000000000: 319 survivors in 8.0 s
+cands 100k: m = 333645, K odd in [1099511627777, 1099512443777), sieved to 10000000000: 651 survivors in 10.4 s
+== proof of the chain mode before T50 (tiny and small sizes, against kt-core fermat_batch and GMP)
+tiny (m = 1500, 128 sieved candidates, batch 16, 8 batches): both variants: all 128 verdicts equal fermat_batch's; 5 probable primes, the same; 4 whole residues each equal to GMP
+faults (digit 3 of one number set to 1000), both variants, 120 candidates (last batch filled with repeats): after block 5, in the last block (20), and inside the check's own squarings (21): each caught by the Gerbicz check, the number retested with GMP, verdicts unchanged (two of the faulted numbers were probable primes)
+10k (m = 33178), 8 numbers with the known prime 800339819235*2^33178-1, batch 8, the T50 settings: both variants report it prime, all 8 verdicts equal fermat_batch's, 2 whole residues per variant equal to GMP; a fault in three primes at block 40 caught
+100k (m = 333645), 8 numbers with the known prime 15898321815*2^333645-1, batch 8: both variants report it prime and the other 7 composite; a fault in three primes at block 100 caught (its GMP retest took 680 s on one thread, so retests now run after the timed part, on all threads, timed apart)
+== squaring only, two primes, 10k
+time m=33178 len=4096 d=17 B=1024 plan=[]+12 lws=Some(64): rounds [0.567, 0.561, 0.561] s; median 0.2739 us per squaring per number; 110.0600 tests/s; long run NaN us, card NaN W (0 samples), NaN tests/J; parts (us per number): transforms 0.2038, carries and fold 0.0879; product 0.3989; check after 6200 squarings: agrees with GMP
+== squaring only, three primes, 10k
+time, three primes, m=33178 len=2048 D=33 B=1365 plan=[]+11 local 11 lwg 64 lb 8 lws=Some(64): rounds [0.614, 0.615, 0.615] s; median 0.2253 us per squaring per number; 133.7682 tests/s; long run NaN us, card NaN W (0 samples), NaN tests/J; parts (us per number): transforms 0.1559, carries and fold 0.0851; product 0.3735; check after 6200 squarings: agrees with GMP
+== squaring only, two primes, 50k
+time m=166096 len=16384 d=21 B=128 plan=[4]+10 lws=Some(64): rounds [0.369, 0.373, 0.372] s; median 1.4528 us per squaring per number; 4.1440 tests/s; long run NaN us, card NaN W (0 samples), NaN tests/J; parts (us per number): transforms 1.1067, carries and fold 0.3210; product 2.1284; check after 6200 squarings: agrees with GMP
+== squaring only, three primes, 50k
+time, three primes, m=166096 len=8192 D=41 B=341 plan=[]+13 local 13 lwg 256 lb 8 lws=Some(64): rounds [0.76, 0.763, 0.763] s; median 1.1187 us per squaring per number; 5.3818 tests/s; long run NaN us, card NaN W (0 samples), NaN tests/J; parts (us per number): transforms 0.8203, carries and fold 0.3215; product 1.8832; check after 6200 squarings: agrees with GMP
+== squaring only, two primes, 100k
+time m=333645 len=32768 d=21 B=64 plan=[4]+11 lws=Some(64): rounds [0.383, 0.385, 0.385] s; median 3.0077 us per squaring per number; 0.9965 tests/s; long run NaN us, card NaN W (0 samples), NaN tests/J; parts (us per number): transforms 2.3336, carries and fold 0.6175; product 4.4342; check after 6200 squarings: agrees with GMP
+== squaring only, three primes, 100k
+time, three primes, m=333645 len=16384 D=41 B=85 plan=[4]+10 local 10 lwg 64 lb 8 lws=Some(64): rounds [0.384, 0.384, 0.384] s; median 2.2582 us per squaring per number; 1.3273 tests/s; long run NaN us, card NaN W (0 samples), NaN tests/J; parts (us per number): transforms 1.7305, carries and fold 0.4702; product 3.4702; check after 6200 squarings: agrees with GMP
+== 08:32:45 card, two primes, 10k
+local variant: 12 inner stages in one work-group of 256 threads
+chain two 10k: two primes, length 4096, D = 17, batch 1024, outer [], local Some(12) in 256 threads, lws Some(64); m = 33178, R = 2^33252, blocks r = 2, t = 88, L = 377; 1365 candidates in 2 batches of 1024 (2048 tests with repeats); fault None
+chain two 10k: 2048 tests (1365 candidates) in 20.13 s: 101.7508 tests/s whole-test (67.8173 candidates/s); failed checks 0; probable primes []; card 189.3 W mean of 20 samples, 0.53740 tests/J; repeats disagreeing 0
+== 08:33:07 card, three primes, 10k
+three primes: m = 33178, D = 33, Q0 = 1005, e = 13, K' in 2 digits, J2 = 3, length 2048, batch 1365, outer [], 11 stages local in 64 threads
+chain three 10k: three primes, length 2048, D = 33, batch 1365, outer [], 11 stages local in 64 threads, lb 8, lws Some(64); m = 33178, R = 2^33264, blocks r = 2, t = 88, L = 377; 1365 candidates in 1 batches of 1365 (1365 tests with repeats); fault None
+chain three 10k: 1365 tests (1365 candidates) in 12.81 s: 106.5251 tests/s whole-test (106.5251 candidates/s); failed checks 0; probable primes []; card 178.0 W mean of 12 samples, 0.59835 tests/J; repeats disagreeing 0
+== 08:33:20 card, two primes, 50k
+local variant: 10 inner stages in one work-group of 64 threads
+chain two 50k: two primes, length 16384, D = 21, batch 128, outer [4], local Some(10) in 64 threads, lws Some(64); m = 166096, R = 2^166194, blocks r = 36, t = 190, L = 874; 341 candidates in 3 batches of 128 (384 tests with repeats); fault None
+chain two 50k: 384 tests (341 candidates) in 96.07 s: 3.9973 tests/s whole-test (3.5497 candidates/s); failed checks 0; probable primes [1099511680293, 1099511815767]; card 192.9 W mean of 96 samples, 0.02073 tests/J; repeats disagreeing 0
+== 08:34:57 card, three primes, 50k
+three primes: m = 166096, D = 41, Q0 = 4051, e = 5, K' in 2 digits, J2 = 3, length 8192, batch 341, outer [], 13 stages local in 256 threads
+chain three 50k: three primes, length 8192, D = 41, batch 341, outer [], 13 stages local in 256 threads, lb 8, lws Some(64); m = 166096, R = 2^166214, blocks r = 36, t = 190, L = 874; 341 candidates in 1 batches of 341 (341 tests with repeats); fault None
+chain three 50k: 341 tests (341 candidates) in 74.87 s: 4.5545 tests/s whole-test (4.5545 candidates/s); failed checks 0; probable primes [1099511680293, 1099511815767]; card 177.3 W mean of 74 samples, 0.02569 tests/J; repeats disagreeing 0
+== 08:36:13 card, two primes, 100k
+local variant: 11 inner stages in one work-group of 128 threads
+chain two 100k: two primes, length 32768, D = 21, batch 64, outer [4], local Some(11) in 128 threads, lws Some(64); m = 333645, R = 2^333732, blocks r = 10, t = 265, L = 1259; 85 candidates in 2 batches of 64 (128 tests with repeats); fault None
+chain two 100k: 128 tests (85 candidates) in 131.54 s: 0.9731 tests/s whole-test (0.6462 candidates/s); failed checks 0; probable primes []; card 195.7 W mean of 131 samples, 0.00497 tests/J; repeats disagreeing 0
+== 08:38:25 card, three primes, 100k
+three primes: m = 333645, D = 41, Q0 = 8137, e = 28, K' in 2 digits, J2 = 3, length 16384, batch 85, outer [4], 10 stages local in 64 threads
+chain three 100k: three primes, length 16384, D = 41, batch 85, outer [4], 10 stages local in 64 threads, lb 8, lws Some(64); m = 333645, R = 2^333740, blocks r = 10, t = 265, L = 1259; 85 candidates in 1 batches of 85 (85 tests with repeats); fault None
+chain three 100k: 85 tests (85 candidates) in 71.93 s: 1.1818 tests/s whole-test (1.1818 candidates/s); failed checks 0; probable primes []; card 186.5 W mean of 71 samples, 0.00634 tests/J; repeats disagreeing 0
+== 08:39:38 card, three primes, 100k, 5 more batches
+three primes: m = 333645, D = 41, Q0 = 8137, e = 28, K' in 2 digits, J2 = 3, length 16384, batch 85, outer [4], 10 stages local in 64 threads
+chain three 100k: three primes, length 16384, D = 41, batch 85, outer [4], 10 stages local in 64 threads, lb 8, lws Some(64); m = 333645, R = 2^333740, blocks r = 10, t = 265, L = 1259; 425 candidates in 5 batches of 85 (425 tests with repeats); fault None
+chain three 100k: 425 tests (425 candidates) in 355.87 s: 1.1942 tests/s whole-test (1.1942 candidates/s); failed checks 0; probable primes []; card 185.9 W mean of 355 samples, 0.00643 tests/J; repeats disagreeing 0
+== 08:45:43 processor, fermat_batch, 10k
+cpu 10k: 1365 candidates, m = 33178, groups of 8, 12 threads
+cpu 10k: 1365 tests in 71.9 s (18.9948 tests/s); probable primes []; Gerbicz failures 0, fallbacks 0
+== 08:46:55 processor, fermat_batch, 50k
+cpu 50k: 341 candidates, m = 166096, groups of 8, 12 threads
+cpu 50k: 341 tests in 3822.9 s (0.0892 tests/s); probable primes [1099511680293, 1099511815767]; Gerbicz failures 0, fallbacks 0
+== 09:50:38 processor, fermat_batch, 100k
+cpu 100k: 85 candidates, m = 333645, groups of 8, 12 threads
+cpu 100k: 85 tests in 6880.2 s (0.0124 tests/s); probable primes []; Gerbicz failures 0, fallbacks 0
+== 11:45:18 whole residues against GMP, 10k
+gmpres 10k: two_10k.txt K = 1099511630175: same as GMP
+gmpres 10k: two_10k.txt K = 1099511630307: same as GMP
+gmpres 10k: two_10k.txt K = 1099511631843: same as GMP
+gmpres 10k: two_10k.txt K = 1099511632623: same as GMP
+gmpres 10k: three_10k.txt K = 1099511630175: same as GMP
+gmpres 10k: three_10k.txt K = 1099511630307: same as GMP
+gmpres 10k: three_10k.txt K = 1099511631843: same as GMP
+gmpres 10k: three_10k.txt K = 1099511632623: same as GMP
+gmpres 10k: 8 residues, 5.0 s
+== 11:45:23 whole residues against GMP, 50k
+gmpres 50k: two_50k.txt K = 1099511628525: same as GMP
+gmpres 50k: two_50k.txt K = 1099511628945: same as GMP
+gmpres 50k: two_50k.txt K = 1099511631405: same as GMP
+gmpres 50k: two_50k.txt K = 1099511631423: same as GMP
+gmpres 50k: three_50k.txt K = 1099511628525: same as GMP
+gmpres 50k: three_50k.txt K = 1099511628945: same as GMP
+gmpres 50k: three_50k.txt K = 1099511631405: same as GMP
+gmpres 50k: three_50k.txt K = 1099511631423: same as GMP
+gmpres 50k: 8 residues, 241.8 s
+== 11:49:25 whole residues against GMP, 100k
+gmpres 100k: two_100k.txt K = 1099511629335: same as GMP
+gmpres 100k: two_100k.txt K = 1099511635329: same as GMP
+gmpres 100k: two_100k.txt K = 1099511636949: same as GMP
+gmpres 100k: two_100k.txt K = 1099511637429: same as GMP
+gmpres 100k: three_100k.txt K = 1099511629335: same as GMP
+gmpres 100k: three_100k.txt K = 1099511635329: same as GMP
+gmpres 100k: three_100k.txt K = 1099511636949: same as GMP
+gmpres 100k: three_100k.txt K = 1099511637429: same as GMP
+gmpres 100k: 8 residues, 1022.0 s
+== +1 side of the probable primes found (GMP, Fermat base 3)
+plus 50k: 1099511680293*2^166096+1: composite
+plus 50k: 1099511815767*2^166096+1: composite
+== summary written to results/stage2/t50_summary.json by logs/t50_summary.py
+note: the processor's rates here (fermat_batch in groups of 8 on 12 threads, kt-core built into the trial program) were 18.99 / 0.089 / 0.0124 tests/s at 10k / 50k / 100k, below the registration's 0.33 and 0.058 at the two larger sizes; prediction 4 is judged with the registered 0.058 at 65 W.
+note: two-prime rates count repeats that fill the last batch (2048, 384 and 128 tests for 1365, 341 and 85 candidates); every repeat gave the same verdict.

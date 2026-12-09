@@ -625,6 +625,88 @@ impl Card3 {
     }
 }
 
+/// T50: the three-prime card as the chain mode uses it.
+struct Chain3 {
+    card: Card3,
+    extra: crate::chain::Extra,
+    p: P3,
+}
+
+impl Chain3 {
+    fn new(p: &P3, lws: Option<usize>) -> Self {
+        let kd = vec![0i64; p.b * p.nk];
+        let card = Card3::new(p, &kd, lws);
+        // The digit buffers hold b * LEN/2 64-bit words: twice as many 32-bit words.
+        let extra = crate::chain::Extra::new(&card._ctx, card.zd.get(), card.zb.get(), 2 * p.b * p.half());
+        Chain3 { card, extra, p: p.clone() }
+    }
+}
+
+impl crate::chain::ChainCard for Chain3 {
+    fn batch(&self) -> usize {
+        self.p.b
+    }
+    fn m(&self) -> u32 {
+        self.p.m
+    }
+    fn rbits(&self) -> u32 {
+        (self.p.q0 + self.p.j2) as u32 * self.p.d
+    }
+    fn set_ks(&mut self, ks: &[u64]) {
+        assert_eq!(ks.len(), self.p.b);
+        let kd: Vec<i64> = ks.iter().flat_map(|&k| self.p.kdigits(k)).collect();
+        unsafe {
+            self.card.queue.enqueue_write_buffer(&mut self.card._kd, CL_BLOCKING, 0, &kd, &[]).expect("write");
+        }
+    }
+    fn load_z(&mut self, vals: &[Integer]) {
+        let half = self.p.half();
+        let mut d = Vec::with_capacity(self.p.b * half);
+        for v in vals {
+            d.extend_from_slice(&int_to_sdigits(v, self.p.d, half));
+        }
+        self.card.load(0, &d);
+    }
+    fn read_z(&self) -> Vec<Integer> {
+        let half = self.p.half();
+        self.card.read_z(&self.p).chunks(half).map(|c| sdigits_to_int(c, self.p.d)).collect()
+    }
+    fn square(&self) {
+        self.card.square();
+    }
+    fn product(&self) {
+        self.card.product();
+    }
+    fn copy(&self, from: crate::chain::Buf, to: crate::chain::Buf) {
+        self.extra.copy(&self.card.queue, from, to);
+    }
+    fn flush(&self) {
+        self.card.queue.flush().unwrap();
+    }
+    fn finish(&self) {
+        self.card.finish();
+    }
+    fn inject(&mut self, nb: usize) {
+        let half = self.p.half();
+        unsafe {
+            self.card
+                .queue
+                .enqueue_write_buffer(&mut self.card.zd, CL_BLOCKING, (nb * half + 3) * 8, &[1000i64], &[])
+                .expect("write");
+        }
+        println!("  fault: digit 3 of number {nb} set to 1000");
+    }
+    fn name(&self) -> String {
+        self.card.name.clone()
+    }
+    fn describe(&self) -> String {
+        format!(
+            "three primes, length {}, D = {}, batch {}, outer {:?}, {} stages local in {} threads, lb {}, lws {:?}",
+            self.p.len(), self.p.d, self.p.b, self.p.plan, self.p.ls, self.p.lwg, self.p.lb, self.card.lws
+        )
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Modes.
 
@@ -824,7 +906,7 @@ fn mode_time(p: &P3, lws: Option<usize>, n_sq: usize, warm: usize, rounds: usize
         let n_long = ((power_secs / per_sq) as usize).max(n_sq);
         burst(&card, n_sq);
         let stop = Arc::new(AtomicBool::new(false));
-        let sampler = power_sampler(stop.clone());
+        let sampler = power_sampler(stop.clone(), 400);
         let t = Instant::now();
         burst(&card, n_long);
         us_long = t.elapsed().as_secs_f64() / n_long as f64 / p.b as f64 * 1e6;
@@ -933,6 +1015,11 @@ pub fn main3(args: &[String]) -> bool {
         "model" => mode_model(&p, opt("--steps").map(|s| s.parse().unwrap()).unwrap_or(20)),
         "trace" => mode_trace(&p, lws),
         "check" => mode_check(&p, steps, lws),
+        "chain" => {
+            let (o, ks) = crate::chain::chain_opts(args, "three");
+            let mut c = Chain3::new(&p, lws);
+            crate::chain::run_chain(&mut c, &ks, &o)
+        }
         "time" => {
             let rounds = opt("--rounds").map(|s| s.parse().unwrap()).unwrap_or(3);
             let n_sq = opt("--steps").map(|s| s.parse().unwrap()).unwrap_or(2000);

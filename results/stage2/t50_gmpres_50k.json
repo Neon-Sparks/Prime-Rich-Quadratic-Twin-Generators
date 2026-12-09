@@ -1,0 +1,49 @@
+{
+  "all_same": true,
+  "m": 166096,
+  "rows": [
+    {
+      "file": "two_50k.txt",
+      "k": 1099511628525,
+      "same_as_gmp": true
+    },
+    {
+      "file": "two_50k.txt",
+      "k": 1099511628945,
+      "same_as_gmp": true
+    },
+    {
+      "file": "two_50k.txt",
+      "k": 1099511631405,
+      "same_as_gmp": true
+    },
+    {
+      "file": "two_50k.txt",
+      "k": 1099511631423,
+      "same_as_gmp": true
+    },
+    {
+      "file": "three_50k.txt",
+      "k": 1099511628525,
+      "same_as_gmp": true
+    },
+    {
+      "file": "three_50k.txt",
+      "k": 1099511628945,
+      "same_as_gmp": true
+    },
+    {
+      "file": "three_50k.txt",
+      "k": 1099511631405,
+      "same_as_gmp": true
+    },
+    {
+      "file": "three_50k.txt",
+      "k": 1099511631423,
+      "same_as_gmp": true
+    }
+  ],
+  "size": "50k",
+  "test": "T50",
+  "what": "whole final residues x_m of the card against GMP"
+}

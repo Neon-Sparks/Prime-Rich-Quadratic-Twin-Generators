@@ -1,0 +1,16 @@
+{
+  "m": 166096,
+  "results": [
+    [
+      1099511680293,
+      false
+    ],
+    [
+      1099511815767,
+      false
+    ]
+  ],
+  "size": "50k",
+  "test": "T50",
+  "what": "+1 side of the probable primes found, Fermat base 3 with GMP"
+}

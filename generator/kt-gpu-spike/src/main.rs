@@ -31,6 +31,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
+mod chain;
 mod three;
 
 const SRC: &str = include_str!("kernels.cl");
@@ -690,6 +691,93 @@ impl Card {
     }
 }
 
+/// T50: the two-prime card as the chain mode uses it.
+struct Chain2 {
+    card: Card,
+    extra: chain::Extra,
+    p: Params,
+}
+
+impl Chain2 {
+    fn new(p: &Params, lws: Option<usize>) -> Self {
+        let kd = vec![0u32; p.b * NK];
+        let card = Card::new(p, &kd, lws);
+        let extra = chain::Extra::new(&card._ctx, card.zd.get(), card.zb.get(), p.b * p.len() / 2);
+        Chain2 { card, extra, p: p.clone() }
+    }
+}
+
+impl chain::ChainCard for Chain2 {
+    fn batch(&self) -> usize {
+        self.p.b
+    }
+    fn m(&self) -> u32 {
+        self.p.m
+    }
+    fn rbits(&self) -> u32 {
+        (self.p.q0 + J2) as u32 * self.p.d
+    }
+    fn set_ks(&mut self, ks: &[u64]) {
+        assert_eq!(ks.len(), self.p.b);
+        let kd: Vec<u32> = ks.iter().flat_map(|&k| self.p.kdigits(k)).collect();
+        unsafe {
+            self.card.queue.enqueue_write_buffer(&mut self.card._kd, CL_BLOCKING, 0, &kd, &[]).expect("write");
+        }
+    }
+    fn load_z(&mut self, vals: &[Integer]) {
+        let half = self.p.len() / 2;
+        let mut d = Vec::with_capacity(self.p.b * half);
+        for v in vals {
+            d.extend_from_slice(&int_to_digits(v, self.p.d, half));
+        }
+        unsafe {
+            self.card.queue.enqueue_write_buffer(&mut self.card.zd, CL_BLOCKING, 0, &d, &[]).expect("write");
+        }
+    }
+    fn read_z(&self) -> Vec<Integer> {
+        let half = self.p.len() / 2;
+        let mut d = vec![0u32; self.p.b * half];
+        unsafe {
+            self.card.queue.enqueue_read_buffer(&self.card.zd, CL_BLOCKING, 0, &mut d, &[]).expect("read");
+        }
+        d.chunks(half).map(|c| digits_to_int(c, self.p.d)).collect()
+    }
+    fn square(&self) {
+        self.card.square();
+    }
+    fn product(&self) {
+        self.card.product();
+    }
+    fn copy(&self, from: chain::Buf, to: chain::Buf) {
+        self.extra.copy(&self.card.queue, from, to);
+    }
+    fn flush(&self) {
+        self.card.queue.flush().unwrap();
+    }
+    fn finish(&self) {
+        self.card.finish();
+    }
+    fn inject(&mut self, nb: usize) {
+        let half = self.p.len() / 2;
+        unsafe {
+            self.card
+                .queue
+                .enqueue_write_buffer(&mut self.card.zd, CL_BLOCKING, (nb * half + 3) * 4, &[1000u32], &[])
+                .expect("write");
+        }
+        println!("  fault: digit 3 of number {nb} set to 1000");
+    }
+    fn name(&self) -> String {
+        self.card.name.clone()
+    }
+    fn describe(&self) -> String {
+        format!(
+            "two primes, length {}, D = {}, batch {}, outer {:?}, local {:?} in {} threads, lws {:?}",
+            self.p.len(), self.p.d, self.p.b, self.p.plan, self.p.local, self.p.lwg, self.card.lws
+        )
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Modes.
 
@@ -851,10 +939,15 @@ fn median(mut v: Vec<f64>) -> f64 {
 }
 
 /// Samples the card's own power sensor while `stop` is false.
-fn power_sampler(stop: Arc<AtomicBool>) -> std::thread::JoinHandle<Vec<f64>> {
+fn power_sampler(stop: Arc<AtomicBool>, every_ms: u64) -> std::thread::JoinHandle<Vec<f64>> {
     std::thread::spawn(move || {
         let mut out = Vec::new();
+        let t0 = Instant::now();
+        let mut i = 0u64;
         while !stop.load(Ordering::Relaxed) {
+            // One sample per period on a fixed grid (the call itself takes a while).
+            i += 1;
+            let due = std::time::Duration::from_millis(every_ms * i);
             if let Ok(o) = std::process::Command::new("nvidia-smi")
                 .args(["--query-gpu=power.draw", "--format=csv,noheader,nounits"])
                 .output()
@@ -863,7 +956,7 @@ fn power_sampler(stop: Arc<AtomicBool>) -> std::thread::JoinHandle<Vec<f64>> {
                     out.push(w);
                 }
             }
-            std::thread::sleep(std::time::Duration::from_millis(400));
+            std::thread::sleep(due.saturating_sub(t0.elapsed()));
         }
         out
     })
@@ -913,7 +1006,7 @@ fn mode_time(p: &Params, lws: Option<usize>, n_sq: usize, warm: usize, rounds: u
         let n_long = ((power_secs / per_sq) as usize).max(n_sq);
         burst(&card, n_sq); // the card slowed its clock during the check
         let stop = Arc::new(AtomicBool::new(false));
-        let sampler = power_sampler(stop.clone());
+        let sampler = power_sampler(stop.clone(), 400);
         let t = Instant::now();
         burst(&card, n_long);
         us_long = t.elapsed().as_secs_f64() / n_long as f64 / p.b as f64 * 1e6;
@@ -1046,7 +1139,7 @@ fn mode_probe(p: &Params, lws: Option<usize>, n_sq: usize, pause_secs: f64) -> b
     rounds(&card, "after the long burst");
     // The same rounds while the power sensor is read every 0.4 s by a second program.
     let stop = Arc::new(AtomicBool::new(false));
-    let sampler = power_sampler(stop.clone());
+    let sampler = power_sampler(stop.clone(), 400);
     rounds(&card, "while the power sensor is read");
     rounds(&card, "while the power sensor is read, again");
     stop.store(true, Ordering::Relaxed);
@@ -1129,6 +1222,41 @@ fn main() {
         std::process::exit(2);
     }
     let opt = |name: &str| args.iter().position(|a| a == name).map(|i| args[i + 1].clone());
+    // T50: the modes that do not use the card.
+    match args[1].as_str() {
+        "cands" => {
+            let ok = chain::mode_cands(
+                &args[2],
+                opt("--count").expect("--count").parse().unwrap(),
+                opt("--lo").map_or((1u64 << 40) + 1, |s| s.parse().unwrap()),
+                opt("--depth").map_or(10_000_000_000, |s| s.parse::<f64>().unwrap() as u64),
+                &opt("--out").expect("--out"),
+            );
+            std::process::exit(if ok { 0 } else { 1 });
+        }
+        "cpu" => {
+            let ks = chain::read_cands(
+                &opt("--cands").expect("--cands"),
+                opt("--skip").map_or(0, |s| s.parse().unwrap()),
+                opt("--count").map(|s| s.parse().unwrap()),
+            );
+            let th = opt("--threads")
+                .map_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1), |s| s.parse().unwrap());
+            let ok = chain::mode_cpu(&args[2], &ks, &opt("--out").expect("--out"), th);
+            std::process::exit(if ok { 0 } else { 1 });
+        }
+        "plus" => {
+            let ks: Vec<u64> = opt("--k").expect("--k a,b").split(',').map(|s| s.parse().unwrap()).collect();
+            let ok = chain::mode_plus(&args[2], &ks, &opt("--out").expect("--out"));
+            std::process::exit(if ok { 0 } else { 1 });
+        }
+        "gmpres" => {
+            let files: Vec<String> = opt("--res").expect("--res a,b").split(',').map(String::from).collect();
+            let ok = chain::mode_gmpres(&args[2], &files, &opt("--out").expect("--out"));
+            std::process::exit(if ok { 0 } else { 1 });
+        }
+        _ => {}
+    }
     // T49 variant B: three primes, signed digits, half the length (src/three.rs).
     match opt("--primes").as_deref() {
         None | Some("2") => {}
@@ -1166,6 +1294,11 @@ fn main() {
     let ok = match args[1].as_str() {
         "model" => mode_model(&p, opt("--steps").map(|s| s.parse().unwrap()).unwrap_or(20)),
         "trace" => mode_trace(&p, lws),
+        "chain" => {
+            let (o, ks) = chain::chain_opts(&args, "two");
+            let mut c = Chain2::new(&p, lws);
+            chain::run_chain(&mut c, &ks, &o)
+        }
         "check" => mode_check(&p, steps, lws),
         "time" => {
             let rounds = opt("--rounds").map(|s| s.parse().unwrap()).unwrap_or(3);
