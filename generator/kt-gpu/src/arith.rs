@@ -27,7 +27,8 @@ pub const MIN_DIGITS: u64 = 5_000;
 pub const DIGIT_SLACK: u64 = 1 << 12;
 
 /// The arithmetic of one size: digit size `d`, transform length `len`, the transform's outer passes (stages
-/// each) and the stages done in local memory, the local kernel's work-group size, and the batch.
+/// each, outermost first; at most two) and the stages done in local memory, the local kernel's work-group size,
+/// and the batch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Arith {
     pub d: u32,
@@ -120,8 +121,8 @@ pub fn arith_tuned(form: &Form, t: &Tuning) -> Result<Arith, String> {
     j.jlwg = t.jlwg.unwrap_or(j.jlwg);
     j.jtj = t.jtj.unwrap_or(j.jtj);
     let len_log = a.len.trailing_zeros();
-    if a.outer.len() > 1 {
-        return Err(format!("outer passes {:?}: the card takes at most one outer pass so far", a.outer));
+    if a.outer.len() > 2 {
+        return Err(format!("outer passes {:?}: the card takes at most two outer passes", a.outer));
     }
     if a.outer.iter().sum::<u32>() + a.local != len_log || a.outer.contains(&0) {
         return Err(format!(
@@ -148,7 +149,8 @@ pub fn arith_tuned(form: &Form, t: &Tuning) -> Result<Arith, String> {
 /// LNP = 2^local + 2^local/32 words per prime (one prime per work group with an outer pass, both without one;
 /// the product's local kernel holds one block too),
 /// and with an outer pass the joined kernels' `invr` (two rows of RR·(JW + 2) words, RR = 2^outer) and
-/// `foldtfwd` ((RR/2)·JW words).
+/// `foldtfwd` ((RR/2)·JW words). With two outer passes the joined kernels take the outermost; the middle pass
+/// uses no local memory.
 pub fn local_memory_need(a: &Arith) -> u64 {
     let lnp = (1u64 << a.local) + ((1u64 << a.local) >> 5);
     match a.outer.first() {
@@ -442,14 +444,24 @@ pub(crate) mod tests {
         assert_eq!(a.join, arith_for(&form(K, SIZES[2])).unwrap().join);
         assert_eq!(arith_tuned(&form(K, m_for(K, 388_342)), &t(&[4], 13)).map(|a| a.len), Ok(1 << 17));
         assert_eq!(arith_tuned(&form(K, m_for(K, 500_000)), &t(&[5], 13)).map(|a| a.len), Ok(1 << 18));
+        // Two outer passes: the outermost first, then the middle one.
+        let a = arith_tuned(&form(K, m_for(K, 500_000)), &t(&[3, 3], 12)).unwrap();
+        assert_eq!((a.len, a.outer.clone(), a.local), (1 << 18, vec![3, 3], 12));
+        let a = arith_tuned(&form(K, m_for(K, 388_342)), &t(&[3, 2], 12)).unwrap();
+        assert_eq!((a.len, a.outer.clone(), a.local), (1 << 17, vec![3, 2], 12));
+        assert_eq!(arith_tuned(&form(K, m200), &t(&[2, 2], 12)).map(|a| a.len), Ok(1 << 16));
         // Above the table without stages, stages that do not make the length, two outer passes, no length that
         // fits, K or size out of range: plain errors.
         let e = arith_tuned(&form(K, m200), &Tuning::default()).unwrap_err();
         assert!(e.contains("--outer") && e.contains("--local"), "{e}");
         let e = arith_tuned(&form(K, m200), &t(&[4], 11)).unwrap_err();
         assert!(e.contains("[4]") && e.contains("11 local stages") && e.contains("2^16"), "{e}");
-        let e = arith_tuned(&form(K, m200), &t(&[3, 2], 11)).unwrap_err();
-        assert!(e.contains("one outer pass"), "{e}");
+        let e = arith_tuned(&form(K, m200), &t(&[2, 2, 2], 10)).unwrap_err();
+        assert!(e.contains("[2, 2, 2]") && e.contains("at most two outer passes"), "{e}");
+        let e = arith_tuned(&form(K, m200), &t(&[3, 2], 12)).unwrap_err();
+        assert!(e.contains("[3, 2]") && e.contains("12 local stages") && e.contains("2^16"), "{e}");
+        let e = arith_tuned(&form(K, m200), &t(&[3, 0], 13)).unwrap_err();
+        assert!(e.contains("[3, 0]"), "{e}");
         let e = arith_tuned(&form(K, m_for(K, 900_000)), &t(&[5], 13)).unwrap_err();
         assert!(e.contains("2^18"), "{e}");
         assert!(arith_tuned(&form(1 << 47, 33178), &Tuning::default()).unwrap_err().contains("2^47"));
@@ -469,6 +481,9 @@ pub(crate) mod tests {
         assert_eq!(need(m_for(K, 388_342), &[4], 13, 64), 33_792);
         // invr at an outer radix of 64: 8·64·(64 + 2).
         assert_eq!(need(m_for(K, 500_000), &[6], 12, 64), 33_792);
+        // Two outer passes: the joined kernels take the outermost (radix 8); the middle pass needs none.
+        assert_eq!(need(m_for(K, 500_000), &[3, 3], 12, 64), 4 * (4096 + 128));
+        assert_eq!(need(m_for(K, 500_000), &[6, 1], 11, 64), 33_792);
         // Without an outer pass the local kernel holds both primes: 8·(4096 + 128).
         assert_eq!(local_memory_need(&arith_for(&form(800339819235, 33178)).unwrap()), 33_792);
         // Today's rows.

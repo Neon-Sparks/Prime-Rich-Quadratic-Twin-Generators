@@ -65,6 +65,15 @@ fn bench_gpu_settings_parse_and_bad_stages_fail_plainly() {
         assert_eq!(o.status.code(), Some(1), "{out}");
         assert!(out.contains("[4] and 11 local stages do not make length 2^16"), "{out}");
         assert!(!out.contains("no graphics card") && !out.contains("building the kernels"), "{out}");
+        // Two outer passes, given as a list.
+        let o = kt(&["bench", "--device", "gpu", "--digits", "200700", "--outer", "3,3", "--local", "11", "--squarings", "50"], no_card);
+        let out = text(&o);
+        assert_eq!(o.status.code(), Some(1), "{out}");
+        assert!(out.contains("[3, 3] and 11 local stages do not make length 2^16"), "{out}");
+        let o = kt(&["bench", "--device", "gpu", "--digits", "200700", "--outer", "2,2,2", "--local", "10"], no_card);
+        let out = text(&o);
+        assert_eq!(o.status.code(), Some(1), "{out}");
+        assert!(out.contains("at most two outer passes"), "{out}");
     }
     // The settings need --device gpu.
     let o = kt(&["bench", "--file", "f.txt", "--side", "minus", "--outer", "4"], true);
@@ -84,6 +93,12 @@ fn bench_gpu_tuned_runs() {
     assert_eq!(o.status.code(), Some(0), "{out}");
     assert!(out.contains("arithmetic: d = 21, length 2^16, outer passes [4], 12 local stages"), "{out}");
     assert!(out.contains("batch 4") && out.contains("microseconds per squaring per number") && out.contains("50 squarings"), "{out}");
+    // Two outer passes.
+    let o = kt(&["bench", "--device", "gpu", "--digits", "200700", "--outer", "2,2", "--local", "12", "--batch", "4", "--squarings", "50"], false);
+    let out = text(&o);
+    println!("{out}");
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    assert!(out.contains("arithmetic: d = 21, length 2^16, outer passes [2, 2], 12 local stages"), "{out}");
 }
 
 /// A results folder of its own under the build's temporary folder, empty.

@@ -109,7 +109,7 @@ enum Cmd {
 /// the table --outer and --local must be given.
 #[derive(Args, Clone, Debug)]
 struct CardSettings {
-    /// With --device gpu: stages of the outer pass (one pass so far), e.g. 4.
+    /// With --device gpu: stages of the outer passes, outermost first (at most two), e.g. 4 or 3,3.
     #[arg(long, value_delimiter = ',', requires = "digits")]
     outer: Option<Vec<u32>>,
     /// With --device gpu: stages done in local memory (outer and local stages make the length).

@@ -241,6 +241,40 @@ fn card_tuned_rows_equal_model() {
     }
 }
 
+/// Two outer passes (the outermost in the joined kernels, a middle pass between them and the local kernel): 30
+/// squarings and one product as the model at 500,000 digits with `[3,3]+12` (length 2^18), at 388,342 digits
+/// with `[3,2]+12` (2^17) and at 200,700 digits with `[2,2]+12` (2^16), two numbers per batch.
+#[test]
+fn card_two_outer_passes_equal_model() {
+    let Some(mut card) = card() else { return };
+    if card.local_memory() < 16_896 {
+        println!("skipped: the card has {} bytes of local memory, under 16,896", card.local_memory());
+        return;
+    }
+    let mut rng = Rng(17);
+    for (m, outer) in [(1_660_927u32, [3u32, 3]), (1_290_007, [3, 2]), (666_674, [2, 2])] {
+        let ks: Vec<u64> = (0..2).map(|_| rng.k()).collect();
+        let t = Tuning { outer: Some(outer.to_vec()), local: Some(12), batch: Some(2), ..Tuning::default() };
+        let a = arith_tuned(&Form { k: Integer::from(ks[0]), m }, &t).unwrap();
+        assert_eq!((a.outer.clone(), a.local), (outer.to_vec(), 12));
+        card.load(&a, &ks, m).unwrap();
+        let x = random_lanes(&mut rng, &a, &ks, m);
+        card.write(Slot::X, &x).unwrap();
+        card.square(Slot::X, 30).unwrap();
+        let mut want = x;
+        for _ in 0..30 {
+            want = want.iter().zip(&ks).map(|(z, &k)| model_square(&a, k, m, z)).collect();
+        }
+        assert_eq!(card.read(Slot::X).unwrap(), want, "m = {m}, {outer:?}: 30 squarings");
+        let y = random_lanes(&mut rng, &a, &ks, m);
+        card.write(Slot::D, &y).unwrap();
+        card.product(Slot::X, Slot::D).unwrap();
+        let want: Vec<Vec<u32>> = want.iter().zip(&y).zip(&ks).map(|((x, y), &k)| model_product(&a, k, m, x, y)).collect();
+        assert_eq!(card.read(Slot::X).unwrap(), want, "m = {m}, {outer:?}: a product");
+        println!("m = {m}: {} as the model", kt_gpu::trial::describe(&a));
+    }
+}
+
 /// Speed of the squarings at 100,448 digits: microseconds per squaring per number over 2,000 squarings after
 /// a warm-up (the trial program made 2.65 with both joins). Run with `--ignored`, nothing else running.
 #[test]

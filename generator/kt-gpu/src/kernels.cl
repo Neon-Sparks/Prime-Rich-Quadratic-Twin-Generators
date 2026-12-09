@@ -10,7 +10,7 @@
 //   P1, P2 (the primes), NK (digits of K'), J2 (digits of the second step), LEN_LOG, B (batch), D (digit
 //   bits), Q0, LB (digits per fold item), P1INV, P2INV (1/p mod 2^32), SC1, SC2 (1/LEN in Montgomery
 //   form, scaled for mm), G12 (1/P1 mod P2 in Montgomery form);
-//   for the outer pass LOGR; for the local kernels LOGM = LS (stages in local memory), LWG (threads),
+//   for an outer pass LOGR; for the local kernels LOGM = LS (stages in local memory), LWG (threads),
 //   LFIRST (no outer pass: the local kernels read the digits); LNUM (the whole squaring in one kernel, with
 //   LFIRST); for the joined kernels JOIN, JW (columns per group), JLB (digits per fold item), JLWG
 //   (threads per group), JTJ (coefficients per rebuild item).
@@ -134,7 +134,9 @@ inline ulong garner(const uint a1, const uint a2)
     }
 
 // ---------------------------------------------------------------------------
-// The outer pass (one pass of LOGR stages; the rest is done in local memory).
+// An outer pass of LOGR stages over global memory (the rest is done in local memory). With two outer passes
+// the outermost is fwd0 and inv (or the joined kernels) and the middle one fwd and inv, each program built
+// with its own LOGR.
 
 #ifdef LOGR
 #define RR (1u << LOGR)
@@ -174,8 +176,37 @@ __kernel void fwd0(__global const uint* zd, __global uint* a, __global const uin
     for (uint k = 0; k < RR; ++k) x[k << lu0] = v[k];
 }
 
+// A forward pass in place at any level (the middle pass when there are two): the stages with half-sizes
+// u0 * 2^(LOGR-1) down to u0, u0 = 2^lu0.
+__kernel void fwd(__global uint* a, __global const uint* tw, const uint lu0)
+{
+    const size_t g = get_global_id(0);
+    const uint w = (uint)g & ((LEN >> LOGR) - 1u);
+    const uint pn = (uint)(g >> (LEN_LOG - LOGR));
+    const uint pr = (pn >= B) ? 1u : 0u;
+    const uint p = pr ? P2 : P1;
+    const uint pinv = pr ? P2INV : P1INV;
+    const uint u0 = 1u << lu0;
+    const uint i = w & (u0 - 1u);
+    __global uint* x = a + (size_t)pn * LEN + (((w >> lu0) << (lu0 + LOGR)) + i);
+    __global const uint* t = tw + (size_t)pr * LEN;
+    uint v[RR];
+    for (uint k = 0; k < RR; ++k) v[k] = x[k << lu0];
+    for (int k = LOGR - 1; k >= 0; --k) {
+        const uint hk = 1u << k;
+        for (uint tt = 0; tt < RR; ++tt) {
+            if (tt & hk) continue;
+            const uint wv = t[(u0 << k) + i + ((tt & (hk - 1u)) << lu0)];
+            const uint u = v[tt], y = v[tt + hk];
+            v[tt] = addm(u, y, p);
+            v[tt + hk] = mm(subm(u, y, p), wv, p, pinv);
+        }
+    }
+    for (uint k = 0; k < RR; ++k) x[k << lu0] = v[k];
+}
+
 // The matching stages of the inverse transform (decimation in time), the stages with half-sizes u0 up to
-// u0 * 2^(LOGR-1).
+// u0 * 2^(LOGR-1), at any level.
 __kernel void inv(__global uint* a, __global const uint* tw, const uint lu0)
 {
     const size_t g = get_global_id(0);

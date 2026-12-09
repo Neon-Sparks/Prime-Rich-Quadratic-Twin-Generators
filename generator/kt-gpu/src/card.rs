@@ -294,7 +294,7 @@ impl Card {
             return Err(format!("graphics card: m = {m} does not fit length {len} at {} bits per digit", a.d));
         }
         let lfirst = a.outer.is_empty();
-        if a.outer.len() > 1 || a.outer.iter().sum::<u32>() + a.local != len_log || (lfirst && a.local != len_log) {
+        if a.outer.len() > 2 || a.outer.contains(&0) || a.outer.iter().sum::<u32>() + a.local != len_log || (lfirst && a.local != len_log) {
             return Err(format!("graphics card: passes {:?} and {} local stages do not make length {len}", a.outer, a.local));
         }
         let j = a.join();
@@ -309,7 +309,9 @@ impl Card {
                 if lfirst { a.lwg } else { a.lwg.max(j.jlwg) }
             ));
         }
+        // The outermost pass (in the joined kernels) and the middle one, if there are two.
         let r = a.outer.first().copied().unwrap_or(0);
+        let mid = a.outer.get(1).copied();
         if !lfirst && (!(len >> r).is_multiple_of(j.jw) || !j.jw.is_multiple_of(j.jlb) || !j.jw.is_multiple_of(j.jtj)) {
             return Err(format!("graphics card: the joined kernels' settings {j:?} do not fit length {len}"));
         }
@@ -334,7 +336,7 @@ impl Card {
         );
         // The programs, each by its whole build options: built once, then taken from those kept.
         let local = format!("-DLOGM={s} -DLS={s} -DLWG={}{}", a.lwg, if lfirst { " -DLFIRST" } else { "" }, s = a.local);
-        let opts: Vec<String> = if lfirst {
+        let mut opts: Vec<String> = if lfirst {
             vec![format!("{base} {local}"), format!("{base} {local} -DLNUM")]
         } else {
             vec![
@@ -343,6 +345,10 @@ impl Card {
                 format!("{base} -DJOIN -DJW={} -DJLB={} -DJLWG={} -DJTJ={} -DLOGR={r}", j.jw, j.jlb, j.jlwg, j.jtj),
             ]
         };
+        // The middle pass's program (the outermost pass's when both have the same stages).
+        if let Some(r2) = mid {
+            opts.push(format!("{base} -DLOGR={r2}"));
+        }
         if self.programs.len() + opts.len() > PROGRAMS_KEPT {
             self.programs.clear();
         }
@@ -421,20 +427,46 @@ impl Card {
             let jgroups = b * ((len >> r) / j.jw);
             let lsq = || kern(main, "lsq", &[Mem(am), Mem(tfm), Mem(tim), Mem(zd)], gloc, Some(a.lwg));
             let invr = || kern(jprog, "invr", &[Mem(am), Mem(tim), Mem(tbm)], jgroups * j.jlwg, Some(j.jlwg));
-            let first = vec![kern(outer, "fwd0", &[Mem(zd), Mem(am), Mem(tfm)], gouter, None)?];
-            let body = vec![
-                lsq()?,
-                invr()?,
-                kern(jprog, "foldtfwd", &[Mem(tbm), Mem(kdm), Mem(tfm), Mem(am)], jgroups * j.jlwg, Some(j.jlwg))?,
-            ];
-            let last = vec![lsq()?, invr()?, kern(jprog, "foldt", &[Mem(tbm), Mem(kdm), Mem(zd)], gfold, None)?];
-            let product = vec![
-                kern(outer, "fwd0", &[Mem(zd), Mem(am), Mem(tfm)], gouter, None)?,
-                kern(outer, "fwd0", &[Mem(zb), Mem(b2m), Mem(tfm)], gouter, None)?,
-                kern(main, "lmul", &[Mem(am), Mem(b2m), Mem(tfm), Mem(tim), Mem(zd), Mem(zb)], gloc, Some(a.lwg))?,
-                kern(outer, "inv", &[Mem(am), Mem(tim), U(len_log - r)], gouter, None)?,
-                kern(main, "foldtop", &[Mem(am), Mem(kdm), Mem(zd)], gfold, None)?,
-            ];
+            // The middle pass, if any, at the level just above the local stages: forward in place on a buffer, and
+            // inverse in place on the transform buffer. Empty lists with one outer pass.
+            let midf = |buf: cl_mem| -> Result<Vec<Kn>, String> {
+                mid.map(|r2| kern(&progs[&opts[3]], "fwd", &[Mem(buf), Mem(tfm), U(a.local)], 2 * b * (len >> r2), None))
+                    .into_iter()
+                    .collect()
+            };
+            let midi = || -> Result<Vec<Kn>, String> {
+                mid.map(|r2| kern(&progs[&opts[3]], "inv", &[Mem(am), Mem(tim), U(a.local)], 2 * b * (len >> r2), None))
+                    .into_iter()
+                    .collect()
+            };
+            // The kernel lists, joined in order.
+            let cat = |parts: Vec<Vec<Kn>>| -> Vec<Kn> { parts.into_iter().flatten().collect() };
+            let first = cat(vec![vec![kern(outer, "fwd0", &[Mem(zd), Mem(am), Mem(tfm)], gouter, None)?], midf(am)?]);
+            let body = cat(vec![
+                vec![lsq()?],
+                midi()?,
+                vec![
+                    invr()?,
+                    kern(jprog, "foldtfwd", &[Mem(tbm), Mem(kdm), Mem(tfm), Mem(am)], jgroups * j.jlwg, Some(j.jlwg))?,
+                ],
+                midf(am)?,
+            ]);
+            let last =
+                cat(vec![vec![lsq()?], midi()?, vec![invr()?, kern(jprog, "foldt", &[Mem(tbm), Mem(kdm), Mem(zd)], gfold, None)?]]);
+            let product = cat(vec![
+                vec![
+                    kern(outer, "fwd0", &[Mem(zd), Mem(am), Mem(tfm)], gouter, None)?,
+                    kern(outer, "fwd0", &[Mem(zb), Mem(b2m), Mem(tfm)], gouter, None)?,
+                ],
+                midf(am)?,
+                midf(b2m)?,
+                vec![kern(main, "lmul", &[Mem(am), Mem(b2m), Mem(tfm), Mem(tim), Mem(zd), Mem(zb)], gloc, Some(a.lwg))?],
+                midi()?,
+                vec![
+                    kern(outer, "inv", &[Mem(am), Mem(tim), U(len_log - r)], gouter, None)?,
+                    kern(main, "foldtop", &[Mem(am), Mem(kdm), Mem(zd)], gfold, None)?,
+                ],
+            ]);
             (first, body, last, product)
         };
         self.set = Some(Setup {
