@@ -8,3 +8,8 @@ description = "The card path of kt: the checked Fermat test of K*2^m-1 on a grap
 [dependencies]
 kt-core = { path = "../kt-core" }
 rug = { version = "1", default-features = false, features = ["integer", "std"] }
+# OpenCL through its "dynamic" feature (the default): the library (OpenCL.dll, libOpenCL.so.1) is looked for
+# when the program runs, so kt builds and runs on a machine without one. Do not turn on "static".
+opencl3 = { version = "0.12", default-features = false, features = ["dynamic"] }
+# Only for the test hook KT_GPU_OPENCL_LIBRARY (see card.rs); opencl3 loads its library through it too.
+dlopen2 = "0.9"

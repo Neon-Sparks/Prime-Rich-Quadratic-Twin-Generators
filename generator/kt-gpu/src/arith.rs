@@ -38,6 +38,28 @@ pub struct Arith {
     pub batch: usize,
 }
 
+/// The settings of T51's joined kernels (rebuild and carries in the last inverse pass, fold in the next
+/// squaring's first forward pass): columns per work group, digits per fold item, threads per group,
+/// coefficients per rebuild item; and the work-group size of the kernels that have none of their own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Join {
+    pub jw: usize,
+    pub jlb: usize,
+    pub jlwg: usize,
+    pub jtj: usize,
+    pub lws: usize,
+}
+
+/// T51 screened one setting and used it at every size (`--jw 64 --jlb 8 --jlwg 132 --jtj 4`, `--lws 64`).
+const JOIN: Join = Join { jw: 64, jlb: 8, jlwg: 132, jtj: 4, lws: 64 };
+
+impl Arith {
+    /// The joined kernels' settings for this size.
+    pub fn join(&self) -> Join {
+        JOIN
+    }
+}
+
 /// A row of the table: d, length, outer passes, local stages, work group, batch.
 type Row = (u32, usize, &'static [u32], u32, usize, usize);
 
@@ -67,7 +89,7 @@ pub fn layout(d: u32, m: u32) -> Layout {
 /// Whether residues of size m fit a length `len` at digit size `d`: the square's coefficients fit the length,
 /// the rebuilt coefficients stay below the product of the two primes with digits up to 2^d + [`DIGIT_SLACK`],
 /// K' fits NK digits and the second step is long enough.
-fn fits(d: u32, len: usize, m: u32) -> bool {
+pub(crate) fn fits(d: u32, len: usize, m: u32) -> bool {
     let l = layout(d, m);
     let zmax = (1u128 << d) + DIGIT_SLACK as u128;
     l.q0 > J2

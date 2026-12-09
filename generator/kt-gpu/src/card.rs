@@ -1,0 +1,553 @@
+//! The card: finding graphics cards, loading OpenCL when the program runs, buffers, running kernels.
+//!
+//! OpenCL comes through `opencl3` with its `dynamic` feature: nothing links against the OpenCL library when
+//! `kt` is built, and the library (`OpenCL.dll` on Windows, `libOpenCL.so.1` on Linux, or a path in
+//! `OPENCL_DYLIB_PATH`) is loaded the first time a card is asked for. Without it, or with a driver but no
+//! graphics card, [`devices`] is an empty list and [`Card::open`] an error that says so.
+//!
+//! Test hook: the environment variable `KT_GPU_OPENCL_LIBRARY` names a library that must load before OpenCL
+//! is asked anything. A name that does not exist makes the program behave as on a PC with no OpenCL library
+//! (so a run of the whole test suite can show that nothing fails for want of one).
+
+use crate::arith::{fits, layout, Arith, J2, K_BITS, LB, NK, PRIMES};
+use crate::model::kdigits;
+use opencl3::command_queue::CommandQueue;
+use opencl3::context::Context;
+use opencl3::device::{get_all_devices, Device, CL_DEVICE_TYPE_GPU};
+use opencl3::kernel::Kernel;
+use opencl3::memory::{Buffer, ClMem, CL_MEM_READ_WRITE};
+use opencl3::program::Program;
+use opencl3::types::{cl_mem, cl_uint, CL_BLOCKING};
+use std::ffi::{OsStr, OsString};
+use std::ptr;
+
+/// What `kt` says when it finds no card.
+pub const NO_CARD: &str = "no graphics card found (no OpenCL library, or no graphics card behind it)";
+
+/// A graphics card as its driver names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CardInfo {
+    pub name: String,
+    pub vendor: String,
+    pub memory_bytes: u64,
+}
+
+/// The test hook's library name, if set.
+fn hook() -> Option<OsString> {
+    std::env::var_os("KT_GPU_OPENCL_LIBRARY")
+}
+
+/// The graphics cards of every OpenCL platform, in the drivers' order, with their ids. Empty when the library
+/// named by `lib` (the hook) does not load, when OpenCL itself does not load, or when it finds no card.
+fn found(lib: Option<&OsStr>) -> Vec<(Device, CardInfo)> {
+    if let Some(name) = lib {
+        if dlopen2::raw::Library::open(name).is_err() {
+            return Vec::new();
+        }
+    }
+    let Ok(ids) = get_all_devices(CL_DEVICE_TYPE_GPU) else {
+        return Vec::new();
+    };
+    ids.into_iter()
+        .map(Device::new)
+        .map(|d| {
+            let info = CardInfo {
+                name: d.name().unwrap_or_default().trim().to_string(),
+                vendor: d.vendor().unwrap_or_default().trim().to_string(),
+                memory_bytes: d.global_mem_size().unwrap_or(0),
+            };
+            (d, info)
+        })
+        .collect()
+}
+
+fn devices_from(lib: Option<&OsStr>) -> Vec<CardInfo> {
+    found(lib).into_iter().map(|(_, i)| i).collect()
+}
+
+/// The graphics cards found, in the drivers' order (the index [`Card::open`] takes). Empty without an OpenCL
+/// library or without a card; never panics.
+pub fn devices() -> Vec<CardInfo> {
+    devices_from(hook().as_deref())
+}
+
+/// An OpenCL error as text, with what was being done.
+pub(crate) fn cl_err<E: std::fmt::Display>(what: &str) -> impl Fn(E) -> String + '_ {
+    move |e| format!("graphics card: {what} failed: {e}")
+}
+
+/// One graphics card, opened: its context and command queue, and after [`Card::load`] the kernels and
+/// buffers of one arithmetic and batch.
+pub struct Card {
+    info: CardInfo,
+    device: Device,
+    set: Option<Setup>,
+    queue: CommandQueue,
+    ctx: Context,
+}
+
+fn open_from(lib: Option<&OsStr>, index: usize) -> Result<Card, String> {
+    let mut list = found(lib);
+    if list.is_empty() {
+        return Err(NO_CARD.to_string());
+    }
+    if index >= list.len() {
+        return Err(format!("no graphics card number {index}: {} found (numbers start at 0)", list.len()));
+    }
+    let (dev, info) = list.swap_remove(index);
+    let ctx = Context::from_device(&dev).map_err(cl_err("making a context"))?;
+    let queue = CommandQueue::create_default_with_properties(&ctx, 0, 0).map_err(cl_err("making a queue"))?;
+    Ok(Card { info, device: dev, set: None, queue, ctx })
+}
+
+/// The digit buffers of a batch: the chain (X, which the squarings and products work on), the running product
+/// of the check (D), the product kept for the check (Kept) and the start value (Start). Each holds the
+/// digits of every number of the batch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slot {
+    X,
+    D,
+    Kept,
+    Start,
+}
+
+impl Slot {
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// Digit buffers besides the four slots: the product's second factor, and where X waits while another slot
+/// is worked on.
+const BY: usize = 4;
+const SAVE: usize = 5;
+
+/// The generator of each prime's multiplicative group.
+const GEN: [u64; 2] = [3, 31];
+
+fn powmod(mut a: u64, mut e: u64, p: u64) -> u64 {
+    let mut r = 1u64;
+    a %= p;
+    while e > 0 {
+        if e & 1 == 1 {
+            r = r * a % p;
+        }
+        a = a * a % p;
+        e >>= 1;
+    }
+    r
+}
+
+/// 1/p mod 2^32 (p odd).
+fn inv32(p: u32) -> u32 {
+    let mut x = p;
+    for _ in 0..5 {
+        x = x.wrapping_mul(2u32.wrapping_sub(p.wrapping_mul(x)));
+    }
+    x
+}
+
+/// Montgomery form x·2^32 mod p.
+fn to_mont(x: u64, p: u64) -> u32 {
+    (((x % p) << 32) % p) as u32
+}
+
+/// The twiddle tables (forward, inverse) of both primes in Montgomery form, `len` words per prime: entry
+/// h + i holds w_(2h)^i for h a power of two below `len`.
+fn twiddles(len: usize) -> (Vec<u32>, Vec<u32>) {
+    let mut twf = vec![0u32; 2 * len];
+    let mut twi = vec![0u32; 2 * len];
+    for (pr, &p) in PRIMES.iter().enumerate() {
+        let mut h = 1usize;
+        while h < len {
+            let w = powmod(GEN[pr], (p - 1) / (2 * h as u64), p);
+            debug_assert_eq!(powmod(w, h as u64, p), p - 1, "not a primitive root");
+            let wi = powmod(w, p - 2, p);
+            let (mut x, mut xi) = (1u64, 1u64);
+            for i in 0..h {
+                twf[pr * len + h + i] = to_mont(x, p);
+                twi[pr * len + h + i] = to_mont(xi, p);
+                x = x * w % p;
+                xi = xi * wi % p;
+            }
+            h *= 2;
+        }
+    }
+    (twf, twi)
+}
+
+/// A kernel with its global size and its work-group size (None: the driver chooses).
+type Kn = (Kernel, usize, Option<usize>);
+
+/// The kernels and buffers of one arithmetic and batch.
+struct Setup {
+    a: Arith,
+    b: usize,
+    /// Digits in use per number (the rest of each lane is zero).
+    n: usize,
+    /// X, D, Kept, Start, the product's second factor, the place X waits in.
+    digits: Vec<Buffer<cl_uint>>,
+    /// The squarings: `first` once before a run, then `body` for every squaring but the last, `last` for it.
+    first: Vec<Kn>,
+    body: Vec<Kn>,
+    last: Vec<Kn>,
+    /// X ← X·(second factor)·R⁻¹.
+    product: Vec<Kn>,
+    /// Kept alive while the kernels hold them.
+    _bufs: Vec<Buffer<cl_uint>>,
+    _progs: Vec<Program>,
+}
+
+const SRC: &str = include_str!("kernels.cl");
+
+/// Two different buffers of a list, the first to read, the second to write.
+fn two<T>(v: &mut [T], from: usize, to: usize) -> (&T, &mut T) {
+    assert_ne!(from, to);
+    if from < to {
+        let (lo, hi) = v.split_at_mut(to);
+        (&lo[from], &mut hi[0])
+    } else {
+        let (lo, hi) = v.split_at_mut(from);
+        (&hi[0], &mut lo[to])
+    }
+}
+
+impl Card {
+    /// Opens card number `index` of [`devices`]. An error that says so when there is no card or no such number.
+    pub fn open(index: usize) -> Result<Card, String> {
+        open_from(hook().as_deref(), index)
+    }
+
+    /// The card's name, maker and memory.
+    pub fn info(&self) -> &CardInfo {
+        &self.info
+    }
+
+    fn setup(&self) -> Result<&Setup, String> {
+        self.set.as_ref().ok_or_else(|| "graphics card: no batch loaded".to_string())
+    }
+
+    /// Builds the kernels for the arithmetic `a` and sets up a batch of the numbers K·2^m − 1, K in `ks` (one
+    /// number per K). The digit slots hold nothing defined until written. Replaces an earlier batch.
+    pub fn load(&mut self, a: &Arith, ks: &[u64], m: u32) -> Result<(), String> {
+        self.set = None;
+        let b = ks.len();
+        if b == 0 {
+            return Err("graphics card: an empty batch".into());
+        }
+        if let Some(&k) = ks.iter().find(|&&k| k & 1 == 0 || k >> K_BITS != 0) {
+            return Err(format!("graphics card: K = {k} is not odd and below 2^{K_BITS}"));
+        }
+        let len = a.len;
+        let len_log = len.trailing_zeros();
+        if !len.is_power_of_two() || !fits(a.d, len, m) {
+            return Err(format!("graphics card: m = {m} does not fit length {len} at {} bits per digit", a.d));
+        }
+        let lfirst = a.outer.is_empty();
+        if a.outer.len() > 1 || a.outer.iter().sum::<u32>() + a.local != len_log || (lfirst && a.local != len_log) {
+            return Err(format!("graphics card: passes {:?} and {} local stages do not make length {len}", a.outer, a.local));
+        }
+        let j = a.join();
+        let half = len / 2;
+        // Memory: six digit buffers, two transform buffers, t, the twiddles and K'.
+        let words = 6 * b * half + 2 * 2 * b * len + if lfirst { 0 } else { b * len } + 2 * 2 * len + b * NK;
+        let need = 4 * words as u64;
+        if need > self.info.memory_bytes {
+            return Err(format!(
+                "graphics card: a batch of {b} numbers at length {len} needs {} MB of card memory; the card has {} MB",
+                need >> 20,
+                self.info.memory_bytes >> 20
+            ));
+        }
+        let max_wg = self.device.max_work_group_size().map_err(cl_err("asking the work-group size"))?;
+        let lmem = self.device.local_mem_size().map_err(cl_err("asking the local memory"))?;
+        let lnp = (1usize << a.local) + (1usize << a.local >> 5);
+        if a.lwg > max_wg || (!lfirst && j.jlwg > max_wg) || 2 * 4 * lnp as u64 > lmem {
+            return Err(format!(
+                "graphics card: the kernels need {} threads per group and {} bytes of local memory; the card has {max_wg} and {lmem}",
+                a.lwg.max(j.jlwg),
+                2 * 4 * lnp
+            ));
+        }
+        let r = a.outer.first().copied().unwrap_or(0);
+        if !lfirst && (!(len >> r).is_multiple_of(j.jw) || !j.jw.is_multiple_of(j.jlb) || !j.jw.is_multiple_of(j.jtj)) {
+            return Err(format!("graphics card: the joined kernels' settings {j:?} do not fit length {len}"));
+        }
+
+        let ctx = &self.ctx;
+        let queue = &self.queue;
+        let l = layout(a.d, m);
+        let (p1, p2) = (PRIMES[0], PRIMES[1]);
+        let leninv = |p: u64| powmod(len as u64, p - 2, p);
+        // 1/len·2^64 mod p, so that mm(mm(x, y), sc) = x·y/len in Montgomery form.
+        let sc = |p: u64| to_mont(to_mont(leninv(p), p) as u64, p);
+        let g12 = to_mont(powmod(p1, p2 - 2, p2), p2);
+        let base = format!(
+            "-DP1={p1}u -DP2={p2}u -DNK={NK} -DJ2={J2} -DLEN_LOG={len_log} -DB={b} -DD={} -DQ0={} -DLB={LB} \
+             -DP1INV={}u -DP2INV={}u -DSC1={}u -DSC2={}u -DG12={g12}u",
+            a.d,
+            l.q0,
+            inv32(p1 as u32),
+            inv32(p2 as u32),
+            sc(p1),
+            sc(p2)
+        );
+        let build = |extra: String| -> Result<Program, String> {
+            Program::create_and_build_from_source(ctx, SRC, &format!("{base} {extra}"))
+                .map_err(|log| format!("graphics card: building the kernels failed:\n{log}"))
+        };
+        let local = format!("-DLOGM={s} -DLS={s} -DLWG={}{}", a.lwg, if lfirst { " -DLFIRST" } else { "" }, s = a.local);
+        let main = build(local.clone())?;
+        let mut progs = Vec::new();
+
+        let mk = |count: usize| -> Result<Buffer<cl_uint>, String> {
+            unsafe { Buffer::<cl_uint>::create(ctx, CL_MEM_READ_WRITE, count, ptr::null_mut()) }
+                .map_err(cl_err("making a buffer"))
+        };
+        let digits = (0..6).map(|_| mk(b * half)).collect::<Result<Vec<_>, _>>()?;
+        let abuf = mk(2 * b * len)?;
+        let b2 = mk(2 * b * len)?;
+        let tb = mk(if lfirst { 1 } else { b * len })?;
+        let mut kdb = mk(b * NK)?;
+        let (twf, twi) = twiddles(len);
+        let mut twfb = mk(twf.len())?;
+        let mut twib = mk(twi.len())?;
+        let kd: Vec<u32> = ks.iter().flat_map(|&k| kdigits(a, k, m)).collect();
+        unsafe {
+            queue.enqueue_write_buffer(&mut kdb, CL_BLOCKING, 0, &kd, &[]).map_err(cl_err("writing K'"))?;
+            queue.enqueue_write_buffer(&mut twfb, CL_BLOCKING, 0, &twf, &[]).map_err(cl_err("writing twiddles"))?;
+            queue.enqueue_write_buffer(&mut twib, CL_BLOCKING, 0, &twi, &[]).map_err(cl_err("writing twiddles"))?;
+        }
+        let (zd, zb) = (digits[Slot::X.index()].get(), digits[BY].get());
+        let (am, b2m, tbm, kdm, tfm, tim) = (abuf.get(), b2.get(), tb.get(), kdb.get(), twfb.get(), twib.get());
+
+        // A kernel with its arguments (buffers and numbers, in order).
+        enum Arg {
+            Mem(cl_mem),
+            U(cl_uint),
+        }
+        let kern = |prog: &Program, name: &str, args: &[Arg], gws: usize, lws: Option<usize>| -> Result<Kn, String> {
+            let k = Kernel::create(prog, name).map_err(cl_err("making a kernel"))?;
+            for (i, arg) in args.iter().enumerate() {
+                unsafe {
+                    match arg {
+                        Arg::Mem(m) => k.set_arg(i as cl_uint, m),
+                        Arg::U(u) => k.set_arg(i as cl_uint, u),
+                    }
+                }
+                .map_err(cl_err("setting a kernel argument"))?;
+            }
+            // Kernels without a work-group size of their own take the tuned one where it divides.
+            let lws = lws.or(Some(j.lws).filter(|l| gws.is_multiple_of(*l)));
+            Ok((k, gws, lws))
+        };
+        use Arg::{Mem, U};
+        let gloc = 2 * b * (len >> a.local) * a.lwg;
+        let gfold = b * half / LB;
+
+        let (first, body, last, product) = if lfirst {
+            let pnum = build(format!("{local} -DLNUM"))?;
+            let lnum = || kern(&pnum, "lnum", &[Mem(tfm), Mem(tim), Mem(zd), Mem(kdm)], b * a.lwg, Some(a.lwg));
+            let product = vec![
+                kern(&main, "lmul", &[Mem(am), Mem(b2m), Mem(tfm), Mem(tim), Mem(zd), Mem(zb)], gloc, Some(a.lwg))?,
+                kern(&main, "foldtop", &[Mem(am), Mem(kdm), Mem(zd)], gfold, None)?,
+            ];
+            let s = (vec![], vec![lnum()?], vec![lnum()?], product);
+            progs.push(pnum);
+            s
+        } else {
+            let outer = build(format!("-DLOGR={r}"))?;
+            let jprog = build(format!("-DJOIN -DJW={} -DJLB={} -DJLWG={} -DJTJ={} -DLOGR={r}", j.jw, j.jlb, j.jlwg, j.jtj))?;
+            let gouter = 2 * b * (len >> r);
+            let jgroups = b * ((len >> r) / j.jw);
+            let lsq = || kern(&main, "lsq", &[Mem(am), Mem(tfm), Mem(tim), Mem(zd)], gloc, Some(a.lwg));
+            let invr = || kern(&jprog, "invr", &[Mem(am), Mem(tim), Mem(tbm)], jgroups * j.jlwg, Some(j.jlwg));
+            let first = vec![kern(&outer, "fwd0", &[Mem(zd), Mem(am), Mem(tfm)], gouter, None)?];
+            let body = vec![
+                lsq()?,
+                invr()?,
+                kern(&jprog, "foldtfwd", &[Mem(tbm), Mem(kdm), Mem(tfm), Mem(am)], jgroups * j.jlwg, Some(j.jlwg))?,
+            ];
+            let last = vec![lsq()?, invr()?, kern(&jprog, "foldt", &[Mem(tbm), Mem(kdm), Mem(zd)], gfold, None)?];
+            let product = vec![
+                kern(&outer, "fwd0", &[Mem(zd), Mem(am), Mem(tfm)], gouter, None)?,
+                kern(&outer, "fwd0", &[Mem(zb), Mem(b2m), Mem(tfm)], gouter, None)?,
+                kern(&main, "lmul", &[Mem(am), Mem(b2m), Mem(tfm), Mem(tim), Mem(zd), Mem(zb)], gloc, Some(a.lwg))?,
+                kern(&outer, "inv", &[Mem(am), Mem(tim), U(len_log - r)], gouter, None)?,
+                kern(&main, "foldtop", &[Mem(am), Mem(kdm), Mem(zd)], gfold, None)?,
+            ];
+            progs.push(outer);
+            progs.push(jprog);
+            (first, body, last, product)
+        };
+        progs.push(main);
+        self.set = Some(Setup {
+            a: a.clone(),
+            b,
+            n: l.n,
+            digits,
+            first,
+            body,
+            last,
+            product,
+            _bufs: vec![abuf, b2, tb, kdb, twfb, twib],
+            _progs: progs,
+        });
+        Ok(())
+    }
+
+    fn run(&self, k: &Kn) -> Result<(), String> {
+        let lws = k.2;
+        unsafe {
+            self.queue.enqueue_nd_range_kernel(
+                k.0.get(),
+                1,
+                ptr::null(),
+                &k.1,
+                lws.as_ref().map_or(ptr::null(), |x| x as *const usize),
+                &[],
+            )
+        }
+        .map(drop)
+        .map_err(cl_err("running a kernel"))
+    }
+
+    fn copy_index(&mut self, from: usize, to: usize) -> Result<(), String> {
+        if from == to {
+            return Ok(());
+        }
+        let set = self.set.as_mut().ok_or("graphics card: no batch loaded")?;
+        let bytes = 4 * set.b * set.a.len / 2;
+        let (src, dst) = two(&mut set.digits, from, to);
+        unsafe { self.queue.enqueue_copy_buffer(src, dst, 0, 0, bytes, &[]) }.map(drop).map_err(cl_err("copying"))
+    }
+
+    /// Runs `f` on X with `slot` in its place (X itself waits in another buffer), or on X if `slot` is X.
+    fn on_x(&mut self, slot: Slot, f: impl FnOnce(&mut Card) -> Result<(), String>) -> Result<(), String> {
+        if slot == Slot::X {
+            return f(self);
+        }
+        let (x, s) = (Slot::X.index(), slot.index());
+        self.copy_index(x, SAVE)?;
+        self.copy_index(s, x)?;
+        f(self)?;
+        self.copy_index(x, s)?;
+        self.copy_index(SAVE, x)
+    }
+
+    /// Writes the digits of every number into a slot: one lane per number, each `a.len` digits of which only
+    /// the first n (the digits a residue uses) may be nonzero; digits may be a little above 2^d.
+    pub fn write(&mut self, slot: Slot, lanes: &[Vec<u32>]) -> Result<(), String> {
+        let set = self.set.as_mut().ok_or("graphics card: no batch loaded")?;
+        let (len, n) = (set.a.len, set.n);
+        if lanes.len() != set.b {
+            return Err(format!("graphics card: {} lanes written to a batch of {}", lanes.len(), set.b));
+        }
+        if let Some(i) = lanes.iter().position(|z| z.len() != len || z[n..].iter().any(|&v| v != 0)) {
+            return Err(format!("graphics card: lane {i} is not {len} digits with zeros from digit {n} on"));
+        }
+        let words: Vec<u32> = lanes.iter().flat_map(|z| z[..len / 2].iter().copied()).collect();
+        let buf = &mut set.digits[slot.index()];
+        unsafe { self.queue.enqueue_write_buffer(buf, CL_BLOCKING, 0, &words, &[]) }
+            .map(drop)
+            .map_err(cl_err("writing digits"))
+    }
+
+    /// The digits of every number in a slot, one lane of `a.len` digits per number (waits for the card).
+    pub fn read(&self, slot: Slot) -> Result<Vec<Vec<u32>>, String> {
+        let set = self.setup()?;
+        let (len, half) = (set.a.len, set.a.len / 2);
+        let mut words = vec![0u32; set.b * half];
+        unsafe { self.queue.enqueue_read_buffer(&set.digits[slot.index()], CL_BLOCKING, 0, &mut words, &[]) }
+            .map_err(cl_err("reading digits"))?;
+        Ok(words
+            .chunks(half)
+            .map(|c| {
+                let mut z = c.to_vec();
+                z.resize(len, 0);
+                z
+            })
+            .collect())
+    }
+
+    /// `times` squarings z → z²·R⁻¹ mod N of every number in `slot`.
+    pub fn square(&mut self, slot: Slot, times: u32) -> Result<(), String> {
+        self.setup()?;
+        if times == 0 {
+            return Ok(());
+        }
+        self.on_x(slot, |card| {
+            let set = card.setup()?;
+            for k in &set.first {
+                card.run(k)?;
+            }
+            for i in 0..times {
+                for k in if i + 1 == times { &set.last } else { &set.body } {
+                    card.run(k)?;
+                }
+                if i % 64 == 63 {
+                    card.queue.flush().map_err(cl_err("flushing"))?;
+                }
+            }
+            card.queue.flush().map_err(cl_err("flushing"))
+        })
+    }
+
+    /// into ← into·by·R⁻¹ mod N for every number; `by` keeps its digits (it may be `into` itself).
+    pub fn product(&mut self, into: Slot, by: Slot) -> Result<(), String> {
+        self.copy_index(by.index(), BY)?;
+        self.on_x(into, |card| {
+            let set = card.setup()?;
+            for k in &set.product {
+                card.run(k)?;
+            }
+            card.queue.flush().map_err(cl_err("flushing"))
+        })
+    }
+
+    /// to ← from.
+    pub fn copy(&mut self, from: Slot, to: Slot) -> Result<(), String> {
+        self.copy_index(from.index(), to.index())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn devices_never_panics() {
+        let list = devices();
+        for c in &list {
+            assert!(!c.name.is_empty(), "a card has a name");
+        }
+        // The same through a library name that does not exist: an empty list, no panic.
+        assert!(devices_from(Some(NO_SUCH_LIBRARY.as_ref())).is_empty());
+        println!("{} graphics card(s) found", list.len());
+    }
+
+    #[test]
+    fn open_without_card_says_so() {
+        if devices().is_empty() {
+            let e = Card::open(0).err().expect("no card: open is an error");
+            assert!(e.contains("no graphics card"), "{e}");
+        }
+        // Without an OpenCL library (a name that does not exist), on any PC.
+        let e = open_from(Some(NO_SUCH_LIBRARY.as_ref()), 0).err().expect("no library: open is an error");
+        assert!(e.contains("no graphics card"), "{e}");
+    }
+
+    #[test]
+    fn open_bad_index_says_so() {
+        let n = devices().len();
+        let e = Card::open(n).err().expect("an index past the list is an error");
+        assert!(e.contains("no graphics card"), "{e}");
+        if n > 0 {
+            assert!(e.contains(&format!("number {n}")), "{e}");
+            let c = Card::open(0).unwrap();
+            assert_eq!(c.info(), &devices()[0]);
+        }
+    }
+
+    const NO_SUCH_LIBRARY: &str = "kt-no-such-opencl-library";
+}
