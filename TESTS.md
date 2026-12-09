@@ -2829,3 +2829,26 @@ Run as registered, one after another, nothing else running. Card: NVIDIA GeForce
 - **Not as registered:** `--digits 10000` without `--exact-digits` gives pairs of 9,999 digits.
 - **Files:** `results/stage2/t52_10k.json`, `t52_50k.json`, `t52_100k.json`, the certificate above,
   `logs/t52.log`, `logs/t52.sh`.
+
+## T53: the card's rows for lengths 2^16, 2^17 and 2^18 (200,700, 388,342 and 500,000 digits)
+
+Registered 9 Dec 2026, in the evening, before any of its runs. A throwaway probe before it (rows `[4]+12`,
+`[5]+12`, `[6]+12`, outer stages + local stages, batches 32, 16, 8; reverted) gave 5.66, 23.7 and 57.9
+microseconds per squaring per number, every residue equal to GMP; the row at 2^15 makes 2.66.
+
+- **Question:** which stages, work group, batch and settings of the joined kernels make the squaring
+  fastest at the three lengths above the table, and does the cost per squaring keep to about twice per
+  doubling of the length?
+- **Method:** `kt bench --device gpu --digits N` with the settings given on the command line (part 3,
+  Task 1), nothing else running. Round 1, short (200 squarings after the warm-up, each run checked against
+  GMP): at each length the stage splits open with one outer pass (2^16: `[4]+12`, `[3]+13`; 2^17: `[5]+12`,
+  `[4]+13`; 2^18: `[6]+12`, `[5]+13`), each with work groups of 128 and 256 and the joined kernels' columns
+  at 32, 64 and 128. Round 2: the best two per length with batches of half and double. Round 3: the best
+  one per length with 2,000 squarings, three times.
+- **Predictions:** (1) every run's residues equal GMP; (2) the best row at 2^16 is at most 6.0 microseconds;
+  (3) the best rows at 2^17 and 2^18 are at most 2.3 times the length below each (so at most 13.8 and
+  31.7 if 2^16 makes 6.0); (4) 13 local stages beat an outer radix of 32 at 2^17.
+- **Decision rule:** the best row of round 3 at each length goes into the card's table if prediction 1
+  holds for it. If prediction 3 fails at a length, two outer passes are built (part 3, Task 2) and that
+  length is screened again before its row is taken.
+- **What it does not show:** whole tests or hunts at these sizes (T54), other cards, lengths of 3·2^k.
