@@ -905,3 +905,16 @@ answer the author's question why they are faster. No release and no tag.
   made 119.2 tests per second, the processor 18.2. T52 measures it properly.
 - **Not built yet (part 3):** the card's table above about 103,500 digits, the save in the middle of a batch,
   `auto` as the default. No option to pick a card other than the first.
+
+### 9 Dec 2026, evening: T52: the card hunts, and finds and proves a twin of 9,999 digits in 47 minutes
+
+- **Twin:** 903674398635·2^33176 ± 1 (9,999 digits each), found by `kt hunt record --digits 10000 --device gpu
+  --twins 1 --seed 52` at test 332,177, proved on the processor (LLR, Proth), certificate kept. Proved again
+  by `kt test` with GMP and by the yardstick program PFGW.
+- **Hunt speed on the card (test phase):** 122.5 tests/s at 9,999 digits, 4.57 at 50,000, 1.10 at 100,448.
+  All four predictions met; no failed check in 334,353 checked tests.
+- **Against the processor (its best measured settings, not run again here):** 18.2 tests/s in the build's
+  10,000-digit hunt, 0.33 at 50,000 and 0.058 at 100,448 digits (T50): the card's hunt is about 7, 14 and 19
+  times those.
+- **Decided by the rule:** the card path stands; part 3 (the card's table to 500,000 digits, the save in the
+  middle of a batch, `auto` as the default) is next.

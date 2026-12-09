@@ -1,0 +1,209 @@
+== 16:34:48 run 1: 10,000 digits to the first twin
+[t52_10k] passed: kernels at m = 33176 (9999 digits): squarings, products and edges as the model, 2,000 squarings as GMP
+[t52_10k] batch trial on NVIDIA GeForce RTX 4070: batch 512: 113.034 tests/s
+[t52_10k] batch trial on NVIDIA GeForce RTX 4070: batch 1024: 120.152 tests/s  <- taken
+[t52_10k] batch trial on NVIDIA GeForce RTX 4070: batch 2048: 118.895 tests/s
+[t52_10k] record mode: K odd in [903498512352, 905498512352) (1000000000 odd K of 40 bits), m = 33176, pairs of 9999-9999 digits
+[t52_10k] reduce auto resolved to vfft
+[t52_10k] t_test = 0.008323 s (NVIDIA GeForce RTX 4070: 120.152 tests/s in its trial)
+[t52_10k] sieve 3 .. 65536: removed 993234590 in 30.339 s (3.666e-7 thread-s per removed pair), 6765410 survivors, f = 2.008e-1
+[t52_10k] sieve 65536 .. 131072: removed 771940 in 2.369 s (3.683e-5 thread-s per removed pair), 5993470 survivors, f = 2.008e-1
+[t52_10k] sieve 131072 .. 262144: removed 645515 in 2.597 s (4.827e-5 thread-s per removed pair), 5347955 survivors, f = 2.007e-1
+[t52_10k] sieve 262144 .. 524288: removed 548309 in 2.751 s (6.021e-5 thread-s per removed pair), 4799646 survivors, f = 2.007e-1
+[t52_10k] sieve 524288 .. 1048576: removed 466895 in 1.857 s (4.772e-5 thread-s per removed pair), 4332751 survivors, f = 2.007e-1
+[t52_10k] sieve 1048576 .. 2097152: removed 402756 in 1.149 s (3.423e-5 thread-s per removed pair), 3929995 survivors, f = 2.007e-1
+[t52_10k] sieve 2097152 .. 4194304: removed 348652 in 0.746 s (2.569e-5 thread-s per removed pair), 3581343 survivors, f = 2.006e-1
+[t52_10k] sieve 4194304 .. 8388608: removed 304091 in 0.687 s (2.710e-5 thread-s per removed pair), 3277252 survivors, f = 2.006e-1
+[t52_10k] sieve 8388608 .. 16777216: removed 266609 in 0.626 s (2.818e-5 thread-s per removed pair), 3010643 survivors, f = 2.006e-1
+[t52_10k] sieve 16777216 .. 33554432: removed 235826 in 0.591 s (3.010e-5 thread-s per removed pair), 2774817 survivors, f = 2.005e-1
+[t52_10k] sieve 33554432 .. 67108864: removed 209323 in 0.568 s (3.258e-5 thread-s per removed pair), 2565494 survivors, f = 2.005e-1
+[t52_10k] sieve 67108864 .. 134217728: removed 187191 in 0.588 s (3.766e-5 thread-s per removed pair), 2378303 survivors, f = 2.006e-1
+[t52_10k] sieve 134217728 .. 268435456: removed 166514 in 0.705 s (5.077e-5 thread-s per removed pair), 2211789 survivors, f = 2.006e-1
+[t52_10k] sieve 268435456 .. 536870912: removed 149752 in 0.748 s (5.992e-5 thread-s per removed pair), 2062037 survivors, f = 2.006e-1
+[t52_10k] sieve 536870912 .. 1073741824: removed 135213 in 0.757 s (6.719e-5 thread-s per removed pair), 1926824 survivors, f = 2.006e-1
+[t52_10k] sieve 1073741824 .. 2147483648: removed 122301 in 1.129 s (1.108e-4 thread-s per removed pair), 1804523 survivors, f = 2.006e-1
+[t52_10k] sieve 2147483648 .. 4294967296: removed 110623 in 1.780 s (1.931e-4 thread-s per removed pair), 1693900 survivors, f = 2.005e-1
+[t52_10k] sieve 4294967296 .. 8589934592: removed 101114 in 2.963 s (3.516e-4 thread-s per removed pair), 1592786 survivors, f = 2.005e-1
+[t52_10k] sieve 8589934592 .. 17179869184: removed 92257 in 7.300 s (9.496e-4 thread-s per removed pair), 1500529 survivors, f = 2.005e-1
+[t52_10k] sieve 17179869184 .. 34359738368: removed 84568 in 9.987 s (1.417e-3 thread-s per removed pair), 1415961 survivors, f = 2.005e-1
+[t52_10k] sieve 34359738368 .. 68719476736: removed 77180 in 21.905 s (3.406e-3 thread-s per removed pair), 1338781 survivors, f = 2.005e-1
+[t52_10k] depth 68719476736: 1338781 survivors of 1000000000, expected 268361 tests per twin
+[t52_10k] tests on NVIDIA GeForce RTX 4070 in batches of 1024: prepared, run and judged at once
+[t52_10k] tests 4096 (-1) / 8 (+1), 115.7 tests/s, -1 primes 8, twins 0, expected time to next twin ~2319.6 s, to the target of 1 twins ~2319.6 s
+[t52_10k] tests 8192 (-1) / 20 (+1), 115.4 tests/s, -1 primes 20, twins 0, expected time to next twin ~2324.5 s, to the target of 1 twins ~2324.5 s
+[t52_10k] tests 12288 (-1) / 29 (+1), 118.0 tests/s, -1 primes 29, twins 0, expected time to next twin ~2274.0 s, to the target of 1 twins ~2274.0 s
+[t52_10k] tests 16384 (-1) / 38 (+1), 119.3 tests/s, -1 primes 38, twins 0, expected time to next twin ~2248.6 s, to the target of 1 twins ~2248.6 s
+[t52_10k] tests 20480 (-1) / 48 (+1), 120.2 tests/s, -1 primes 48, twins 0, expected time to next twin ~2232.1 s, to the target of 1 twins ~2232.1 s
+[t52_10k] tests 24576 (-1) / 56 (+1), 120.6 tests/s, -1 primes 56, twins 0, expected time to next twin ~2224.9 s, to the target of 1 twins ~2224.9 s
+[t52_10k] tests 28672 (-1) / 64 (+1), 121.0 tests/s, -1 primes 64, twins 0, expected time to next twin ~2217.4 s, to the target of 1 twins ~2217.4 s
+[t52_10k] tests 32768 (-1) / 68 (+1), 122.5 tests/s, -1 primes 68, twins 0, expected time to next twin ~2190.8 s, to the target of 1 twins ~2190.8 s
+[t52_10k] tests 36864 (-1) / 73 (+1), 122.6 tests/s, -1 primes 73, twins 0, expected time to next twin ~2189.6 s, to the target of 1 twins ~2189.6 s
+[t52_10k] tests 40960 (-1) / 83 (+1), 121.7 tests/s, -1 primes 83, twins 0, expected time to next twin ~2205.0 s, to the target of 1 twins ~2205.0 s
+[t52_10k] tests 45056 (-1) / 91 (+1), 122.7 tests/s, -1 primes 91, twins 0, expected time to next twin ~2187.7 s, to the target of 1 twins ~2187.7 s
+[t52_10k] tests 49152 (-1) / 98 (+1), 122.0 tests/s, -1 primes 98, twins 0, expected time to next twin ~2200.6 s, to the target of 1 twins ~2200.6 s
+[t52_10k] tests 53248 (-1) / 109 (+1), 122.1 tests/s, -1 primes 109, twins 0, expected time to next twin ~2198.6 s, to the target of 1 twins ~2198.6 s
+[t52_10k] tests 57344 (-1) / 115 (+1), 122.8 tests/s, -1 primes 115, twins 0, expected time to next twin ~2184.5 s, to the target of 1 twins ~2184.5 s
+[t52_10k] tests 61440 (-1) / 122 (+1), 122.3 tests/s, -1 primes 122, twins 0, expected time to next twin ~2193.5 s, to the target of 1 twins ~2193.5 s
+[t52_10k] tests 65536 (-1) / 129 (+1), 122.4 tests/s, -1 primes 129, twins 0, expected time to next twin ~2192.3 s, to the target of 1 twins ~2192.3 s
+[t52_10k] tests 69632 (-1) / 134 (+1), 122.5 tests/s, -1 primes 134, twins 0, expected time to next twin ~2190.6 s, to the target of 1 twins ~2190.6 s
+[t52_10k] tests 73728 (-1) / 144 (+1), 122.6 tests/s, -1 primes 144, twins 0, expected time to next twin ~2189.8 s, to the target of 1 twins ~2189.8 s
+[t52_10k] tests 77824 (-1) / 156 (+1), 122.6 tests/s, -1 primes 156, twins 0, expected time to next twin ~2188.9 s, to the target of 1 twins ~2188.9 s
+[t52_10k] tests 81920 (-1) / 165 (+1), 122.7 tests/s, -1 primes 165, twins 0, expected time to next twin ~2187.9 s, to the target of 1 twins ~2187.9 s
+[t52_10k] tests 86016 (-1) / 179 (+1), 122.6 tests/s, -1 primes 179, twins 0, expected time to next twin ~2188.7 s, to the target of 1 twins ~2188.7 s
+[t52_10k] tests 90112 (-1) / 189 (+1), 122.7 tests/s, -1 primes 189, twins 0, expected time to next twin ~2187.3 s, to the target of 1 twins ~2187.3 s
+[t52_10k] tests 94208 (-1) / 194 (+1), 122.8 tests/s, -1 primes 194, twins 0, expected time to next twin ~2186.2 s, to the target of 1 twins ~2186.2 s
+[t52_10k] tests 98304 (-1) / 203 (+1), 122.7 tests/s, -1 primes 203, twins 0, expected time to next twin ~2186.3 s, to the target of 1 twins ~2186.3 s
+[t52_10k] tests 102400 (-1) / 217 (+1), 122.8 tests/s, -1 primes 217, twins 0, expected time to next twin ~2185.3 s, to the target of 1 twins ~2185.3 s
+[t52_10k] tests 106496 (-1) / 220 (+1), 123.1 tests/s, -1 primes 220, twins 0, expected time to next twin ~2179.1 s, to the target of 1 twins ~2179.1 s
+[t52_10k] tests 110592 (-1) / 231 (+1), 122.8 tests/s, -1 primes 231, twins 0, expected time to next twin ~2185.1 s, to the target of 1 twins ~2185.1 s
+[t52_10k] tests 114688 (-1) / 241 (+1), 122.8 tests/s, -1 primes 241, twins 0, expected time to next twin ~2184.5 s, to the target of 1 twins ~2184.5 s
+[t52_10k] tests 118784 (-1) / 252 (+1), 122.9 tests/s, -1 primes 252, twins 0, expected time to next twin ~2184.1 s, to the target of 1 twins ~2184.1 s
+[t52_10k] tests 122880 (-1) / 260 (+1), 122.9 tests/s, -1 primes 260, twins 0, expected time to next twin ~2184.4 s, to the target of 1 twins ~2184.4 s
+[t52_10k] tests 126976 (-1) / 264 (+1), 122.9 tests/s, -1 primes 264, twins 0, expected time to next twin ~2183.5 s, to the target of 1 twins ~2183.5 s
+[t52_10k] tests 131072 (-1) / 277 (+1), 122.9 tests/s, -1 primes 277, twins 0, expected time to next twin ~2183.6 s, to the target of 1 twins ~2183.6 s
+[t52_10k] tests 135168 (-1) / 287 (+1), 122.9 tests/s, -1 primes 287, twins 0, expected time to next twin ~2183.5 s, to the target of 1 twins ~2183.5 s
+[t52_10k] tests 139264 (-1) / 294 (+1), 123.2 tests/s, -1 primes 294, twins 0, expected time to next twin ~2178.1 s, to the target of 1 twins ~2178.1 s
+[t52_10k] tests 143360 (-1) / 303 (+1), 123.0 tests/s, -1 primes 303, twins 0, expected time to next twin ~2182.4 s, to the target of 1 twins ~2182.4 s
+[t52_10k] tests 147456 (-1) / 314 (+1), 123.0 tests/s, -1 primes 314, twins 0, expected time to next twin ~2182.1 s, to the target of 1 twins ~2182.1 s
+[t52_10k] tests 151552 (-1) / 323 (+1), 123.0 tests/s, -1 primes 323, twins 0, expected time to next twin ~2182.1 s, to the target of 1 twins ~2182.1 s
+[t52_10k] tests 155648 (-1) / 333 (+1), 123.0 tests/s, -1 primes 333, twins 0, expected time to next twin ~2181.8 s, to the target of 1 twins ~2181.8 s
+[t52_10k] tests 159744 (-1) / 344 (+1), 123.0 tests/s, -1 primes 344, twins 0, expected time to next twin ~2181.3 s, to the target of 1 twins ~2181.3 s
+[t52_10k] tests 163840 (-1) / 352 (+1), 123.0 tests/s, -1 primes 352, twins 0, expected time to next twin ~2181.2 s, to the target of 1 twins ~2181.2 s
+[t52_10k] tests 167936 (-1) / 359 (+1), 123.1 tests/s, -1 primes 359, twins 0, expected time to next twin ~2180.9 s, to the target of 1 twins ~2180.9 s
+[t52_10k] tests 172032 (-1) / 366 (+1), 123.1 tests/s, -1 primes 366, twins 0, expected time to next twin ~2180.5 s, to the target of 1 twins ~2180.5 s
+[t52_10k] tests 176128 (-1) / 375 (+1), 123.1 tests/s, -1 primes 375, twins 0, expected time to next twin ~2180.4 s, to the target of 1 twins ~2180.4 s
+[t52_10k] tests 180224 (-1) / 383 (+1), 123.1 tests/s, -1 primes 383, twins 0, expected time to next twin ~2179.8 s, to the target of 1 twins ~2179.8 s
+[t52_10k] tests 184320 (-1) / 388 (+1), 123.1 tests/s, -1 primes 388, twins 0, expected time to next twin ~2179.9 s, to the target of 1 twins ~2179.9 s
+[t52_10k] tests 188416 (-1) / 399 (+1), 123.1 tests/s, -1 primes 399, twins 0, expected time to next twin ~2179.9 s, to the target of 1 twins ~2179.9 s
+[t52_10k] tests 192512 (-1) / 407 (+1), 123.1 tests/s, -1 primes 407, twins 0, expected time to next twin ~2179.2 s, to the target of 1 twins ~2179.2 s
+[t52_10k] tests 196608 (-1) / 417 (+1), 123.1 tests/s, -1 primes 417, twins 0, expected time to next twin ~2179.4 s, to the target of 1 twins ~2179.4 s
+[t52_10k] tests 200704 (-1) / 424 (+1), 123.1 tests/s, -1 primes 424, twins 0, expected time to next twin ~2179.3 s, to the target of 1 twins ~2179.3 s
+[t52_10k] tests 204800 (-1) / 434 (+1), 123.3 tests/s, -1 primes 434, twins 0, expected time to next twin ~2175.8 s, to the target of 1 twins ~2175.8 s
+[t52_10k] tests 208896 (-1) / 441 (+1), 123.1 tests/s, -1 primes 441, twins 0, expected time to next twin ~2179.1 s, to the target of 1 twins ~2179.1 s
+[t52_10k] tests 212992 (-1) / 450 (+1), 123.2 tests/s, -1 primes 450, twins 0, expected time to next twin ~2179.0 s, to the target of 1 twins ~2179.0 s
+[t52_10k] tests 217088 (-1) / 457 (+1), 123.2 tests/s, -1 primes 457, twins 0, expected time to next twin ~2178.9 s, to the target of 1 twins ~2178.9 s
+[t52_10k] tests 221184 (-1) / 463 (+1), 123.2 tests/s, -1 primes 463, twins 0, expected time to next twin ~2178.4 s, to the target of 1 twins ~2178.4 s
+[t52_10k] tests 225280 (-1) / 473 (+1), 123.2 tests/s, -1 primes 473, twins 0, expected time to next twin ~2178.4 s, to the target of 1 twins ~2178.4 s
+[t52_10k] tests 229376 (-1) / 482 (+1), 123.2 tests/s, -1 primes 482, twins 0, expected time to next twin ~2178.3 s, to the target of 1 twins ~2178.3 s
+[t52_10k] tests 233472 (-1) / 492 (+1), 123.2 tests/s, -1 primes 492, twins 0, expected time to next twin ~2178.1 s, to the target of 1 twins ~2178.1 s
+[t52_10k] tests 237568 (-1) / 503 (+1), 123.2 tests/s, -1 primes 503, twins 0, expected time to next twin ~2178.2 s, to the target of 1 twins ~2178.2 s
+[t52_10k] tests 241664 (-1) / 510 (+1), 123.2 tests/s, -1 primes 510, twins 0, expected time to next twin ~2177.8 s, to the target of 1 twins ~2177.8 s
+[t52_10k] tests 245760 (-1) / 521 (+1), 123.2 tests/s, -1 primes 521, twins 0, expected time to next twin ~2177.8 s, to the target of 1 twins ~2177.8 s
+[t52_10k] tests 249856 (-1) / 524 (+1), 123.3 tests/s, -1 primes 524, twins 0, expected time to next twin ~2177.3 s, to the target of 1 twins ~2177.3 s
+[t52_10k] tests 253952 (-1) / 534 (+1), 123.3 tests/s, -1 primes 534, twins 0, expected time to next twin ~2177.2 s, to the target of 1 twins ~2177.2 s
+[t52_10k] tests 258048 (-1) / 546 (+1), 123.3 tests/s, -1 primes 546, twins 0, expected time to next twin ~2177.2 s, to the target of 1 twins ~2177.2 s
+[t52_10k] tests 262144 (-1) / 560 (+1), 123.3 tests/s, -1 primes 560, twins 0, expected time to next twin ~2177.2 s, to the target of 1 twins ~2177.2 s
+[t52_10k] tests 266240 (-1) / 573 (+1), 123.3 tests/s, -1 primes 573, twins 0, expected time to next twin ~2177.0 s, to the target of 1 twins ~2177.0 s
+[t52_10k] tests 270336 (-1) / 579 (+1), 123.3 tests/s, -1 primes 579, twins 0, expected time to next twin ~2176.7 s, to the target of 1 twins ~2176.7 s
+[t52_10k] tests 274432 (-1) / 589 (+1), 123.3 tests/s, -1 primes 589, twins 0, expected time to next twin ~2176.7 s, to the target of 1 twins ~2176.7 s
+[t52_10k] tests 278528 (-1) / 594 (+1), 123.4 tests/s, -1 primes 594, twins 0, expected time to next twin ~2174.3 s, to the target of 1 twins ~2174.3 s
+[t52_10k] tests 282624 (-1) / 600 (+1), 123.3 tests/s, -1 primes 600, twins 0, expected time to next twin ~2176.6 s, to the target of 1 twins ~2176.6 s
+[t52_10k] tests 286720 (-1) / 607 (+1), 123.3 tests/s, -1 primes 607, twins 0, expected time to next twin ~2176.2 s, to the target of 1 twins ~2176.2 s
+[t52_10k] tests 290816 (-1) / 612 (+1), 123.3 tests/s, -1 primes 612, twins 0, expected time to next twin ~2176.1 s, to the target of 1 twins ~2176.1 s
+[t52_10k] tests 294912 (-1) / 623 (+1), 123.4 tests/s, -1 primes 623, twins 0, expected time to next twin ~2173.8 s, to the target of 1 twins ~2173.8 s
+[t52_10k] tests 299008 (-1) / 632 (+1), 123.3 tests/s, -1 primes 632, twins 0, expected time to next twin ~2176.0 s, to the target of 1 twins ~2176.0 s
+[t52_10k] tests 303104 (-1) / 643 (+1), 123.3 tests/s, -1 primes 643, twins 0, expected time to next twin ~2176.1 s, to the target of 1 twins ~2176.1 s
+[t52_10k] tests 307200 (-1) / 653 (+1), 123.3 tests/s, -1 primes 653, twins 0, expected time to next twin ~2175.8 s, to the target of 1 twins ~2175.8 s
+[t52_10k] tests 311296 (-1) / 664 (+1), 123.3 tests/s, -1 primes 664, twins 0, expected time to next twin ~2175.9 s, to the target of 1 twins ~2175.9 s
+[t52_10k] tests 315392 (-1) / 677 (+1), 123.3 tests/s, -1 primes 677, twins 0, expected time to next twin ~2175.6 s, to the target of 1 twins ~2175.6 s
+[t52_10k] tests 319488 (-1) / 684 (+1), 123.4 tests/s, -1 primes 684, twins 0, expected time to next twin ~2175.5 s, to the target of 1 twins ~2175.5 s
+[t52_10k] tests 323584 (-1) / 690 (+1), 123.5 tests/s, -1 primes 690, twins 0, expected time to next twin ~2173.5 s, to the target of 1 twins ~2173.5 s
+[t52_10k] tests 327680 (-1) / 695 (+1), 123.4 tests/s, -1 primes 695, twins 0, expected time to next twin ~2175.5 s, to the target of 1 twins ~2175.5 s
+[t52_10k] tests 331776 (-1) / 704 (+1), 123.4 tests/s, -1 primes 704, twins 0, expected time to next twin ~2175.4 s, to the target of 1 twins ~2175.4 s
+[t52_10k] twin proven: 903674398635*2^33176 -/+ 1 (9999 digits)
+[t52_10k] tests 332177 (-1) / 706 (+1), 122.5 tests/s, -1 primes 706, twins 1, expected time to next twin ~2190.0 s, to the target of 1 twins ~0.0 s
+[t52_10k] stopped: twins target reached; total 2803.41 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\t52_10k.json
+t52_10k: 1 twins, 332177 -1 tests, 706 +1 tests, 706 -1 primes, depth 68719476736, 2803.41 s
+vfft: 0 fallbacks, largest error 0.0000, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 332177 Gerbicz checks, 0 failed, 706 probable primes on the -1 side, 0 of them pseudoprimes
+  903674398635*2^33176 -/+ 1  (9999 digits, proven): certs/t52_10k_903674398635_33176.cert
+== 17:21:35 run 2: 50,000 digits, 8 minutes
+[t52_50k] passed: kernels at m = 166054 (50000 digits): squarings, products and edges as the model, 2,000 squarings as GMP
+[t52_50k] batch trial on NVIDIA GeForce RTX 4070: batch 64: 2.545 tests/s
+[t52_50k] batch trial on NVIDIA GeForce RTX 4070: batch 128: 3.783 tests/s  <- taken
+[t52_50k] batch trial on NVIDIA GeForce RTX 4070: batch 256: 2.782 tests/s
+[t52_50k] record mode: K odd in [903498512352, 905498512352) (1000000000 odd K of 40 bits), m = 166054, pairs of 50000-50000 digits
+[t52_50k] reduce auto resolved to vfft
+[t52_50k] t_test = 0.264326 s (NVIDIA GeForce RTX 4070: 3.783 tests/s in its trial)
+[t52_50k] sieve 3 .. 65536: removed 993236798 in 30.257 s (3.656e-7 thread-s per removed pair), 6763202 survivors, f = 3.222e-3
+[t52_50k] sieve 65536 .. 131072: removed 773101 in 2.355 s (3.656e-5 thread-s per removed pair), 5990101 survivors, f = 3.638e-3
+[t52_50k] sieve 131072 .. 262144: removed 645044 in 2.617 s (4.869e-5 thread-s per removed pair), 5345057 survivors, f = 4.077e-3
+[t52_50k] sieve 262144 .. 524288: removed 549430 in 2.736 s (5.977e-5 thread-s per removed pair), 4795627 survivors, f = 4.544e-3
+[t52_50k] sieve 524288 .. 1048576: removed 466703 in 1.748 s (4.495e-5 thread-s per removed pair), 4328924 survivors, f = 5.034e-3
+[t52_50k] sieve 1048576 .. 2097152: removed 402885 in 1.080 s (3.216e-5 thread-s per removed pair), 3926039 survivors, f = 5.550e-3
+[t52_50k] sieve 2097152 .. 4194304: removed 348825 in 0.841 s (2.893e-5 thread-s per removed pair), 3577214 survivors, f = 6.092e-3
+[t52_50k] sieve 4194304 .. 8388608: removed 304707 in 0.684 s (2.694e-5 thread-s per removed pair), 3272507 survivors, f = 6.659e-3
+[t52_50k] sieve 8388608 .. 16777216: removed 267190 in 0.652 s (2.928e-5 thread-s per removed pair), 3005317 survivors, f = 7.251e-3
+[t52_50k] sieve 16777216 .. 33554432: removed 235932 in 0.585 s (2.975e-5 thread-s per removed pair), 2769385 survivors, f = 7.869e-3
+[t52_50k] sieve 33554432 .. 67108864: removed 208774 in 0.578 s (3.320e-5 thread-s per removed pair), 2560611 survivors, f = 8.510e-3
+[t52_50k] sieve 67108864 .. 134217728: removed 185853 in 0.598 s (3.860e-5 thread-s per removed pair), 2374758 survivors, f = 9.176e-3
+[t52_50k] sieve 134217728 .. 268435456: removed 166285 in 0.713 s (5.148e-5 thread-s per removed pair), 2208473 survivors, f = 9.867e-3
+[t52_50k] sieve 268435456 .. 536870912: removed 149855 in 0.762 s (6.105e-5 thread-s per removed pair), 2058618 survivors, f = 1.059e-2
+[t52_50k] sieve 536870912 .. 1073741824: removed 134811 in 0.774 s (6.889e-5 thread-s per removed pair), 1923807 survivors, f = 1.133e-2
+[t52_50k] sieve 1073741824 .. 2147483648: removed 122145 in 1.158 s (1.138e-4 thread-s per removed pair), 1801662 survivors, f = 1.210e-2
+[t52_50k] sieve 2147483648 .. 4294967296: removed 111349 in 1.842 s (1.985e-4 thread-s per removed pair), 1690313 survivors, f = 1.289e-2
+[t52_50k] sieve 4294967296 .. 8589934592: removed 101093 in 3.281 s (3.894e-4 thread-s per removed pair), 1589220 survivors, f = 1.371e-2
+[t52_50k] sieve 8589934592 .. 17179869184: removed 92430 in 5.664 s (7.353e-4 thread-s per removed pair), 1496790 survivors, f = 1.456e-2
+[t52_50k] sieve 17179869184 .. 34359738368: removed 84188 in 10.708 s (1.526e-3 thread-s per removed pair), 1412602 survivors, f = 1.543e-2
+[t52_50k] sieve 34359738368 .. 68719476736: removed 77171 in 23.620 s (3.673e-3 thread-s per removed pair), 1335431 survivors, f = 1.632e-2
+[t52_50k] sieve 68719476736 .. 137438953472: removed 71264 in 46.817 s (7.883e-3 thread-s per removed pair), 1264167 survivors, f = 1.724e-2
+[t52_50k] depth 137438953472: 1264167 survivors of 1000000000, expected 6352429 tests per twin
+[t52_50k] tests on NVIDIA GeForce RTX 4070 in batches of 128: prepared, run and judged at once
+[t52_50k] tests 128 (-1) / 0 (+1), 3.9 tests/s, -1 primes 0, twins 0, expected time to next twin ~1631869.7 s
+[t52_50k] tests 384 (-1) / 0 (+1), 4.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~1461950.9 s
+[t52_50k] tests 640 (-1) / 0 (+1), 4.4 tests/s, -1 primes 0, twins 0, expected time to next twin ~1428743.1 s
+[t52_50k] tests 896 (-1) / 0 (+1), 4.5 tests/s, -1 primes 0, twins 0, expected time to next twin ~1414604.5 s
+[t52_50k] tests 1152 (-1) / 0 (+1), 4.5 tests/s, -1 primes 0, twins 0, expected time to next twin ~1405857.2 s
+[t52_50k] tests 1408 (-1) / 0 (+1), 4.5 tests/s, -1 primes 0, twins 0, expected time to next twin ~1401234.3 s
+[t52_50k] tests 1664 (-1) / 0 (+1), 4.6 tests/s, -1 primes 0, twins 0, expected time to next twin ~1389727.1 s
+[t52_50k] tests 1664 (-1) / 0 (+1), 4.6 tests/s, -1 primes 0, twins 0, expected time to next twin ~1389751.4 s
+[t52_50k] stopped: time cap; total 504.59 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\t52_50k.json
+t52_50k: 0 twins, 1664 -1 tests, 0 +1 tests, 0 -1 primes, depth 137438953472, 504.59 s
+vfft: 0 fallbacks, largest error 0.0000, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 1664 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
+== 17:30:17 run 3: 100,448 digits, 10 minutes
+[t52_100k] passed: kernels at m = 333638 (100447 digits): squarings, products and edges as the model, 2,000 squarings as GMP
+[t52_100k] batch trial on NVIDIA GeForce RTX 4070: batch 32: 0.901 tests/s
+[t52_100k] batch trial on NVIDIA GeForce RTX 4070: batch 64: 1.062 tests/s  <- taken
+[t52_100k] batch trial on NVIDIA GeForce RTX 4070: batch 128: 0.725 tests/s
+[t52_100k] record mode: K odd in [903498512352, 905498512352) (1000000000 odd K of 40 bits), m = 333638, pairs of 100448-100448 digits
+[t52_100k] reduce auto resolved to vfft
+[t52_100k] t_test = 0.941840 s (NVIDIA GeForce RTX 4070: 1.062 tests/s in its trial)
+[t52_100k] sieve 3 .. 65536: removed 993235985 in 30.259 s (3.656e-7 thread-s per removed pair), 6764015 survivors, f = 1.130e-3
+[t52_100k] sieve 65536 .. 131072: removed 771746 in 2.367 s (3.680e-5 thread-s per removed pair), 5992269 survivors, f = 1.276e-3
+[t52_100k] sieve 131072 .. 262144: removed 645693 in 2.615 s (4.859e-5 thread-s per removed pair), 5346576 survivors, f = 1.430e-3
+[t52_100k] sieve 262144 .. 524288: removed 547631 in 2.753 s (6.033e-5 thread-s per removed pair), 4798945 survivors, f = 1.593e-3
+[t52_100k] sieve 524288 .. 1048576: removed 467213 in 1.855 s (4.763e-5 thread-s per removed pair), 4331732 survivors, f = 1.765e-3
+[t52_100k] sieve 1048576 .. 2097152: removed 402850 in 1.254 s (3.737e-5 thread-s per removed pair), 3928882 survivors, f = 1.946e-3
+[t52_100k] sieve 2097152 .. 4194304: removed 348363 in 0.742 s (2.556e-5 thread-s per removed pair), 3580519 survivors, f = 2.135e-3
+[t52_100k] sieve 4194304 .. 8388608: removed 305162 in 0.665 s (2.613e-5 thread-s per removed pair), 3275357 survivors, f = 2.334e-3
+[t52_100k] sieve 8388608 .. 16777216: removed 266756 in 0.626 s (2.816e-5 thread-s per removed pair), 3008601 survivors, f = 2.541e-3
+[t52_100k] sieve 16777216 .. 33554432: removed 236848 in 0.589 s (2.983e-5 thread-s per removed pair), 2771753 survivors, f = 2.758e-3
+[t52_100k] sieve 33554432 .. 67108864: removed 208264 in 0.583 s (3.360e-5 thread-s per removed pair), 2563489 survivors, f = 2.982e-3
+[t52_100k] sieve 67108864 .. 134217728: removed 186131 in 0.608 s (3.919e-5 thread-s per removed pair), 2377358 survivors, f = 3.216e-3
+[t52_100k] sieve 134217728 .. 268435456: removed 166612 in 0.712 s (5.128e-5 thread-s per removed pair), 2210746 survivors, f = 3.458e-3
+[t52_100k] sieve 268435456 .. 536870912: removed 149635 in 0.768 s (6.162e-5 thread-s per removed pair), 2061111 survivors, f = 3.709e-3
+[t52_100k] sieve 536870912 .. 1073741824: removed 135745 in 0.792 s (7.005e-5 thread-s per removed pair), 1925366 survivors, f = 3.970e-3
+[t52_100k] sieve 1073741824 .. 2147483648: removed 121842 in 1.183 s (1.165e-4 thread-s per removed pair), 1803524 survivors, f = 4.239e-3
+[t52_100k] sieve 2147483648 .. 4294967296: removed 110633 in 1.888 s (2.048e-4 thread-s per removed pair), 1692891 survivors, f = 4.516e-3
+[t52_100k] sieve 4294967296 .. 8589934592: removed 101044 in 3.225 s (3.830e-4 thread-s per removed pair), 1591847 survivors, f = 4.802e-3
+[t52_100k] sieve 8589934592 .. 17179869184: removed 92086 in 5.857 s (7.632e-4 thread-s per removed pair), 1499761 survivors, f = 5.097e-3
+[t52_100k] sieve 17179869184 .. 34359738368: removed 84771 in 11.163 s (1.580e-3 thread-s per removed pair), 1414990 survivors, f = 5.403e-3
+[t52_100k] sieve 34359738368 .. 68719476736: removed 77814 in 24.745 s (3.816e-3 thread-s per removed pair), 1337176 survivors, f = 5.717e-3
+[t52_100k] sieve 68719476736 .. 137438953472: removed 71134 in 47.809 s (8.065e-3 thread-s per removed pair), 1266042 survivors, f = 6.038e-3
+[t52_100k] depth 137438953472: 1266042 survivors of 1000000000, expected 25638216 tests per twin
+[t52_100k] tests on NVIDIA GeForce RTX 4070 in batches of 64: prepared, run and judged at once
+[t52_100k] tests 64 (-1) / 0 (+1), 1.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~25663808.1 s
+[t52_100k] tests 128 (-1) / 0 (+1), 1.1 tests/s, -1 primes 0, twins 0, expected time to next twin ~24339434.6 s
+[t52_100k] tests 192 (-1) / 0 (+1), 1.1 tests/s, -1 primes 0, twins 0, expected time to next twin ~23913601.8 s
+[t52_100k] tests 256 (-1) / 0 (+1), 1.1 tests/s, -1 primes 0, twins 0, expected time to next twin ~23704085.6 s
+[t52_100k] tests 320 (-1) / 0 (+1), 1.1 tests/s, -1 primes 0, twins 0, expected time to next twin ~23564218.2 s
+[t52_100k] tests 384 (-1) / 0 (+1), 1.1 tests/s, -1 primes 0, twins 0, expected time to next twin ~23481903.8 s
+[t52_100k] tests 448 (-1) / 0 (+1), 1.1 tests/s, -1 primes 0, twins 0, expected time to next twin ~23416571.1 s
+[t52_100k] tests 512 (-1) / 0 (+1), 1.1 tests/s, -1 primes 0, twins 0, expected time to next twin ~23282069.6 s
+[t52_100k] tests 512 (-1) / 0 (+1), 1.1 tests/s, -1 primes 0, twins 0, expected time to next twin ~23282426.5 s
+[t52_100k] stopped: time cap; total 608.47 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\t52_100k.json
+t52_100k: 0 twins, 512 -1 tests, 0 +1 tests, 0 -1 primes, depth 137438953472, 608.47 s
+vfft: 0 fallbacks, largest error 0.0000, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 512 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
+== 17:40:51 done

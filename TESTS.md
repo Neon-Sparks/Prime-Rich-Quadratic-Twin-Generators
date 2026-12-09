@@ -2799,3 +2799,33 @@ Registered 9 Dec 2026, about 17:50 UTC, before any of its runs.
 - **What it does not show:** the processor hunting the same range (T50 and the build's tests compared
   verdicts), power per test (T50 read it), sizes above 100,448 digits, other cards.
 - **Any twin found** is kept with its certificate and reported at once.
+
+### Result (9 Dec 2026)
+
+Run as registered, one after another, nothing else running. Card: NVIDIA GeForce RTX 4070.
+
+| Run | Size | Batch (from the load trial) | -1 tests | Test phase | Rate | Probable primes (-1) | Twins | Failed checks |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 9,999 digits (m = 33176) | 1024 | 332,177 | 2,710.8 s | **122.5 tests/s** | 706 | **1** | 0 |
+| 2 | 50,000 digits (m = 166054) | 128 | 1,664 | 364.0 s | **4.57 tests/s** | 0 | 0 | 0 |
+| 3 | 100,448 digits (m = 333638) | 64 | 512 | 464.9 s | **1.10 tests/s** | 0 | 0 | 0 |
+
+- **The twin: 903674398635·2^33176 ± 1, 9,999 digits each**, proved by the hunt (LLR with x = 9, Proth with
+  a = 7), certificate `results/stage2/certs/t52_10k_903674398635_33176.cert`. It came at test 332,177 (268,361
+  were expected for one twin), 2,803 s (46.7 minutes) after the hunt started, sieve included. Checked again
+  afterwards on its own: `kt test --reduce generic` (GMP) proves both sides, and the yardstick program PFGW
+  proves both sides (N-1 and N+1 tests).
+- **Prediction 1 (a twin proved, under 2 hours): met.** 46.7 minutes.
+- **Prediction 2 (at least 105, 4.1, 0.98 tests/s): met.** 122.5, 4.57, 1.10.
+- **Prediction 3 (goal 3 of the design, at least 3.0 and 0.74): met.** 4.57 and 1.10.
+- **Prediction 4 (no failed check, nothing sent back to the processor): met.** 334,353 Gerbicz checks, 0
+  failed; no rejected number in any record; all 706 probable primes of run 1 had their +1 side tested.
+- **Decision, by the rule:** the card path of parts 1 and 2 stands. Part 3 is next.
+- **Seen besides:** the hunt's rates are above the single batches seen while building (110, 4.28, 1.03),
+  because the three stages overlap. The time per test in the test phase of run 1 includes the 706 +1 tests
+  and the proof. The load trial took the table's batch at all three sizes. At the measured rates the hunt's
+  own estimate of the time to one twin is about 16 days at 50,000 digits and about 270 days at 100,448
+  digits (averages; the sieve depth is the processor's rule).
+- **Not as registered:** `--digits 10000` without `--exact-digits` gives pairs of 9,999 digits.
+- **Files:** `results/stage2/t52_10k.json`, `t52_50k.json`, `t52_100k.json`, the certificate above,
+  `logs/t52.log`, `logs/t52.sh`.
