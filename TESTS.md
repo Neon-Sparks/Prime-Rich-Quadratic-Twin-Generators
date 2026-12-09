@@ -2317,3 +2317,107 @@ to test numbers in the logs and the records stay valid. Of that research this re
   the order of the settings did not change. So prediction 1 is already known to miss at 50,000 digits (it
   said 4 lanes on 12 threads); the predictions stay as written and are judged on the registered runs. The
   design was not changed after the look.
+
+### Result (run 8 Dec 2026, 20:48 UTC, to 9 Dec, 02:21 UTC; written 9 Dec)
+
+- **Pass mark: met.** All 31 runs ended at their test cap; no error, no fallback, no failed Gerbicz check
+  (15,360 / 3,456 / 576 / 96 / 48 checks per run with the own transform; the older chain's runs have no
+  such check). All vfft runs of a size found the same −1 primes among the
+  same tests: 49 at 5,000 digits (four runs), 6 at 10,000 (four runs), none at the three larger sizes (so
+  the comparison says little there). The rule's choice is in each of its seven records; the resumed tag
+  keeps it (unit test `lane_trial_is_stored_applied_and_kept_on_resume`).
+- **Rates** (−1 tests per second of test time, whole PC; mean of two rounds at 5,000, 10,000 and 20,000
+  digits, one run otherwise; the rule's rate counts the seconds of its trial; `software/t47_summary.py`,
+  `results/stage2/t47_summary.json`):
+
+  | digits | 8 lanes × 12 | 4 × 12 | 8 × 6 | 4 × 6 | older chain × 12 | the rule | the rule took | rule / best forced | rule / 8 × 12 |
+  |---|---|---|---|---|---|---|---|---|---|
+  | 5,000 | 83.46 | | | | | 81.23 | 8 × 12 (twice) | 0.973 | 0.973 |
+  | 10,000 | 18.51 | | | | | 18.01 | 8 × 12 (twice) | 0.973 | 0.973 |
+  | 20,000 | 2.966 | **3.251** | 2.974 | 3.010 | 1.870 | 3.202 | 4 × 12 (twice) | 0.985 | 1.079 |
+  | 50,000 | 0.0824 | 0.2609 | 0.2264 | **0.3251** | 0.2270 | 0.3228 | 4 × 6 | 0.993 | 3.92 |
+  | 100,448 | 0.0126 (T39) | 0.0178 | 0.0187 | **0.0580** | 0.0319 | 0.0502 | 4 × 6 | 0.865 | 3.98 |
+
+- **Predictions.**
+  1. **Missed at 50,000 digits**, as the look before the runs had shown: the rule took 4 lanes on 6 threads
+     there, and the forced runs say it was right to (0.325 against 0.261 tests/s for 4 lanes on 12). Met at
+     5,000, 10,000 and 20,000.
+  2. **Met.** At 100,448 digits the rule took 4 lanes on 6 threads; that setting made 0.0580 tests/s forced
+     and 0.0502 in the rule's run, both inside 0.045 to 0.060.
+  3. **Missed (the sharp one), at three of five sizes.**
+     - 5,000 and 10,000 digits: the rule is 2.7% below 8 lanes on 12 threads, the setting it took (allowed:
+       1%). The cause is the trial itself: 4.0 seconds in a run of about 185 (2.2%). Without the trial's
+       seconds the rule's runs are at 0.994 of the forced ones at both sizes. My prediction overlooked that
+       four seconds are more than 1% of the three-minute runs I had registered.
+     - 20,000 and 50,000 digits: held (1.5% and 0.7% below the best forced setting).
+     - **100,448 digits: 13.5% below the forced run of the very setting it took** (951.8 against 827.1
+       seconds for the same 48 tests, 4 lanes on 6 threads in both). The trial's 4.4 seconds explain 0.5% of
+       it. **The cause is not known.** What the records show: the rule's run was slow from its first second
+       (its trial measured 14,345 squarings of numbers per second for this setting, where the look before
+       the runs had about 20,000 every time, and the other three settings were as in the look) and its
+       second batch of 24 tests was slower than its first. One run of each exists, so the spread between
+       runs of this setting at this size is not known either.
+     - An observation, not a cause shown: Windows' log of its automatic maintenance has two changes of
+       state at 01:53:32 and 01:55:03 UTC; the rule's run started at 01:54:53 and its trial ran in the
+       seconds between them. The log shows nothing later in the run, and I do not know what Windows did in
+       that time. (The same log has six changes of state between 23:53 and 00:02 UTC, across the end of the
+       4 × 12 run and the start of the 8 × 6 run at 100,448 digits, and none in the rest of the evening.)
+  4. 20,000 digits: 1.079 times 8 lanes on 12 threads, **met** (1.07 to 1.12). 50,000: 3.92 times, **missed,
+     above the range** (3.0 to 3.8), because the rule took 6 threads where I had expected 12. 100,448: 3.98
+     times T39's figure, **met** (at least 3.5); the forced run of the same setting is at 4.6 times.
+  5. The older chain on 12 threads against the rule: 0.58 at 20,000 digits, **met** (below); 0.70 at 50,000,
+     **missed** (I said within 15%; it is 30% below, again because of the 6 threads); 0.64 at 100,448,
+     **met** (below).
+- **Decision, by the rule fixed before the run:** prediction 3 does not hold at all five sizes, so **the rule
+  does not become the default now.** `--load-trial on` stays a switch. At 5,000 and 10,000 digits the cause
+  of the miss is known (the trial's four seconds, once per new hunt; 0.1% of an hour). At 100,448 digits it
+  is not, and T48 below is registered to find it.
+- **What the runs show besides.**
+  - The best setting found on this processor at 100,448 digits is 4 lanes on 6 threads: 0.058 tests/s, 4.6
+    times the 8 lanes on 12 threads that `auto` uses today and 1.8 times the older chain on 12 threads. The
+    rule finds this setting by itself at 50,000 and 100,448 digits.
+  - **A new hunt at 100,448 digits spends ten minutes before its first test** measuring the time of one test
+    on one thread (three samples of four numbers at 50.6 s per number: 608 of the forced run's 1,435
+    seconds). That figure also differs from what the loaded PC does. Where a load trial has run, its rate
+    could take that measurement's place (idea R1b). At 500,000 digits the measurement would take hours.
+  - Halving the threads wins at 50,000 and 100,448 digits, so the own transform has no remedy of its own for
+    data larger than the cache (idea R3: passes that stay inside the cache, or settings with still fewer
+    threads above 100,448 digits).
+- **My estimate of the time was wrong:** about 3.5 hours registered, 5 hours 33 minutes taken. The forced
+  runs of 4 lanes on 12 threads and 8 lanes on 6 at 100,448 digits made 0.018 tests/s, a third of what I had
+  assumed for them.
+- **Records:** `results/stage2/t47_*.json` (31 hunts and the summary), `logs/t47.log`, `logs/t47.sh`.
+
+## T48: is the rule's slow run at 100,448 digits the rule, or the run? (follow-up to T47)
+
+- **Name:** T48. Written 9 Dec 2026 about 02:25 UTC, after T47's result and prompted by it; no run of it
+  exists.
+- **Question.** In T47 the rule's run at 100,448 digits took the same setting as the forced run (4 lanes on 6
+  threads) and was 13.5% slower. Either (a) runs of this setting differ that much from one to the next on
+  this PC, or that one run was disturbed, or (b) the rule's path costs something the forced path does not.
+  The two paths differ in three things: the level is set per thread and the process stays at AVX-512; the
+  sieve's pool of 12 threads stays in the process; four settings have been tried, and their memory freed,
+  before the first test.
+- **Runs.** The same hunt as in T47 at 100,448 digits (`--k-count 2e7 --depth 2^26 --max-tests 48 --seed 7`),
+  six times: forced, rule, rule, forced, forced, rule (`logs/t48.sh`; tags `t48_100448_4x6_r1..3` and
+  `t48_100448_rule_r1..3`). PC otherwise idle. About 2.5 hours. After the runs Windows' maintenance log is
+  read for the same hours and reported.
+- **Predictions.**
+  1. The three forced runs lie within 5% of each other (fastest over slowest at most 1.05) and their mean is
+     0.055 to 0.060 tests/s.
+  2. The rule takes 4 lanes on 6 threads in all three of its runs.
+  3. **Sharp:** the mean of the rule's three runs (trial seconds counted) is within 3% of the mean of the
+     three forced runs. That is: T47's gap was that one run. (I hold this at about two in three.)
+- **Pass mark:** every run ends at its test cap with no error, no fallback and no failed Gerbicz check.
+- **Decision rule, fixed now.**
+  - Prediction 3 holds and the forced runs are within 5%: the rule becomes the default (`--load-trial` on) at
+    all sizes. This reads T47's clause "not switched on there until the cause is known" as satisfied at
+    5,000 and 10,000 digits by the known cost of four seconds per new hunt; that reading is mine.
+  - The rule's mean is more than 3% below the forced mean and the forced runs are within 5%: the rule's path
+    costs something at this size. It stays a switch until the cause is found among the three differences
+    above, each with its own run.
+  - The forced runs themselves differ by more than 10%: the setting is unsteady on this PC at this size and
+    the rule is not shown to be at fault. The rule becomes the default; the unsteadiness goes to the ideas
+    list with what was seen (threads moving between cores, other work on the PC).
+  - Anything between these cases: no switch, and the result says so.
+- **What it does not show:** other sizes, other processors, or why a run is slow if the forced runs differ.

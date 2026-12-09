@@ -18,7 +18,7 @@ repository and its paper are about the program only. The table `results/kt_recor
 4. **Speed, each step measured.** T12b, T15 to T17, T19 to T21, T28, T29, T32, T33, T31; the ladder; what was
    tried and dropped.
 5. **Testing the program.** Pre-registration; calibrations (T13, T18, T34); table k against random k (T14);
-   PRST and PFGW (T27, T27b); above 20,000 digits (T39, T40, T43); the card trial and the second form's yardstick (T45, T46); a fault found by a random failure; the
+   PRST and PFGW (T27, T27b); above 20,000 digits (T39, T40, T43); the card trial and the second form's yardstick (T45, T46); the rule for lanes and threads (T47, T48); a fault found by a random failure; the
    independent review; predictions that failed.
 6. **Results.** T35, T22, all proven twins, time per twin.
 7. **Limits and what comes next.**
@@ -66,6 +66,8 @@ repository and its paper are about the program only. The table `results/kt_recor
 | after the V2 goal | **T43 (8 Dec 2026): the whole-PC fall at 50,000 digits is cured by 4 numbers per thread; the shared cache is the likeliest cause (a reading after the result).** 12 threads: 8 lanes 0.083 tests/s, 4 lanes 0.283 (3.4x), older chain 0.260 (3.1x); PFGW 0.818. 8 lanes with 2, 3, 4, 6 copies: 0.170, 0.204, 0.237, 0.266. At 100,448 digits the older chain makes 0.039 against 0.013 (PFGW 0.145). Predictions: the sharp one and one more met, one missed in the good direction, one half missed (the fall comes at 12 copies, not at 2-4). `KT_SIMD=avx2` or `--reduce fft` gives a user the gain today | TESTS.md T43, `logs/t43.log`, `results/stage2/t43_cliff.json` |
 | after the V2 goal | **T45 (8 Dec 2026): squarings of K·2^m − 1 on the graphics card, timing trial: go.** Exact transform with two 31-bit primes in OpenCL, batches of numbers, checked against GMP bit for bit at all 15 settings. Best batches: 0.389, 1.70 and 3.46 µs per squaring per number at 10,000, 50,000 and 100,448 digits: 77.4, 3.54 and 0.866 tests/s against yardsticks of 18.9, 0.818 and 0.145 (4.1, 4.3, 6.0 times; twice at the two larger sizes was the go mark). Card 197 to 200 W; 1.3 to 2.0 times the processor's work per joule (card and processor draw only). Squaring loop only: no Gerbicz check, no full test. A slower 12-second figure at some settings did not come back in later runs; source not identified | TESTS.md T45, `logs/t45.log`, `generator/kt-gpu-spike` |
 | after the V2 goal | **T46 (8 Dec 2026): yardstick for the second form.** ctwin's Cyclo (Gallot, MIT, commit 6960510, built unchanged, outside the repository) on the same card: 3.0 tests/s of the +1 member at n = 13 (72,400 digits) and 0.94 at n = 14, against 1.21 and 0.204 tests/s for the trial program's K·2^m − 1 loop at the same bits: 2.5 and 4.6 times (the second with an untuned layout on our side); sharp prediction (at least twice) met. Same cost per word and prime in both programs (55 and 53 ps); the second form needs 2.7 times fewer. Verdicts of Cyclo and PFGW agree; both members of the known twin b = 691595760 are probable primes by PFGW | TESTS.md T46, `logs/t46.log` |
+| after the V2 goal | **T47 (8 to 9 Dec 2026): a rule that picks lanes and test threads from a four-second trial under load.** Built behind `--load-trial on`. It took 8 lanes on 12 threads at 5,000 and 10,000 digits, 4 on 12 at 20,000, 4 on 6 at 50,000 and 100,448: each time the best forced setting. Against the default: 0.97, 0.97, 1.08, 3.9 and 4.0 times. Best processor setting at 100,448 digits: 0.058 tests/s (4 lanes on 6 threads). Pass mark met. Sharp prediction missed at three sizes (the trial's 4 s in a 3-minute run at the two small sizes; a run 13.5% slower than the same setting forced at 100,448, cause unknown), so by the rule fixed beforehand it is not yet the default. Predictions 1, 4, 5 each missed at 50,000 digits (6 threads, not 12). | TESTS.md T47; `results/stage2/t47_*.json` | not yet in the paper |
+| after the V2 goal | **T48 (registered 9 Dec 2026):** forced against rule, three runs each, at 100,448 digits; decides the rule's default. | TESTS.md T48 | open |
 
 ## Estimates (to be replaced by measurements)
 
@@ -139,8 +141,8 @@ release; the repository to hold only the newest version of the paper and to be u
 Decided by the author on 8 Dec 2026 and not yet built: the front end's design is approved
 (`docs/superpowers/specs/2026-12-08-kt-gui-design.md`), with a random seed per new hunt on the page; `kt hunt`
 gets an extra option to go on in the next K range, and the single primes of a hunt are saved to a file
-(`docs/superpowers/specs/2026-12-08-next-range-and-primes-file-design.md`). T39, T40, T43, T45 and T46 are measured (rows above). Next, in this order: a rule that picks lanes, threads and chain
-from the size and the cache (own test); the longer table (T44), which is only worth its rows with that rule; the card path for K·2^m ∓ 1 in `kt` (T45's rule said go; design document first);
+(`docs/superpowers/specs/2026-12-08-next-range-and-primes-file-design.md`). T39, T40, T43, T45, T46 and T47 are measured (rows above). Next, in this order: T48, which decides whether the rule for lanes and threads
+becomes the default; the longer table (T44), which is only worth its rows with that rule; the card path for K·2^m ∓ 1 in `kt` (T45's rule said go; design document first);
 then the second mode for b^(2^n) − b^(2^(n−1)) ± 1, with a processor and a card back end. For the paper: the list of the largest known twins was read from the Prime Pages
 on 8 Dec 2026 (`research/prior_work.md`); the smallest twin on that list has 71,298 digits.
 

@@ -1,0 +1,493 @@
+=== t47_5000_8x12_r1 2026-12-08T20:48:33Z
+[t47_5000_8x12_r1] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 16568, pairs of 5000-5000 digits
+[t47_5000_8x12_r1] reduce auto resolved to vfft
+[t47_5000_8x12_r1] t_test = 0.048363 s (median of [0.0482002625, 0.048362625, 0.0485231375])
+[t47_5000_8x12_r1] sieve 3 .. 67108864: removed 19948783 in 0.491 s (2.953e-7 thread-s per removed pair), 51217 survivors
+[t47_5000_8x12_r1] depth 67108864: 51217 survivors of 20000000, expected 128624 tests per twin
+[t47_5000_8x12_r1] tests 4992 (-1) / 24 (+1), 85.1 tests/s, -1 primes 24, twins 0, expected time to next twin ~1510.7 s
+[t47_5000_8x12_r1] tests 9984 (-1) / 38 (+1), 83.4 tests/s, -1 primes 38, twins 0, expected time to next twin ~1542.0 s
+[t47_5000_8x12_r1] tests 14976 (-1) / 49 (+1), 83.9 tests/s, -1 primes 49, twins 0, expected time to next twin ~1533.3 s
+[t47_5000_8x12_r1] tests 15360 (-1) / 49 (+1), 83.9 tests/s, -1 primes 49, twins 0, expected time to next twin ~1532.8 s
+[t47_5000_8x12_r1] stopped: test cap; total 184.71 s; record results/stage2\t47_5000_8x12_r1.json
+t47_5000_8x12_r1: 0 twins, 15360 -1 tests, 49 +1 tests, 49 -1 primes, depth 67108864, 184.71 s
+vfft: 0 fallbacks, largest error 0.0674, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 15360 Gerbicz checks, 0 failed, 49 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_5000_rule_r1 2026-12-08T20:51:38Z
+[t47_5000_rule_r1] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 16568, pairs of 5000-5000 digits
+[t47_5000_rule_r1] reduce auto resolved to vfft
+[t47_5000_rule_r1] load trial: 8 lanes (avx512) on 12 threads: 1546351 squarings of numbers per second  <- taken
+[t47_5000_rule_r1] load trial: 4 lanes (avx2) on 12 threads: 1398045 squarings of numbers per second
+[t47_5000_rule_r1] load trial: 8 lanes (avx512) on 6 threads: 1246614 squarings of numbers per second
+[t47_5000_rule_r1] load trial: 4 lanes (avx2) on 6 threads: 1150921 squarings of numbers per second
+[t47_5000_rule_r1] t_test = 0.048668 s (median of [0.049387575, 0.0486682625, 0.048547225])
+[t47_5000_rule_r1] sieve 3 .. 67108864: removed 19948783 in 0.489 s (2.939e-7 thread-s per removed pair), 51217 survivors
+[t47_5000_rule_r1] depth 67108864: 51217 survivors of 20000000, expected 128624 tests per twin
+[t47_5000_rule_r1] tests run 8 at a time on 12 threads (avx512)
+[t47_5000_rule_r1] tests 4992 (-1) / 24 (+1), 76.1 tests/s, -1 primes 24, twins 0, expected time to next twin ~1689.8 s
+[t47_5000_rule_r1] tests 9984 (-1) / 38 (+1), 79.7 tests/s, -1 primes 38, twins 0, expected time to next twin ~1614.7 s
+[t47_5000_rule_r1] tests 14976 (-1) / 49 (+1), 81.4 tests/s, -1 primes 49, twins 0, expected time to next twin ~1581.0 s
+[t47_5000_rule_r1] tests 15360 (-1) / 49 (+1), 81.5 tests/s, -1 primes 49, twins 0, expected time to next twin ~1579.2 s
+[t47_5000_rule_r1] stopped: test cap; total 194.28 s; record results/stage2\t47_5000_rule_r1.json
+t47_5000_rule_r1: 0 twins, 15360 -1 tests, 49 +1 tests, 49 -1 primes, depth 67108864, 194.28 s
+vfft: 0 fallbacks, largest error 0.0674, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 15360 Gerbicz checks, 0 failed, 49 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_5000_rule_r2 2026-12-08T20:54:52Z
+[t47_5000_rule_r2] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 16568, pairs of 5000-5000 digits
+[t47_5000_rule_r2] reduce auto resolved to vfft
+[t47_5000_rule_r2] load trial: 8 lanes (avx512) on 12 threads: 1556259 squarings of numbers per second  <- taken
+[t47_5000_rule_r2] load trial: 4 lanes (avx2) on 12 threads: 1412868 squarings of numbers per second
+[t47_5000_rule_r2] load trial: 8 lanes (avx512) on 6 threads: 1312708 squarings of numbers per second
+[t47_5000_rule_r2] load trial: 4 lanes (avx2) on 6 threads: 1186641 squarings of numbers per second
+[t47_5000_rule_r2] t_test = 0.048426 s (median of [0.049377825, 0.0484258625, 0.0483485875])
+[t47_5000_rule_r2] sieve 3 .. 67108864: removed 19948783 in 0.497 s (2.989e-7 thread-s per removed pair), 51217 survivors
+[t47_5000_rule_r2] depth 67108864: 51217 survivors of 20000000, expected 128624 tests per twin
+[t47_5000_rule_r2] tests run 8 at a time on 12 threads (avx512)
+[t47_5000_rule_r2] tests 4992 (-1) / 24 (+1), 84.0 tests/s, -1 primes 24, twins 0, expected time to next twin ~1531.6 s
+[t47_5000_rule_r2] tests 9984 (-1) / 38 (+1), 84.3 tests/s, -1 primes 38, twins 0, expected time to next twin ~1525.9 s
+[t47_5000_rule_r2] tests 14976 (-1) / 49 (+1), 84.5 tests/s, -1 primes 49, twins 0, expected time to next twin ~1521.8 s
+[t47_5000_rule_r2] tests 15360 (-1) / 49 (+1), 84.5 tests/s, -1 primes 49, twins 0, expected time to next twin ~1521.4 s
+[t47_5000_rule_r2] stopped: test cap; total 187.41 s; record results/stage2\t47_5000_rule_r2.json
+t47_5000_rule_r2: 0 twins, 15360 -1 tests, 49 +1 tests, 49 -1 primes, depth 67108864, 187.41 s
+vfft: 0 fallbacks, largest error 0.0674, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 15360 Gerbicz checks, 0 failed, 49 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_5000_8x12_r2 2026-12-08T20:58:00Z
+[t47_5000_8x12_r2] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 16568, pairs of 5000-5000 digits
+[t47_5000_8x12_r2] reduce auto resolved to vfft
+[t47_5000_8x12_r2] t_test = 0.048193 s (median of [0.0481929, 0.04812675, 0.048208475])
+[t47_5000_8x12_r2] sieve 3 .. 67108864: removed 19948783 in 0.487 s (2.930e-7 thread-s per removed pair), 51217 survivors
+[t47_5000_8x12_r2] depth 67108864: 51217 survivors of 20000000, expected 128624 tests per twin
+[t47_5000_8x12_r2] tests 4992 (-1) / 24 (+1), 84.0 tests/s, -1 primes 24, twins 0, expected time to next twin ~1532.1 s
+[t47_5000_8x12_r2] tests 9984 (-1) / 38 (+1), 84.4 tests/s, -1 primes 38, twins 0, expected time to next twin ~1524.2 s
+[t47_5000_8x12_r2] tests 14976 (-1) / 49 (+1), 82.8 tests/s, -1 primes 49, twins 0, expected time to next twin ~1553.2 s
+[t47_5000_8x12_r2] tests 15360 (-1) / 49 (+1), 83.0 tests/s, -1 primes 49, twins 0, expected time to next twin ~1549.6 s
+[t47_5000_8x12_r2] stopped: test cap; total 186.71 s; record results/stage2\t47_5000_8x12_r2.json
+t47_5000_8x12_r2: 0 twins, 15360 -1 tests, 49 +1 tests, 49 -1 primes, depth 67108864, 186.71 s
+vfft: 0 fallbacks, largest error 0.0674, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 15360 Gerbicz checks, 0 failed, 49 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_10000_8x12_r1 2026-12-08T21:01:06Z
+[t47_10000_8x12_r1] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 33178, pairs of 10000-10000 digits
+[t47_10000_8x12_r1] reduce auto resolved to vfft
+[t47_10000_8x12_r1] t_test = 0.206271 s (median of [0.206542275, 0.2062712875, 0.2061732])
+[t47_10000_8x12_r1] sieve 3 .. 67108864: removed 19948838 in 0.493 s (2.963e-7 thread-s per removed pair), 51162 survivors
+[t47_10000_8x12_r1] depth 67108864: 51162 survivors of 20000000, expected 514559 tests per twin
+[t47_10000_8x12_r1] tests 672 (-1) / 1 (+1), 18.8 tests/s, -1 primes 1, twins 0, expected time to next twin ~27390.0 s
+[t47_10000_8x12_r1] tests 1344 (-1) / 3 (+1), 18.1 tests/s, -1 primes 3, twins 0, expected time to next twin ~28475.6 s
+[t47_10000_8x12_r1] tests 2016 (-1) / 4 (+1), 18.3 tests/s, -1 primes 4, twins 0, expected time to next twin ~28183.9 s
+[t47_10000_8x12_r1] tests 2688 (-1) / 4 (+1), 18.4 tests/s, -1 primes 4, twins 0, expected time to next twin ~27901.3 s
+[t47_10000_8x12_r1] tests 3360 (-1) / 6 (+1), 18.3 tests/s, -1 primes 6, twins 0, expected time to next twin ~28084.2 s
+[t47_10000_8x12_r1] tests 3456 (-1) / 6 (+1), 18.3 tests/s, -1 primes 6, twins 0, expected time to next twin ~28042.0 s
+[t47_10000_8x12_r1] stopped: test cap; total 193.80 s; record results/stage2\t47_10000_8x12_r1.json
+t47_10000_8x12_r1: 0 twins, 3456 -1 tests, 6 +1 tests, 6 -1 primes, depth 67108864, 193.80 s
+vfft: 0 fallbacks, largest error 0.0898, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 3456 Gerbicz checks, 0 failed, 6 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_10000_rule_r1 2026-12-08T21:04:20Z
+[t47_10000_rule_r1] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 33178, pairs of 10000-10000 digits
+[t47_10000_rule_r1] reduce auto resolved to vfft
+[t47_10000_rule_r1] load trial: 8 lanes (avx512) on 12 threads: 732748 squarings of numbers per second  <- taken
+[t47_10000_rule_r1] load trial: 4 lanes (avx2) on 12 threads: 693464 squarings of numbers per second
+[t47_10000_rule_r1] load trial: 8 lanes (avx512) on 6 threads: 597278 squarings of numbers per second
+[t47_10000_rule_r1] load trial: 4 lanes (avx2) on 6 threads: 555014 squarings of numbers per second
+[t47_10000_rule_r1] t_test = 0.207004 s (median of [0.2070042125, 0.20665405, 0.2093691375])
+[t47_10000_rule_r1] sieve 3 .. 67108864: removed 19948838 in 0.489 s (2.943e-7 thread-s per removed pair), 51162 survivors
+[t47_10000_rule_r1] depth 67108864: 51162 survivors of 20000000, expected 514559 tests per twin
+[t47_10000_rule_r1] tests run 8 at a time on 12 threads (avx512)
+[t47_10000_rule_r1] tests 672 (-1) / 1 (+1), 18.5 tests/s, -1 primes 1, twins 0, expected time to next twin ~27752.8 s
+[t47_10000_rule_r1] tests 1344 (-1) / 3 (+1), 18.4 tests/s, -1 primes 3, twins 0, expected time to next twin ~28038.2 s
+[t47_10000_rule_r1] tests 2016 (-1) / 4 (+1), 18.4 tests/s, -1 primes 4, twins 0, expected time to next twin ~27983.1 s
+[t47_10000_rule_r1] tests 2688 (-1) / 4 (+1), 18.5 tests/s, -1 primes 4, twins 0, expected time to next twin ~27753.0 s
+[t47_10000_rule_r1] tests 3360 (-1) / 6 (+1), 18.4 tests/s, -1 primes 6, twins 0, expected time to next twin ~27972.4 s
+[t47_10000_rule_r1] tests 3456 (-1) / 6 (+1), 18.4 tests/s, -1 primes 6, twins 0, expected time to next twin ~27934.8 s
+[t47_10000_rule_r1] stopped: test cap; total 197.16 s; record results/stage2\t47_10000_rule_r1.json
+t47_10000_rule_r1: 0 twins, 3456 -1 tests, 6 +1 tests, 6 -1 primes, depth 67108864, 197.16 s
+vfft: 0 fallbacks, largest error 0.0898, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 3456 Gerbicz checks, 0 failed, 6 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_10000_rule_r2 2026-12-08T21:07:38Z
+[t47_10000_rule_r2] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 33178, pairs of 10000-10000 digits
+[t47_10000_rule_r2] reduce auto resolved to vfft
+[t47_10000_rule_r2] load trial: 8 lanes (avx512) on 12 threads: 730359 squarings of numbers per second  <- taken
+[t47_10000_rule_r2] load trial: 4 lanes (avx2) on 12 threads: 692561 squarings of numbers per second
+[t47_10000_rule_r2] load trial: 8 lanes (avx512) on 6 threads: 635000 squarings of numbers per second
+[t47_10000_rule_r2] load trial: 4 lanes (avx2) on 6 threads: 557163 squarings of numbers per second
+[t47_10000_rule_r2] t_test = 0.206283 s (median of [0.2068017875, 0.206283475, 0.20604353749999998])
+[t47_10000_rule_r2] sieve 3 .. 67108864: removed 19948838 in 0.489 s (2.944e-7 thread-s per removed pair), 51162 survivors
+[t47_10000_rule_r2] depth 67108864: 51162 survivors of 20000000, expected 514559 tests per twin
+[t47_10000_rule_r2] tests run 8 at a time on 12 threads (avx512)
+[t47_10000_rule_r2] tests 672 (-1) / 1 (+1), 18.8 tests/s, -1 primes 1, twins 0, expected time to next twin ~27413.6 s
+[t47_10000_rule_r2] tests 1344 (-1) / 3 (+1), 18.1 tests/s, -1 primes 3, twins 0, expected time to next twin ~28462.2 s
+[t47_10000_rule_r2] tests 2016 (-1) / 4 (+1), 18.3 tests/s, -1 primes 4, twins 0, expected time to next twin ~28164.0 s
+[t47_10000_rule_r2] tests 2688 (-1) / 4 (+1), 18.5 tests/s, -1 primes 4, twins 0, expected time to next twin ~27866.6 s
+[t47_10000_rule_r2] tests 3360 (-1) / 6 (+1), 18.3 tests/s, -1 primes 6, twins 0, expected time to next twin ~28055.8 s
+[t47_10000_rule_r2] tests 3456 (-1) / 6 (+1), 18.4 tests/s, -1 primes 6, twins 0, expected time to next twin ~28016.9 s
+[t47_10000_rule_r2] stopped: test cap; total 197.68 s; record results/stage2\t47_10000_rule_r2.json
+t47_10000_rule_r2: 0 twins, 3456 -1 tests, 6 +1 tests, 6 -1 primes, depth 67108864, 197.68 s
+vfft: 0 fallbacks, largest error 0.0898, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 3456 Gerbicz checks, 0 failed, 6 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_10000_8x12_r2 2026-12-08T21:10:55Z
+[t47_10000_8x12_r2] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 33178, pairs of 10000-10000 digits
+[t47_10000_8x12_r2] reduce auto resolved to vfft
+[t47_10000_8x12_r2] t_test = 0.205978 s (median of [0.20634825, 0.2057782875, 0.2059781375])
+[t47_10000_8x12_r2] sieve 3 .. 67108864: removed 19948838 in 0.489 s (2.941e-7 thread-s per removed pair), 51162 survivors
+[t47_10000_8x12_r2] depth 67108864: 51162 survivors of 20000000, expected 514559 tests per twin
+[t47_10000_8x12_r2] tests 672 (-1) / 1 (+1), 18.7 tests/s, -1 primes 1, twins 0, expected time to next twin ~27565.1 s
+[t47_10000_8x12_r2] tests 1344 (-1) / 3 (+1), 18.6 tests/s, -1 primes 3, twins 0, expected time to next twin ~27615.4 s
+[t47_10000_8x12_r2] tests 2016 (-1) / 4 (+1), 18.6 tests/s, -1 primes 4, twins 0, expected time to next twin ~27664.1 s
+[t47_10000_8x12_r2] tests 2688 (-1) / 4 (+1), 18.7 tests/s, -1 primes 4, twins 0, expected time to next twin ~27517.8 s
+[t47_10000_8x12_r2] tests 3360 (-1) / 6 (+1), 18.7 tests/s, -1 primes 6, twins 0, expected time to next twin ~27580.6 s
+[t47_10000_8x12_r2] tests 3456 (-1) / 6 (+1), 18.7 tests/s, -1 primes 6, twins 0, expected time to next twin ~27566.6 s
+[t47_10000_8x12_r2] stopped: test cap; total 190.60 s; record results/stage2\t47_10000_8x12_r2.json
+t47_10000_8x12_r2: 0 twins, 3456 -1 tests, 6 +1 tests, 6 -1 primes, depth 67108864, 190.60 s
+vfft: 0 fallbacks, largest error 0.0898, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 3456 Gerbicz checks, 0 failed, 6 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_20000_8x12_r1 2026-12-08T21:14:06Z
+[t47_20000_8x12_r1] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 66398, pairs of 20000-20000 digits
+[t47_20000_8x12_r1] reduce auto resolved to vfft
+[t47_20000_8x12_r1] t_test = 1.159459 s (median of [1.1553299125, 1.1629008625, 1.159459175])
+[t47_20000_8x12_r1] sieve 3 .. 67108864: removed 19948697 in 0.489 s (2.943e-7 thread-s per removed pair), 51303 survivors
+[t47_20000_8x12_r1] depth 67108864: 51303 survivors of 20000000, expected 2058364 tests per twin
+[t47_20000_8x12_r1] tests 192 (-1) / 0 (+1), 2.9 tests/s, -1 primes 0, twins 0, expected time to next twin ~699874.0 s
+[t47_20000_8x12_r1] tests 384 (-1) / 0 (+1), 3.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~696764.9 s
+[t47_20000_8x12_r1] tests 576 (-1) / 0 (+1), 3.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~695218.9 s
+[t47_20000_8x12_r1] tests 576 (-1) / 0 (+1), 3.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~695248.1 s
+[t47_20000_8x12_r1] stopped: test cap; total 222.89 s; record results/stage2\t47_20000_8x12_r1.json
+t47_20000_8x12_r1: 0 twins, 576 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 222.89 s
+vfft: 0 fallbacks, largest error 0.1121, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 576 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_20000_4x12_r1 2026-12-08T21:17:49Z
+[t47_20000_4x12_r1] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 66398, pairs of 20000-20000 digits
+[t47_20000_4x12_r1] reduce auto resolved to vfft
+[t47_20000_4x12_r1] t_test = 1.211863 s (median of [1.213646625, 1.2105385499999999, 1.211862725])
+[t47_20000_4x12_r1] sieve 3 .. 67108864: removed 19948697 in 0.491 s (2.951e-7 thread-s per removed pair), 51303 survivors
+[t47_20000_4x12_r1] depth 67108864: 51303 survivors of 20000000, expected 2058364 tests per twin
+[t47_20000_4x12_r1] tests 144 (-1) / 0 (+1), 3.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~617231.6 s
+[t47_20000_4x12_r1] tests 288 (-1) / 0 (+1), 3.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~623541.6 s
+[t47_20000_4x12_r1] tests 432 (-1) / 0 (+1), 3.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~625817.5 s
+[t47_20000_4x12_r1] tests 576 (-1) / 0 (+1), 3.2 tests/s, -1 primes 0, twins 0, expected time to next twin ~638898.3 s
+[t47_20000_4x12_r1] tests 576 (-1) / 0 (+1), 3.2 tests/s, -1 primes 0, twins 0, expected time to next twin ~638927.1 s
+[t47_20000_4x12_r1] stopped: test cap; total 193.85 s; record results/stage2\t47_20000_4x12_r1.json
+t47_20000_4x12_r1: 0 twins, 576 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 193.85 s
+vfft: 0 fallbacks, largest error 0.1121, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 576 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_20000_8x6_r1 2026-12-08T21:21:03Z
+[t47_20000_8x6_r1] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 66398, pairs of 20000-20000 digits
+[t47_20000_8x6_r1] reduce auto resolved to vfft
+[t47_20000_8x6_r1] t_test = 1.163982 s (median of [1.1622047375, 1.17243665, 1.1639820875])
+[t47_20000_8x6_r1] sieve 3 .. 67108864: removed 19948697 in 0.512 s (1.540e-7 thread-s per removed pair), 51303 survivors
+[t47_20000_8x6_r1] depth 67108864: 51303 survivors of 20000000, expected 2058364 tests per twin
+[t47_20000_8x6_r1] tests 96 (-1) / 0 (+1), 3.1 tests/s, -1 primes 0, twins 0, expected time to next twin ~659611.7 s
+[t47_20000_8x6_r1] tests 192 (-1) / 0 (+1), 2.8 tests/s, -1 primes 0, twins 0, expected time to next twin ~737516.6 s
+[t47_20000_8x6_r1] tests 288 (-1) / 0 (+1), 2.7 tests/s, -1 primes 0, twins 0, expected time to next twin ~759248.0 s
+[t47_20000_8x6_r1] tests 384 (-1) / 0 (+1), 2.8 tests/s, -1 primes 0, twins 0, expected time to next twin ~732810.7 s
+[t47_20000_8x6_r1] tests 480 (-1) / 0 (+1), 2.9 tests/s, -1 primes 0, twins 0, expected time to next twin ~716813.6 s
+[t47_20000_8x6_r1] tests 576 (-1) / 0 (+1), 2.9 tests/s, -1 primes 0, twins 0, expected time to next twin ~710615.6 s
+[t47_20000_8x6_r1] tests 576 (-1) / 0 (+1), 2.9 tests/s, -1 primes 0, twins 0, expected time to next twin ~710644.9 s
+[t47_20000_8x6_r1] stopped: test cap; total 227.38 s; record results/stage2\t47_20000_8x6_r1.json
+t47_20000_8x6_r1: 0 twins, 576 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 227.38 s
+vfft: 0 fallbacks, largest error 0.1121, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 576 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_20000_4x6_r1 2026-12-08T21:24:50Z
+[t47_20000_4x6_r1] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 66398, pairs of 20000-20000 digits
+[t47_20000_4x6_r1] reduce auto resolved to vfft
+[t47_20000_4x6_r1] t_test = 1.216789 s (median of [1.215378525, 1.222833625, 1.2167892])
+[t47_20000_4x6_r1] sieve 3 .. 67108864: removed 19948697 in 0.509 s (1.532e-7 thread-s per removed pair), 51303 survivors
+[t47_20000_4x6_r1] depth 67108864: 51303 survivors of 20000000, expected 2058364 tests per twin
+[t47_20000_4x6_r1] tests 144 (-1) / 0 (+1), 3.2 tests/s, -1 primes 0, twins 0, expected time to next twin ~646442.4 s
+[t47_20000_4x6_r1] tests 288 (-1) / 0 (+1), 3.2 tests/s, -1 primes 0, twins 0, expected time to next twin ~651176.1 s
+[t47_20000_4x6_r1] tests 432 (-1) / 0 (+1), 3.1 tests/s, -1 primes 0, twins 0, expected time to next twin ~671578.9 s
+[t47_20000_4x6_r1] tests 576 (-1) / 0 (+1), 3.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~680484.7 s
+[t47_20000_4x6_r1] tests 576 (-1) / 0 (+1), 3.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~680506.9 s
+[t47_20000_4x6_r1] stopped: test cap; total 205.57 s; record results/stage2\t47_20000_4x6_r1.json
+t47_20000_4x6_r1: 0 twins, 576 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 205.57 s
+vfft: 0 fallbacks, largest error 0.1121, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 576 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_20000_fft_r1 2026-12-08T21:28:16Z
+[t47_20000_fft_r1] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 66398, pairs of 20000-20000 digits
+[t47_20000_fft_r1] t_test = 2.163244 s (median of [2.1632443, 2.1664027, 2.1615529])
+[t47_20000_fft_r1] sieve 3 .. 67108864: removed 19948697 in 0.497 s (2.988e-7 thread-s per removed pair), 51303 survivors
+[t47_20000_fft_r1] depth 67108864: 51303 survivors of 20000000, expected 2058364 tests per twin
+[t47_20000_fft_r1] tests 60 (-1) / 0 (+1), 1.9 tests/s, -1 primes 0, twins 0, expected time to next twin ~1103974.9 s
+[t47_20000_fft_r1] tests 120 (-1) / 0 (+1), 1.8 tests/s, -1 primes 0, twins 0, expected time to next twin ~1130616.5 s
+[t47_20000_fft_r1] tests 240 (-1) / 0 (+1), 1.9 tests/s, -1 primes 0, twins 0, expected time to next twin ~1097275.6 s
+[t47_20000_fft_r1] tests 300 (-1) / 0 (+1), 1.9 tests/s, -1 primes 0, twins 0, expected time to next twin ~1084454.3 s
+[t47_20000_fft_r1] tests 360 (-1) / 0 (+1), 1.9 tests/s, -1 primes 0, twins 0, expected time to next twin ~1089049.8 s
+[t47_20000_fft_r1] tests 420 (-1) / 0 (+1), 1.9 tests/s, -1 primes 0, twins 0, expected time to next twin ~1098442.6 s
+[t47_20000_fft_r1] tests 540 (-1) / 0 (+1), 1.9 tests/s, -1 primes 0, twins 0, expected time to next twin ~1090827.1 s
+[t47_20000_fft_r1] tests 576 (-1) / 0 (+1), 1.9 tests/s, -1 primes 0, twins 0, expected time to next twin ~1087135.8 s
+[t47_20000_fft_r1] stopped: test cap; total 311.22 s; record results/stage2\t47_20000_fft_r1.json
+t47_20000_fft_r1: 0 twins, 576 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 311.22 s
+fft: 0 fallbacks, largest error 0.0938, 6 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+=== t47_20000_rule_r1 2026-12-08T21:33:27Z
+[t47_20000_rule_r1] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 66398, pairs of 20000-20000 digits
+[t47_20000_rule_r1] reduce auto resolved to vfft
+[t47_20000_rule_r1] load trial: 8 lanes (avx512) on 12 threads: 228084 squarings of numbers per second
+[t47_20000_rule_r1] load trial: 4 lanes (avx2) on 12 threads: 241579 squarings of numbers per second  <- taken
+[t47_20000_rule_r1] load trial: 8 lanes (avx512) on 6 threads: 220080 squarings of numbers per second
+[t47_20000_rule_r1] load trial: 4 lanes (avx2) on 6 threads: 205309 squarings of numbers per second
+[t47_20000_rule_r1] t_test = 1.222849 s (median of [1.223119625, 1.2206601, 1.22284915])
+[t47_20000_rule_r1] sieve 3 .. 67108864: removed 19948697 in 0.490 s (2.946e-7 thread-s per removed pair), 51303 survivors
+[t47_20000_rule_r1] depth 67108864: 51303 survivors of 20000000, expected 2058364 tests per twin
+[t47_20000_rule_r1] tests run 4 at a time on 12 threads (avx2)
+[t47_20000_rule_r1] tests 144 (-1) / 0 (+1), 3.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~625503.6 s
+[t47_20000_rule_r1] tests 288 (-1) / 0 (+1), 3.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~628949.1 s
+[t47_20000_rule_r1] tests 432 (-1) / 0 (+1), 3.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~629786.0 s
+[t47_20000_rule_r1] tests 576 (-1) / 0 (+1), 3.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~630215.5 s
+[t47_20000_rule_r1] tests 576 (-1) / 0 (+1), 3.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~630244.3 s
+[t47_20000_rule_r1] stopped: test cap; total 195.62 s; record results/stage2\t47_20000_rule_r1.json
+t47_20000_rule_r1: 0 twins, 576 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 195.62 s
+vfft: 0 fallbacks, largest error 0.1121, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 576 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_20000_rule_r2 2026-12-08T21:36:43Z
+[t47_20000_rule_r2] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 66398, pairs of 20000-20000 digits
+[t47_20000_rule_r2] reduce auto resolved to vfft
+[t47_20000_rule_r2] load trial: 8 lanes (avx512) on 12 threads: 226536 squarings of numbers per second
+[t47_20000_rule_r2] load trial: 4 lanes (avx2) on 12 threads: 242325 squarings of numbers per second  <- taken
+[t47_20000_rule_r2] load trial: 8 lanes (avx512) on 6 threads: 216716 squarings of numbers per second
+[t47_20000_rule_r2] load trial: 4 lanes (avx2) on 6 threads: 206986 squarings of numbers per second
+[t47_20000_rule_r2] t_test = 1.215178 s (median of [1.215177825, 1.22753325, 1.2140028])
+[t47_20000_rule_r2] sieve 3 .. 67108864: removed 19948697 in 0.493 s (2.963e-7 thread-s per removed pair), 51303 survivors
+[t47_20000_rule_r2] depth 67108864: 51303 survivors of 20000000, expected 2058364 tests per twin
+[t47_20000_rule_r2] tests run 4 at a time on 12 threads (avx2)
+[t47_20000_rule_r2] tests 144 (-1) / 0 (+1), 3.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~618189.6 s
+[t47_20000_rule_r2] tests 288 (-1) / 0 (+1), 3.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~623528.1 s
+[t47_20000_rule_r2] tests 432 (-1) / 0 (+1), 3.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~625619.6 s
+[t47_20000_rule_r2] tests 576 (-1) / 0 (+1), 3.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~626532.0 s
+[t47_20000_rule_r2] tests 576 (-1) / 0 (+1), 3.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~626561.0 s
+[t47_20000_rule_r2] stopped: test cap; total 194.52 s; record results/stage2\t47_20000_rule_r2.json
+t47_20000_rule_r2: 0 twins, 576 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 194.52 s
+vfft: 0 fallbacks, largest error 0.1121, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 576 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_20000_fft_r2 2026-12-08T21:39:57Z
+[t47_20000_fft_r2] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 66398, pairs of 20000-20000 digits
+[t47_20000_fft_r2] t_test = 2.023358 s (median of [2.0236131, 2.0202341, 2.0233576])
+[t47_20000_fft_r2] sieve 3 .. 67108864: removed 19948697 in 0.491 s (2.953e-7 thread-s per removed pair), 51303 survivors
+[t47_20000_fft_r2] depth 67108864: 51303 survivors of 20000000, expected 2058364 tests per twin
+[t47_20000_fft_r2] tests 60 (-1) / 0 (+1), 1.9 tests/s, -1 primes 0, twins 0, expected time to next twin ~1106547.4 s
+[t47_20000_fft_r2] tests 120 (-1) / 0 (+1), 1.8 tests/s, -1 primes 0, twins 0, expected time to next twin ~1131167.9 s
+[t47_20000_fft_r2] tests 180 (-1) / 0 (+1), 1.9 tests/s, -1 primes 0, twins 0, expected time to next twin ~1097374.7 s
+[t47_20000_fft_r2] tests 240 (-1) / 0 (+1), 1.8 tests/s, -1 primes 0, twins 0, expected time to next twin ~1125353.6 s
+[t47_20000_fft_r2] tests 300 (-1) / 0 (+1), 1.9 tests/s, -1 primes 0, twins 0, expected time to next twin ~1106199.1 s
+[t47_20000_fft_r2] tests 360 (-1) / 0 (+1), 1.9 tests/s, -1 primes 0, twins 0, expected time to next twin ~1105418.9 s
+[t47_20000_fft_r2] tests 420 (-1) / 0 (+1), 1.8 tests/s, -1 primes 0, twins 0, expected time to next twin ~1124607.2 s
+[t47_20000_fft_r2] tests 540 (-1) / 0 (+1), 1.8 tests/s, -1 primes 0, twins 0, expected time to next twin ~1119075.2 s
+[t47_20000_fft_r2] tests 576 (-1) / 0 (+1), 1.8 tests/s, -1 primes 0, twins 0, expected time to next twin ~1114200.0 s
+[t47_20000_fft_r2] stopped: test cap; total 318.37 s; record results/stage2\t47_20000_fft_r2.json
+t47_20000_fft_r2: 0 twins, 576 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 318.37 s
+fft: 0 fallbacks, largest error 0.0938, 6 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+=== t47_20000_4x6_r2 2026-12-08T21:45:16Z
+[t47_20000_4x6_r2] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 66398, pairs of 20000-20000 digits
+[t47_20000_4x6_r2] reduce auto resolved to vfft
+[t47_20000_4x6_r2] t_test = 1.221397 s (median of [1.2224272250000001, 1.2213971, 1.216051475])
+[t47_20000_4x6_r2] sieve 3 .. 67108864: removed 19948697 in 0.515 s (1.549e-7 thread-s per removed pair), 51303 survivors
+[t47_20000_4x6_r2] depth 67108864: 51303 survivors of 20000000, expected 2058364 tests per twin
+[t47_20000_4x6_r2] tests 144 (-1) / 0 (+1), 3.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~683582.4 s
+[t47_20000_4x6_r2] tests 288 (-1) / 0 (+1), 3.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~682535.1 s
+[t47_20000_4x6_r2] tests 432 (-1) / 0 (+1), 3.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~677839.3 s
+[t47_20000_4x6_r2] tests 576 (-1) / 0 (+1), 3.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~687418.1 s
+[t47_20000_4x6_r2] tests 576 (-1) / 0 (+1), 3.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~687440.0 s
+[t47_20000_4x6_r2] stopped: test cap; total 207.54 s; record results/stage2\t47_20000_4x6_r2.json
+t47_20000_4x6_r2: 0 twins, 576 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 207.54 s
+vfft: 0 fallbacks, largest error 0.1121, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 576 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_20000_8x6_r2 2026-12-08T21:48:44Z
+[t47_20000_8x6_r2] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 66398, pairs of 20000-20000 digits
+[t47_20000_8x6_r2] reduce auto resolved to vfft
+[t47_20000_8x6_r2] t_test = 1.164037 s (median of [1.1543354, 1.1675449125, 1.1640368875])
+[t47_20000_8x6_r2] sieve 3 .. 67108864: removed 19948697 in 0.510 s (1.533e-7 thread-s per removed pair), 51303 survivors
+[t47_20000_8x6_r2] depth 67108864: 51303 survivors of 20000000, expected 2058364 tests per twin
+[t47_20000_8x6_r2] tests 192 (-1) / 0 (+1), 2.9 tests/s, -1 primes 0, twins 0, expected time to next twin ~721589.9 s
+[t47_20000_8x6_r2] tests 288 (-1) / 0 (+1), 3.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~697270.9 s
+[t47_20000_8x6_r2] tests 384 (-1) / 0 (+1), 3.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~686204.9 s
+[t47_20000_8x6_r2] tests 480 (-1) / 0 (+1), 3.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~679013.7 s
+[t47_20000_8x6_r2] tests 576 (-1) / 0 (+1), 3.1 tests/s, -1 primes 0, twins 0, expected time to next twin ~674490.6 s
+[t47_20000_8x6_r2] tests 576 (-1) / 0 (+1), 3.1 tests/s, -1 primes 0, twins 0, expected time to next twin ~674518.7 s
+[t47_20000_8x6_r2] stopped: test cap; total 217.17 s; record results/stage2\t47_20000_8x6_r2.json
+t47_20000_8x6_r2: 0 twins, 576 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 217.17 s
+vfft: 0 fallbacks, largest error 0.1121, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 576 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_20000_4x12_r2 2026-12-08T21:52:21Z
+[t47_20000_4x12_r2] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 66398, pairs of 20000-20000 digits
+[t47_20000_4x12_r2] reduce auto resolved to vfft
+[t47_20000_4x12_r2] t_test = 1.216150 s (median of [1.219137375, 1.216150075, 1.214672075])
+[t47_20000_4x12_r2] sieve 3 .. 67108864: removed 19948697 in 0.494 s (2.972e-7 thread-s per removed pair), 51303 survivors
+[t47_20000_4x12_r2] depth 67108864: 51303 survivors of 20000000, expected 2058364 tests per twin
+[t47_20000_4x12_r2] tests 144 (-1) / 0 (+1), 3.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~616905.7 s
+[t47_20000_4x12_r2] tests 288 (-1) / 0 (+1), 3.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~625136.1 s
+[t47_20000_4x12_r2] tests 432 (-1) / 0 (+1), 3.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~627081.9 s
+[t47_20000_4x12_r2] tests 576 (-1) / 0 (+1), 3.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~627475.9 s
+[t47_20000_4x12_r2] tests 576 (-1) / 0 (+1), 3.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~627503.9 s
+[t47_20000_4x12_r2] stopped: test cap; total 190.71 s; record results/stage2\t47_20000_4x12_r2.json
+t47_20000_4x12_r2: 0 twins, 576 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 190.71 s
+vfft: 0 fallbacks, largest error 0.1121, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 576 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_20000_8x12_r2 2026-12-08T21:55:32Z
+[t47_20000_8x12_r2] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 66398, pairs of 20000-20000 digits
+[t47_20000_8x12_r2] reduce auto resolved to vfft
+[t47_20000_8x12_r2] t_test = 1.162623 s (median of [1.16262345, 1.1686391125, 1.1600531])
+[t47_20000_8x12_r2] sieve 3 .. 67108864: removed 19948697 in 0.499 s (3.001e-7 thread-s per removed pair), 51303 survivors
+[t47_20000_8x12_r2] depth 67108864: 51303 survivors of 20000000, expected 2058364 tests per twin
+[t47_20000_8x12_r2] tests 192 (-1) / 0 (+1), 3.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~694152.0 s
+[t47_20000_8x12_r2] tests 384 (-1) / 0 (+1), 3.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~693123.3 s
+[t47_20000_8x12_r2] tests 576 (-1) / 0 (+1), 3.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~692530.3 s
+[t47_20000_8x12_r2] tests 576 (-1) / 0 (+1), 3.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~692558.4 s
+[t47_20000_8x12_r2] stopped: test cap; total 222.25 s; record results/stage2\t47_20000_8x12_r2.json
+t47_20000_8x12_r2: 0 twins, 576 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 222.25 s
+vfft: 0 fallbacks, largest error 0.1121, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 576 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_50000_8x12_r1 2026-12-08T21:59:14Z
+[t47_50000_8x12_r1] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 166056, pairs of 50000-50000 digits
+[t47_50000_8x12_r1] reduce auto resolved to vfft
+[t47_50000_8x12_r1] t_test = 10.720324 s (median of [10.7701454625, 10.7092606, 10.7203239375])
+[t47_50000_8x12_r1] sieve 3 .. 67108864: removed 19948496 in 0.490 s (2.949e-7 thread-s per removed pair), 51504 survivors
+[t47_50000_8x12_r1] depth 67108864: 51504 survivors of 20000000, expected 12864949 tests per twin
+[t47_50000_8x12_r1] tests 96 (-1) / 0 (+1), 0.1 tests/s, -1 primes 0, twins 0, expected time to next twin ~156207568.3 s
+[t47_50000_8x12_r1] tests 96 (-1) / 0 (+1), 0.1 tests/s, -1 primes 0, twins 0, expected time to next twin ~156208668.5 s
+[t47_50000_8x12_r1] stopped: test cap; total 1423.77 s; record results/stage2\t47_50000_8x12_r1.json
+t47_50000_8x12_r1: 0 twins, 96 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 1423.77 s
+vfft: 0 fallbacks, largest error 0.0543, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 96 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_50000_4x12_r1 2026-12-08T22:22:58Z
+[t47_50000_4x12_r1] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 166056, pairs of 50000-50000 digits
+[t47_50000_4x12_r1] reduce auto resolved to vfft
+[t47_50000_4x12_r1] t_test = 11.363345 s (median of [11.360312225, 11.3633451, 11.40839035])
+[t47_50000_4x12_r1] sieve 3 .. 67108864: removed 19948496 in 0.492 s (2.958e-7 thread-s per removed pair), 51504 survivors
+[t47_50000_4x12_r1] depth 67108864: 51504 survivors of 20000000, expected 12864949 tests per twin
+[t47_50000_4x12_r1] tests 48 (-1) / 0 (+1), 0.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~50372261.5 s
+[t47_50000_4x12_r1] tests 96 (-1) / 0 (+1), 0.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~49306012.2 s
+[t47_50000_4x12_r1] tests 96 (-1) / 0 (+1), 0.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~49307111.6 s
+[t47_50000_4x12_r1] stopped: test cap; total 504.99 s; record results/stage2\t47_50000_4x12_r1.json
+t47_50000_4x12_r1: 0 twins, 96 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 504.99 s
+vfft: 0 fallbacks, largest error 0.0543, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 96 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_50000_8x6_r1 2026-12-08T22:31:23Z
+[t47_50000_8x6_r1] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 166056, pairs of 50000-50000 digits
+[t47_50000_8x6_r1] reduce auto resolved to vfft
+[t47_50000_8x6_r1] t_test = 10.763805 s (median of [10.6731921875, 10.76380495, 10.861651825])
+[t47_50000_8x6_r1] sieve 3 .. 67108864: removed 19948496 in 0.552 s (1.661e-7 thread-s per removed pair), 51504 survivors
+[t47_50000_8x6_r1] depth 67108864: 51504 survivors of 20000000, expected 12864949 tests per twin
+[t47_50000_8x6_r1] tests 48 (-1) / 0 (+1), 0.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~50236736.7 s
+[t47_50000_8x6_r1] tests 96 (-1) / 0 (+1), 0.2 tests/s, -1 primes 0, twins 0, expected time to next twin ~56831980.4 s
+[t47_50000_8x6_r1] tests 96 (-1) / 0 (+1), 0.2 tests/s, -1 primes 0, twins 0, expected time to next twin ~56833132.2 s
+[t47_50000_8x6_r1] stopped: test cap; total 683.06 s; record results/stage2\t47_50000_8x6_r1.json
+t47_50000_8x6_r1: 0 twins, 96 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 683.06 s
+vfft: 0 fallbacks, largest error 0.0543, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 96 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_50000_4x6_r1 2026-12-08T22:42:46Z
+[t47_50000_4x6_r1] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 166056, pairs of 50000-50000 digits
+[t47_50000_4x6_r1] reduce auto resolved to vfft
+[t47_50000_4x6_r1] t_test = 11.421324 s (median of [12.185014975, 11.235307275, 11.421324325])
+[t47_50000_4x6_r1] sieve 3 .. 67108864: removed 19948496 in 0.513 s (1.544e-7 thread-s per removed pair), 51504 survivors
+[t47_50000_4x6_r1] depth 67108864: 51504 survivors of 20000000, expected 12864949 tests per twin
+[t47_50000_4x6_r1] tests 24 (-1) / 0 (+1), 0.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~38775155.6 s
+[t47_50000_4x6_r1] tests 48 (-1) / 0 (+1), 0.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~39450562.9 s
+[t47_50000_4x6_r1] tests 72 (-1) / 0 (+1), 0.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~39502436.5 s
+[t47_50000_4x6_r1] tests 96 (-1) / 0 (+1), 0.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~39576961.4 s
+[t47_50000_4x6_r1] tests 96 (-1) / 0 (+1), 0.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~39578030.7 s
+[t47_50000_4x6_r1] stopped: test cap; total 435.25 s; record results/stage2\t47_50000_4x6_r1.json
+t47_50000_4x6_r1: 0 twins, 96 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 435.25 s
+vfft: 0 fallbacks, largest error 0.0543, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 96 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_50000_fft_r1 2026-12-08T22:50:01Z
+[t47_50000_fft_r1] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 166056, pairs of 50000-50000 digits
+[t47_50000_fft_r1] t_test = 14.148701 s (median of [14.1791385, 14.126795, 14.1487011])
+[t47_50000_fft_r1] sieve 3 .. 67108864: removed 19948496 in 0.492 s (2.960e-7 thread-s per removed pair), 51504 survivors
+[t47_50000_fft_r1] depth 67108864: 51504 survivors of 20000000, expected 12864949 tests per twin
+[t47_50000_fft_r1] tests 12 (-1) / 0 (+1), 0.1 tests/s, -1 primes 0, twins 0, expected time to next twin ~106714588.6 s
+[t47_50000_fft_r1] tests 24 (-1) / 0 (+1), 0.2 tests/s, -1 primes 0, twins 0, expected time to next twin ~77783306.7 s
+[t47_50000_fft_r1] tests 36 (-1) / 0 (+1), 0.2 tests/s, -1 primes 0, twins 0, expected time to next twin ~68380622.9 s
+[t47_50000_fft_r1] tests 48 (-1) / 0 (+1), 0.2 tests/s, -1 primes 0, twins 0, expected time to next twin ~63733630.2 s
+[t47_50000_fft_r1] tests 60 (-1) / 0 (+1), 0.2 tests/s, -1 primes 0, twins 0, expected time to next twin ~60941403.9 s
+[t47_50000_fft_r1] tests 72 (-1) / 0 (+1), 0.2 tests/s, -1 primes 0, twins 0, expected time to next twin ~59027892.9 s
+[t47_50000_fft_r1] tests 84 (-1) / 0 (+1), 0.2 tests/s, -1 primes 0, twins 0, expected time to next twin ~57657809.0 s
+[t47_50000_fft_r1] tests 96 (-1) / 0 (+1), 0.2 tests/s, -1 primes 0, twins 0, expected time to next twin ~56663725.5 s
+[t47_50000_fft_r1] tests 96 (-1) / 0 (+1), 0.2 tests/s, -1 primes 0, twins 0, expected time to next twin ~56664531.3 s
+[t47_50000_fft_r1] stopped: test cap; total 465.81 s; record results/stage2\t47_50000_fft_r1.json
+t47_50000_fft_r1: 0 twins, 96 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 465.81 s
+fft: 0 fallbacks, largest error 0.0469, 1 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+=== t47_50000_rule_r1 2026-12-08T22:57:47Z
+[t47_50000_rule_r1] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 166056, pairs of 50000-50000 digits
+[t47_50000_rule_r1] reduce auto resolved to vfft
+[t47_50000_rule_r1] load trial: 8 lanes (avx512) on 12 threads: 13565 squarings of numbers per second
+[t47_50000_rule_r1] load trial: 4 lanes (avx2) on 12 threads: 48268 squarings of numbers per second
+[t47_50000_rule_r1] load trial: 8 lanes (avx512) on 6 threads: 48668 squarings of numbers per second
+[t47_50000_rule_r1] load trial: 4 lanes (avx2) on 6 threads: 55529 squarings of numbers per second  <- taken
+[t47_50000_rule_r1] t_test = 11.658561 s (median of [11.658560825, 11.6297267, 11.66222285])
+[t47_50000_rule_r1] sieve 3 .. 67108864: removed 19948496 in 0.491 s (2.951e-7 thread-s per removed pair), 51504 survivors
+[t47_50000_rule_r1] depth 67108864: 51504 survivors of 20000000, expected 12864949 tests per twin
+[t47_50000_rule_r1] tests run 4 at a time on 6 threads (avx2)
+[t47_50000_rule_r1] tests 24 (-1) / 0 (+1), 0.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~38455372.8 s
+[t47_50000_rule_r1] tests 48 (-1) / 0 (+1), 0.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~38850364.4 s
+[t47_50000_rule_r1] tests 72 (-1) / 0 (+1), 0.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~39214204.2 s
+[t47_50000_rule_r1] tests 96 (-1) / 0 (+1), 0.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~39296448.3 s
+[t47_50000_rule_r1] tests 96 (-1) / 0 (+1), 0.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~39297549.8 s
+[t47_50000_rule_r1] stopped: test cap; total 437.74 s; record results/stage2\t47_50000_rule_r1.json
+t47_50000_rule_r1: 0 twins, 96 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 437.74 s
+vfft: 0 fallbacks, largest error 0.0543, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 96 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_100448_4x12_r1 2026-12-08T23:05:05Z
+[t47_100448_4x12_r1] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 333640, pairs of 100448-100448 digits
+[t47_100448_4x12_r1] reduce auto resolved to vfft
+[t47_100448_4x12_r1] t_test = 50.555379 s (median of [50.571511075, 50.527574825, 50.555379325])
+[t47_100448_4x12_r1] sieve 3 .. 67108864: removed 19948814 in 0.493 s (2.963e-7 thread-s per removed pair), 51186 survivors
+[t47_100448_4x12_r1] depth 67108864: 51186 survivors of 20000000, expected 51921866 tests per twin
+[t47_100448_4x12_r1] tests 48 (-1) / 0 (+1), 0.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~2917231386.3 s
+[t47_100448_4x12_r1] tests 48 (-1) / 0 (+1), 0.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~2917240199.3 s
+[t47_100448_4x12_r1] stopped: test cap; total 3304.05 s; record results/stage2\t47_100448_4x12_r1.json
+t47_100448_4x12_r1: 0 twins, 48 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 3304.05 s
+vfft: 0 fallbacks, largest error 0.0841, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 48 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_100448_8x6_r1 2026-12-09T00:00:09Z
+[t47_100448_8x6_r1] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 333640, pairs of 100448-100448 digits
+[t47_100448_8x6_r1] reduce auto resolved to vfft
+[t47_100448_8x6_r1] t_test = 48.746387 s (median of [49.33888465, 48.7463866625, 48.6974105875])
+[t47_100448_8x6_r1] sieve 3 .. 67108864: removed 19948814 in 0.512 s (1.540e-7 thread-s per removed pair), 51186 survivors
+[t47_100448_8x6_r1] depth 67108864: 51186 survivors of 20000000, expected 51921866 tests per twin
+[t47_100448_8x6_r1] tests 48 (-1) / 0 (+1), 0.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~2777589275.8 s
+[t47_100448_8x6_r1] tests 48 (-1) / 0 (+1), 0.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~2777598884.0 s
+[t47_100448_8x6_r1] stopped: test cap; total 3742.62 s; record results/stage2\t47_100448_8x6_r1.json
+t47_100448_8x6_r1: 0 twins, 48 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 3742.62 s
+vfft: 0 fallbacks, largest error 0.0841, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 48 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_100448_4x6_r1 2026-12-09T01:02:32Z
+[t47_100448_4x6_r1] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 333640, pairs of 100448-100448 digits
+[t47_100448_4x6_r1] reduce auto resolved to vfft
+[t47_100448_4x6_r1] t_test = 50.566234 s (median of [50.56623385, 50.83242165, 50.519916925])
+[t47_100448_4x6_r1] sieve 3 .. 67108864: removed 19948814 in 0.516 s (1.553e-7 thread-s per removed pair), 51186 survivors
+[t47_100448_4x6_r1] depth 67108864: 51186 survivors of 20000000, expected 51921866 tests per twin
+[t47_100448_4x6_r1] tests 24 (-1) / 0 (+1), 0.1 tests/s, -1 primes 0, twins 0, expected time to next twin ~897248214.3 s
+[t47_100448_4x6_r1] tests 48 (-1) / 0 (+1), 0.1 tests/s, -1 primes 0, twins 0, expected time to next twin ~894627446.6 s
+[t47_100448_4x6_r1] tests 48 (-1) / 0 (+1), 0.1 tests/s, -1 primes 0, twins 0, expected time to next twin ~894636392.4 s
+[t47_100448_4x6_r1] stopped: test cap; total 1435.30 s; record results/stage2\t47_100448_4x6_r1.json
+t47_100448_4x6_r1: 0 twins, 48 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 1435.30 s
+vfft: 0 fallbacks, largest error 0.0841, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 48 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
+=== t47_100448_fft_r1 2026-12-09T01:26:27Z
+[t47_100448_fft_r1] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 333640, pairs of 100448-100448 digits
+[t47_100448_fft_r1] t_test = 66.961463 s (median of [66.8632694, 66.9614629, 66.9961266])
+[t47_100448_fft_r1] sieve 3 .. 67108864: removed 19948814 in 0.489 s (2.941e-7 thread-s per removed pair), 51186 survivors
+[t47_100448_fft_r1] depth 67108864: 51186 survivors of 20000000, expected 51921866 tests per twin
+[t47_100448_fft_r1] tests 12 (-1) / 0 (+1), 0.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~2363030309.4 s
+[t47_100448_fft_r1] tests 24 (-1) / 0 (+1), 0.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~1873439450.4 s
+[t47_100448_fft_r1] tests 36 (-1) / 0 (+1), 0.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~1710029039.7 s
+[t47_100448_fft_r1] tests 48 (-1) / 0 (+1), 0.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~1627861666.9 s
+[t47_100448_fft_r1] tests 48 (-1) / 0 (+1), 0.0 tests/s, -1 primes 0, twins 0, expected time to next twin ~1627870499.0 s
+[t47_100448_fft_r1] stopped: test cap; total 1706.27 s; record results/stage2\t47_100448_fft_r1.json
+t47_100448_fft_r1: 0 twins, 48 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 1706.27 s
+fft: 0 fallbacks, largest error 0.0664, 1 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+=== t47_100448_rule_r1 2026-12-09T01:54:53Z
+[t47_100448_rule_r1] record mode: K odd in [1038719090724, 1038759090724) (20000000 odd K of 40 bits), m = 333640, pairs of 100448-100448 digits
+[t47_100448_rule_r1] reduce auto resolved to vfft
+[t47_100448_rule_r1] load trial: 8 lanes (avx512) on 12 threads: 4291 squarings of numbers per second
+[t47_100448_rule_r1] load trial: 4 lanes (avx2) on 12 threads: 6021 squarings of numbers per second
+[t47_100448_rule_r1] load trial: 8 lanes (avx512) on 6 threads: 6036 squarings of numbers per second
+[t47_100448_rule_r1] load trial: 4 lanes (avx2) on 6 threads: 14345 squarings of numbers per second  <- taken
+[t47_100448_rule_r1] t_test = 50.771217 s (median of [50.892415625, 50.771216775, 50.754054125])
+[t47_100448_rule_r1] sieve 3 .. 67108864: removed 19948814 in 0.493 s (2.966e-7 thread-s per removed pair), 51186 survivors
+[t47_100448_rule_r1] depth 67108864: 51186 survivors of 20000000, expected 51921866 tests per twin
+[t47_100448_rule_r1] tests run 4 at a time on 6 threads (avx2)
+[t47_100448_rule_r1] tests 24 (-1) / 0 (+1), 0.1 tests/s, -1 primes 0, twins 0, expected time to next twin ~981940027.0 s
+[t47_100448_rule_r1] tests 48 (-1) / 0 (+1), 0.1 tests/s, -1 primes 0, twins 0, expected time to next twin ~1029595699.1 s
+[t47_100448_rule_r1] tests 48 (-1) / 0 (+1), 0.1 tests/s, -1 primes 0, twins 0, expected time to next twin ~1029604438.9 s
+[t47_100448_rule_r1] stopped: test cap; total 1566.41 s; record results/stage2\t47_100448_rule_r1.json
+t47_100448_rule_r1: 0 twins, 48 -1 tests, 0 +1 tests, 0 -1 primes, depth 67108864, 1566.41 s
+vfft: 0 fallbacks, largest error 0.0841, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 48 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
+=== done 2026-12-09T02:21:00Z

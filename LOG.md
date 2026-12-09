@@ -768,3 +768,27 @@ answer the author's question why they are faster. No release and no tag.
   results of the checks were; the finders' program described more exactly than the sources allow; and four
   smaller wordings. No wrong figure was found in the tables. The next test (T47, the rule for lanes and
   threads) was registered the same evening.
+
+### 9 Dec 2026, night: T47 measured: the rule picks well, misses its own bar, and stays a switch; T48 registered
+
+- **T47 (the rule that picks lanes and test threads from a load trial): pass mark met, sharp prediction
+  missed, so the rule does not become the default yet.** 31 hunts in 5 hours 33 minutes (3.5 registered).
+  - The rule took 8 lanes on 12 threads at 5,000 and 10,000 digits, 4 lanes on 12 at 20,000 and 4 lanes on 6
+    at 50,000 and 100,448; at each size that is the best of the forced settings measured.
+  - Against today's default (8 lanes on 12 threads): 0.97 at 5,000 and 10,000 digits, 1.08 at 20,000, 3.9 at
+    50,000 and 4.0 at 100,448 (0.0126 to 0.050 tests/s).
+  - The sharp prediction (within 3% of the best forced setting, never more than 1% below the default) missed
+    at three sizes. At 5,000 and 10,000 digits the trial's four seconds are 2.2% of a three-minute run: I
+    had registered a bar my own run length could not meet. At 100,448 digits the rule's run was 13.5% slower
+    than the forced run of the same setting, and **I do not know why.**
+- **The best setting found on this processor at 100,448 digits is 4 lanes on 6 threads: 0.058 tests/s**, 4.6
+  times the default and 1.8 times the older chain on all threads. The card trial's figure at that size is
+  0.87.
+- **T48 registered:** forced and rule three times each at 100,448 digits, in the order forced, rule, rule,
+  forced, forced, rule, with the decision rule fixed beforehand. It says whether the slow run was the rule
+  or the run.
+- **Seen in the records, for later:** a new hunt at 100,448 digits measures one test on one thread for ten
+  minutes before it starts (idea R1b: use the load trial's rate); fewer threads win wherever the data
+  outgrows the cache (idea R3).
+- No public text (front page, summary, paper) names the rule yet; they are brought up after T48 decides its
+  default.
