@@ -325,8 +325,8 @@ fn riesel_on_card_crosses_windows_5000() {
 
 /// A hunt of kind sophie (pairs K*2^m-1, K*2^(m+1)-1) at 5000 digits: the card tests the first member in its
 /// batches, the second member of each probable prime is tested with GMP on the processor, and the card's record is
-/// the processor's (counts, finds, every candidate's verdict). The pair kind with +1 members (cunningham2) is
-/// refused on the card before anything is written.
+/// the processor's (counts, finds, every candidate's verdict). The pair kind with +1 members (cunningham2) runs
+/// on the card too, its first member on the +1 side of the card's arithmetic, and gives the processor's record.
 #[test]
 fn sophie_on_card_same_record_5000() {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
@@ -359,13 +359,18 @@ fn sophie_on_card_same_record_5000() {
         let text = std::fs::read_to_string(rb.join(&t.cert)).unwrap();
         assert!(kt_core::kind::verify_kind_certificate(&kt_core::kind::KindCertificate::from_text(&text).unwrap()));
     }
-    let rc = results("cunningham2_card");
-    let mut c = config(5000, 5, &rc, 16);
-    c.kind = kt_core::kind::by_name("cunningham2").unwrap();
-    let err = hunt_with(&c, &AtomicBool::new(false), Some(&dev)).expect_err("the card does not take K*2^m+1");
-    assert!(err.contains("K*2^m-1 only"), "{err}");
-    assert!(!rc.join("h.json").exists());
-    for d in [ra, rb, rc] {
+    let (rc, rd) = (results("cunningham2_cpu"), results("cunningham2_card"));
+    let cfg2 = |r: &Path| {
+        let mut c = config(5000, 5, r, 512);
+        c.kind = kt_core::kind::by_name("cunningham2").unwrap();
+        c
+    };
+    let c_cpu = hunt_with(&cfg2(&rc), &AtomicBool::new(false), Some(&cpu)).unwrap();
+    let c_card = hunt_with(&cfg2(&rd), &AtomicBool::new(false), Some(&dev)).unwrap();
+    assert_eq!(core(&c_card), core(&c_cpu));
+    assert_eq!(c_card.next_index, 512);
+    assert_eq!((c_cpu.sessions[0].device.as_str(), c_card.sessions[0].device.as_str()), ("cpu", dev.name().as_str()));
+    for d in [ra, rb, rc, rd] {
         std::fs::remove_dir_all(&d).ok();
     }
 }
