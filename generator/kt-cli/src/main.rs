@@ -85,7 +85,7 @@ enum Cmd {
         #[arg(long)]
         cert: Option<PathBuf>,
         /// Squaring and reduction: special, generic, fft, vfft or auto (default; see `kt time --help`). Without --cert,
-        /// a twin found with fft is re-checked with GMP (certificate checked in memory) before it is reported.
+        /// a twin found with fft or vfft is re-checked with GMP (certificate checked in memory) before it is reported.
         #[arg(long, value_parser = parse_reduce, default_value = "auto")]
         reduce: Reduce,
     },
@@ -306,9 +306,10 @@ struct HuntOpts {
     #[arg(long, value_parser = parse_reduce, default_value = "auto")]
     reduce: Reduce,
     /// The order of the tests: plain (the LLR test on the -1 side, with spot checks for fft and vfft), checked
-    /// (with vfft on the processor, or on the graphics card: first a Fermat test whose every squaring is covered by the Gerbicz check, the LLR test only
-    /// for probable primes; no spot checks) or auto (default: the stored order of an existing tag; for a new one
-    /// checked with vfft and plain otherwise). Stored in the record; a resumed tag must use the same order.
+    /// (with vfft on the processor, or on the graphics card: first a Fermat test whose every squaring is covered
+    /// by the Gerbicz check, the LLR test only for probable primes; no spot checks) or auto (default: the stored
+    /// order of an existing tag; for a new one checked with vfft and plain otherwise). Stored in the record; a
+    /// resumed tag must use the same order.
     #[arg(long, value_parser = parse_chain, default_value = "auto")]
     chain: Chain,
     /// Plain order with fft or vfft: test again with special about 1 in N of the -1 composites (those at test positions divisible by

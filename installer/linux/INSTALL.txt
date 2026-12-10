@@ -1,4 +1,5 @@
-Install: copy the program to a folder on your PATH, for example  install -m 755 kt ~/.local/bin/kt
+Install: copy the program to a folder on your PATH, for example  install -D -m 755 kt ~/.local/bin/kt
+(-D makes the folder if needed; the folder must be on your PATH, or run kt by its full path.)
 Then run  kt --version  and read USER_GUIDE.md; the certificate checker needs Python 3 and gmpy2 (pip install gmpy2).
 A hunt writes its files to a folder kt-results in the folder it is started from (made on first use);
 --results FOLDER or the environment variable KT_RESULTS choose another folder.

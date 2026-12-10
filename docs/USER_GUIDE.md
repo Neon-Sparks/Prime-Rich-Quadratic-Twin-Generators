@@ -77,13 +77,17 @@ Download `kt-0.2.0-linux-x86_64.tar.gz`, check it with `sha256sum -c kt-0.2.0-SH
 ```
 tar -xzf kt-0.2.0-linux-x86_64.tar.gz
 cd kt-0.2.0-linux-x86_64
-install -m 755 kt ~/.local/bin/kt      # or any folder on your PATH
+install -D -m 755 kt ~/.local/bin/kt   # makes the folder if needed
 kt --version
 ```
 
+The folder you install into (here `~/.local/bin`) must be on your PATH; if it is not, add it, or run `kt` by
+its full path.
+
 The folder also holds this guide, `CHANGELOG.md`, `LICENSE`, `recheck_cert.py` and `INSTALL.txt`. The program
 is built on GitHub's current Ubuntu image; on a much older distribution its C library may be too old, and
-then the program has to be built from source (see the README).
+then the program has to be built from source (see the repository,
+<https://github.com/Neon-Sparks/kt-twin-prime-search>).
 
 ### The certificate checker
 
@@ -158,7 +162,7 @@ card or only on the processor):
 | `tests on <card> in batches of B …` or `tests run 8 at a time on T threads (…)` | The tests start. |
 | `tests X (-1) / Y (+1), R tests/s, -1 primes P, twins T, expected time to next twin ~S s` | Progress, about every 30 seconds. X numbers K·2^m − 1 tested; Y of those were prime, so their K·2^m + 1 was tested too; R tests per second in this session; the average time to the next twin at this rate, in seconds. |
 | `twin proven: K*2^m -/+ 1 (D digits)` | A twin was found, proved, and its certificate written and checked again. |
-| `stopped: time cap; total … s; record <file>` | Why the hunt stopped and where its record is. Other reasons: `twins target reached`, `test cap`, `interrupted` (Ctrl+C), `survivors exhausted`. |
+| `stopped: time cap; total … s; record <file>` | Why the hunt stopped and where its record is. Other reasons: `twins target reached`, `test cap`, `interrupted` (Ctrl+C), `survivors exhausted` (every pair of the range was tested; start a new tag with another `--seed`). |
 
 At the end come summary lines:
 
@@ -194,8 +198,9 @@ it.
 | 5,000 digits | 14 minutes |
 | 10,000 digits | 2.8 hours (3.3 hours expected) |
 
-Above 20,000 digits the processor path is slow in version 0.2.0 (README, tests T39, T40, T43). Near 50,000
-digits setting `KT_SIMD=avx2` helped, and near 100,000 digits `--reduce fft`.
+Above 20,000 digits the processor is slow in version 0.2.0 (README, tests T39, T40, T43, T47, T48). Leave
+`KT_SIMD`, `--threads` and `--reduce` unset: the load trial then picks the setting, and the card is used where it
+is faster.
 
 **On the graphics card** (RTX 4070, `kt hunt record --device gpu`, tests T52 and T54):
 
@@ -212,6 +217,12 @@ The expected times are averages: the hunt's own estimate at the measured rate (`
 twin`; `TESTS.md` T52, and `logs/t52.log` and `logs/t54.log` converted from seconds). **Finding a twin at
 large sizes takes a very long time.** From 200,000 digits up, the expected wait on this PC is years to
 centuries.
+
+**The default range can run out.** Without `--k-count`, a hunt takes a range of about 20 expected twins, but at
+most 10^9 values of K. From 50,000 digits that holds less than one expected twin. In T52 at 50,000 digits,
+1,264,167 pairs were left after the sieve, and one twin was expected every 6,352,429 tests. When a hunt stops
+with `survivors exhausted`, start a new tag with another `--seed`, which picks another window of K (see
+[the options](#kt-hunt-record-and-kt-hunt-family)).
 
 **Three primes on the card.** In some size bands the card works on shorter numbers by using three primes in
 its arithmetic instead of two: about 51,800 to 73,900, 103,600 to 147,900, 207,100 to 295,900 and 414,300 to
@@ -286,7 +297,7 @@ How the hunt runs (both modes):
 | `--twins` *n* | Stop when this many proven twins are recorded (all sessions of the tag). At least 1. | 1, or no twin target when `--minutes` or `--max-tests` is given |
 | `--minutes M` | Stop after M minutes of this session, counted from its start; a new tag's timing and sieve are included. A begun batch is finished first; on the card from 200,000 digits it is saved at its next passed check instead. | none |
 | `--max-tests` *n* | Stop after exactly this many −1 tests in total. | none |
-| `--device auto`, `cpu` or `gpu` | Where the −1 tests run. **auto**: the graphics card where one is found, the hunt is one it can run, it passes its check and it makes more tests per second in its batch trial than the processor in its load trial; otherwise the processor, and one line says why. **cpu**: the processor. **gpu**: the card `--card` names, for record hunts in the checked order inside the card's table (5,000 to about 1,183,600 digits, K below 2^47); no card, or a failed check, is an error. The device may change when a tag is resumed. | auto |
+| `--device auto`, `cpu` or `gpu` | Where the −1 tests run. **auto**: the graphics card where one is found, the hunt is one it can run, it passes its check and it makes more tests per second in its batch trial than the processor in its load trial; otherwise the processor, and one line says why. The two are compared only where the processor's load trial runs; where it does not (for example with `--threads` or `KT_SIMD` set), auto takes the card. **cpu**: the processor. **gpu**: the card `--card` names, for record hunts in the checked order inside the card's table (5,000 to about 1,183,600 digits, K below 2^47); no card, or a failed check, is an error. The device may change when a tag is resumed. | auto |
 | `--card N` | With `--device gpu` or `auto`: the card's number in `kt devices`. A number with no card is an error. | 0 |
 | `--threads T` | Worker threads. Setting it switches the load trial off. | all logical processors |
 | `--depth` *n* or `auto` | Sieve bound. `auto` stops when sieving costs more than testing, at most 2^40. | auto |
@@ -434,14 +445,23 @@ seconds = 2.6252977161132813
 program = kt 0.1.0
 ```
 
-**With the certificate checker** (Python 3 and gmpy2), from inside the results folder:
+**With the certificate checker** (Python 3 and gmpy2). The checker is not in the results folder: on Windows it
+is in the install folder, on Linux in the folder you unpacked. From inside the results folder, with your own
+certificate's name:
 
 ```
-python recheck_cert.py certs/first_10k_903674398635_33176.cert
+python "%LOCALAPPDATA%\Programs\kt\recheck_cert.py" certs\<tag>_<K>_<m>.cert     (Windows)
+python3 <unpacked folder>/recheck_cert.py certs/<tag>_<K>_<m>.cert              (Linux)
 ```
 
-(on Windows, the checker is in the install folder: `python "%LOCALAPPDATA%\Programs\kt\recheck_cert.py"
-certs\….cert`). It prints `OK <file>` or `FAIL <file>: <reason>` for each file, and exits with code 1 if any
+A worked example from the repository, which holds the certificate of the first twin found on the card. From the
+repository's top folder:
+
+```
+python software/recheck_cert.py results/stage2/certs/t52_10k_903674398635_33176.cert
+```
+
+The checker prints `OK <file>` or `FAIL <file>: <reason>` for each file, and exits with code 1 if any
 fails. It shares no code with `kt`: it repeats Proth's test of K·2^m + 1 with the base a, and the
 Lucas–Lehmer–Riesel test of K·2^m − 1 with the start value x, in its own way. It takes longer the larger the
 numbers are.
@@ -464,7 +484,9 @@ system.)
 
 **"no graphics card found (no OpenCL library, or no graphics card behind it)".** `kt` found no OpenCL. Install
 or update the graphics driver from the card's maker; that driver provides OpenCL. Some PCs have a card whose
-driver has no OpenCL; then `kt` runs on the processor, which is fine.
+driver has no OpenCL; then `kt` runs on the processor, which is fine. On Linux, two things must be installed:
+the OpenCL loader (the library `libOpenCL.so.1`) and the OpenCL part of
+the driver from the card's maker.
 
 **The card is refused (`--device auto: …; the hunt runs on the processor`).** The line says why. The usual
 reasons, in the program's own words:
@@ -528,4 +550,4 @@ certificate. Please report failed checks and other problems there too, with the 
   folder is kept. With the zip, unpack the new one over the old folder or into a new one. **On Linux**,
   install the new `kt` over the old one.
 - If a resume is refused after an update, the message says why; a refused resume does not change the record.
-- To build from source, see the README.
+- To build from source, see the repository: <https://github.com/Neon-Sparks/kt-twin-prime-search>.
