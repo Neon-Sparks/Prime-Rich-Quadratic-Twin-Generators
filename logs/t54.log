@@ -1,0 +1,63 @@
+== 23:41:12 run 1: 200,700 digits, 20 minutes
+[t54_200k] passed: kernels at m = 666668 (200699 digits): squarings, products and edges as the model, 2,000 squarings as GMP
+[t54_200k] batch trial on NVIDIA GeForce RTX 4070: batch 16: 0.124 tests/s
+[t54_200k] batch trial on NVIDIA GeForce RTX 4070: batch 32: 0.241 tests/s  <- taken
+[t54_200k] batch trial on NVIDIA GeForce RTX 4070: batch 64: 0.213 tests/s
+[t54_200k] record mode: K odd in [841052377150, 843052377150) (1000000000 odd K of 40 bits), m = 666668, pairs of 200699-200699 digits
+[t54_200k] reduce auto resolved to vfft
+[t54_200k] t_test = 4.152360 s (NVIDIA GeForce RTX 4070: 0.241 tests/s in its trial)
+[t54_200k] sieve 3 .. 65536: removed 993235137 in 30.779 s (3.719e-7 thread-s per removed pair), 6764863 survivors, f = 5.126e-4
+[t54_200k] sieve 65536 .. 131072: removed 771631 in 2.343 s (3.644e-5 thread-s per removed pair), 5993232 survivors, f = 5.786e-4
+[t54_200k] sieve 131072 .. 262144: removed 645339 in 2.641 s (4.911e-5 thread-s per removed pair), 5347893 survivors, f = 6.485e-4
+[t54_200k] sieve 262144 .. 524288: removed 547881 in 2.729 s (5.976e-5 thread-s per removed pair), 4800012 survivors, f = 7.225e-4
+[t54_200k] sieve 524288 .. 1048576: removed 468338 in 1.778 s (4.557e-5 thread-s per removed pair), 4331674 survivors, f = 8.006e-4
+[t54_200k] sieve 1048576 .. 2097152: removed 402553 in 1.090 s (3.248e-5 thread-s per removed pair), 3929121 survivors, f = 8.826e-4
+[t54_200k] sieve 2097152 .. 4194304: removed 348693 in 0.803 s (2.762e-5 thread-s per removed pair), 3580428 survivors, f = 9.686e-4
+[t54_200k] sieve 4194304 .. 8388608: removed 305877 in 0.663 s (2.603e-5 thread-s per removed pair), 3274551 survivors, f = 1.059e-3
+[t54_200k] sieve 8388608 .. 16777216: removed 267483 in 0.645 s (2.895e-5 thread-s per removed pair), 3007068 survivors, f = 1.153e-3
+[t54_200k] sieve 16777216 .. 33554432: removed 235349 in 0.592 s (3.020e-5 thread-s per removed pair), 2771719 survivors, f = 1.251e-3
+[t54_200k] sieve 33554432 .. 67108864: removed 209255 in 0.573 s (3.285e-5 thread-s per removed pair), 2562464 survivors, f = 1.353e-3
+[t54_200k] sieve 67108864 .. 134217728: removed 186632 in 0.600 s (3.856e-5 thread-s per removed pair), 2375832 survivors, f = 1.460e-3
+[t54_200k] sieve 134217728 .. 268435456: removed 167057 in 0.723 s (5.195e-5 thread-s per removed pair), 2208775 survivors, f = 1.570e-3
+[t54_200k] sieve 268435456 .. 536870912: removed 149963 in 0.765 s (6.122e-5 thread-s per removed pair), 2058812 survivors, f = 1.684e-3
+[t54_200k] sieve 536870912 .. 1073741824: removed 134956 in 0.801 s (7.124e-5 thread-s per removed pair), 1923856 survivors, f = 1.803e-3
+[t54_200k] sieve 1073741824 .. 2147483648: removed 121258 in 1.201 s (1.188e-4 thread-s per removed pair), 1802598 survivors, f = 1.924e-3
+[t54_200k] sieve 2147483648 .. 4294967296: removed 111636 in 1.914 s (2.058e-4 thread-s per removed pair), 1690962 survivors, f = 2.051e-3
+[t54_200k] sieve 4294967296 .. 8589934592: removed 100353 in 3.250 s (3.886e-4 thread-s per removed pair), 1590609 survivors, f = 2.180e-3
+[t54_200k] sieve 8589934592 .. 17179869184: removed 92346 in 6.013 s (7.813e-4 thread-s per removed pair), 1498263 survivors, f = 2.315e-3
+[t54_200k] sieve 17179869184 .. 34359738368: removed 83862 in 11.444 s (1.637e-3 thread-s per removed pair), 1414401 survivors, f = 2.452e-3
+[t54_200k] sieve 34359738368 .. 68719476736: removed 77418 in 25.011 s (3.877e-3 thread-s per removed pair), 1336983 survivors, f = 2.594e-3
+[t54_200k] sieve 68719476736 .. 137438953472: removed 71698 in 48.954 s (8.193e-3 thread-s per removed pair), 1265285 survivors, f = 2.741e-3
+[t54_200k] sieve 137438953472 .. 274877906944: removed 66045 in 99.505 s (1.808e-2 thread-s per removed pair), 1199240 survivors, f = 2.892e-3
+[t54_200k] depth 274877906944: 1199240 survivors of 1000000000, expected 97037697 tests per twin
+[t54_200k] tests on NVIDIA GeForce RTX 4070 in batches of 32: prepared, run and judged at once
+[t54_200k] tests 32 (-1) / 0 (+1), 0.2 tests/s, -1 primes 0, twins 0, expected time to next twin ~415222019.3 s
+[t54_200k] tests 64 (-1) / 0 (+1), 0.2 tests/s, -1 primes 0, twins 0, expected time to next twin ~391677396.5 s
+[t54_200k] tests 96 (-1) / 0 (+1), 0.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~383629165.0 s
+[t54_200k] tests 128 (-1) / 0 (+1), 0.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~380015981.5 s
+[t54_200k] tests 160 (-1) / 0 (+1), 0.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~377576692.6 s
+[t54_200k] tests 192 (-1) / 0 (+1), 0.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~376126971.8 s
+[t54_200k] tests 224 (-1) / 0 (+1), 0.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~374995746.8 s
+[t54_200k] tests 256 (-1) / 0 (+1), 0.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~373195157.2 s
+[t54_200k] tests 256 (-1) / 0 (+1), 0.3 tests/s, -1 primes 0, twins 0, expected time to next twin ~373197295.9 s
+[t54_200k] stopped: time cap; total 1229.85 s; record A:\quadratic-twin-generators\generator\kt-cli\..\..\results\stage2\t54_200k.json
+t54_200k: 0 twins, 256 -1 tests, 0 +1 tests, 0 -1 primes, depth 274877906944, 1229.85 s
+vfft: 0 fallbacks, largest error 0.0000, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 256 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
+== 00:02:13 run 2: 388,342 digits, 30 minutes
+[t54_388k] passed: kernels at m = 1290002 (388342 digits): squarings, products and edges as the model, 2,000 squarings as GMP
+[t54_388k] batch trial on NVIDIA GeForce RTX 4070: batch 8: 0.045 tests/s
+[t54_388k] batch trial on NVIDIA GeForce RTX 4070: batch 16: 0.050 tests/s  <- taken
+[t54_388k] batch trial on NVIDIA GeForce RTX 4070: batch 32: 0.033 tests/s
+[t54_388k] record mode: K odd in [841052377150, 843052377150) (1000000000 odd K of 40 bits), m = 1290002, pairs of 388342-388342 digits
+[t54_388k] reduce auto resolved to fft
+kt: error: --chain checked needs --reduce vfft (the reduction here is fft)
+== 00:03:19 run 3: 500,000 digits, 40 minutes
+[t54_500k] passed: kernels at m = 1660922 (500000 digits): squarings, products and edges as the model, 2,000 squarings as GMP
+[t54_500k] batch trial on NVIDIA GeForce RTX 4070: batch 4: 0.017 tests/s
+[t54_500k] batch trial on NVIDIA GeForce RTX 4070: batch 8: 0.020 tests/s  <- taken
+[t54_500k] batch trial on NVIDIA GeForce RTX 4070: batch 16: 0.015 tests/s
+[t54_500k] record mode: K odd in [841052377150, 843052377150) (1000000000 odd K of 40 bits), m = 1660922, pairs of 500000-500000 digits
+[t54_500k] reduce auto resolved to fft
+kt: error: --chain checked needs --reduce vfft (the reduction here is fft)
+== 00:05:21 done

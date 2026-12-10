@@ -2941,3 +2941,23 @@ equal their model and short checked chains pass (part 3, Task 3).
   once is not its best setting), other cards, sizes between 500,000 and the table's end at about 828,500
   digits.
 - **Any twin or probable prime found** is kept and reported at once.
+
+### First run (9 to 10 Dec 2026): one hunt ran, two were refused before their sieve
+
+`bash logs/t54.sh` on commit 130476a, log `logs/t54.log`.
+
+- **200,700 digits (pairs of 200,699):** the hunt ended by its time limit with a record
+  (`results/stage2/t54_200k.json`): batch trial 0.124 / 0.241 / 0.213 tests/s at batches 16 / 32 / 64, 32
+  taken; sieve to 2^38 in 245 s; 256 tests (8 whole batches) in 984.5 s of test phase, 0.260 tests/s; 256
+  Gerbicz checks, 0 failed; nothing sent back to the processor; 0 probable primes. Predictions 1, 2 and 3
+  (at least 0.235) hold for this hunt.
+- **388,342 and 500,000 digits:** both were refused after the card's batch trial (0.045 / 0.050 / 0.033
+  tests/s at batches 8 / 16 / 32, and 0.017 / 0.020 / 0.015 at 4 / 8 / 16) with "--chain checked needs
+  --reduce vfft (the reduction here is fft)". **Prediction 1 failed for these two.** Cause: the hunt asks
+  that the processor's vector chain takes the size before it allows the checked order, also when the tests
+  run on the card; the processor's table ends below 388,342 digits. The card's arithmetic is not involved.
+  Task 3's tests checked the card's batches at these sizes but started no whole new hunt above the
+  processor's table, so they did not see it.
+- **Next:** the refusal is taken out for hunts whose tests run on the card (with tests that start such a
+  hunt), then the two hunts are run again with the same commands and this registration's predictions, and
+  the comparison with PFGW follows for all six candidates.
