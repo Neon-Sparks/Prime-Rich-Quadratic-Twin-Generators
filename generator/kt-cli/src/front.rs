@@ -524,7 +524,7 @@ pub struct BaseEstimateAsk {
 pub fn estimate_base(ask: &BaseEstimateAsk, say: &mut dyn FnMut(String)) -> Result<Value, String> {
     let kind = ask.spec.kind;
     if ask.device == "gpu" {
-        return Err(format!("kind {} runs on the processor only, with GMP: the graphics card does not take it yet", kind.name()));
+        return Err(format!("kind {} runs on the processor only: the graphics card does not take it", kind.name()));
     }
     let plan = kt_core::basehunt::plan_base(&ask.target, &ask.spec)?;
     let threads = ask.threads.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1));
@@ -610,7 +610,7 @@ pub struct SparseEstimateAsk {
 pub fn estimate_sparse(ask: &SparseEstimateAsk, say: &mut dyn FnMut(String)) -> Result<Value, String> {
     let kind = ask.spec.kind;
     if ask.device == "gpu" {
-        return Err(format!("kind {} runs on the processor only, with GMP: the graphics card does not take it", kind.name()));
+        return Err(format!("kind {} runs on the processor only: the graphics card does not take it", kind.name()));
     }
     let plan = kt_core::sparsehunt::plan_sparse(&ask.target, &ask.spec)?;
     let threads = ask.threads.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1));

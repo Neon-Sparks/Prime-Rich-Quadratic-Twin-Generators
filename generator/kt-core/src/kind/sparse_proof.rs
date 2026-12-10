@@ -38,12 +38,12 @@
 //! format = kt-sparse-cert-1
 //! kind = roof
 //! m = 100
-//! k = 9
+//! k = 21
 //! member = 2^(2m)-k*2^m+1 prime by Proth, F = 2^100, a = 3
 //! digits = 61
 //! found = 2026-12-10T12:00:00Z
 //! seconds = 0.01
-//! program = kt 0.3.0
+//! program = kt 0.4.0
 //! ```
 //!
 //! For gm-norm the parameter line is `p = 113` and the member `2^p-2^((p+1)/2)+1` or `2^p+2^((p+1)/2)+1` (the sign of

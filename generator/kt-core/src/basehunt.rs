@@ -523,8 +523,8 @@ pub fn choose_path(plan: &BasePlan, reduce: Reduce, gmp_seconds: f64) -> Result<
     let m = plan.kind.members()[0];
     let takes = fast_takes_plan(plan);
     let limit = || match crate::vsq::base::fast_limit(m, plan.n) {
-        Some(l) => format!("b up to {l} at n = {}", plan.n),
-        None => format!("not at n = {} (it takes n from {} to {})", plan.n, crate::vsq::base::N_FAST_MIN, crate::vsq::base::N_FAST_MAX),
+        Some(l) => format!("this window (it takes b up to {l} at n = {})", plan.n),
+        None => format!("n = {} (it takes n from {} to {})", plan.n, crate::vsq::base::N_FAST_MIN, crate::vsq::base::N_FAST_MAX),
     };
     let no_fast = || {
         if m == BaseMember::CycloMinus {
@@ -532,7 +532,7 @@ pub fn choose_path(plan: &BasePlan, reduce: Reduce, gmp_seconds: f64) -> Result<
         } else if vsq::lanes(crate::fftsq::simd_in_use()).is_none() {
             "the fast chain needs AVX2 with FMA, or AVX-512; GMP".to_string()
         } else {
-            format!("the fast chain does not take this window (it takes {}); GMP", limit())
+            format!("the fast chain does not take {}; GMP", limit())
         }
     };
     match reduce {
@@ -598,7 +598,7 @@ pub fn path_line(kind: &BaseKind) -> String {
         "kind {} runs on the processor only: a Fermat test to base 3 of {} (with GMP, or in a hunt with the fast \
          checked chain where it takes the size, any failed check repeated with GMP), then each probable prime proved \
          with GMP by {}, and every {} gets a certificate that is re-checked. The graphics card does not take this \
-         kind yet",
+         kind",
         kind.name(),
         kind.members()[0].label(),
         kind.proofs_text(),

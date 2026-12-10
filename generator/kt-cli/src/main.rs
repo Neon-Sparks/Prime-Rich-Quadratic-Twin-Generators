@@ -312,7 +312,8 @@ enum Cmd {
         /// Do not open a window; only print the address (for example to open it through an SSH tunnel).
         #[arg(long)]
         no_open: bool,
-        /// Results folder of the window (default: Documents\kt-results on Windows, ~/kt-results elsewhere).
+        /// Results folder of the window (default: the folder set in Settings, else Documents\kt-results on Windows,
+        /// ~/kt-results elsewhere).
         #[arg(long)]
         results: Option<PathBuf>,
         /// End the server this many minutes after the last page closed (0: never). Hunts go on. Default: the
@@ -394,7 +395,8 @@ struct RecordArgs {
     seed: u64,
     /// Size m so that every K of the range gives exactly --digits digits on both sides (without it, m is sized
     /// for the largest K and smaller K can give one digit less). The kinds of a base b always give exactly --digits;
-    /// the sparse kinds too, and refuse this option.
+    /// roof too. roof, gm-norm and em-norm refuse this option: a window of gm-norm or em-norm walks up through p,
+    /// so its numbers span several sizes from --digits upwards.
     #[arg(long)]
     exact_digits: bool,
     /// Kinds of a base b (gfermat, cyclo-plus, cyclo-minus, cyclo): the level n (default: the smallest n at which
@@ -477,6 +479,8 @@ struct SieveOpts {
 
 #[derive(Subcommand)]
 enum SieveMode {
+    /// Sieve a range of K of a record hunt (the kinds of K*2^m only; the other families' size options are hidden).
+    #[command(mut_args(|a| if ["n", "b_lo", "b_hi", "m", "k_lo", "k_hi", "p_lo", "p_hi"].contains(&a.get_id().as_str()) { a.hide(true) } else { a }))]
     Record {
         #[command(flatten)]
         a: RecordArgs,
@@ -501,8 +505,8 @@ struct HuntOpts {
     threads: Option<usize>,
     #[arg(long, value_parser = parse_kind, default_value = "twin", help = kind_help())]
     kind: AnyKind,
-    /// For kind twin: stop when this many proven twins are recorded (all sessions of the tag). Default 1, or no
-    /// target when --minutes or --max-tests is given. Must be at least 1.
+    /// For the twin kinds (twin, cyclo): stop when this many proven twins are recorded (all sessions of the tag).
+    /// Default 1, or no target when --minutes or --max-tests is given. Must be at least 1.
     #[arg(long, value_parser = parse_twins)]
     twins: Option<u64>,
     /// For a kind of single primes (riesel, proth, gfermat, cyclo-plus, cyclo-minus, roof, gm-norm, em-norm): stop
@@ -744,7 +748,7 @@ fn kinds_text() -> String {
     s.push_str(
         "roof, gm-norm and em-norm run on the processor only, with GMP: one test per candidate, which is also the proof \
          (Proth's test; for em-norm Pocklington's with F = 3^((p+1)/2), cubings under the Gerbicz check) (no graphics \
-         card yet)\n",
+         card)\n",
     );
     s
 }
@@ -1647,6 +1651,7 @@ fn prove_base(kind: &'static BaseKind, b: u64, n: u32, cert: Option<&Path>, defa
     }
     if out.proofs.len() < kind.members().len() {
         lines.push(format!("not a {}: {}", kind.words().0, kind.find_text(b, n)));
+        lines.push(format!("verdict: not a {}", kind.words().0));
         return Ok(lines);
     }
     let path = match cert {
@@ -1659,7 +1664,14 @@ fn prove_base(kind: &'static BaseKind, b: u64, n: u32, cert: Option<&Path>, defa
     kt_core::kind::base_proof::prove_find(kind, b, n, &out.proofs, t0.elapsed().as_secs_f64(), &path)?;
     lines.push(format!("{} proven: {} ({} digits)", kind.words().0, kind.find_text(b, n), kind.digits(b, n)));
     lines.push(format!("certificate: {} (re-checked)", path.display()));
+    lines.push(prove_verdict(kind.words().0, kind.members().len(), &path, "kt-base-cert-1"));
     Ok(lines)
+}
+
+/// The last line of `kt prove` for a find of the base or sparse family, worded as for the kinds of K*2^m.
+fn prove_verdict(one: &str, members: usize, path: &Path, format: &str) -> String {
+    let what = if members == 1 { "prime, proven".to_string() } else { format!("a {one}, every member proven prime") };
+    format!("verdict: {what}; certificate {} ({format}) written and re-checked", path.display())
 }
 
 /// `kt hunt record` for a kind of the base family: on the processor with GMP; --device gpu is refused.
@@ -1668,7 +1680,7 @@ fn cmd_hunt_base(t: Target, spec: BaseSpec, o: &HuntOpts, tag: String) -> Result
     let any = AnyKind::Base(kind);
     if o.device == "gpu" {
         return Err(format!(
-            "kind {} runs on the processor only, with GMP: the graphics card does not take it yet (use --device cpu or auto)",
+            "kind {} runs on the processor only (the program's own checked test or GMP): the graphics card does not take it (use --device cpu or auto)",
             kind.name()
         ));
     }
@@ -1777,6 +1789,7 @@ fn prove_sparse(kind: &'static SparseKind, level: u32, c: u64, cert: Option<&Pat
         };
         lines.push(format!("{text} ({digits} digits): composite ({how})"));
         lines.push(format!("not a {}: {text}", kind.words().0));
+        lines.push(format!("verdict: not a {}", kind.words().0));
         return Ok(lines);
     };
     lines.push(format!("{text} ({digits} digits): prime ({}, a = {a})", kind.proof_name()));
@@ -1793,6 +1806,7 @@ fn prove_sparse(kind: &'static SparseKind, level: u32, c: u64, cert: Option<&Pat
     kt_core::kind::sparse_proof::prove_find(kind, level, c, a, out.seconds, &path)?;
     lines.push(format!("{} proven: {text} ({digits} digits)", kind.words().0));
     lines.push(format!("certificate: {} (re-checked)", path.display()));
+    lines.push(prove_verdict(kind.words().0, 1, &path, "kt-sparse-cert-1"));
     Ok(lines)
 }
 
@@ -2651,11 +2665,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let lines = prove_sparse(&GM_NORM, 0, 113, None, &dir).unwrap();
         assert!(lines.iter().any(|l| l == "prime proven: 2^113-2^57+1 (35 digits)"), "{lines:?}");
+        let last = lines.last().unwrap();
+        assert!(last.starts_with("verdict: prime, proven") && last.contains("certificate ") && last.contains("kt-sparse-cert-1"), "{last}");
         let cert = dir.join("certs").join("prove_gm-norm_113.cert");
         let c = kt_core::kind::sparse_proof::SparseCertificate::from_text(&std::fs::read_to_string(&cert).unwrap()).unwrap();
         assert!(kt_core::kind::sparse_proof::verify_sparse_certificate(&c));
         let lines = prove_sparse(&ROOF, 100, 9, None, &dir).unwrap();
         assert!(lines.iter().any(|l| l == "not a prime: 2^200-9*2^100+1"), "{lines:?}");
+        assert_eq!(lines.last().unwrap(), "verdict: not a prime", "{lines:?}");
         assert!(prove_sparse(&ROOF, 4, 4, None, &dir).is_err(), "k = 4 is not a multiple of 3");
         assert!(prove_sparse(&GM_NORM, 0, 9, None, &dir).is_err(), "p = 9 is not prime");
         std::fs::remove_dir_all(&dir).ok();
@@ -2714,6 +2731,7 @@ mod tests {
         assert!(kt_core::kind::sparse_proof::verify_sparse_certificate(&c));
         let lines = prove_sparse(&EM_NORM, 0, 83, None, &dir).unwrap();
         assert!(lines.iter().any(|l| l == "not a prime: 3^83-3^42+1"), "{lines:?}");
+        assert_eq!(lines.last().unwrap(), "verdict: not a prime", "{lines:?}");
         assert!(prove_sparse(&EM_NORM, 0, 3, None, &dir).is_err(), "p = 3 is outside the kind");
         std::fs::remove_dir_all(&dir).ok();
         let (a, o) = record(&["kt", "hunt", "record", "--kind", "em-norm", "--digits", "300", "--device", "gpu"]);
@@ -2752,11 +2770,14 @@ mod tests {
         let lines = prove_base(&CYCLO, 28, 5, None, &dir).unwrap();
         assert!(lines[0].contains("runs on the processor only") && lines[0].contains("GMP"), "{lines:?}");
         assert!(lines.iter().any(|l| l.starts_with("twin proven: ")), "{lines:?}");
+        let last = lines.last().unwrap();
+        assert!(last.starts_with("verdict: a twin, every member proven prime") && last.contains("kt-base-cert-1"), "{last}");
         let cert = dir.join("certs").join("prove_cyclo_28_5.cert");
         let c = kt_core::kind::base_proof::BaseCertificate::from_text(&std::fs::read_to_string(&cert).unwrap()).unwrap();
         assert!(kt_core::kind::base_proof::verify_base_certificate(&c));
         let lines = prove_base(&GFERMAT, 6, 3, None, &dir).unwrap();
         assert!(lines.iter().any(|l| l == "not a prime: 6^8+1"), "{lines:?}");
+        assert_eq!(lines.last().unwrap(), "verdict: not a prime", "{lines:?}");
         assert!(prove_base(&CYCLO, 28, 1, None, &dir).is_err(), "n = 1 is below the cyclotomic forms' least");
         std::fs::remove_dir_all(&dir).ok();
         let cli = Cli::try_parse_from(["kt", "hunt", "record", "--kind", "gfermat", "--digits", "50", "--device", "gpu"]).unwrap();

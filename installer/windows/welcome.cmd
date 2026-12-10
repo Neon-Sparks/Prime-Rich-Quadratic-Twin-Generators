@@ -5,8 +5,9 @@ set "PATH=%~dp0;%PATH%"
 set "KT_RESULTS=%CD%"
 echo.
 kt --version
-echo Primes K*2^^m -/+ 1 (twins, single primes, pairs, triples, chains, bi-twins):
-echo sieve, tests, proofs and certificates.
+echo Large primes of 16 kinds in three families: K*2^^m -/+ 1 (twins, single
+echo primes, pairs, triples, chains, bi-twins), primes on powers of a base b,
+echo and sums of a few powers of 2 or 3: sieve, tests, proofs and certificates.
 echo.
 echo This window is open in the folder:
 echo   %CD%
@@ -23,7 +24,9 @@ echo   kt devices                 list the graphics cards found
 echo   kt selftest --device gpu   check the graphics card, if there is one
 echo   kt hunt record --digits 10000 --minutes 5 --tag first
 echo   kt hunt record --kind riesel --digits 1000 --primes 2 --tag first_riesel
+echo   kt hunt record --kind gm-norm --digits 300 --primes 1 --tag first_gm
 echo   kt hunts                   list the hunts in this folder
+echo   kt recheck certs\FILE.cert  check a certificate again
 echo.
 echo Stop a hunt with Ctrl+C. Run the same command again to resume it.
 echo kt --help and kt hunt record --help list every option.

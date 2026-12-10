@@ -1,16 +1,20 @@
-# kt: find and prove primes K·2^m ± 1: twins, single primes, pairs, triples, chains
+# kt: find and prove large primes of 16 kinds: twins, single primes, pairs, triples, chains
 
-`kt` searches for primes of the form K·2^m − 1 and K·2^m + 1, alone or in groups: twin primes K·2^m ± 1 (the
-form of the three largest known twin primes), single primes, Sophie Germain and Cunningham pairs, triples,
-Cunningham chains of three and bi-twin chains. It sieves a range of K, tests what is left with its own fast,
-checked arithmetic on the processor or a graphics card, proves every find (the Lucas–Lehmer–Riesel test for a
-number K·2^m − 1, Proth's test for a number K·2^m + 1), and writes a certificate for each find that a separate
-small Python program re-checks. It can be used through a window (`kt gui`) or from the command line.
+`kt` searches for large primes of chosen forms, alone or in groups, in three families. The first is primes of the
+form K·2^m − 1 and K·2^m + 1: twin primes K·2^m ± 1 (the form of the three largest known twin primes), single
+primes, Sophie Germain and Cunningham pairs, triples, Cunningham chains of three and bi-twin chains. The second is
+primes on powers of a base b: generalised Fermat primes b^(2^n) + 1 and the cyclotomic forms
+b^(2^n) − b^(2^(n−1)) ± 1, alone or as twins. The third is sums of a few powers of 2 or 3: roof primes
+2^(2m) − k·2^m + 1 and the Gaussian and Eisenstein Mersenne norms. `kt` sieves a range of candidates, tests what
+is left with checked arithmetic, proves every find, and writes a certificate for each find that a separate small
+Python program re-checks. The first family runs on the processor or a graphics card; the other two run on the
+processor only. It can be used through a window (`kt gui`) or from the command line.
 
 **Status (10 Dec 2026): work in progress.** The first release (7 Dec 2026) reached 5,000 digits; version 2, in
-this repository, has proven twins of 10,000 digits and is not finished. Version 0.3.0, a pre-release, has
-ready-made downloads for Windows and Linux (see [Install](#install)), nine kinds of prime, and a first window
-front end, and runs its tests on a graphics card through OpenCL where one is found. It is written and measured
+this repository, has proven twins of 10,000 digits and is not finished. Version 0.4.0, a pre-release, has
+ready-made downloads for Windows and Linux (see [Install](#install)), 16 kinds of prime in three families, and a
+window front end, and runs the tests of the first family on a graphics card through OpenCL where one is found.
+It is written and measured
 on one desktop PC (Intel i5-11400F, 6 cores, 65 W, with an NVIDIA GeForce RTX 4070); it is built and tested
 automatically on Windows and Linux, and its fastest arithmetic on the processor needs AVX-512, or AVX2 with FMA.
 
@@ -25,7 +29,7 @@ automatically on Windows and Linux, and its fastest arithmetic on the processor 
 
 ## Install
 
-Ready-made downloads, from version 0.2.0 (pre-releases; the newest is 0.3.0), are on the
+Ready-made downloads, from version 0.2.0 (pre-releases; the newest is 0.4.0), are on the
 [Releases page](https://github.com/Neon-Sparks/kt-twin-prime-search/releases): an installer and a zip for
 Windows, a tar.gz for Linux, and a file with the SHA-256 of each. The Windows installer adds a Start-menu entry
 **kt** that opens the window, and **kt command line** for typed commands. The
@@ -37,7 +41,9 @@ build from source instead, see [Building](#building).
 
 ## What it searches for
 
-`kt kinds` lists the nine kinds; `--kind NAME` chooses one (twin is the default).
+`kt kinds` lists the 16 kinds; `--kind NAME` chooses one (twin is the default). LLR is the Lucas–Lehmer–Riesel test. The N − 1
+and N + 1 tests prove a number N prime from the known prime factors of a large part of N − 1 or N + 1; for these
+forms that part is a power of b, 2 or 3.
 
 | kind | numbers | proved by |
 |---|---|---|
@@ -47,18 +53,32 @@ build from source instead, see [Building](#building).
 | `twin-sophie` | K·2^m ± 1 and K·2^(m+1) − 1 (a twin whose lower prime is a Sophie Germain prime) | LLR and Proth's test |
 | `chain3`, `chain3-2` | K·2^m ∓ 1, K·2^(m+1) ∓ 1, K·2^(m+2) ∓ 1 (Cunningham chains of three, first and second kind) | LLR, or Proth's test |
 | `bitwin` | K·2^m ± 1 and K·2^(m+1) ± 1 (bi-twin chains) | LLR and Proth's test |
+| `gfermat` | b^(2^n) + 1, b even (generalised Fermat primes) | the N − 1 test (Pocklington) |
+| `cyclo-plus`, `cyclo-minus` | b^(2^n) − b^(2^(n−1)) + 1, or b^(2^n) − b^(2^(n−1)) − 1 | the N − 1 test (Pocklington), or the N + 1 test (Morrison) |
+| `cyclo` | b^(2^n) − b^(2^(n−1)) ± 1 (cyclotomic twins) | both |
+| `roof` | 2^(2m) − k·2^m + 1, k a multiple of 3 | Proth's test |
+| `gm-norm` | 2^p ± 2^((p+1)/2) + 1, p prime (Gaussian Mersenne norms) | Proth's test |
+| `em-norm` | 3^p ± 3^((p+1)/2) + 1, p prime (Eisenstein Mersenne norms) | Pocklington's test with the prime 3 |
 
-Every kind runs on the processor, and on a graphics card from 5,000 digits up (the card tests the first number
-of each candidate; the other numbers are tested and every find is proved on the processor). Family hunts
-(twins kn² ± 1, below) search twins only.
+The nine kinds of K·2^m ± 1 run on the processor, and on a graphics card from 5,000 digits up (the card tests
+the first number of each candidate; the other numbers are tested and every find is proved on the processor).
+The seven newer kinds run on the processor only. `gfermat` and the +1 numbers of `cyclo-plus` and `cyclo` get
+the program's own checked test (several numbers at once), used up to a limit on b set in the program for each n
+(about 5 million at n = 7 down to about 740,000 at n = 16); a failed check is repeated with GMP. Outside the
+limit, and for `cyclo-minus` and the −1 numbers of `cyclo`, GMP is used; the other kinds use GMP. Family hunts
+(twins kn² ± 1, below) search twins only. Forms over the Gaussian and Eisenstein integers off the real axis (the "spiral" forms) have no
+proof by the N − 1 or N + 1 theorems that the program uses, and are not in it.
 
 ## The window
 
 `kt gui` opens a window: a page served on this computer only, with a random key in its address that is new for
 each run. In it you choose the kind and size, see the expected time per find measured on your PC, start, watch,
-stop and continue hunts, and see each find with its certificate. Hunts run as programs of their own and go on
-when the window is closed. It is a first stage: it has no settings screen, pause, low-priority running or
-report text, button to check a certificate again or first-run welcome yet, and on Windows a console window shows beside it.
+stop, pause and continue hunts, and see each find with its certificate, check it again and copy a text to report
+it. It also has Settings, a list of every find, a few tools and a welcome on the first run. Hunts run as programs
+of their own, at low priority unless you untick it, and go on when the window is closed. Not yet built: most of
+the advanced options of a hunt, several tools, the user guide inside the window, a tray icon, continuing after a
+shutdown, and a launcher without a console window (on Windows a console window shows beside it), and more: the
+[user guide](docs/USER_GUIDE.md#the-window) lists what is missing.
 
 ## What has been measured
 
@@ -112,7 +132,7 @@ report text, button to check a certificate again or first-run welcome yet, and o
   million) the card's arithmetic uses three primes at half the transform length, by itself. In the four bands below 600,000 digits a squaring took 63% to 75% of the two-prime time (timed
   with `kt bench` at 60,000, 125,000, 250,000 and 500,000 digits); no hunt with three primes has been timed
   yet.
-- **Every kind checked, in short runs** (T56, 10 Dec 2026): all nine kinds were run to finds on the processor
+- **Every kind of K·2^m ± 1 checked, in short runs** (T56, 10 Dec 2026): all nine were run to finds on the processor
   (120 to 5,000 digits by kind) and five of them on the card at 5,000 digits. All 54 finds were proven, their
   certificates passed the separate checker, and PFGW proved all 102 of their numbers again; no check failed.
   For the triples, chains and bi-twins at 5,000 digits, where no find was expected in minutes, the card's and
@@ -120,6 +140,9 @@ report text, button to check a certificate again or first-run welcome yet, and o
   called 14 known primes prime (up to 34,547 digits) and proved three known twins of 18,075 to 24,099 digits.
   The card was shared with other work during T56, so its rates are rough and are not quoted here; no whole
   hunt of a kind other than twin was run above 5,000 digits.
+- **The seven newer kinds** (0.4.0): checked in the program's own tests at small sizes, where their hunts find
+  exactly the primes a plain count with GMP finds and the program's own checked test gives GMP's verdicts. No
+  recorded test has timed them yet.
 - **What is not shown:** only one card was measured, and `kt` has not been compared with another program that
   runs on a graphics card. No whole hunt was timed above 500,000 digits: the card's squarings at 1,000,000
   digits were timed with `kt bench` and checked against GMP (T55). The card's table reaches sizes up to about
@@ -139,6 +162,7 @@ target/release/kt hunt record --digits 3000 --twins 1     # find and prove a 3,0
 target/release/kt hunt record --kind riesel --digits 1000 --primes 2   # two single primes K*2^m-1 (seconds)
 target/release/kt test --k 800339819235 --m 33178          # prove one known pair again
 target/release/kt prove --kind riesel --k 3 --m 12676      # prove a known prime 3*2^12676-1, with a certificate
+target/release/kt hunt record --kind gm-norm --digits 300 --primes 1   # a prime 2^p +/- 2^((p+1)/2) + 1 of about 300 digits
 python ../software/recheck_cert.py ../results/stage2/certs/v2_10000_800339819235_33178.cert   # needs gmpy2
 ```
 
@@ -214,13 +238,15 @@ hunt finishes its batch, saves and exits. The same command with the same `--tag`
 the hunts of a results folder and their state.
 
 **One find, estimates and timings.** `kt prove --kind NAME --k K --m M` proves or disproves every number of a
-kind for one K and m and writes a certificate; `kt test --k K --m M` does the same for a twin pair.
+kind for one K and m (`--b B --n N` for the powers of a base, `--p P` for `gm-norm` and `em-norm`) and writes a
+certificate; `kt test --k K --m M` does the same for a twin pair. `kt recheck FILE` checks a certificate again
+with plain GMP.
 `kt estimate --kind NAME --digits D` gives the expected tests and time per find and the chance of a find in a
 day, a week and 30 days, from a short trial on this PC. `kt time --digits D` times LLR and Proth tests on one
 thread. `kt bench` times the tests of a list of numbers. `kt sieve` runs the sieve alone.
 
 **Re-checking a certificate.** `python software/recheck_cert.py FILE...` needs only Python and gmpy2 and shares no
-code with `kt`. It prints `OK` or `FAIL` with the reason for each file.
+code with `kt`. It reads all four certificate formats and prints `OK` or `FAIL` with the reason for each file.
 
 **Twins kn² ± 1 for a chosen k.** `kt hunt family --k K --digits D` searches k·c²·4^e ± 1 over c, and
 `--k table:D` takes the best k of D digits from the table of the companion repository
@@ -250,9 +276,10 @@ good k gives many more twins in a range of c, but not more twins per hour (test 
 ## What comes next
 
 Version 2 is not finished. Since this section was first written, the tests on the graphics card, ready-made
-downloads for Windows and Linux (0.2.0), nine kinds of prime and a first window (0.3.0) have been built.
-Planned: more kinds of prime; more of the window; speed work. The ideas considered, with their expected gains,
-are in `research/stage2_novel_ideas.md`, and the paper's Section 7 says what the work does not cover.
+downloads for Windows and Linux (0.2.0), nine kinds of prime and a first window (0.3.0), and seven more kinds and
+the window's second stage (0.4.0) have been built. Planned: more of the window; speed work. The ideas
+considered, with their expected gains, are in `research/stage2_novel_ideas.md`, and the paper's Section 7 says
+what the work does not cover.
 
 ## Licence
 

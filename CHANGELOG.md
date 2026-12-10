@@ -2,6 +2,67 @@
 
 Each version's section is also the text of its release on GitHub.
 
+## 0.4.0
+
+10 December 2026. A pre-release: it works and is checked, but it is still being developed. The user guide
+(`USER_GUIDE.md`) describes everything below.
+
+Kinds of prime: seven new kinds in two new families, 16 kinds in all (`kt kinds`).
+
+- **Powers of a base b**, at a level n chosen with `--n` (b is any whole number from 2 up; the number is built on
+  b^(2^n), b multiplied by itself 2^n times): `gfermat` (generalised Fermat primes b^(2^n) + 1, b even),
+  `cyclo-plus` (b^(2^n) − b^(2^(n−1)) + 1), `cyclo-minus` (b^(2^n) − b^(2^(n−1)) − 1) and `cyclo` (the two
+  together: twin primes that differ by 2). The range of b is chosen from `--digits`, or given with `--n`,
+  `--b-lo` and `--b-hi`.
+- **Sums of a few powers of 2 or 3**: `roof` (2^(2m) − k·2^m + 1, k a multiple of 3; `--m`, `--k-lo`,
+  `--k-hi`), `gm-norm` (the Gaussian Mersenne norms 2^p ± 2^((p+1)/2) + 1) and `em-norm` (the Eisenstein Mersenne
+  norms 3^p ± 3^((p+1)/2) + 1), for prime p (`--p-lo`, `--p-hi`). For each p only one of the two signs can be
+  prime, and the program takes that one.
+- Proofs: for the powers of a base, the N − 1 test (Pocklington's theorem) for the +1 numbers and the N + 1 test
+  (Morrison's theorem) for the −1 numbers; for `roof` and `gm-norm`, Proth's test; for `em-norm`, Pocklington's
+  test with the prime 3. For the last three the test itself is the proof, and each of its steps is covered by an
+  error check (of the Gerbicz kind).
+- New certificate formats `kt-base-cert-1` and `kt-sparse-cert-1`. The separate checker `recheck_cert.py` reads
+  them; it works out each number again from the certificate's few parameters.
+- For `gfermat`, and for the +1 numbers of `cyclo-plus` and `cyclo`, the program's own checked test on the
+  processor (several numbers at once), used up to a limit on b set in the program for each n (about 5 million at
+  n = 7 down to about 740,000 at n = 16), at levels n from 7 to 16 and with AVX2 (with FMA) or AVX-512.
+  `--reduce auto` (the default) times it against GMP at the start of each run and takes the faster; `vfft` asks
+  for it, `generic` for GMP. Outside its limit, and for `cyclo-minus` and every other −1 number, GMP is used; a
+  failed check is repeated with GMP.
+- All seven run on the processor only; `--device gpu` is refused for them. `kt sieve` and `kt hunt family` do not
+  take them.
+- Checked in the program's own tests: hunts at small sizes find exactly the primes that a plain count with GMP
+  finds, the program's own checked test gives GMP's verdicts, and the certificates pass the separate checker. No
+  recorded test has timed them yet.
+- Forms over the Gaussian and Eisenstein integers off the real axis (the "spiral" forms) were examined and not
+  built: no factored part of N − 1 or N + 1 is known for them, so the program's proofs do not apply.
+
+The window (stage 2):
+
+- **Settings**: default results folder, device, processor threads, low priority, light or dark colours, and the
+  time after which the window's server ends with no page open.
+- **A welcome** on the first run: the first kind to look for and the results folder.
+- **Hunts and finds** has a Finds list across all hunts of the results folder, with a filter by kind.
+- A find has **Show certificate**, **Check again** (the program's own re-check, and with Python 3 and gmpy2 the
+  separate checker as well) and a **report text** to copy.
+- **Tools**: prove one number or group, estimate the time per find, and the graphics card's self-test.
+- **Run at low priority** (on by default in the window): below normal priority on Windows, nice 10 on Linux.
+- **Pause and Resume**. Pause saves and stops the hunt at the end of its current batch; Resume starts it again
+  from where it was saved, with the same settings.
+- The kinds are shown under family headings; each family's own size fields (n and b, m and k, p) are under More
+  settings. Where no estimate can be given, the panel says "Not estimated" and why. Help shows the server's real
+  idle time. Alt+1 to Alt+6 choose the six screens.
+- On Windows the window's default results folder is now the Documents folder Windows names, also when it has been
+  moved (for example into OneDrive), so it is the folder the installer made.
+
+Commands:
+
+- `kt recheck FILE`: check a certificate of any format again with plain GMP (`--json` for one JSON document).
+- `kt prove` takes `--b` and `--n` for the powers of a base, `--k` and `--m` for `roof`, and `--p` for `gm-norm`
+  and `em-norm`; for every kind its last line begins `verdict:`.
+- `kt estimate` and `kt hunt record` take the new kinds and their size options.
+
 ## 0.3.0
 
 10 December 2026. A pre-release: it works and is checked, but it is still being developed. The user guide

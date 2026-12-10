@@ -5,7 +5,8 @@ Then run  kt --version  and read USER_GUIDE.md; the certificate checker needs Py
 The window: run  kt gui  in a terminal. It serves a page on this computer only (127.0.0.1) and opens it in your
 default web browser through xdg-open, so a browser and xdg-open must be installed. With  kt gui --no-open  it only
 prints the address; open that in a browser on this computer. Hunts started from the window are programs of their
-own and keep running when the browser tab is closed. The window keeps its results in ~/kt-results.
+own and keep running when the browser tab is closed. The window keeps its results in ~/kt-results, unless
+another folder is chosen in its Settings.
 
 A menu entry for the window (optional): save the text between the lines as
 ~/.local/share/applications/kt.desktop, with Exec= naming where you installed kt.
@@ -13,7 +14,7 @@ A menu entry for the window (optional): save the text between the lines as
 [Desktop Entry]
 Type=Application
 Name=kt
-Comment=Search for and prove primes K*2^m -/+ 1
+Comment=Search for and prove large primes of 16 kinds
 Exec=/home/YOUR_NAME/.local/bin/kt gui
 Terminal=false
 Categories=Science;Math;
