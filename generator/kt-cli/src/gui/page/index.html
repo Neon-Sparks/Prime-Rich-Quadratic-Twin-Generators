@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<meta name="kt-token" content="{{TOKEN}}">
+<title>kt prime search</title>
+<link rel="stylesheet" href="app.css?t={{TOKEN}}">
+<script src="app.js?t={{TOKEN}}" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header>
+  <div class="top">
+    <div class="brand">kt <small>prime search</small></div>
+    <nav aria-label="Main">
+      <button type="button" data-go="start" aria-current="page" title="New hunt (Alt+1)">New hunt</button>
+      <button type="button" data-go="running" id="nav-running" title="No hunt is running. (Alt+2)">Running<span class="dot" id="run-dot" hidden></span><span class="sr-only" id="run-dot-text"></span></button>
+      <button type="button" data-go="hunts" title="Hunts and finds (Alt+3)">Hunts and finds</button>
+      <button type="button" data-go="help" title="Help (Alt+4)">Help</button>
+    </nav>
+  </div>
+</header>
+<div class="offline" id="offline" role="status" hidden>kt is not running. Hunts keep running; open kt again to see them.</div>
+<div class="sr-only" id="announce" aria-live="polite" aria-atomic="true"></div>
+
+<main id="main" tabindex="-1">
+
+<!-- ============ NEW HUNT ============ -->
+<section id="start" class="screen on" aria-labelledby="h-start">
+  <h1 id="h-start" tabindex="-1">What do you want to look for?</h1>
+  <p class="muted">Pick a kind of prime and a size. Every find is proved by the program before it is shown.</p>
+  <form id="hunt-form" novalidate>
+  <div class="grid">
+    <div>
+      <div class="panel">
+        <div class="step">Step 1</div>
+        <h2 id="h-count">How many primes together?</h2>
+        <div class="seg" role="group" aria-labelledby="h-count">
+          <button type="button" data-count="1" aria-pressed="false"><b>Single</b><span>one prime</span></button>
+          <button type="button" data-count="2" aria-pressed="true"><b>Double</b><span>two primes</span></button>
+          <button type="button" data-count="3" aria-pressed="false"><b>Triple</b><span>three primes</span></button>
+          <button type="button" data-count="4" aria-pressed="false"><b>Quadruple</b><span>four primes</span></button>
+        </div>
+        <div class="step">Step 2</div>
+        <h2 id="h-form">Which form?</h2>
+        <div class="kinds" id="kinds" role="radiogroup" aria-labelledby="h-form"></div>
+        <p class="small muted gap-top">K and m are whole numbers the program chooses. K is odd; 2<sup>m</sup> means 2 multiplied by itself m times.</p>
+      </div>
+
+      <div class="panel">
+        <h2 id="h-size">Size</h2>
+        <div class="muted small" id="size-label">Size of the largest number, in decimal digits</div>
+        <div class="presets" id="presets" role="group" aria-labelledby="size-label"></div>
+        <div class="row" id="other-row" hidden>
+          <label for="digits-other">Digits</label>
+          <input id="digits-other" type="number" min="2" step="1" inputmode="numeric" aria-describedby="err-digits">
+        </div>
+        <p class="field-error" id="err-digits" hidden></p>
+        <p class="small muted" id="limits"></p>
+        <div class="note" id="size-note" hidden></div>
+
+        <label class="f" for="device">Device</label>
+        <div class="row">
+          <select id="device"></select>
+          <button class="btn out sm" type="button" id="check-device" title="Runs a short self-test that checks the device calculates correctly. About a minute.">Check this device</button>
+        </div>
+        <p class="small muted gap-top">Automatic uses the graphics card when it is faster for this hunt, and the processor otherwise.</p>
+        <p class="small muted" id="device-note" hidden></p>
+        <div id="check-result" role="status"></div>
+
+        <h3 class="gap-section">How long to run</h3>
+        <div class="check">
+          <input type="checkbox" id="stop-time"><label for="stop-time">Stop after a time</label>
+          <input type="number" id="stop-amount" class="narrow" min="1" step="1" value="1" aria-label="Amount of time">
+          <select id="stop-unit" aria-label="Unit of time">
+            <option value="1">minutes</option><option value="60" selected>hours</option><option value="1440">days</option>
+          </select>
+        </div>
+        <div class="check">
+          <input type="checkbox" id="stop-finds"><label for="stop-finds">Stop after finds</label>
+          <input type="number" id="stop-count" class="narrow" min="1" step="1" value="1" aria-label="Number of finds">
+        </div>
+        <p class="small muted" id="stop-summary">Runs until you stop it.</p>
+
+        <h3 class="gap-section">Where results go</h3>
+        <label class="f" for="results">Results folder</label>
+        <div class="row">
+          <input id="results" type="text" class="grow" spellcheck="false" autocomplete="off">
+          <button class="btn out sm" type="button" id="open-folder">Open folder</button>
+        </div>
+        <label class="f" for="tag">Name of this hunt</label>
+        <input id="tag" type="text" spellcheck="false" autocomplete="off" aria-describedby="err-tag tag-help">
+        <p class="small muted" id="tag-help">Used for the file names. To continue this hunt later, pick it in Hunts and finds.</p>
+        <p class="field-error" id="err-tag" hidden></p>
+
+        <details id="more">
+          <summary>More settings</summary>
+          <p class="small muted">Leave these as they are unless you have a reason. The command line beside the form changes as you change them.</p>
+          <div class="adv">
+            <div class="opt">
+              <label class="f" for="seed">Starting point</label>
+              <input id="seed" type="number" min="0" step="1">
+              <div class="h">A number that picks where in the range the search starts and in which order it tests. Each new hunt gets a random one, so two people do not search the same numbers. Any number works.</div>
+              <div class="o">--seed</div>
+            </div>
+            <div class="opt">
+              <label class="f" for="kbits">Bits of K</label>
+              <input id="kbits" type="number" min="2" max="62" step="1" value="40">
+              <div class="h">How large K may be. More bits give a wider range at the same size.</div>
+              <div class="o">--k-bits</div>
+            </div>
+            <div class="opt">
+              <div class="check"><input type="checkbox" id="exact" checked><label for="exact"><b>Exactly this many digits</b></label></div>
+              <div class="h">Every number found has exactly the size asked for. Without it, some may have one digit fewer.</div>
+              <div class="o">--exact-digits</div>
+            </div>
+            <div class="opt">
+              <label class="f" for="threads">Processor threads</label>
+              <select id="threads"></select>
+              <div class="h">Fewer threads leave more of the PC free and make the hunt slower. Setting a number turns off the speed trial at the start.</div>
+              <div class="o">--threads</div>
+            </div>
+          </div>
+        </details>
+
+        <div class="actions">
+          <button class="btn" type="submit" id="start-btn">Start hunt</button>
+          <button class="btn out" type="button" id="measure-btn">Measure speed first</button>
+        </div>
+        <div id="start-error"></div>
+      </div>
+    </div>
+
+    <aside class="side" aria-label="Before you start">
+      <div class="panel est">
+        <h2>Before you start</h2>
+        <div id="est-body"></div>
+        <details>
+          <summary>How this is worked out</summary>
+          <p class="small">Finds come by chance. From the size and the kind, the program knows how many numbers it must test, on average, for one find. It measures how many numbers this PC tests per second. The first divided by the second is the average time per find. Some finds come much sooner, some much later. The time to set up and to sieve is not included.</p>
+        </details>
+      </div>
+      <div class="panel">
+        <h3>The same command in a terminal</h3>
+        <div class="cmd" id="cmd"></div>
+        <p class="small muted gap-top">Typed in a terminal, this command does the same thing.</p>
+        <button class="btn out sm" type="button" id="copy-cmd">Copy</button>
+        <span class="small muted" id="copy-cmd-done" role="status"></span>
+      </div>
+    </aside>
+  </div>
+  </form>
+</section>
+
+<!-- ============ RUNNING ============ -->
+<section id="running" class="screen" aria-labelledby="h-run">
+  <div id="run-empty">
+    <h1 id="h-run-empty" tabindex="-1">Running</h1>
+    <p class="muted">No hunt is running. Start one from New hunt, or pick one in Hunts and finds.</p>
+  </div>
+  <div id="run-view" hidden>
+    <div class="info" id="find-notice" hidden></div>
+    <h1 id="h-run" tabindex="-1"></h1>
+    <p class="muted" id="run-sub"></p>
+    <div id="run-alert"></div>
+    <div class="panel">
+      <ol class="stages" id="stages" aria-label="Stages">
+        <li>Checking the device</li><li>Measuring speed</li><li>Sieving</li><li>Testing</li><li>Proving</li>
+      </ol>
+      <p class="small muted" id="stage-line"></p>
+      <div class="bar" id="sieve-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Sieve" hidden><i id="sieve-fill"></i></div>
+      <div class="tiles">
+        <div class="tile"><div class="n" id="t-tests">–</div><div class="l">Tests done</div></div>
+        <div class="tile"><div class="n" id="t-rate">–</div><div class="l">Tests per second</div></div>
+        <div class="tile"><div class="n" id="t-next">–</div><div class="l">Expected time to the next find</div></div>
+        <div class="tile"><div class="n" id="t-finds">–</div><div class="l">Finds so far</div></div>
+        <div class="tile"><div class="n" id="t-time">–</div><div class="l">Running for</div></div>
+        <div class="tile"><div class="n" id="t-end">–</div><div class="l">Planned end</div></div>
+      </div>
+      <p class="checks" id="checks" title="Every test carries a check that catches calculation errors (the Gerbicz check)."></p>
+      <div class="note" id="check-failed" hidden>
+        <p><b>A check found a calculation error.</b> The number was tested again with exact arithmetic, so no result is affected. One error can be chance. More than one means this device is not calculating reliably: it may be too hot, overclocked, or need a new driver.</p>
+        <details>
+          <summary>What should I do?</summary>
+          <p class="small">Stop the hunt and press Check this device on New hunt. Make sure the PC is not too hot and the graphics card is not overclocked, and install the newest driver from the card's maker. Until the device passes again, you can continue the hunt on the processor: pick it in Hunts and finds, press Continue and choose the processor.</p>
+        </details>
+      </div>
+      <div class="actions">
+        <button class="btn stop" type="button" id="stop-btn" title="Stops at the end of the current batch and saves. You can continue later from Hunts and finds.">Stop</button>
+        <button class="btn" type="button" id="continue-btn" hidden>Continue</button>
+      </div>
+      <p id="stop-state"></p>
+      <p class="small muted">Stop finishes the current batch and saves. You can continue later from Hunts and finds.<br>Closing this window does not stop the hunt. Use Stop.</p>
+      <details id="run-details-fold">
+        <summary>Details</summary>
+        <p class="small muted" id="run-details"></p>
+        <pre class="log" id="run-log"></pre>
+      </details>
+    </div>
+  </div>
+</section>
+
+<!-- ============ HUNTS AND FINDS ============ -->
+<section id="hunts" class="screen" aria-labelledby="h-hunts">
+  <h1 id="h-hunts" tabindex="-1">Hunts and finds</h1>
+  <p class="small muted" id="hunts-folder"></p>
+  <div id="hunts-msg" role="status"></div>
+  <div class="panel tablewrap" id="hunts-panel">
+    <table class="cards">
+      <thead><tr><th scope="col">Name</th><th scope="col">Kind and size</th><th scope="col">Finds</th><th scope="col">Tests done</th><th scope="col">State</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+      <tbody id="hunts-body"></tbody>
+    </table>
+  </div>
+  <p class="muted" id="hunts-empty" hidden>No hunts in this folder yet. Start one from New hunt.</p>
+
+  <div class="panel" id="continue-panel" hidden>
+    <h2 id="h-continue" tabindex="-1">Continue <span id="cont-tag"></span></h2>
+    <p class="small muted">Only the stop rules, the device and the threads can change when you continue. The rest is fixed by the hunt's record.</p>
+    <label class="f" for="cont-device">Device</label>
+    <select id="cont-device"></select>
+    <label class="f" for="cont-threads">Processor threads</label>
+    <select id="cont-threads"></select>
+    <div class="check">
+      <input type="checkbox" id="cont-stop-time"><label for="cont-stop-time">Stop after a time</label>
+      <input type="number" id="cont-amount" class="narrow" min="1" step="1" value="1" aria-label="Amount of time">
+      <select id="cont-unit" aria-label="Unit of time">
+        <option value="1">minutes</option><option value="60" selected>hours</option><option value="1440">days</option>
+      </select>
+    </div>
+    <div class="check">
+      <input type="checkbox" id="cont-stop-finds"><label for="cont-stop-finds">Stop after finds</label>
+      <input type="number" id="cont-count" class="narrow" min="1" step="1" value="1" aria-label="Number of finds in all, counting those already made">
+    </div>
+    <p class="small muted" id="cont-summary">Runs until you stop it.</p>
+    <p class="small muted">The number of finds counts every find of this hunt, also those already made.</p>
+    <div class="actions">
+      <button class="btn" type="button" id="cont-go">Continue</button>
+      <button class="btn out" type="button" id="cont-cancel">Cancel</button>
+    </div>
+    <div id="cont-error"></div>
+  </div>
+
+  <div class="panel" id="finds-panel" hidden>
+    <h2 id="h-finds" tabindex="-1">Finds of <span id="finds-tag"></span></h2>
+    <ul class="finds" id="finds-list"></ul>
+  </div>
+</section>
+
+<!-- ============ A FIND ============ -->
+<section id="find" class="screen" aria-labelledby="h-find">
+  <h1 id="h-find" tabindex="-1"><span class="ok">&#10003; Proved:</span> <span id="find-title"></span></h1>
+  <p class="muted" id="find-sub"></p>
+  <div class="panel" id="find-members"></div>
+  <div class="panel">
+    <h3>Certificate</h3>
+    <p class="small"><span id="find-cert"></span><br><span class="muted">Written and checked again by kt.</span></p>
+    <p class="small muted path" id="find-cert-path"></p>
+    <div class="actions">
+      <button class="btn out sm" type="button" id="find-open">Open the results folder</button>
+      <button class="btn out sm" type="button" id="find-copy">Copy the numbers</button>
+      <span class="small muted" id="find-copy-done" role="status"></span>
+    </div>
+  </div>
+  <div class="info small">Nothing has been sent anywhere. kt makes no network connections. Whether and where you announce this find is your choice.</div>
+  <div class="actions"><button class="btn out" type="button" id="find-back">Back</button></div>
+</section>
+
+<!-- ============ HELP ============ -->
+<section id="help" class="screen" aria-labelledby="h-help">
+  <h1 id="h-help" tabindex="-1">Help</h1>
+  <div class="panel">
+    <h2>First steps</h2>
+    <ol class="steps">
+      <li>On <b>New hunt</b>, pick how many primes together (Single, Double, Triple or Quadruple) and then the form.</li>
+      <li>Pick a size. Small sizes give finds quickly; large ones take much longer. <b>Before you start</b> shows the expected time per find once the speed of this PC is measured.</li>
+      <li>Leave the device on Automatic, choose when to stop, and press <b>Start hunt</b>.</li>
+      <li><b>Running</b> shows the hunt. Every find is proved by the program and gets a certificate in the results folder.</li>
+      <li>Press <b>Stop</b> to end a hunt. It saves; you can continue it later from <b>Hunts and finds</b>.</li>
+    </ol>
+  </div>
+  <div class="panel">
+    <h2>How the window works</h2>
+    <p>The window is a page that kt serves on this computer only. Nothing outside this computer can reach it, and it loads nothing from the internet. Each hunt runs as a program of its own, the same command that the box <b>The same command in a terminal</b> shows. Closing the window does not stop a hunt; open kt again to see it.</p>
+    <p>When no window has been open for 10 minutes, the page's server ends by itself. Hunts go on.</p>
+  </div>
+  <div class="panel">
+    <h2>How the estimate is worked out</h2>
+    <p>Finds come by chance. From the size and the kind, the program knows how many numbers it must test, on average, for one find. It measures how many numbers this PC tests per second. The first divided by the second is the average time per find. Some finds come much sooner, some much later. The time to set up and to sieve is not included.</p>
+    <p>A speed measured at one size is used for other sizes too, scaled by how the time of one test grows with the size; the panel says so. It never uses a speed from another PC.</p>
+  </div>
+  <div class="panel">
+    <h2>Your finds</h2>
+    <p>Nothing has been sent anywhere. kt makes no network connections. Whether and where you announce a find is your choice.</p>
+  </div>
+  <div class="panel">
+    <h2>Keyboard</h2>
+    <p>Alt+1 New hunt · Alt+2 Running · Alt+3 Hunts and finds · Alt+4 Help. Tab moves through the controls in reading order; the arrow keys move within a group of choices; Enter in the form starts the hunt.</p>
+  </div>
+  <div class="panel">
+    <h2>About</h2>
+    <p>kt {{VERSION}}. Licence: GPL-3.0. Check for updates: see the Releases page of the project kt-twin-prime-search on GitHub. The program makes no automatic check.</p>
+  </div>
+</section>
+
+</main>
+</body>
+</html>

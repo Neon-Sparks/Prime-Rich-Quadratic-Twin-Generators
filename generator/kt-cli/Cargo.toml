@@ -15,3 +15,5 @@ kt-core = { path = "../kt-core" }
 kt-gpu = { path = "../kt-gpu" }
 rug = { version = "1", default-features = false, features = ["integer", "std"] }
 serde_json = "1.0.156"
+# The window's token (kt gui): 128 random bits from the operating system.
+getrandom = "0.3"

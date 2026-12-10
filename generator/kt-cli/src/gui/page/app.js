@@ -1,0 +1,942 @@
+// The window of kt. Plain JavaScript, no framework and no build step. Every action asks the program that served this
+// page (kt gui, on this computer only); it runs kt itself and answers. The page never builds HTML from text: every
+// node is made with the DOM, so no text from a file or a program can become markup.
+'use strict';
+(function () {
+  var TOKEN = document.querySelector('meta[name="kt-token"]').getAttribute('content');
+  var NUM = new Intl.NumberFormat('en-GB');
+  var PRESETS = [1000, 5000, 10000, 50000, 100000, 200000];
+  var COUNTS = { 1: 'single', 2: 'double', 3: 'triple', 4: 'quadruple' };
+
+  function $(id) { return document.getElementById(id); }
+
+  // ---------------------------------------------------------------- small helpers
+
+  function el(tag, attrs) {
+    var e = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      var v = attrs[k];
+      if (v === null || v === undefined || v === false) return;
+      if (k === 'class') e.className = v;
+      else if (k === 'text') e.textContent = v;
+      else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v === true ? '' : v);
+    });
+    for (var i = 2; i < arguments.length; i++) {
+      var c = arguments[i];
+      if (c === null || c === undefined) continue;
+      e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+    }
+    return e;
+  }
+
+  function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); return n; }
+  function num(x) { return NUM.format(x); }
+  function plural(n, one, many) { return n === 1 ? one : many; }
+
+  function fixed(x, d) { return x.toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d }); }
+
+  // "45 seconds", "37 minutes", "2.5 hours", "3 days", "4.1 years".
+  function timeWords(s) {
+    if (s === null || s === undefined || !isFinite(s)) return 'unknown';
+    if (s < 60) { var a = Math.max(1, Math.round(s)); return a + ' ' + plural(a, 'second', 'seconds'); }
+    if (s < 3600) { var m = Math.round(s / 60); return m + ' ' + plural(m, 'minute', 'minutes'); }
+    if (s < 48 * 3600) { var h = s / 3600; return (h < 10 ? fixed(h, 1) : num(Math.round(h))) + ' hours'; }
+    var days = s / 86400;
+    if (days < 365.25) return (days < 10 ? fixed(days, 1) : num(Math.round(days))) + ' days';
+    var y = days / 365.25;
+    return (y < 10 ? fixed(y, 1) : num(Math.round(y))) + ' years';
+  }
+
+  function minutesWords(m) {
+    if (m % 1440 === 0) { var d = m / 1440; return d + ' ' + plural(d, 'day', 'days'); }
+    if (m % 60 === 0) { var h = m / 60; return h + ' ' + plural(h, 'hour', 'hours'); }
+    return num(m) + ' ' + plural(m, 'minute', 'minutes');
+  }
+
+  // "2026-12-10" as "10 Dec 2026".
+  function dateWords(d) {
+    var t = Date.parse(d + 'T12:00:00Z');
+    return isNaN(t) ? String(d) : new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
+  function percent(p) {
+    if (p === null || p === undefined) return 'unknown';
+    if (p < 0.01) return 'under 1%';
+    if (p > 0.99) return 'over 99%';
+    return Math.round(p * 100) + '%';
+  }
+
+  function rand(n) { var a = new Uint32Array(1); window.crypto.getRandomValues(a); return a[0] % n; }
+  function hex4() { return ('000' + rand(65536).toString(16)).slice(-4); }
+
+  // An expression with its powers of two raised: "K·2^(m+1) − 1" gives K·2, a raised "m+1", and " − 1".
+  function eqNode(text) {
+    var span = el('span');
+    var re = /2\^(\([^)]*\)|[A-Za-z0-9]+)/g;
+    var last = 0, m;
+    while ((m = re.exec(text)) !== null) {
+      span.appendChild(document.createTextNode(text.slice(last, m.index) + '2'));
+      span.appendChild(el('sup', { text: m[1].replace(/^\((.*)\)$/, '$1') }));
+      last = re.lastIndex;
+    }
+    span.appendChild(document.createTextNode(text.slice(last)));
+    return span;
+  }
+
+  // "903674398635*2^33176-1" as people write it: "903674398635 · 2^33176 − 1".
+  function exprText(t) {
+    return String(t).replace(/\*/g, ' · ').replace(/([0-9)])-(\d+)$/, '$1 − $2').replace(/([0-9)])\+(\d+)$/, '$1 + $2');
+  }
+
+  function announce(text) {
+    var a = $('announce');
+    a.textContent = '';
+    setTimeout(function () { a.textContent = text; }, 60);
+  }
+
+  function debounce(fn, ms) {
+    var t = null;
+    return function () { clearTimeout(t); t = setTimeout(fn, ms); };
+  }
+
+  function copyText(text, doneId) {
+    var done = function (msg) { $(doneId).textContent = msg; setTimeout(function () { $(doneId).textContent = ''; }, 4000); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { done('Copied.'); }, function () { done('Could not copy; select the text and copy it.'); });
+    } else {
+      done('Could not copy; select the text and copy it.');
+    }
+  }
+
+  // ---------------------------------------------------------------- talking to kt gui
+
+  var offline = false;
+  function setOffline(v) {
+    if (v === offline) return;
+    offline = v;
+    $('offline').hidden = !v;
+  }
+
+  async function api(path, body) {
+    var opt = { method: body === undefined ? 'GET' : 'POST', headers: { 'X-KT-Token': TOKEN }, cache: 'no-store', credentials: 'same-origin' };
+    if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+    var r;
+    try {
+      r = await fetch(path, opt);
+    } catch (e) {
+      setOffline(true);
+      throw { code: 'offline', message: String(e) };
+    }
+    setOffline(false);
+    var data = {};
+    try { data = await r.json(); } catch (e) { data = {}; }
+    if (!r.ok) {
+      var err = data && data.error ? data.error : { code: 'other', message: 'answer ' + r.status };
+      throw err;
+    }
+    return data;
+  }
+
+  // The plain words for an error of kt (the codes of docs/PROGRESS_JSON.md and of the window's server).
+  function errorWords(e) {
+    var m = (e && e.message) || '';
+    switch (e && e.code) {
+      case 'offline': return 'kt is not running. Hunts keep running; open kt again to see them.';
+      case 'disk_full': return 'The disk with the results folder is full. The hunt has stopped and saved what it could. Free some space, then press Continue.';
+      case 'no_card': return 'No graphics card found. Choose Automatic or the processor as the device.';
+      case 'card_check_failed': return 'The graphics card failed its check, so kt will not use it. Choose Automatic or the processor as the device.';
+      case 'settings_differ': return 'This name is already used by a hunt with other settings. Choose another name.';
+      case 'needs_card': return 'This hunt was started on the graphics card at a size the processor cannot take. Continue it on a PC with a card.';
+      case 'needs_vector_width': return 'This hunt needs a processor with wider vector arithmetic (AVX2 or AVX-512) than this one. Continue it on the PC where it was started.';
+      default: return m || 'Something went wrong.';
+    }
+  }
+
+  // A copper box with the words and, folded, the program's own message.
+  function errorBox(e) {
+    var box = el('div', { class: 'note', role: 'alert' }, el('p', {}, el('b', { text: errorWords(e) })));
+    if (e && e.message && e.message !== errorWords(e)) {
+      box.appendChild(el('details', {}, el('summary', { text: 'Details' }), el('p', { class: 'small path', text: e.message })));
+    }
+    return box;
+  }
+
+  // ---------------------------------------------------------------- screens
+
+  var SCREENS = ['start', 'running', 'hunts', 'help', 'find'];
+  var current = 'start', previous = 'start';
+
+  function go(id, focus) {
+    if (id !== current) previous = current;
+    current = id;
+    SCREENS.forEach(function (s) { $(s).classList.toggle('on', s === id); });
+    document.querySelectorAll('nav button').forEach(function (b) {
+      if (b.getAttribute('data-go') === id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
+    window.scrollTo(0, 0);
+    if (focus !== false) {
+      // The first heading that is shown (Running has one for "no hunt" and one for a hunt).
+      var heads = $(id).querySelectorAll('h1');
+      for (var i = 0; i < heads.length; i++) { if (heads[i].offsetParent !== null) { heads[i].focus(); break; } }
+    }
+    if (id === 'hunts') loadHunts();
+  }
+
+  document.querySelectorAll('nav button').forEach(function (b) {
+    b.addEventListener('click', function () { go(b.getAttribute('data-go')); });
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key >= '1' && e.key <= '4') {
+      e.preventDefault();
+      go(['start', 'running', 'hunts', 'help'][Number(e.key) - 1]);
+    }
+    if (e.key === 'Escape') {
+      var open = document.querySelector('details[open]');
+      if (open && open.contains(document.activeElement)) { open.removeAttribute('open'); open.querySelector('summary').focus(); }
+    }
+  });
+
+  // ---------------------------------------------------------------- state
+
+  var S = {
+    kinds: [], devices: null, count: 2, kind: 'twin', digits: 10000, other: false,
+    tagEdited: false, suffix: hex4(), results: '',
+    watch: null,
+  };
+
+  function kindOf(name) { for (var i = 0; i < S.kinds.length; i++) if (S.kinds[i].name === name) return S.kinds[i]; return null; }
+  function plainName(name) { var k = kindOf(name); return k ? k.plain_name : name; }
+  function firstSign(k) { return k && k.members && k.members[0] ? k.members[0].sign : '-1'; }
+  function cardLimits(k) { return k && k.devices.indexOf('gpu') >= 0 ? k.limits.gpu : null; }
+
+  // ---------------------------------------------------------------- New hunt: kinds and size
+
+  function renderCounts() {
+    document.querySelectorAll('[data-count]').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(Number(b.getAttribute('data-count')) === S.count));
+    });
+  }
+
+  function renderKinds() {
+    var box = clear($('kinds'));
+    var list = S.kinds.filter(function (k) { return k.count === S.count; });
+    if (list.length === 0) { box.appendChild(el('p', { class: 'muted', text: 'No form of this count is built yet.' })); return; }
+    if (!list.some(function (k) { return k.name === S.kind; })) S.kind = list[0].name;
+    list.forEach(function (k) {
+      var gpu = k.devices.indexOf('gpu') >= 0;
+      var input = el('input', { type: 'radio', name: 'kind', value: k.name });
+      input.checked = k.name === S.kind;
+      input.addEventListener('change', function () { if (input.checked) { S.kind = k.name; kindChanged(); } });
+      var label = el('label', { class: 'kind' + (input.checked ? ' sel' : '') },
+        input,
+        el('span', { class: 'name', text: k.plain_name }),
+        el('div', { class: 'eq', title: 'K and m are whole numbers the program chooses. K is odd; 2^m means 2 multiplied by itself m times.' }, eqNode(k.equation)),
+        el('div', { class: 'small', text: k.line }),
+        el('div', { class: 'tags' },
+          el('span', { class: 'tag', text: 'Proved by ' + k.proof }),
+          gpu ? el('span', { class: 'tag', text: 'Runs on the processor and the graphics card' })
+              : el('span', { class: 'tag cpu', title: 'Why only the processor? The graphics card part of kt tests numbers of the form K·2^m − 1; this form starts with K·2^m + 1.', text: 'Runs on the processor only' })));
+      box.appendChild(label);
+    });
+  }
+
+  function kindChanged() {
+    document.querySelectorAll('#kinds .kind').forEach(function (l) { l.classList.toggle('sel', l.querySelector('input').checked); });
+    renderLimits();
+    renderDevices();
+    formChanged();
+  }
+
+  function renderPresets() {
+    var box = clear($('presets'));
+    PRESETS.forEach(function (d) {
+      box.appendChild(el('button', { type: 'button', 'aria-pressed': String(!S.other && S.digits === d), text: num(d), onclick: function () {
+        S.other = false; S.digits = d; $('other-row').hidden = true; renderPresets(); sizeChanged();
+      } }));
+    });
+    box.appendChild(el('button', { type: 'button', 'aria-pressed': String(S.other), text: 'Other…', onclick: function () {
+      S.other = true; $('other-row').hidden = false; $('digits-other').value = String(S.digits); renderPresets(); $('digits-other').focus();
+    } }));
+  }
+
+  function sizeChanged() { renderLimits(); renderDevices(); formChanged(); }
+
+  function renderLimits() {
+    var k = kindOf(S.kind), g = cardLimits(k);
+    var proc = 'Processor: any size; above about 20,000 digits the processor is slow.';
+    $('limits').textContent = g ? 'Graphics card: ' + num(g.digits_min) + ' to about ' + num(g.digits_max) + ' digits. ' + proc : proc;
+  }
+
+  // ---------------------------------------------------------------- devices
+
+  // Why a card cannot run this hunt, or null.
+  function cardRefusal() {
+    var k = kindOf(S.kind), g = cardLimits(k);
+    if (!g) return 'this form starts with K·2^m + 1, which the graphics card does not test';
+    if (S.digits < g.digits_min) return 'the graphics card takes ' + num(g.digits_min) + ' digits and more';
+    if (S.digits > g.digits_max) return 'the graphics card takes up to about ' + num(g.digits_max) + ' digits';
+    return null;
+  }
+
+  function deviceOptions(select, keep) {
+    var old = keep ? select.value : 'auto';
+    clear(select);
+    select.appendChild(el('option', { value: 'auto', text: 'Automatic (recommended)' }));
+    var d = S.devices;
+    var threads = d ? d.processor.threads : null;
+    select.appendChild(el('option', { value: 'cpu', text: 'Processor' + (threads ? ', ' + threads + ' threads' : '') }));
+    var why = cardRefusal();
+    (d ? d.cards : []).forEach(function (c) {
+      var o = el('option', { value: 'gpu:' + c.index, text: why ? 'Not for this hunt: ' + c.name + ' (' + why + ')' : 'Graphics card: ' + c.name + ', ' + num(c.memory_mb) + ' MB' });
+      if (why) o.disabled = true;
+      select.appendChild(o);
+    });
+    var found = Array.prototype.some.call(select.options, function (o) { return o.value === old && !o.disabled; });
+    select.value = found ? old : 'auto';
+  }
+
+  function renderDevices() {
+    deviceOptions($('device'), true);
+    var note = $('device-note');
+    if (S.devices && S.devices.cards.length === 0) {
+      note.textContent = 'No graphics card found. kt will use the processor. That is fine.';
+      note.hidden = false;
+    } else if (S.devices && cardRefusal()) {
+      note.textContent = 'Here the hunt runs on the processor: ' + cardRefusal() + '.';
+      note.hidden = false;
+    } else {
+      note.hidden = true;
+    }
+  }
+
+  function deviceValue(select) {
+    var v = select.value || 'auto';
+    if (v.indexOf('gpu:') === 0) return { device: 'gpu', card: Number(v.slice(4)) };
+    return { device: v, card: 0 };
+  }
+
+  function threadOptions(select) {
+    clear(select);
+    var n = S.devices ? S.devices.processor.threads : 0;
+    select.appendChild(el('option', { value: 'all', text: n ? 'All (' + n + ')' : 'All' }));
+    for (var t = n - 1; t >= 1; t--) select.appendChild(el('option', { value: String(t), text: String(t) }));
+  }
+
+  $('check-device').addEventListener('click', async function () {
+    var out = clear($('check-result'));
+    var dv = deviceValue($('device'));
+    var card = dv.device === 'gpu' ? dv.card : (S.devices && S.devices.cards.length ? 0 : null);
+    if (card === null) {
+      out.appendChild(el('p', { class: 'small', text: 'The processor has no separate self-test yet. Every test of a hunt carries its own error check.' }));
+      return;
+    }
+    var btn = $('check-device');
+    btn.disabled = true;
+    out.appendChild(el('p', { class: 'small', text: 'Checking…' }));
+    try {
+      var r = await api('/api/selftest', { card: card });
+      clear(out);
+      if (r.passed) out.appendChild(el('p', { class: 'small ok', text: 'Passed: this device calculates correctly.' }));
+      else { out.appendChild(el('p', { class: 'small', text: 'Failed: see below.' })); out.appendChild(errorBox(r.error || {})); }
+    } catch (e) {
+      clear(out).appendChild(errorBox(e));
+    }
+    btn.disabled = false;
+  });
+
+  // ---------------------------------------------------------------- stop rules
+
+  function stopRules(timeBox, amount, unit, findsBox, count) {
+    return {
+      stop_minutes: $(timeBox).checked ? Number($(amount).value) * Number($(unit).value) : null,
+      stop_finds: $(findsBox).checked ? Number($(count).value) : null,
+    };
+  }
+
+  function stopSummary(r) {
+    if (r.stop_minutes && r.stop_finds) return 'Stops after ' + minutesWords(r.stop_minutes) + ' or ' + r.stop_finds + ' ' + plural(r.stop_finds, 'find', 'finds') + ', whichever comes first.';
+    if (r.stop_minutes) return 'Stops after ' + minutesWords(r.stop_minutes) + '.';
+    if (r.stop_finds) return 'Stops after ' + r.stop_finds + ' ' + plural(r.stop_finds, 'find', 'finds') + '.';
+    return 'Runs until you stop it.';
+  }
+
+  // ---------------------------------------------------------------- the form, its command and its estimate
+
+  function threadsValue(select) { return select.value === 'all' || !select.value ? null : Number(select.value); }
+
+  function formJson() {
+    var dv = deviceValue($('device'));
+    var r = stopRules('stop-time', 'stop-amount', 'stop-unit', 'stop-finds', 'stop-count');
+    var seed = $('seed').value.trim();
+    var kb = $('kbits').value.trim();
+    return {
+      kind: S.kind, digits: S.digits, device: dv.device, card: dv.card,
+      stop_minutes: r.stop_minutes, stop_finds: r.stop_finds,
+      tag: $('tag').value.trim(),
+      seed: seed === '' ? 0 : Number(seed), k_bits: kb === '' ? 40 : Number(kb),
+      exact_digits: $('exact').checked, threads: threadsValue($('threads')),
+    };
+  }
+
+  function autoTag() {
+    if (!S.tagEdited) $('tag').value = S.kind + '-' + S.digits + '-' + S.suffix;
+  }
+
+  function showFieldErrors(errors) {
+    var byField = {};
+    (errors || []).forEach(function (e) { byField[e.field] = e.message; });
+    [['tag', 'err-tag'], ['digits', 'err-digits']].forEach(function (p) {
+      var box = $(p[1]);
+      box.textContent = byField[p[0]] || '';
+      box.hidden = !byField[p[0]];
+    });
+    $('tag').setAttribute('aria-invalid', byField.tag ? 'true' : 'false');
+    return byField;
+  }
+
+  var planSeq = 0;
+  async function refreshPlan() {
+    var seq = ++planSeq;
+    try {
+      var p = await api('/api/plan', formJson());
+      if (seq !== planSeq) return;
+      $('cmd').textContent = p.command || '';
+      showFieldErrors(p.errors);
+    } catch (e) { /* the connection bar says it */ }
+  }
+
+  var estSeq = 0;
+  function estimateAsk(measure) {
+    var f = formJson();
+    return { kind: f.kind, digits: f.digits, device: f.device, card: f.card, stop_minutes: f.stop_minutes, stop_finds: f.stop_finds,
+             exact_digits: f.exact_digits, k_bits: f.k_bits, measure: !!measure };
+  }
+
+  function renderEstimate(r, ask) {
+    var box = clear($('est-body'));
+    var note = $('size-note');
+    note.hidden = true;
+    if (!r || r.basis === 'none' || !r.estimate) {
+      box.appendChild(el('dl', {},
+        el('dt', { text: 'Expected time per find on this PC' }),
+        el('dd', { text: 'Not measured on this PC yet.' })));
+      box.appendChild(el('button', { type: 'button', class: 'btn out sm', text: 'Measure now (about 30 seconds)', onclick: function () { measure(); } }));
+      return;
+    }
+    var e = r.estimate;
+    var dl = el('dl');
+    dl.appendChild(el('dt', { text: 'Expected time per find on this PC' }));
+    dl.appendChild(el('dd', {}, el('span', { class: 'big', text: 'about ' + timeWords(e.seconds_per_find) })));
+    var n = ask.stop_finds || 1;
+    var findsWord = n + ' ' + plural(n, 'find', 'finds');
+    if (e.chance && !Array.isArray(e.chance)) {
+      dl.appendChild(el('dt', { text: 'Chance of at least ' + findsWord + ' in ' + minutesWords(ask.stop_minutes) }));
+      dl.appendChild(el('dd', {}, el('span', { class: 'big', text: 'about ' + percent(e.chance.probability) })));
+    } else if (Array.isArray(e.chance)) {
+      dl.appendChild(el('dt', { text: n === 1 ? 'Chance of a find' : 'Chance of at least ' + findsWord }));
+      dl.appendChild(el('dd', { text: 'in 1 day: ' + percent(e.chance[0].probability) + ' · 1 week: ' + percent(e.chance[1].probability) + ' · 1 month: ' + percent(e.chance[2].probability) }));
+    }
+    var dev = e.device === 'gpu' ? 'graphics card' : 'processor';
+    dl.appendChild(el('dt', { text: 'Based on' }));
+    var basis;
+    if (r.basis === 'scaled') basis = 'Estimated from a measurement at ' + num(r.basis_digits) + ' digits on this PC (' + dev + ').';
+    else basis = 'Measured on this PC on ' + dateWords(r.basis_date) + ' (' + dev + ', ' + num(r.basis_digits || ask.digits) + ' digits).';
+    dl.appendChild(el('dd', { class: 'small', text: basis }));
+    box.appendChild(dl);
+    box.appendChild(el('button', { type: 'button', class: 'btn out sm', text: 'Measure again (about 30 seconds)', onclick: function () { measure(); } }));
+    var year = 365.25 * 86400;
+    if (e.seconds_per_find > year) {
+      note.textContent = 'At this size one find is expected only after about ' + fixed(e.seconds_per_find / year, 1) + ' years on this PC. Smaller sizes give finds much sooner.';
+      note.hidden = false;
+    }
+  }
+
+  async function refreshEstimate() {
+    var seq = ++estSeq;
+    var ask = estimateAsk(false);
+    if (!kindOf(ask.kind) || !(ask.digits >= 2)) return;
+    try {
+      var r = await api('/api/estimate', ask);
+      if (seq === estSeq) renderEstimate(r, ask);
+    } catch (e) {
+      if (seq === estSeq) clear($('est-body')).appendChild(errorBox(e));
+    }
+  }
+
+  async function measure() {
+    var seq = ++estSeq;
+    var ask = estimateAsk(true);
+    var box = clear($('est-body'));
+    box.appendChild(el('p', { text: 'Measuring the speed of this PC…' }));
+    announce('Measuring the speed of this PC…');
+    $('measure-btn').disabled = true;
+    try {
+      var r = await api('/api/estimate', ask);
+      if (seq === estSeq) { renderEstimate(r, ask); announce('Measured. Expected time per find: about ' + timeWords(r.estimate && r.estimate.seconds_per_find) + '.'); }
+    } catch (e) {
+      if (seq === estSeq) clear($('est-body')).appendChild(errorBox(e));
+    }
+    $('measure-btn').disabled = false;
+  }
+
+  var planSoon = debounce(refreshPlan, 150);
+  var estimateSoon = debounce(refreshEstimate, 500);
+
+  function formChanged() {
+    autoTag();
+    $('stop-summary').textContent = stopSummary(stopRules('stop-time', 'stop-amount', 'stop-unit', 'stop-finds', 'stop-count'));
+    planSoon();
+    estimateSoon();
+  }
+
+  document.querySelectorAll('[data-count]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      S.count = Number(b.getAttribute('data-count'));
+      renderCounts();
+      renderKinds();
+      kindChanged();
+    });
+  });
+  $('digits-other').addEventListener('input', function () {
+    var v = Number($('digits-other').value);
+    if (v >= 2 && Math.floor(v) === v) { S.digits = v; sizeChanged(); }
+  });
+  ['device', 'stop-time', 'stop-amount', 'stop-unit', 'stop-finds', 'stop-count', 'seed', 'kbits', 'exact', 'threads'].forEach(function (id) {
+    $(id).addEventListener('input', formChanged);
+    $(id).addEventListener('change', formChanged);
+  });
+  $('tag').addEventListener('input', function () { S.tagEdited = $('tag').value.trim() !== ''; planSoon(); });
+  $('results').addEventListener('change', async function () {
+    try { await api('/api/results', { path: $('results').value }); formChanged(); } catch (e) { /* shown by the bar */ }
+  });
+  $('open-folder').addEventListener('click', function () { api('/api/open-folder', {}).catch(function () {}); });
+  $('copy-cmd').addEventListener('click', function () { copyText($('cmd').textContent, 'copy-cmd-done'); });
+  $('measure-btn').addEventListener('click', function () { measure(); });
+
+  $('hunt-form').addEventListener('submit', async function (ev) {
+    ev.preventDefault();
+    var out = clear($('start-error'));
+    var f = formJson();
+    $('start-btn').disabled = true;
+    try {
+      var r = await api('/api/hunt/start', f);
+      S.suffix = hex4();
+      S.tagEdited = false;
+      $('seed').value = String(rand(1000000));
+      formChanged();
+      watch(r.tag, r.offset, f.stop_minutes);
+      go('running');
+    } catch (e) {
+      out.appendChild(errorBox(e));
+      showFieldErrors(e.code === 'name_used' ? [{ field: 'tag', message: e.message }] : []);
+    }
+    $('start-btn').disabled = false;
+  });
+
+  // ---------------------------------------------------------------- Running
+
+  var STAGES = ['starting', 'measuring', 'sieving', 'testing', 'proving'];
+
+  function newRun(tag) {
+    return { tag: tag, stage: 0, kind: null, digits: null, device: null, why: null, pid: null, minutes: null, startMs: null,
+             sieve: null, sieveDone: null, p: null, finds: [], failed: null, stopping: false, ended: null, seenFinds: 0 };
+  }
+
+  // Follows a hunt from byte `from` of its events file (null: from the start of its last session). `info` gives the
+  // kind and size of a hunt started elsewhere, whose events this window does not have.
+  function watch(tag, from, minutes, info) {
+    // A hunt shown from its history (no offset) announces only what happens from now on.
+    var history = from === undefined || from === null;
+    S.watch = { tag: tag, from: history ? null : from, R: newRun(tag), busy: false, quiet: history };
+    if (minutes) S.watch.R.minutes = minutes;
+    if (info) { S.watch.R.kind = info.kind; S.watch.R.digits = info.digits; }
+    $('run-empty').hidden = true;
+    $('run-view').hidden = false;
+    clear($('run-alert'));
+    $('find-notice').hidden = true;
+    renderRun();
+    pollHunt();
+  }
+
+  function applyEvent(R, e) {
+    switch (e.event) {
+      case 'started':
+        var keep = R.minutes;
+        Object.assign(R, newRun(R.tag));
+        R.kind = e.kind; R.digits = e.settings ? e.settings.digits : null; R.pid = e.pid;
+        R.minutes = (e.settings && e.settings.minutes) || keep || null;
+        R.startMs = Date.parse(e.time);
+        break;
+      case 'device':
+        R.stage = Math.max(R.stage, 1);
+        R.device = e.device === 'gpu' ? 'graphics card: ' + (e.name || '') : 'processor, ' + e.threads + ' threads';
+        R.why = e.why;
+        break;
+      case 'trial': R.stage = Math.max(R.stage, 1); break;
+      case 'resumed': R.sieveDone = { depth: e.depth, survivors: e.survivors, etpf: e.expected_tests_per_find }; break;
+      case 'sieve': R.stage = 2; R.sieve = e; break;
+      case 'sieve_done': R.sieveDone = { depth: e.depth, survivors: e.survivors, etpf: e.expected_tests_per_find }; break;
+      case 'progress': R.stage = 3; R.p = e; break;
+      case 'proving': R.stage = 4; break;
+      case 'find': R.stage = 3; R.finds.push(e); break;
+      case 'check_failed': R.failed = e; announce('A check found a calculation error. No result is affected.'); break;
+      case 'stopping': R.stopping = true; break;
+      case 'stopped': R.ended = { type: 'stopped', code: e.code, reason: e.reason, finds: e.finds }; break;
+      case 'error': R.ended = { type: 'error', code: e.code, message: e.message }; break;
+    }
+  }
+
+  function stoppedWords(end) {
+    switch (end.code) {
+      case 'interrupted': return 'Stopped and saved. You can continue it from Hunts and finds.';
+      case 'target_reached': return 'Finished: ' + num(end.finds) + ' ' + plural(end.finds, 'find', 'finds') + ', as asked.';
+      case 'range_used_up': case 'no_next_window': return 'The range is used up: every candidate was tested. Start a new range with the same settings from Hunts and finds.';
+      case 'time_cap': return 'Stopped after the time you set, and saved. You can continue it from Hunts and finds.';
+      case 'test_cap': return 'Stopped after the number of tests you set, and saved.';
+      default: return 'Stopped: ' + (end.reason || end.code) + '.';
+    }
+  }
+
+  async function pollHunt() {
+    var w = S.watch;
+    if (!w || w.busy) return;
+    w.busy = true;
+    try { await pollOnce(w); } finally { w.busy = false; }
+  }
+
+  async function pollOnce(w) {
+    var q = '/api/hunt?tag=' + encodeURIComponent(w.tag) + (w.from === null ? '' : '&from=' + w.from) + ($('run-details-fold').open ? '&log=1' : '');
+    var v;
+    try { v = await api(q); } catch (e) { return; }
+    if (S.watch !== w) return;
+    var R = w.R;
+    var wasEnded = !!R.ended;
+    v.events.forEach(function (e) { applyEvent(R, e); });
+    w.from = v.next;
+    // A hunt started elsewhere (no events here): what its status file says.
+    if (!R.p && v.status && v.status.progress) { R.p = v.status.progress; R.stage = Math.max(R.stage, 3); }
+    if (v.status && v.status.stage && R.stage < STAGES.indexOf(v.status.stage)) R.stage = STAGES.indexOf(v.status.stage);
+    var running = v.process ? v.process.running : (v.lock && v.lock.state === 'running');
+    if (!R.ended && !running) {
+      if (v.status && v.status.state === 'stopped') {
+        R.ended = v.status.error ? { type: 'error', code: v.status.code, message: v.status.reason } : { type: 'stopped', code: v.status.code, reason: v.status.reason, finds: v.status.progress ? v.status.progress.finds : 0 };
+      } else if (v.process || v.status) {
+        R.ended = { type: 'crash', exit: v.process ? v.process.exit_code : null };
+      }
+    }
+    R.log = v.log;
+    if (w.quiet) {
+      w.quiet = false;
+      R.seenFinds = R.finds.length;
+      wasEnded = !!R.ended;
+    }
+    if (R.ended && !wasEnded) {
+      if (R.ended.type === 'stopped') announce(stoppedWords(R.ended));
+      else if (R.ended.type === 'error') announce(errorWords(R.ended));
+      else announce('The hunt ended unexpectedly. Its last saved point is kept.');
+    }
+    if (R.finds.length > R.seenFinds) {
+      R.seenFinds = R.finds.length;
+      var f = R.finds[R.finds.length - 1];
+      announce('Found and proved: ' + plainName(f.kind) + ', ' + num(f.digits) + ' digits.');
+    }
+    renderRun();
+  }
+
+  function setTile(id, text) { $(id).textContent = text; }
+
+  function renderRun() {
+    var w = S.watch;
+    if (!w) return;
+    var R = w.R;
+    var kindName = R.kind ? plainName(R.kind) : w.tag;
+    $('h-run').textContent = kindName + (R.digits ? ', ' + num(R.digits) + ' digits' : '');
+    $('run-sub').textContent = w.tag + (R.device ? ' · ' + R.device : '');
+    var items = $('stages').children;
+    for (var i = 0; i < items.length; i++) {
+      items[i].className = i < R.stage ? 'done' : (i === R.stage && !R.ended ? 'now' : '');
+      if (i === R.stage && !R.ended) items[i].setAttribute('aria-current', 'step'); else items[i].removeAttribute('aria-current');
+    }
+    var line = '';
+    var bar = $('sieve-bar');
+    bar.hidden = true;
+    if (R.ended) line = '';
+    else if (R.stage === 0) line = 'Checking the device…';
+    else if (R.stage === 1) line = 'Measuring speed…';
+    else if (R.stage === 2) {
+      line = 'Sieving: removing numbers with small factors before testing. Stage ' + (R.sieve ? R.sieve.stage : 1) + '.';
+      if (R.sieve && R.sieve.share_done !== null && R.sieve.share_done !== undefined) {
+        var pct = Math.round(R.sieve.share_done * 100);
+        bar.hidden = false;
+        bar.setAttribute('aria-valuenow', String(pct));
+        $('sieve-fill').style.width = pct + '%';
+      }
+    } else if (R.stage === 3) line = 'Testing: each number gets a quick test with an error check; numbers that pass are proved.';
+    else line = 'Proving: a candidate passed; the program is proving each of its numbers.';
+    $('stage-line').textContent = line;
+    var p = R.p;
+    setTile('t-tests', p ? num(p.tests_first) : '–');
+    setTile('t-rate', p && p.rate ? (p.rate < 10 ? fixed(p.rate, 2) : fixed(p.rate, 1)) : '–');
+    setTile('t-next', p && p.expected_seconds_to_next_find ? '~' + timeWords(p.expected_seconds_to_next_find) : '–');
+    setTile('t-finds', p ? num(p.finds) + (p.target ? ' of ' + num(p.target) : '') : String(R.finds.length));
+    setTile('t-time', p ? timeWords(p.session_seconds) : '–');
+    if (R.minutes && R.startMs) {
+      var end = new Date(R.startMs + R.minutes * 60000);
+      setTile('t-end', end.toLocaleString('en-GB', { hour: '2-digit', minute: '2-digit', day: R.minutes >= 1440 ? 'numeric' : undefined, month: R.minutes >= 1440 ? 'short' : undefined }));
+    } else setTile('t-end', 'none');
+    var checks = p && p.checks ? p.checks : null;
+    $('checks').textContent = checks ? 'Error checks: ' + num(checks.passed) + ' passed, ' + num(checks.failed) + ' failed' : '';
+    $('check-failed').hidden = !((checks && checks.failed > 0) || R.failed);
+    // Finds.
+    var notice = $('find-notice');
+    if (R.finds.length) {
+      var f = R.finds[R.finds.length - 1];
+      clear(notice);
+      notice.appendChild(el('b', { text: 'Found and proved: ' }));
+      notice.appendChild(document.createTextNode(plainName(f.kind) + ', ' + num(f.digits) + ' digits. '));
+      notice.appendChild(el('button', { type: 'button', class: 'btn sm', text: 'Show it', onclick: function () { showFind(f, w.tag); } }));
+      notice.hidden = false;
+    } else notice.hidden = true;
+    // Stop and the end.
+    var stopState = $('stop-state');
+    var alert = clear($('run-alert'));
+    $('stop-btn').hidden = !!R.ended;
+    $('stop-btn').disabled = R.stopping;
+    $('continue-btn').hidden = !R.ended || (R.ended.type === 'stopped' && (R.ended.code === 'range_used_up' || R.ended.code === 'no_next_window'));
+    if (!R.ended) {
+      stopState.className = 'small muted';
+      stopState.textContent = R.stopping ? 'Stopping at the end of the current batch…' : '';
+    } else if (R.ended.type === 'stopped') {
+      stopState.className = '';
+      stopState.textContent = stoppedWords(R.ended);
+    } else if (R.ended.type === 'error') {
+      stopState.textContent = '';
+      alert.appendChild(errorBox(R.ended));
+    } else {
+      stopState.textContent = '';
+      alert.appendChild(errorBox({ code: 'crash', message: 'The hunt ended unexpectedly. Its last saved point is kept.' + (R.ended.exit !== null && R.ended.exit !== undefined ? ' (exit code ' + R.ended.exit + ')' : '') }));
+    }
+    // Details.
+    var d = [];
+    if (R.sieveDone) d.push('Sieve depth ' + num(R.sieveDone.depth), num(R.sieveDone.survivors) + ' numbers left after the sieve', 'one find expected every ' + num(Math.round(R.sieveDone.etpf)) + ' tests');
+    if (R.why) d.push('device: ' + R.why);
+    if (R.pid) d.push('process ' + R.pid);
+    $('run-details').textContent = d.join(' · ');
+    $('run-log').textContent = (R.log || []).join('\n');
+    // The dot on the tab.
+    var live = !R.ended;
+    $('run-dot').hidden = !live;
+    $('run-dot-text').textContent = live ? ' (a hunt is running)' : '';
+    $('nav-running').title = live ? 'Running (Alt+2)' : 'No hunt is running. (Alt+2)';
+  }
+
+  $('stop-btn').addEventListener('click', async function () {
+    var w = S.watch;
+    if (!w) return;
+    try {
+      await api('/api/hunt/stop', { tag: w.tag });
+      w.R.stopping = true;
+      renderRun();
+    } catch (e) {
+      clear($('run-alert')).appendChild(errorBox(e));
+    }
+  });
+  $('continue-btn').addEventListener('click', function () {
+    if (!S.watch) return;
+    var R = S.watch.R;
+    go('hunts', false);
+    openContinue(S.watch.tag, R.p ? R.p.finds : (R.ended && R.ended.finds) || R.finds.length);
+  });
+
+  // ---------------------------------------------------------------- Hunts and finds
+
+  function stateOf(h) {
+    var r = h.reason || '';
+    switch (h.state) {
+      case 'running': return h.ours ? ['Running', 'run'] : ['Running in another kt (process ' + h.pid + ')', 'run'];
+      case 'locked_elsewhere': return ['Locked by computer ' + h.host, 'warn'];
+      case 'locked': return ['Locked', 'warn'];
+      case 'ended_unexpectedly': return ['Ended unexpectedly', 'warn'];
+      case 'finished': return ['Finished', 'idle'];
+      case 'range_used_up': return ['Range used up', 'idle'];
+      case 'error': return ['Stopped: ' + r, 'warn'];
+      default: return ['Stopped', 'idle'];
+    }
+  }
+
+  async function loadHunts() {
+    var msg = clear($('hunts-msg'));
+    try {
+      var v = await api('/api/hunts');
+      $('hunts-folder').textContent = 'In ' + v.results;
+      renderHunts(v.hunts || []);
+    } catch (e) {
+      msg.appendChild(errorBox(e));
+    }
+  }
+
+  function renderHunts(list) {
+    var body = clear($('hunts-body'));
+    $('hunts-empty').hidden = list.length > 0;
+    $('hunts-panel').hidden = list.length === 0;
+    list.forEach(function (h) {
+      var st = stateOf(h);
+      var acts = el('div', { class: 'actions' });
+      var tests = h.tests_live !== undefined && h.tests_live !== null ? h.tests_live : h.tests;
+      var finds = h.finds_live !== undefined && h.finds_live !== null ? h.finds_live : h.finds;
+      if (h.state === 'running') {
+        acts.appendChild(el('button', { type: 'button', class: 'btn out sm', text: 'Show', 'aria-label': 'Show ' + h.tag, onclick: function () { watch(h.tag, null, null, { kind: h.kind, digits: h.digits }); go('running'); } }));
+        acts.appendChild(el('button', { type: 'button', class: 'btn stop sm', text: 'Stop', 'aria-label': 'Stop ' + h.tag, onclick: function () {
+          api('/api/hunt/stop', { tag: h.tag }).then(function () { $('hunts-msg').textContent = 'Stopping ' + h.tag + ' at the end of the current batch…'; }, function (e) { clear($('hunts-msg')).appendChild(errorBox(e)); });
+        } }));
+      } else if (h.state === 'range_used_up') {
+        acts.appendChild(el('button', { type: 'button', class: 'btn out sm', text: 'New range', 'aria-label': 'New range like ' + h.tag, onclick: function () { newRange(h); } }));
+      } else if (['stopped', 'finished', 'error', 'ended_unexpectedly'].indexOf(h.state) >= 0) {
+        acts.appendChild(el('button', { type: 'button', class: 'btn sm', text: h.state === 'finished' ? 'Continue with a new target' : 'Continue', 'aria-label': 'Continue ' + h.tag, onclick: function () { openContinue(h.tag, finds); } }));
+      } else if (h.state === 'locked_elsewhere') {
+        acts.appendChild(el('span', { class: 'small muted', text: 'This hunt is locked by kt on another computer (' + h.host + '). It is not touched from here.' }));
+      }
+      if (finds > 0) acts.appendChild(el('button', { type: 'button', class: 'btn out sm', text: 'Finds', 'aria-label': 'Finds of ' + h.tag, onclick: function () { showFinds(h.tag); } }));
+      body.appendChild(el('tr', {},
+        el('td', { class: 'path', text: h.tag }),
+        el('td', { text: plainName(h.kind) + ', ' + num(h.digits) + ' digits' }),
+        el('td', { text: num(finds) + (h.target ? ' of ' + num(h.target) : '') }),
+        el('td', { text: num(tests) + ' tests' }),
+        el('td', {}, el('span', { class: 'state ' + st[1], text: st[0] })),
+        el('td', {}, acts)));
+    });
+  }
+
+  function newRange(h) {
+    S.kind = h.kind;
+    var k = kindOf(h.kind);
+    if (k) S.count = k.count;
+    S.digits = h.digits;
+    S.other = PRESETS.indexOf(h.digits) < 0;
+    $('other-row').hidden = !S.other;
+    $('digits-other').value = String(h.digits);
+    S.suffix = hex4();
+    S.tagEdited = false;
+    $('seed').value = String(rand(1000000));
+    renderCounts(); renderKinds(); renderPresets(); kindChanged();
+    go('start');
+  }
+
+  var contTag = null;
+  function openContinue(tag, finds) {
+    contTag = tag;
+    $('cont-tag').textContent = tag;
+    deviceOptions($('cont-device'), false);
+    threadOptions($('cont-threads'));
+    $('cont-stop-time').checked = false;
+    $('cont-stop-finds').checked = false;
+    $('cont-count').value = String((finds || 0) + 1);
+    contSummary();
+    clear($('cont-error'));
+    $('continue-panel').hidden = false;
+    $('h-continue').focus();
+  }
+
+  function contRules() { return stopRules('cont-stop-time', 'cont-amount', 'cont-unit', 'cont-stop-finds', 'cont-count'); }
+  function contSummary() { $('cont-summary').textContent = stopSummary(contRules()); }
+  ['cont-stop-time', 'cont-amount', 'cont-unit', 'cont-stop-finds', 'cont-count'].forEach(function (id) {
+    $(id).addEventListener('input', contSummary);
+    $(id).addEventListener('change', contSummary);
+  });
+  $('cont-cancel').addEventListener('click', function () { $('continue-panel').hidden = true; contTag = null; });
+  $('cont-go').addEventListener('click', async function () {
+    if (!contTag) return;
+    var dv = deviceValue($('cont-device'));
+    var r = contRules();
+    var body = { tag: contTag, device: dv.device, card: dv.card, threads: threadsValue($('cont-threads')), stop_minutes: r.stop_minutes, stop_finds: r.stop_finds };
+    try {
+      var v = await api('/api/hunt/continue', body);
+      $('continue-panel').hidden = true;
+      watch(v.tag, v.offset, r.stop_minutes);
+      go('running');
+    } catch (e) {
+      clear($('cont-error')).appendChild(errorBox(e));
+    }
+  });
+
+  async function showFinds(tag) {
+    var list = clear($('finds-list'));
+    $('finds-tag').textContent = tag;
+    $('finds-panel').hidden = false;
+    try {
+      var v = await api('/api/finds?tag=' + encodeURIComponent(tag));
+      v.finds.forEach(function (f) {
+        list.appendChild(el('li', {},
+          el('button', { type: 'button', class: 'linklike', onclick: function () { showFind(f, tag); } }, eqNode(exprText(f.text))),
+          el('div', { class: 'small muted', text: plainName(f.kind) + ' · ' + num(f.digits) + ' digits · ✓ proved' })));
+      });
+    } catch (e) {
+      list.appendChild(el('li', {}, errorBox(e)));
+    }
+    $('h-finds').focus();
+  }
+
+  // ---------------------------------------------------------------- A find
+
+  var shownFind = null;
+  function showFind(f, tag) {
+    shownFind = f;
+    $('find-title').textContent = plainName(f.kind) + ', ' + num(f.digits) + ' digits';
+    $('find-sub').textContent = 'Found by the hunt ' + tag + (f.time ? ', ' + new Date(f.time).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '') + '.';
+    var box = clear($('find-members'));
+    (f.members || []).forEach(function (m) {
+      box.appendChild(el('div', { class: 'member' }, eqNode(exprText(m.text)),
+        el('small', { text: num(m.digits) + ' digits · proved prime by ' + m.proof })));
+    });
+    $('find-cert').textContent = 'Certificate: ' + f.certificate + '.';
+    $('find-cert-path').textContent = f.certificate_path || '';
+    go('find');
+  }
+  $('find-open').addEventListener('click', function () { api('/api/open-folder', {}).catch(function () {}); });
+  $('find-copy').addEventListener('click', function () {
+    if (shownFind) copyText((shownFind.members || []).map(function (m) { return m.text; }).join('\n'), 'find-copy-done');
+  });
+  $('find-back').addEventListener('click', function () { go(previous === 'find' ? 'running' : previous); });
+
+  // ---------------------------------------------------------------- start-up and the heartbeat
+
+  async function heartbeat() {
+    try {
+      var st = await api('/api/state');
+      if (!S.watch) {
+        var mine = (st.hunts || []).filter(function (h) { return h.running; });
+        if (mine.length) watch(mine[0].tag);
+      }
+    } catch (e) { /* the bar says it */ }
+    if (S.watch) pollHunt();
+  }
+
+  async function init() {
+    $('seed').value = String(rand(1000000));
+    renderCounts();
+    renderPresets();
+    try {
+      var all = await Promise.all([api('/api/kinds'), api('/api/state')]);
+      S.kinds = all[0].kinds || [];
+      $('results').value = all[1].results;
+    } catch (e) {
+      clear($('start-error')).appendChild(errorBox(e));
+      return;
+    }
+    renderKinds();
+    renderLimits();
+    renderDevices();
+    threadOptions($('threads'));
+    formChanged();
+    heartbeat();
+    setInterval(heartbeat, 2000);
+    try {
+      S.devices = await api('/api/devices');
+      renderDevices();
+      threadOptions($('threads'));
+    } catch (e) { /* shown when a device is used */ }
+  }
+
+  init();
+})();

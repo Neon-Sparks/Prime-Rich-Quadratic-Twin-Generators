@@ -158,3 +158,7 @@ The value of `state` is one of these:
 ## A hook for tests
 
 When the environment variable `KT_TEST_DISK_FULL` is set to a file name, such as `d.json` or `d.sieve`, every write of a file with that name fails as a full disk would. A temporary `.tmp` name counts as the same file. This hook lets the tests provoke the `disk_full` error. It has no other use.
+
+## Files the window adds (`kt gui`)
+
+A hunt started from the window is the command `kt hunt ... --progress json` run as a process of its own. Its events go to `<results>/<tag>.events.jsonl`, one JSON object per line, and its lines for people to `<results>/<tag>.gui.log`. Both files are appended to when the hunt is continued, so each session starts with its own `started` event. `kt hunts` passes over both files. The window keeps two files of its own in its settings folder (`%APPDATA%\kt` on Windows, `~/.config/kt` elsewhere, or the folder in `KT_GUI_DIR`): `gui.json`, the port and token of the running window, and `rates.json`, the speeds it has measured on this computer.

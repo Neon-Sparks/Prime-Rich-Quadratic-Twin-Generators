@@ -1,0 +1,404 @@
+//! What the window runs: the `kt hunt` command of the New hunt form, the command that continues a hunt, and the
+//! checks of the form's fields. The window runs exactly the command it shows (less `--progress json`, which only
+//! changes where the lines go), so "the same command in a terminal does the same thing" holds by construction.
+
+use serde_json::Value;
+use std::path::Path;
+
+/// The New hunt form, as the page sends it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HuntForm {
+    pub kind: String,
+    pub digits: u64,
+    /// `auto`, `cpu` or `gpu`.
+    pub device: String,
+    pub card: usize,
+    pub stop: StopRules,
+    pub tag: String,
+    pub seed: u64,
+    pub k_bits: u32,
+    pub exact_digits: bool,
+    pub threads: Option<usize>,
+}
+
+/// When a hunt stops: after a time, after finds, both (whichever comes first) or neither (until stopped).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct StopRules {
+    pub minutes: Option<f64>,
+    pub finds: Option<u64>,
+}
+
+impl StopRules {
+    /// The options of the rules: `--finds N` and `--minutes M`, or `--finds none` when there is neither.
+    pub fn args(&self) -> Vec<String> {
+        let mut a = Vec::new();
+        match (self.finds, self.minutes) {
+            (None, None) => a.extend(["--finds".to_string(), "none".to_string()]),
+            (f, m) => {
+                if let Some(f) = f {
+                    a.extend(["--finds".to_string(), f.to_string()]);
+                }
+                if let Some(m) = m {
+                    a.extend(["--minutes".to_string(), number(m)]);
+                }
+            }
+        }
+        a
+    }
+}
+
+/// A number as the command line takes it: 60, not 60.0.
+fn number(x: f64) -> String {
+    if x.fract() == 0.0 && x.abs() < 1e15 {
+        format!("{}", x as i64)
+    } else {
+        format!("{x}")
+    }
+}
+
+/// A field the page must show as wrong, with the words to show.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldError {
+    pub field: &'static str,
+    pub message: String,
+}
+
+impl FieldError {
+    fn new(field: &'static str, message: impl Into<String>) -> FieldError {
+        FieldError { field, message: message.into() }
+    }
+}
+
+/// F4 of the design: the name of a hunt is used for its file names, so it takes letters, digits, `-`, `_` and `.`
+/// only, does not start with a dot and is at most 80 characters long.
+pub const TAG_RULE: &str = "Use letters, digits, - _ and . only.";
+
+pub fn check_tag(tag: &str) -> Result<(), String> {
+    let ok = !tag.is_empty()
+        && tag.len() <= 80
+        && !tag.starts_with('.')
+        && tag.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    if ok {
+        Ok(())
+    } else {
+        Err(TAG_RULE.into())
+    }
+}
+
+/// The stop rules of a JSON object: `stop_minutes` (above 0) and `stop_finds` (at least 1), each absent or null
+/// when not ticked.
+pub fn stop_rules(v: &Value, errors: &mut Vec<FieldError>) -> StopRules {
+    let minutes = match &v["stop_minutes"] {
+        Value::Null => None,
+        x => match x.as_f64() {
+            Some(m) if m > 0.0 && m.is_finite() => Some(m),
+            _ => {
+                errors.push(FieldError::new("stop_minutes", "Give a time above 0."));
+                None
+            }
+        },
+    };
+    let finds = match &v["stop_finds"] {
+        Value::Null => None,
+        x => match x.as_u64() {
+            Some(n) if n >= 1 => Some(n),
+            _ => {
+                errors.push(FieldError::new("stop_finds", "Give a whole number of finds, 1 or more."));
+                None
+            }
+        },
+    };
+    StopRules { minutes, finds }
+}
+
+/// The device fields: `device` (auto, cpu, gpu), `card` (a number) and `threads` (null for all).
+fn device_fields(v: &Value, errors: &mut Vec<FieldError>) -> (String, usize, Option<usize>) {
+    let device = v["device"].as_str().unwrap_or("auto").to_string();
+    if !["auto", "cpu", "gpu"].contains(&device.as_str()) {
+        errors.push(FieldError::new("device", "Pick a device from the list."));
+    }
+    let card = v["card"].as_u64().unwrap_or(0) as usize;
+    let threads = match &v["threads"] {
+        Value::Null => None,
+        x => match x.as_u64() {
+            Some(n) if n >= 1 => Some(n as usize),
+            _ => {
+                errors.push(FieldError::new("threads", "Give a whole number of threads, 1 or more."));
+                None
+            }
+        },
+    };
+    (device, card, threads)
+}
+
+/// The form from the page's JSON, or the fields that are wrong.
+pub fn form_from_json(v: &Value) -> Result<HuntForm, Vec<FieldError>> {
+    let mut errors = Vec::new();
+    let kind = v["kind"].as_str().unwrap_or("").to_string();
+    if kt_core::kind::by_name(&kind).is_err() {
+        errors.push(FieldError::new("kind", "Pick a form of prime."));
+    }
+    let digits = match v["digits"].as_u64() {
+        Some(d) if (2..=1_000_000_000).contains(&d) => d,
+        _ => {
+            errors.push(FieldError::new("digits", "Give a whole number of digits, 2 or more."));
+            0
+        }
+    };
+    let (device, card, threads) = device_fields(v, &mut errors);
+    let stop = stop_rules(v, &mut errors);
+    let tag = v["tag"].as_str().unwrap_or("").to_string();
+    if let Err(e) = check_tag(&tag) {
+        errors.push(FieldError::new("tag", e));
+    }
+    let seed = match &v["seed"] {
+        Value::Null => 0,
+        x => x.as_u64().unwrap_or_else(|| {
+            errors.push(FieldError::new("seed", "Give a whole number, 0 or more."));
+            0
+        }),
+    };
+    let k_bits = match &v["k_bits"] {
+        Value::Null => 40,
+        x => match x.as_u64() {
+            Some(b) if (2..=62).contains(&b) => b as u32,
+            _ => {
+                errors.push(FieldError::new("k_bits", "Give a number from 2 to 62."));
+                40
+            }
+        },
+    };
+    let exact_digits = v["exact_digits"].as_bool().unwrap_or(true);
+    if errors.is_empty() {
+        Ok(HuntForm { kind, digits, device, card, stop, tag, seed, k_bits, exact_digits, threads })
+    } else {
+        Err(errors)
+    }
+}
+
+/// The device options: `--device` unless automatic, `--card` when not 0 and a card may be used, `--threads`.
+fn device_args(device: &str, card: usize, threads: Option<usize>) -> Vec<String> {
+    let mut a = Vec::new();
+    if device != "auto" {
+        a.extend(["--device".to_string(), device.to_string()]);
+    }
+    if device != "cpu" && card > 0 {
+        a.extend(["--card".to_string(), card.to_string()]);
+    }
+    if let Some(t) = threads {
+        a.extend(["--threads".to_string(), t.to_string()]);
+    }
+    a
+}
+
+/// The arguments of `kt` for the form (without `--progress json`): `hunt record --kind ... --tag ... --results ...`.
+/// Options left at the program's own default are left out, except the seed, which is always shown.
+pub fn hunt_args(f: &HuntForm, results: &Path) -> Vec<String> {
+    let mut a: Vec<String> =
+        ["hunt", "record", "--kind", &f.kind, "--digits", &f.digits.to_string()].iter().map(|s| s.to_string()).collect();
+    if f.exact_digits {
+        a.push("--exact-digits".into());
+    }
+    a.extend(["--seed".to_string(), f.seed.to_string()]);
+    if f.k_bits != 40 {
+        a.extend(["--k-bits".to_string(), f.k_bits.to_string()]);
+    }
+    a.extend(device_args(&f.device, f.card, f.threads));
+    a.extend(f.stop.args());
+    a.extend(["--tag".to_string(), f.tag.clone(), "--results".to_string(), results.display().to_string()]);
+    a
+}
+
+/// What may change when a hunt is continued (H4 of the design): the stop rules, the device and the threads.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContinueForm {
+    pub device: String,
+    pub card: usize,
+    pub threads: Option<usize>,
+    pub stop: StopRules,
+}
+
+pub fn continue_from_json(v: &Value) -> Result<ContinueForm, Vec<FieldError>> {
+    let mut errors = Vec::new();
+    let (device, card, threads) = device_fields(v, &mut errors);
+    let stop = stop_rules(v, &mut errors);
+    if errors.is_empty() {
+        Ok(ContinueForm { device, card, threads, stop })
+    } else {
+        Err(errors)
+    }
+}
+
+/// The options a continue replaces, each followed by its value.
+const CHANGEABLE: [&str; 9] =
+    ["--finds", "--twins", "--primes", "--minutes", "--max-tests", "--device", "--card", "--threads", "--progress"];
+
+/// The arguments that continue a hunt from the arguments it was started with (the `command` of its first `started`
+/// event, without the program's path): the same command, with the stop rules, the device and the threads of `c`
+/// in place of the old ones and the results folder given.
+pub fn continue_args(started: &[String], c: &ContinueForm, results: &Path) -> Vec<String> {
+    let mut a = Vec::new();
+    let mut i = 0;
+    while i < started.len() {
+        let s = &started[i];
+        let name = s.split('=').next().unwrap_or(s);
+        if CHANGEABLE.contains(&name) || name == "--results" {
+            i += if s.contains('=') { 1 } else { 2 };
+            continue;
+        }
+        a.push(s.clone());
+        i += 1;
+    }
+    a.extend(device_args(&c.device, c.card, c.threads));
+    a.extend(c.stop.args());
+    a.extend(["--results".to_string(), results.display().to_string()]);
+    a
+}
+
+/// The arguments that continue a record hunt made outside the window (no events file): built from the record's
+/// settings. Only record hunts are taken; the range of K is the one the program works out again from the size,
+/// so a hunt started with `--k-count` cannot be continued this way (the program then says the settings differ).
+pub fn args_from_record(rec: &Value, c: &ContinueForm, results: &Path) -> Result<Vec<String>, String> {
+    let s = &rec["settings"];
+    if s["mode"] != "record" {
+        return Err("This hunt was not started from this window. Continue it with its own command in a terminal.".into());
+    }
+    let tag = rec["tag"].as_str().ok_or("the record has no tag")?;
+    let kind = s["kind"].as_str().unwrap_or("twin");
+    let digits = s["digits"].as_u64().ok_or("the record has no size")?;
+    let mut a: Vec<String> = ["hunt", "record", "--kind", kind, "--digits", &digits.to_string()].iter().map(|x| x.to_string()).collect();
+    if s["exact_digits"].as_bool() == Some(true) {
+        a.push("--exact-digits".into());
+    }
+    a.extend(["--seed".to_string(), s["seed"].as_u64().unwrap_or(0).to_string()]);
+    if let Some(b) = s["k_bits"].as_u64().filter(|&b| b != 40) {
+        a.extend(["--k-bits".to_string(), b.to_string()]);
+    }
+    if let Some(d) = s["depth"].as_str().filter(|d| *d != "auto") {
+        a.extend(["--depth".to_string(), d.to_string()]);
+    }
+    a.extend(["--tag".to_string(), tag.to_string()]);
+    Ok(continue_args(&a, c, results))
+}
+
+/// The command as typed in a terminal: `kt` and the arguments, each quoted where it holds a space or a character
+/// a shell would read.
+pub fn display_command(args: &[String]) -> String {
+    let quote = |s: &String| {
+        if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.,:/\\=+^".contains(c)) {
+            s.clone()
+        } else {
+            format!("\"{}\"", s.replace('"', "\\\""))
+        }
+    };
+    std::iter::once("kt".to_string()).chain(args.iter().map(quote)).collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::path::PathBuf;
+
+    fn form() -> Value {
+        json!({ "kind": "twin", "digits": 10000, "device": "auto", "card": 0, "stop_minutes": 60, "stop_finds": 1,
+                "tag": "twin-10000-a3f9", "seed": 48213, "k_bits": 40, "exact_digits": true, "threads": null })
+    }
+
+    fn strings(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn the_form_gives_the_command_of_the_design() {
+        let f = form_from_json(&form()).unwrap();
+        let a = hunt_args(&f, Path::new("res"));
+        assert_eq!(
+            a,
+            strings(&["hunt", "record", "--kind", "twin", "--digits", "10000", "--exact-digits", "--seed", "48213", "--finds", "1", "--minutes", "60", "--tag", "twin-10000-a3f9", "--results", "res"])
+        );
+        assert_eq!(
+            display_command(&a),
+            "kt hunt record --kind twin --digits 10000 --exact-digits --seed 48213 --finds 1 --minutes 60 --tag twin-10000-a3f9 --results res"
+        );
+        // The command parses as `kt` parses it.
+        let mut argv = vec!["kt".to_string()];
+        argv.extend(a);
+        assert!(<crate::Cli as clap::Parser>::try_parse_from(argv).is_ok());
+    }
+
+    #[test]
+    fn stop_rules_device_and_other_settings() {
+        let mut v = form();
+        v["stop_minutes"] = Value::Null;
+        v["stop_finds"] = Value::Null;
+        v["device"] = json!("gpu");
+        v["card"] = json!(1);
+        v["threads"] = json!(6);
+        v["k_bits"] = json!(44);
+        v["exact_digits"] = json!(false);
+        let a = hunt_args(&form_from_json(&v).unwrap(), Path::new("C:\\My results"));
+        assert_eq!(
+            a,
+            strings(&["hunt", "record", "--kind", "twin", "--digits", "10000", "--seed", "48213", "--k-bits", "44", "--device", "gpu", "--card", "1", "--threads", "6", "--finds", "none", "--tag", "twin-10000-a3f9", "--results", "C:\\My results"])
+        );
+        assert!(display_command(&a).ends_with("--results \"C:\\My results\""), "{}", display_command(&a));
+        // Only a time: no target, so the hunt runs until the time is up.
+        assert_eq!(StopRules { minutes: Some(1.5), finds: None }.args(), strings(&["--minutes", "1.5"]));
+        // The processor never gets a card number.
+        assert_eq!(device_args("cpu", 2, None), strings(&["--device", "cpu"]));
+    }
+
+    #[test]
+    fn wrong_fields_are_named() {
+        let mut v = form();
+        v["kind"] = json!("nosuchkind");
+        v["digits"] = json!(1);
+        v["tag"] = json!("a b");
+        v["stop_minutes"] = json!(0);
+        v["stop_finds"] = json!(0);
+        v["device"] = json!("phone");
+        let e = form_from_json(&v).unwrap_err();
+        let fields: Vec<&str> = e.iter().map(|e| e.field).collect();
+        assert_eq!(fields, ["kind", "digits", "device", "stop_minutes", "stop_finds", "tag"]);
+        assert_eq!(e[5].message, TAG_RULE);
+    }
+
+    #[test]
+    fn tag_rule() {
+        for ok in ["twin-10000-a3f9", "a", "A_b.c-1"] {
+            assert!(check_tag(ok).is_ok(), "{ok}");
+        }
+        for bad in ["", ".hidden", "a b", "a/b", "a\\b", "..", "é", &"a".repeat(81)] {
+            assert!(check_tag(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn continue_keeps_the_hunt_and_replaces_what_may_change() {
+        let started = strings(&["hunt", "record", "--kind", "riesel", "--digits", "300", "--exact-digits", "--seed", "7", "--device", "cpu", "--finds", "none", "--tag", "r", "--results", "old", "--progress", "json"]);
+        let c = ContinueForm { device: "auto".into(), card: 0, threads: Some(2), stop: StopRules { minutes: None, finds: Some(3) } };
+        let a = continue_args(&started, &c, Path::new("new"));
+        assert_eq!(
+            a,
+            strings(&["hunt", "record", "--kind", "riesel", "--digits", "300", "--exact-digits", "--seed", "7", "--tag", "r", "--threads", "2", "--finds", "3", "--results", "new"])
+        );
+        // The `--option=value` form is replaced too.
+        let a = continue_args(&strings(&["hunt", "record", "--digits=5", "--minutes=3", "--tag=x"]), &c, Path::new("n"));
+        assert_eq!(a, strings(&["hunt", "record", "--digits=5", "--tag=x", "--threads", "2", "--finds", "3", "--results", "n"]));
+    }
+
+    #[test]
+    fn continue_from_a_record_made_outside_the_window() {
+        let rec = json!({ "tag": "x", "settings": { "mode": "record", "kind": "chain3", "digits": 300, "k_bits": 40, "seed": 9,
+                          "exact_digits": false, "depth": "100000" } });
+        let c = ContinueForm { device: "cpu".into(), card: 0, threads: None, stop: StopRules::default() };
+        let a = args_from_record(&rec, &c, &PathBuf::from("r")).unwrap();
+        assert_eq!(
+            a,
+            strings(&["hunt", "record", "--kind", "chain3", "--digits", "300", "--seed", "9", "--depth", "100000", "--tag", "x", "--device", "cpu", "--finds", "none", "--results", "r"])
+        );
+        let fam = json!({ "tag": "f", "settings": { "mode": "family", "digits": 300 } });
+        assert!(args_from_record(&fam, &c, Path::new("r")).is_err());
+    }
+}

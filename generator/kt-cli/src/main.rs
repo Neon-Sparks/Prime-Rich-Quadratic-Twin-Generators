@@ -1,9 +1,10 @@
 //! `kt`: twin primes K·2^m ± 1, and the other kinds of search of `kt kinds`. Subcommands `time`, `test`, `bench`,
-//! `sieve`, `hunt`, `kinds`, `devices`, `selftest`, `estimate` and `hunts` (see `kt --help`). What a window front
+//! `sieve`, `hunt`, `kinds`, `devices`, `selftest`, `estimate`, `hunts` and `gui` (see `kt --help`). What a window front
 //! end reads (`kt hunt --progress json`, the `--json` forms, `kt estimate`, `kt hunts`) is described in
 //! docs/PROGRESS_JSON.md.
 
 mod front;
+mod gui;
 
 use clap::{Args, Parser, Subcommand};
 use kt_core::family::Form;
@@ -233,6 +234,24 @@ enum Cmd {
         /// One JSON document instead of the lines.
         #[arg(long)]
         json: bool,
+    },
+    /// The window: serves the front end's page on this computer only (127.0.0.1, with a random token in its
+    /// address) and opens it in its own window (Microsoft Edge's app mode on Windows, else the default browser).
+    /// Hunts started from it run as separate `kt hunt` processes and go on when the window is closed. A second
+    /// `kt gui` opens the running one.
+    Gui {
+        /// The port to listen on (default: a free one).
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+        /// Do not open a window; only print the address (for example to open it through an SSH tunnel).
+        #[arg(long)]
+        no_open: bool,
+        /// Results folder of the window (default: Documents\kt-results on Windows, ~/kt-results elsewhere).
+        #[arg(long)]
+        results: Option<PathBuf>,
+        /// End the server this many minutes after the last page closed (0: never). Hunts go on.
+        #[arg(long, default_value_t = 10.0)]
+        idle_minutes: f64,
     },
 }
 
@@ -1316,6 +1335,9 @@ fn run() -> Result<(), String> {
                 print!("{}", front::hunts_text(&dir, &list));
                 Ok(())
             }
+        }
+        Cmd::Gui { port, no_open, results, idle_minutes } => {
+            gui::run(gui::GuiOptions { port, open: !no_open, results, idle_minutes })
         }
         Cmd::Sieve { mode: SieveMode::Record { a, o } } => cmd_sieve(record_target(&a), &o),
         Cmd::Sieve { mode: SieveMode::Family { a, o } } => cmd_sieve(family_target(&a)?, &o),
