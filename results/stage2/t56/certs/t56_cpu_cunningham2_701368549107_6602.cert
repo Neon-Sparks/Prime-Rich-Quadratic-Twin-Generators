@@ -1,0 +1,10 @@
+format = kt-cert-2
+kind = cunningham2
+K = 701368549107
+m = 6602
+member = K*2^m+1 prime by Proth, a = 13
+member = K*2^(m+1)+1 prime by Proth, a = 5
+digits = 2000
+found = 2026-12-10T16:21:15Z
+seconds = 0.13738816124031006
+program = kt 0.2.0

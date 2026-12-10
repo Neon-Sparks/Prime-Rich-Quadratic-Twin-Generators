@@ -1,0 +1,11 @@
+format = kt-cert-2
+kind = chain3-2
+K = 702455877825
+m = 954
+member = K*2^m+1 prime by Proth, a = 7
+member = K*2^(m+1)+1 prime by Proth, a = 7
+member = K*2^(m+2)+1 prime by Proth, a = 17
+digits = 300
+found = 2026-12-10T16:25:56Z
+seconds = 0.002709382558139535
+program = kt 0.2.0

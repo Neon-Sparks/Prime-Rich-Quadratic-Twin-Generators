@@ -1,0 +1,365 @@
+{
+  "format": "kt-hunt-2",
+  "tag": "t56_windows",
+  "settings": {
+    "mode": "record",
+    "k": null,
+    "k_bits": 40,
+    "digits": 300,
+    "m": 954,
+    "e": null,
+    "range_lo": 701353992160,
+    "range_hi": 701353996160,
+    "seed": 56,
+    "depth": "auto",
+    "reduce": "auto",
+    "reduce_resolved": "vfft",
+    "exact_digits": false,
+    "chain": "checked",
+    "kind": "riesel"
+  },
+  "k_label": null,
+  "depth_rule": "stages to B = 2^16, 2^17, ...; after each stage cost = stage wall seconds x threads / pairs removed and f = min(1, N_needed / S) with S = survivors after the stage; stop after the first stage with cost > t_test x f (t_test = median single-thread seconds of 3 LLR tests at this size), or before a stage above 2^40 or reaching N_min - 1. N_needed = expected tests still to run: twins wanted x E(B), E(B) = (ln N / (e^gamma ln B))^2; with no twin target but a time cap of X s, X x threads / t_test; with neither, f = 1; this run: no twin target or time cap, f = 1",
+  "threads": 12,
+  "twins_target": null,
+  "pair_digits": [
+    300,
+    300
+  ],
+  "candidates": 2000,
+  "sieve_file": "sieve/t56_windows.sieve",
+  "sieve_stages": [
+    {
+      "from_p": 3,
+      "to_p": 65536,
+      "removed": 1811,
+      "seconds": 0.0406095,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00026908558807288793,
+      "survivors": 189,
+      "value_factor": 1.0
+    },
+    {
+      "from_p": 65536,
+      "to_p": 131072,
+      "removed": 17,
+      "seconds": 0.0996768,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.07036009411764706,
+      "survivors": 172,
+      "value_factor": 1.0
+    }
+  ],
+  "depth": 131072,
+  "sieve_seconds": 0.1597345,
+  "t_test": 0.000564675,
+  "t_test_samples": [
+    0.0005501125,
+    0.000564675,
+    0.0006357125
+  ],
+  "survivors": 172,
+  "expected_tests_per_twin": 32.8074433533014,
+  "next_index": 500,
+  "tests_minus": 500,
+  "tests_plus": 0,
+  "minus_primes": 19,
+  "twins": [
+    {
+      "k": "701353995191",
+      "m": 954,
+      "c": null,
+      "digits": 300,
+      "cert": "certs/t56_windows_701353995191_954.cert",
+      "seconds": 0.001974349418604651,
+      "index": 15,
+      "status": "proven"
+    },
+    {
+      "k": "701353995453",
+      "m": 954,
+      "c": null,
+      "digits": 300,
+      "cert": "certs/t56_windows_701353995453_954.cert",
+      "seconds": 0.002013049418604651,
+      "index": 61,
+      "status": "proven"
+    },
+    {
+      "k": "701353993725",
+      "m": 954,
+      "c": null,
+      "digits": 300,
+      "cert": "certs/t56_windows_701353993725_954.cert",
+      "seconds": 0.0020373494186046513,
+      "index": 109,
+      "status": "proven"
+    },
+    {
+      "k": "701353993583",
+      "m": 954,
+      "c": null,
+      "digits": 300,
+      "cert": "certs/t56_windows_701353993583_954.cert",
+      "seconds": 0.0020744494186046513,
+      "index": 113,
+      "status": "proven"
+    },
+    {
+      "k": "701353994325",
+      "m": 954,
+      "c": null,
+      "digits": 300,
+      "cert": "certs/t56_windows_701353994325_954.cert",
+      "seconds": 0.0020570494186046514,
+      "index": 120,
+      "status": "proven"
+    },
+    {
+      "k": "701353995773",
+      "m": 954,
+      "c": null,
+      "digits": 300,
+      "cert": "certs/t56_windows_701353995773_954.cert",
+      "seconds": 0.0019880494186046514,
+      "index": 170,
+      "status": "proven"
+    },
+    {
+      "k": "701353997823",
+      "m": 954,
+      "c": null,
+      "digits": 300,
+      "cert": "certs/t56_windows_701353997823_954.cert",
+      "seconds": 0.0014986147727272727,
+      "index": 182,
+      "status": "proven"
+    },
+    {
+      "k": "701353997183",
+      "m": 954,
+      "c": null,
+      "digits": 300,
+      "cert": "certs/t56_windows_701353997183_954.cert",
+      "seconds": 0.0015240147727272728,
+      "index": 265,
+      "status": "proven"
+    },
+    {
+      "k": "701353997523",
+      "m": 954,
+      "c": null,
+      "digits": 300,
+      "cert": "certs/t56_windows_701353997523_954.cert",
+      "seconds": 0.0015278147727272727,
+      "index": 274,
+      "status": "proven"
+    },
+    {
+      "k": "701353996707",
+      "m": 954,
+      "c": null,
+      "digits": 300,
+      "cert": "certs/t56_windows_701353996707_954.cert",
+      "seconds": 0.0015127147727272726,
+      "index": 291,
+      "status": "proven"
+    },
+    {
+      "k": "701353997841",
+      "m": 954,
+      "c": null,
+      "digits": 300,
+      "cert": "certs/t56_windows_701353997841_954.cert",
+      "seconds": 0.0017144147727272726,
+      "index": 298,
+      "status": "proven"
+    },
+    {
+      "k": "701353999275",
+      "m": 954,
+      "c": null,
+      "digits": 300,
+      "cert": "certs/t56_windows_701353999275_954.cert",
+      "seconds": 0.0015228147727272727,
+      "index": 333,
+      "status": "proven"
+    },
+    {
+      "k": "701354004141",
+      "m": 954,
+      "c": null,
+      "digits": 300,
+      "cert": "certs/t56_windows_701354004141_954.cert",
+      "seconds": 0.0014088651315789474,
+      "index": 362,
+      "status": "proven"
+    },
+    {
+      "k": "701354001065",
+      "m": 954,
+      "c": null,
+      "digits": 300,
+      "cert": "certs/t56_windows_701354001065_954.cert",
+      "seconds": 0.0014009651315789473,
+      "index": 368,
+      "status": "proven"
+    },
+    {
+      "k": "701354001921",
+      "m": 954,
+      "c": null,
+      "digits": 300,
+      "cert": "certs/t56_windows_701354001921_954.cert",
+      "seconds": 0.0013980651315789474,
+      "index": 406,
+      "status": "proven"
+    },
+    {
+      "k": "701354002557",
+      "m": 954,
+      "c": null,
+      "digits": 300,
+      "cert": "certs/t56_windows_701354002557_954.cert",
+      "seconds": 0.0013977651315789474,
+      "index": 440,
+      "status": "proven"
+    },
+    {
+      "k": "701354004015",
+      "m": 954,
+      "c": null,
+      "digits": 300,
+      "cert": "certs/t56_windows_701354004015_954.cert",
+      "seconds": 0.0014112651315789473,
+      "index": 474,
+      "status": "proven"
+    },
+    {
+      "k": "701354002781",
+      "m": 954,
+      "c": null,
+      "digits": 300,
+      "cert": "certs/t56_windows_701354002781_954.cert",
+      "seconds": 0.0014030651315789474,
+      "index": 475,
+      "status": "proven"
+    },
+    {
+      "k": "701354000787",
+      "m": 954,
+      "c": null,
+      "digits": 300,
+      "cert": "certs/t56_windows_701354000787_954.cert",
+      "seconds": 0.0013911651315789474,
+      "index": 485,
+      "status": "proven"
+    }
+  ],
+  "rejected": [],
+  "test_seconds": 0.7601492,
+  "total_seconds": 5.1307701,
+  "status": "test cap",
+  "sessions": [
+    {
+      "started_utc": "2026-12-10T16:55:42Z",
+      "threads": 12,
+      "tests_minus": 500,
+      "seconds": 5.1307682,
+      "stop": "test cap",
+      "batch": 4128,
+      "spot_check": 0,
+      "simd": "avx512",
+      "device": "cpu"
+    }
+  ],
+  "fft_fallbacks": 0,
+  "max_fft_error": 0.03125,
+  "spot_checks": 0,
+  "spot_disagreements": 0,
+  "plus_checks": 0,
+  "plus_disagreements": 0,
+  "gerbicz_checks": 500,
+  "gerbicz_failures": 0,
+  "fermat_prp": 19,
+  "fermat_pseudoprimes": 0,
+  "trial": {
+    "rows": [
+      {
+        "simd": "avx512",
+        "lanes": 8,
+        "threads": 12,
+        "rate": 14737406.439414084
+      },
+      {
+        "simd": "avx2",
+        "lanes": 4,
+        "threads": 12,
+        "rate": 13826739.996214906
+      },
+      {
+        "simd": "avx512",
+        "lanes": 8,
+        "threads": 6,
+        "rate": 8216244.749614075
+      },
+      {
+        "simd": "avx2",
+        "lanes": 4,
+        "threads": 6,
+        "rate": 3720227.9032520633
+      }
+    ],
+    "chosen": 0,
+    "seconds": 4.1758817
+  },
+  "device": null,
+  "windows": [
+    {
+      "window": 1,
+      "range_lo": 701353996160,
+      "range_hi": 701354000160,
+      "candidates": 2000,
+      "first_index": 172,
+      "sieve_file": "sieve/t56_windows.w1.sieve",
+      "sieve_stages": [
+        {
+          "from_p": 3,
+          "to_p": 131072,
+          "removed": 1824,
+          "seconds": 0.0254208,
+          "threads": 12,
+          "thread_seconds_per_removed": 0.0001672421052631579,
+          "survivors": 176,
+          "value_factor": null
+        }
+      ],
+      "depth": 131072,
+      "sieve_seconds": 0.035994,
+      "survivors": 176
+    },
+    {
+      "window": 2,
+      "range_lo": 701354000160,
+      "range_hi": 701354004160,
+      "candidates": 2000,
+      "first_index": 348,
+      "sieve_file": "sieve/t56_windows.w2.sieve",
+      "sieve_stages": [
+        {
+          "from_p": 3,
+          "to_p": 131072,
+          "removed": 1828,
+          "seconds": 0.0379917,
+          "threads": 12,
+          "thread_seconds_per_removed": 0.0002493984682713348,
+          "survivors": 172,
+          "value_factor": null
+        }
+      ],
+      "depth": 131072,
+      "sieve_seconds": 0.056182,
+      "survivors": 172
+    }
+  ]
+}

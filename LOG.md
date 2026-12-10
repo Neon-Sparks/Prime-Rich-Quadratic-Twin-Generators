@@ -968,3 +968,21 @@ answer the author's question why they are faster. No release and no tag.
   triples; b^(2^n): cyclotomic twins, generalised Fermat; the author's roof and spiral forms with the
   transforms they share), tested together, then improved per family; an installable version is made
   early and kept current on GitHub, a new version number each time, as pre-releases.
+
+### 10 Dec 2026: T56: every kind checked on processor and card, all short
+
+- **Run:** `bash logs/t56.sh` and `bash logs/t56.sh b2b` on commit 06cebc7, 54 minutes; the card was shared
+  with another agent's short tests, so rates are rough.
+- **Result:** all 8 predictions held. 54 finds over the nine kinds (processor: 8 riesel, 8 proth, 4 each of
+  twin, sophie, cunningham2, twin-sophie, chain3, chain3-2, 3 bitwin; card: 4 riesel, 4 proth, 1 each of twin,
+  sophie, cunningham2), every one proven, its certificate accepted by the separate checker and each of its 102
+  members proved again by PFGW. For the triples and `bitwin` at 5,000 digits card and processor gave equal
+  records. Known primes (Riesel and Proth primes with K = 3, 2^19937 − 1, four Sophie Germain pairs, three
+  twins of 18,075 to 24,099 digits) proved again. Card self-test and 2,000 squarings at 100,448 and 500,000
+  digits on both sides equal GMP. A hunt crossed three windows of K with the finds of the whole windows equal to
+  a count over every K.
+- **Own mistake:** the first card-against-processor ranges were too small for 4,096 tests; run again larger.
+- **Gaps and wording (TESTS.md T56):** no command proves a single prime or a tuple by K and m with a
+  certificate (`kt test` is twins only); test counters include later members, so `--max-tests 4096` prints
+  4,109 tests; +1 kinds show "-1 primes 0"; "1 pairs"; card hunts print vfft lines; help and record fields still
+  say twins.

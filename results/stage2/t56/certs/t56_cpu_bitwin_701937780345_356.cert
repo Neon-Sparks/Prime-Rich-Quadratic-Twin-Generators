@@ -1,0 +1,12 @@
+format = kt-cert-2
+kind = bitwin
+K = 701937780345
+m = 356
+member = K*2^m-1 prime by LLR (Rodseth), x = 5
+member = K*2^m+1 prime by Proth, a = 7
+member = K*2^(m+1)-1 prime by LLR (Rodseth), x = 9
+member = K*2^(m+1)+1 prime by Proth, a = 7
+digits = 120
+found = 2026-12-10T16:27:54Z
+seconds = 0.0007178059108527132
+program = kt 0.2.0

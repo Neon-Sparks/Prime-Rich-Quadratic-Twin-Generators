@@ -1,0 +1,157 @@
+{
+  "format": "kt-hunt-2",
+  "tag": "t56_cpu_bitwin",
+  "settings": {
+    "mode": "record",
+    "k": null,
+    "k_bits": 40,
+    "digits": 120,
+    "m": 356,
+    "e": null,
+    "range_lo": 700802482298,
+    "range_hi": 702802482298,
+    "seed": 56,
+    "depth": "auto",
+    "reduce": "auto",
+    "reduce_resolved": "vfft",
+    "exact_digits": false,
+    "chain": "checked",
+    "kind": "bitwin"
+  },
+  "k_label": null,
+  "depth_rule": "stages to B = 2^16, 2^17, ...; after each stage cost = stage wall seconds x threads / pairs removed and f = min(1, N_needed / S) with S = survivors after the stage; stop after the first stage with cost > t_test x f (t_test = median single-thread seconds of 3 LLR tests at this size), or before a stage above 2^40 or reaching N_min - 1. N_needed = expected tests still to run: twins wanted x E(B), E(B) = (ln N / (e^gamma ln B))^2; with no twin target but a time cap of X s, X x threads / t_test; with neither, f = 1; this run: twin target 3, N_needed = 3 x E(B)",
+  "threads": 12,
+  "twins_target": 3,
+  "pair_digits": [
+    120,
+    120
+  ],
+  "candidates": 1000000000,
+  "sieve_file": "sieve/t56_cpu_bitwin.sieve",
+  "sieve_stages": [
+    {
+      "from_p": 3,
+      "to_p": 65536,
+      "removed": 999945857,
+      "seconds": 104.5512052,
+      "threads": 12,
+      "thread_seconds_per_removed": 1.2546823946688944e-6,
+      "survivors": 54143,
+      "value_factor": 1.0
+    },
+    {
+      "from_p": 65536,
+      "to_p": 131072,
+      "removed": 11686,
+      "seconds": 4.9591087,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.005092358754064693,
+      "survivors": 42457,
+      "value_factor": 1.0
+    }
+  ],
+  "depth": 131072,
+  "sieve_seconds": 109.9788056,
+  "t_test": 0.0001696625,
+  "t_test_samples": [
+    0.000179425,
+    0.0001696625,
+    0.000165975
+  ],
+  "survivors": 42457,
+  "expected_tests_per_twin": 29215.222154796673,
+  "next_index": 28304,
+  "tests_minus": 28468,
+  "tests_plus": 2163,
+  "minus_primes": 2163,
+  "twins": [
+    {
+      "k": "702261933765",
+      "m": 356,
+      "c": null,
+      "digits": 120,
+      "cert": "certs/t56_cpu_bitwin_702261933765_356.cert",
+      "seconds": 0.0006939788759689923,
+      "index": 17642,
+      "status": "proven"
+    },
+    {
+      "k": "701937780345",
+      "m": 356,
+      "c": null,
+      "digits": 120,
+      "cert": "certs/t56_cpu_bitwin_701937780345_356.cert",
+      "seconds": 0.0007178059108527132,
+      "index": 21870,
+      "status": "proven"
+    },
+    {
+      "k": "701186221725",
+      "m": 356,
+      "c": null,
+      "digits": 120,
+      "cert": "certs/t56_cpu_bitwin_701186221725_356.cert",
+      "seconds": 0.0006253549903100775,
+      "index": 28303,
+      "status": "proven"
+    }
+  ],
+  "rejected": [],
+  "test_seconds": 0.6293091,
+  "total_seconds": 114.6866814,
+  "status": "target of finds reached",
+  "sessions": [
+    {
+      "started_utc": "2026-12-10T16:25:59Z",
+      "threads": 12,
+      "tests_minus": 28304,
+      "seconds": 114.6866803,
+      "stop": "target of finds reached",
+      "batch": 4128,
+      "spot_check": 0,
+      "simd": "avx512",
+      "device": "cpu"
+    }
+  ],
+  "fft_fallbacks": 0,
+  "max_fft_error": 0.0234375,
+  "spot_checks": 0,
+  "spot_disagreements": 0,
+  "plus_checks": 0,
+  "plus_disagreements": 0,
+  "gerbicz_checks": 28304,
+  "gerbicz_failures": 0,
+  "fermat_prp": 2148,
+  "fermat_pseudoprimes": 0,
+  "trial": {
+    "rows": [
+      {
+        "simd": "avx512",
+        "lanes": 8,
+        "threads": 12,
+        "rate": 17110383.060507018
+      },
+      {
+        "simd": "avx2",
+        "lanes": 4,
+        "threads": 12,
+        "rate": 13132225.1605818
+      },
+      {
+        "simd": "avx512",
+        "lanes": 8,
+        "threads": 6,
+        "rate": 12710481.423886642
+      },
+      {
+        "simd": "avx2",
+        "lanes": 4,
+        "threads": 6,
+        "rate": 9971845.79453531
+      }
+    ],
+    "chosen": 0,
+    "seconds": 4.0566316
+  },
+  "device": null
+}

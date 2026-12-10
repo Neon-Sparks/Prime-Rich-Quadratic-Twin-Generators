@@ -1,0 +1,10 @@
+format = kt-cert-2
+kind = sophie
+K = 701286607515
+m = 16568
+member = K*2^m-1 prime by LLR (Rodseth), x = 5
+member = K*2^(m+1)-1 prime by LLR (Rodseth), x = 9
+digits = 5000
+found = 2026-12-10T16:37:55Z
+seconds = 0.5156010150390625
+program = kt 0.2.0

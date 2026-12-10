@@ -1,0 +1,848 @@
+== 16:11:58 T56 start; kt kt 0.2.0; PFGW: set
+twin        double    K*2^m-1, K*2^m+1                           twin primes K*2^m-1 and K*2^m+1, proved by LLR and Proth
+proth       single    K*2^m+1                                    single primes K*2^m+1, proved by Proth's test
+riesel      single    K*2^m-1                                    single primes K*2^m-1, proved by LLR
+sophie      double    K*2^m-1, K*2^(m+1)-1                       Sophie Germain pairs p = K*2^m-1 and 2p+1 = K*2^(m+1)-1, both proved by LLR
+cunningham2 double    K*2^m+1, K*2^(m+1)+1                       pairs of the second kind p = K*2^m+1 and 2p-1 = K*2^(m+1)+1, both proved by Proth's test
+twin-sophie triple    K*2^m-1, K*2^m+1, K*2^(m+1)-1              triples K*2^m-1, K*2^m+1, K*2^(m+1)-1: a twin whose lower member is a Sophie Germain prime
+chain3      triple    K*2^m-1, K*2^(m+1)-1, K*2^(m+2)-1          Cunningham chains of the first kind K*2^m-1, K*2^(m+1)-1, K*2^(m+2)-1, proved by LLR
+chain3-2    triple    K*2^m+1, K*2^(m+1)+1, K*2^(m+2)+1          Cunningham chains of the second kind K*2^m+1, K*2^(m+1)+1, K*2^(m+2)+1, proved by Proth's test
+bitwin      quadruple K*2^m-1, K*2^m+1, K*2^(m+1)-1, K*2^(m+1)+1 bi-twin chains K*2^m-1, K*2^m+1, K*2^(m+1)-1, K*2^(m+1)+1: two twins, the second at twice the first
+== 16:11:58 A. processor hunts, one per kind
+[t56_cpu_riesel] results folder: t56
+[t56_cpu_riesel] kind riesel: K*2^m-1; record mode: K odd in [701353929774, 701354160010) (115118 odd K of 40 bits), m = 16568, numbers of 5000-5000 digits
+[t56_cpu_riesel] kind riesel: the checked Fermat test of K*2^m-1 (base 3, Gerbicz check) runs on the processor's vector chain (the fast path); each probable prime is proved with GMP (K*2^m-1 by LLR), and every prime gets a certificate that is re-checked
+[t56_cpu_riesel] reduce auto resolved to vfft
+[t56_cpu_riesel] load trial: 8 lanes (avx512) on 12 threads: 1185514 squarings of numbers per second  <- taken
+[t56_cpu_riesel] load trial: 4 lanes (avx2) on 12 threads: 1114149 squarings of numbers per second
+[t56_cpu_riesel] load trial: 8 lanes (avx512) on 6 threads: 648476 squarings of numbers per second
+[t56_cpu_riesel] load trial: 4 lanes (avx2) on 6 threads: 467163 squarings of numbers per second
+[t56_cpu_riesel] t_test = 0.091434 s (median of [0.09266925, 0.0914343125, 0.088170925])
+[t56_cpu_riesel] depth 2147483648: 5995 survivors of 115118, expected 301 tests per prime
+[t56_cpu_riesel] tests run 8 at a time on 12 threads (avx512)
+[t56_cpu_riesel] prime proven: 701354070569*2^16568-1 (5000 digits)
+[t56_cpu_riesel] prime proven: 701354041959*2^16568-1 (5000 digits)
+[t56_cpu_riesel] prime proven: 701354092319*2^16568-1 (5000 digits)
+[t56_cpu_riesel] prime proven: 701354103093*2^16568-1 (5000 digits)
+[t56_cpu_riesel] tests 1344 (-1) / 0 (+1), 29.8 tests/s, -1 primes 4, primes 4, expected time to next prime ~10.1 s, to the target of 8 primes ~40.3 s
+[t56_cpu_riesel] prime proven: 701354030313*2^16568-1 (5000 digits)
+[t56_cpu_riesel] prime proven: 701354060559*2^16568-1 (5000 digits)
+[t56_cpu_riesel] prime proven: 701354006879*2^16568-1 (5000 digits)
+[t56_cpu_riesel] tests 2688 (-1) / 0 (+1), 31.8 tests/s, -1 primes 7, primes 7, expected time to next prime ~9.5 s, to the target of 8 primes ~9.5 s
+[t56_cpu_riesel] prime proven: 701353985799*2^16568-1 (5000 digits)
+[t56_cpu_riesel] tests 3388 (-1) / 0 (+1), 29.9 tests/s, -1 primes 8, primes 8, expected time to next prime ~10.1 s, to the target of 8 primes ~0.0 s
+[t56_cpu_riesel] stopped: target of finds reached; total 122.75 s; record t56_cpu_riesel.json
+t56_cpu_riesel: 8 primes, 3388 -1 tests, 0 +1 tests, 8 -1 primes, depth 2147483648, 122.75 s
+vfft: 0 fallbacks, largest error 0.0566, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 3388 Gerbicz checks, 0 failed, 8 probable primes on the -1 side, 0 of them pseudoprimes
+  701354070569*2^16568-1  (5000 digits, proven): certs/t56_cpu_riesel_701354070569_16568.cert
+  701354041959*2^16568-1  (5000 digits, proven): certs/t56_cpu_riesel_701354041959_16568.cert
+  701354092319*2^16568-1  (5000 digits, proven): certs/t56_cpu_riesel_701354092319_16568.cert
+  701354103093*2^16568-1  (5000 digits, proven): certs/t56_cpu_riesel_701354103093_16568.cert
+  701354030313*2^16568-1  (5000 digits, proven): certs/t56_cpu_riesel_701354030313_16568.cert
+  701354060559*2^16568-1  (5000 digits, proven): certs/t56_cpu_riesel_701354060559_16568.cert
+  701354006879*2^16568-1  (5000 digits, proven): certs/t56_cpu_riesel_701354006879_16568.cert
+  701353985799*2^16568-1  (5000 digits, proven): certs/t56_cpu_riesel_701353985799_16568.cert
+[t56_cpu_proth] results folder: t56
+[t56_cpu_proth] kind proth: K*2^m+1; record mode: K odd in [701353929774, 701354160010) (115118 odd K of 40 bits), m = 16568, numbers of 5000-5000 digits
+[t56_cpu_proth] kind proth: the checked Fermat test of K*2^m+1 (base 3, Gerbicz check) runs on the processor's vector chain (the fast path); each probable prime is proved with GMP (K*2^m+1 by Proth), and every prime gets a certificate that is re-checked
+[t56_cpu_proth] reduce auto resolved to vfft
+[t56_cpu_proth] load trial: 8 lanes (avx512) on 12 threads: 1021596 squarings of numbers per second  <- taken
+[t56_cpu_proth] load trial: 4 lanes (avx2) on 12 threads: 771293 squarings of numbers per second
+[t56_cpu_proth] load trial: 8 lanes (avx512) on 6 threads: 803782 squarings of numbers per second
+[t56_cpu_proth] load trial: 4 lanes (avx2) on 6 threads: 543198 squarings of numbers per second
+[t56_cpu_proth] t_test = 0.101875 s (median of [0.0991068625, 0.101875325, 0.10747945])
+[t56_cpu_proth] depth 1073741824: 6313 survivors of 115118, expected 311 tests per prime
+[t56_cpu_proth] tests run 8 at a time on 12 threads (avx512)
+[t56_cpu_proth] prime proven: 701354152017*2^16568+1 (5000 digits)
+[t56_cpu_proth] prime proven: 701354013933*2^16568+1 (5000 digits)
+[t56_cpu_proth] prime proven: 701353930783*2^16568+1 (5000 digits)
+[t56_cpu_proth] tests 0 (-1) / 1248 (+1), 37.1 tests/s, -1 primes 0, primes 3, expected time to next prime ~8.4 s, to the target of 8 primes ~41.8 s
+[t56_cpu_proth] prime proven: 701354121121*2^16568+1 (5000 digits)
+[t56_cpu_proth] prime proven: 701354027577*2^16568+1 (5000 digits)
+[t56_cpu_proth] tests 0 (-1) / 2496 (+1), 37.4 tests/s, -1 primes 0, primes 5, expected time to next prime ~8.3 s, to the target of 8 primes ~24.9 s
+[t56_cpu_proth] prime proven: 701354153091*2^16568+1 (5000 digits)
+[t56_cpu_proth] prime proven: 701353960497*2^16568+1 (5000 digits)
+[t56_cpu_proth] prime proven: 701354087805*2^16568+1 (5000 digits)
+[t56_cpu_proth] tests 0 (-1) / 3128 (+1), 34.9 tests/s, -1 primes 0, primes 8, expected time to next prime ~8.9 s, to the target of 8 primes ~0.0 s
+[t56_cpu_proth] stopped: target of finds reached; total 98.82 s; record t56_cpu_proth.json
+t56_cpu_proth: 8 primes, 0 -1 tests, 3128 +1 tests, 0 -1 primes, depth 1073741824, 98.82 s
+vfft: 0 fallbacks, largest error 0.0630, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 3128 Gerbicz checks, 0 failed, 8 probable primes on the +1 side, 0 of them pseudoprimes
+  701354152017*2^16568+1  (5000 digits, proven): certs/t56_cpu_proth_701354152017_16568.cert
+  701354013933*2^16568+1  (5000 digits, proven): certs/t56_cpu_proth_701354013933_16568.cert
+  701353930783*2^16568+1  (5000 digits, proven): certs/t56_cpu_proth_701353930783_16568.cert
+  701354121121*2^16568+1  (5000 digits, proven): certs/t56_cpu_proth_701354121121_16568.cert
+  701354027577*2^16568+1  (5000 digits, proven): certs/t56_cpu_proth_701354027577_16568.cert
+  701354153091*2^16568+1  (5000 digits, proven): certs/t56_cpu_proth_701354153091_16568.cert
+  701353960497*2^16568+1  (5000 digits, proven): certs/t56_cpu_proth_701353960497_16568.cert
+  701354087805*2^16568+1  (5000 digits, proven): certs/t56_cpu_proth_701354087805_16568.cert
+[t56_cpu_twin] results folder: t56
+[t56_cpu_twin] record mode: K odd in [701265456748, 701586525666) (160534459 odd K of 40 bits), m = 6602, pairs of 2000-2000 digits
+[t56_cpu_twin] reduce auto resolved to vfft
+[t56_cpu_twin] load trial: 8 lanes (avx512) on 12 threads: 3108957 squarings of numbers per second  <- taken
+[t56_cpu_twin] load trial: 4 lanes (avx2) on 12 threads: 2577217 squarings of numbers per second
+[t56_cpu_twin] load trial: 8 lanes (avx512) on 6 threads: 2392063 squarings of numbers per second
+[t56_cpu_twin] load trial: 4 lanes (avx2) on 6 threads: 2258581 squarings of numbers per second
+[t56_cpu_twin] t_test = 0.009284 s (median of [0.0107343625, 0.0092838375, 0.00916295])
+[t56_cpu_twin] depth 8589934592: 255394 survivors of 160534459, expected 12768 tests per twin
+[t56_cpu_twin] tests run 8 at a time on 12 threads (avx512)
+[t56_cpu_twin] tests 16512 (-1) / 144 (+1), 417.0 tests/s, -1 primes 144, twins 0, expected time to next twin ~30.6 s, to the target of 4 twins ~122.5 s
+[t56_cpu_twin] twin proven: 701483991093*2^6602 -/+ 1 (2000 digits)
+[t56_cpu_twin] twin proven: 701444281545*2^6602 -/+ 1 (2000 digits)
+[t56_cpu_twin] tests 28896 (-1) / 253 (+1), 383.6 tests/s, -1 primes 253, twins 2, expected time to next twin ~33.3 s, to the target of 4 twins ~66.6 s
+[t56_cpu_twin] twin proven: 701435299803*2^6602 -/+ 1 (2000 digits)
+[t56_cpu_twin] twin proven: 701481615537*2^6602 -/+ 1 (2000 digits)
+[t56_cpu_twin] tests 39088 (-1) / 350 (+1), 362.6 tests/s, -1 primes 350, twins 4, expected time to next twin ~35.2 s, to the target of 4 twins ~0.0 s
+[t56_cpu_twin] tests 39088 (-1) / 350 (+1), 362.6 tests/s, -1 primes 350, twins 4, expected time to next twin ~35.2 s, to the target of 4 twins ~0.0 s
+[t56_cpu_twin] stopped: twins target reached; total 123.44 s; record t56_cpu_twin.json
+t56_cpu_twin: 4 twins, 39088 -1 tests, 350 +1 tests, 350 -1 primes, depth 8589934592, 123.44 s
+vfft: 0 fallbacks, largest error 0.0350, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 39088 Gerbicz checks, 0 failed, 350 probable primes on the -1 side, 0 of them pseudoprimes
+  701483991093*2^6602 -/+ 1  (2000 digits, proven): certs/t56_cpu_twin_701483991093_6602.cert
+  701444281545*2^6602 -/+ 1  (2000 digits, proven): certs/t56_cpu_twin_701444281545_6602.cert
+  701435299803*2^6602 -/+ 1  (2000 digits, proven): certs/t56_cpu_twin_701435299803_6602.cert
+  701481615537*2^6602 -/+ 1  (2000 digits, proven): certs/t56_cpu_twin_701481615537_6602.cert
+[t56_cpu_sophie] results folder: t56
+[t56_cpu_sophie] kind sophie: K*2^m-1, K*2^(m+1)-1; record mode: K odd in [701265443418, 701586560676) (160558629 odd K of 40 bits), m = 6602, numbers of 2000-2000 digits
+[t56_cpu_sophie] kind sophie: the checked Fermat test of K*2^m-1 (base 3, Gerbicz check) runs on the processor's vector chain (the fast path); each probable prime is proved with GMP (K*2^m-1 by LLR, K*2^(m+1)-1 by LLR), and every pair gets a certificate that is re-checked
+[t56_cpu_sophie] reduce auto resolved to vfft
+[t56_cpu_sophie] load trial: 8 lanes (avx512) on 12 threads: 3017319 squarings of numbers per second  <- taken
+[t56_cpu_sophie] load trial: 4 lanes (avx2) on 12 threads: 2618249 squarings of numbers per second
+[t56_cpu_sophie] load trial: 8 lanes (avx512) on 6 threads: 2404211 squarings of numbers per second
+[t56_cpu_sophie] load trial: 4 lanes (avx2) on 6 threads: 2189199 squarings of numbers per second
+[t56_cpu_sophie] t_test = 0.010619 s (median of [0.0116281375, 0.01036525, 0.0106188])
+[t56_cpu_sophie] depth 8589934592: 255299 survivors of 160558629, expected 12770 tests per pair
+[t56_cpu_sophie] tests run 8 at a time on 12 threads (avx512)
+[t56_cpu_sophie] pair proven: 701328985053*2^6602-1, 701328985053*2^6603-1 (2000 digits)
+[t56_cpu_sophie] pair proven: 701580742905*2^6602-1, 701580742905*2^6603-1 (2000 digits)
+[t56_cpu_sophie] tests 12509 (-1) / 0 (+1), 394.5 tests/s, -1 primes 127, pairs 2, expected time to next pair ~32.4 s, to the target of 4 pairs ~64.7 s
+[t56_cpu_sophie] tests 29158 (-1) / 0 (+1), 405.8 tests/s, -1 primes 264, pairs 2, expected time to next pair ~31.5 s, to the target of 4 pairs ~62.9 s
+[t56_cpu_sophie] pair proven: 701274735213*2^6602-1, 701274735213*2^6603-1 (2000 digits)
+[t56_cpu_sophie] pair proven: 701357181021*2^6602-1, 701357181021*2^6603-1 (2000 digits)
+[t56_cpu_sophie] tests 35350 (-1) / 0 (+1), 383.0 tests/s, -1 primes 311, pairs 4, expected time to next pair ~33.3 s, to the target of 4 pairs ~0.0 s
+[t56_cpu_sophie] stopped: target of finds reached; total 111.54 s; record t56_cpu_sophie.json
+t56_cpu_sophie: 4 pairs, 35350 -1 tests, 0 +1 tests, 311 -1 primes, depth 8589934592, 111.54 s
+vfft: 0 fallbacks, largest error 0.0363, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 35043 Gerbicz checks, 0 failed, 307 probable primes on the -1 side, 0 of them pseudoprimes
+  701328985053*2^6602-1, 701328985053*2^6603-1  (2000 digits, proven): certs/t56_cpu_sophie_701328985053_6602.cert
+  701580742905*2^6602-1, 701580742905*2^6603-1  (2000 digits, proven): certs/t56_cpu_sophie_701580742905_6602.cert
+  701274735213*2^6602-1, 701274735213*2^6603-1  (2000 digits, proven): certs/t56_cpu_sophie_701274735213_6602.cert
+  701357181021*2^6602-1, 701357181021*2^6603-1  (2000 digits, proven): certs/t56_cpu_sophie_701357181021_6602.cert
+[t56_cpu_cunningham2] results folder: t56
+[t56_cpu_cunningham2] kind cunningham2: K*2^m+1, K*2^(m+1)+1; record mode: K odd in [701265443418, 701586560676) (160558629 odd K of 40 bits), m = 6602, numbers of 2000-2000 digits
+[t56_cpu_cunningham2] kind cunningham2: the checked Fermat test of K*2^m+1 (base 3, Gerbicz check) runs on the processor's vector chain (the fast path); each probable prime is proved with GMP (K*2^m+1 by Proth, K*2^(m+1)+1 by Proth), and every pair gets a certificate that is re-checked
+[t56_cpu_cunningham2] reduce auto resolved to vfft
+[t56_cpu_cunningham2] load trial: 8 lanes (avx512) on 12 threads: 3202672 squarings of numbers per second  <- taken
+[t56_cpu_cunningham2] load trial: 4 lanes (avx2) on 12 threads: 2719302 squarings of numbers per second
+[t56_cpu_cunningham2] load trial: 8 lanes (avx512) on 6 threads: 2466099 squarings of numbers per second
+[t56_cpu_cunningham2] load trial: 4 lanes (avx2) on 6 threads: 2102785 squarings of numbers per second
+[t56_cpu_cunningham2] t_test = 0.009665 s (median of [0.0112321125, 0.009665325, 0.009645075])
+[t56_cpu_cunningham2] depth 4294967296: 270952 survivors of 160558629, expected 13580 tests per pair
+[t56_cpu_cunningham2] tests run 8 at a time on 12 threads (avx512)
+[t56_cpu_cunningham2] pair proven: 701452894005*2^6602+1, 701452894005*2^6603+1 (2000 digits)
+[t56_cpu_cunningham2] tests 0 (-1) / 8316 (+1), 224.0 tests/s, -1 primes 0, pairs 1, expected time to next pair ~60.6 s, to the target of 4 pairs ~181.9 s
+[t56_cpu_cunningham2] tests 0 (-1) / 20784 (+1), 304.1 tests/s, -1 primes 0, pairs 1, expected time to next pair ~44.7 s, to the target of 4 pairs ~134.0 s
+[t56_cpu_cunningham2] pair proven: 701368549107*2^6602+1, 701368549107*2^6603+1 (2000 digits)
+[t56_cpu_cunningham2] pair proven: 701457330717*2^6602+1, 701457330717*2^6603+1 (2000 digits)
+[t56_cpu_cunningham2] tests 0 (-1) / 33267 (+1), 333.0 tests/s, -1 primes 0, pairs 3, expected time to next pair ~40.8 s, to the target of 4 pairs ~40.8 s
+[t56_cpu_cunningham2] pair proven: 701442498117*2^6602+1, 701442498117*2^6603+1 (2000 digits)
+[t56_cpu_cunningham2] tests 0 (-1) / 39020 (+1), 324.0 tests/s, -1 primes 0, pairs 4, expected time to next pair ~41.9 s, to the target of 4 pairs ~0.0 s
+[t56_cpu_cunningham2] stopped: target of finds reached; total 141.29 s; record t56_cpu_cunningham2.json
+t56_cpu_cunningham2: 4 pairs, 0 -1 tests, 39020 +1 tests, 0 -1 primes, depth 4294967296, 141.29 s
+vfft: 0 fallbacks, largest error 0.0356, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 38731 Gerbicz checks, 0 failed, 289 probable primes on the +1 side, 0 of them pseudoprimes
+  701452894005*2^6602+1, 701452894005*2^6603+1  (2000 digits, proven): certs/t56_cpu_cunningham2_701452894005_6602.cert
+  701368549107*2^6602+1, 701368549107*2^6603+1  (2000 digits, proven): certs/t56_cpu_cunningham2_701368549107_6602.cert
+  701457330717*2^6602+1, 701457330717*2^6603+1  (2000 digits, proven): certs/t56_cpu_cunningham2_701457330717_6602.cert
+  701442498117*2^6602+1, 701442498117*2^6603+1  (2000 digits, proven): certs/t56_cpu_cunningham2_701442498117_6602.cert
+[t56_cpu_twin-sophie] results folder: t56
+[t56_cpu_twin-sophie] kind twin-sophie: K*2^m-1, K*2^m+1, K*2^(m+1)-1; record mode: K odd in [700802482298, 702802482298) (1000000000 odd K of 40 bits), m = 954, numbers of 300-300 digits
+[t56_cpu_twin-sophie] kind twin-sophie: the checked Fermat test of K*2^m-1 (base 3, Gerbicz check) runs on the processor's vector chain (the fast path); each probable prime is proved with GMP (K*2^m-1 by LLR, K*2^m+1 by Proth, K*2^(m+1)-1 by LLR), and every triple gets a certificate that is re-checked
+[t56_cpu_twin-sophie] reduce auto resolved to vfft
+[t56_cpu_twin-sophie] load trial: 8 lanes (avx512) on 12 threads: 18684745 squarings of numbers per second  <- taken
+[t56_cpu_twin-sophie] load trial: 4 lanes (avx2) on 12 threads: 14940366 squarings of numbers per second
+[t56_cpu_twin-sophie] load trial: 8 lanes (avx512) on 6 threads: 14760024 squarings of numbers per second
+[t56_cpu_twin-sophie] load trial: 4 lanes (avx2) on 6 threads: 12376757 squarings of numbers per second
+[t56_cpu_twin-sophie] t_test = 0.000344 s (median of [0.0003444875, 0.0003637625, 0.0003365375])
+[t56_cpu_twin-sophie] depth 131072: 616833 survivors of 1000000000, expected 35347 tests per triple
+[t56_cpu_twin-sophie] tests run 8 at a time on 12 threads (avx512)
+[t56_cpu_twin-sophie] triple proven: 702633715173*2^954-1, 702633715173*2^954+1, 702633715173*2^955-1 (300 digits)
+[t56_cpu_twin-sophie] triple proven: 702427466895*2^954-1, 702427466895*2^954+1, 702427466895*2^955-1 (300 digits)
+[t56_cpu_twin-sophie] triple proven: 702319878375*2^954-1, 702319878375*2^954+1, 702319878375*2^955-1 (300 digits)
+[t56_cpu_twin-sophie] triple proven: 702716469735*2^954-1, 702716469735*2^954+1, 702716469735*2^955-1 (300 digits)
+[t56_cpu_twin-sophie] tests 126074 (-1) / 3780 (+1), 14719.2 tests/s, -1 primes 3784, triples 4, expected time to next triple ~2.4 s, to the target of 4 triples ~0.0 s
+[t56_cpu_twin-sophie] stopped: target of finds reached; total 72.86 s; record t56_cpu_twin-sophie.json
+t56_cpu_twin-sophie: 4 triples, 126074 -1 tests, 3780 +1 tests, 3784 -1 primes, depth 131072, 72.86 s
+vfft: 0 fallbacks, largest error 0.0428, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 125964 Gerbicz checks, 0 failed, 3780 probable primes on the -1 side, 0 of them pseudoprimes
+  702633715173*2^954-1, 702633715173*2^954+1, 702633715173*2^955-1  (300 digits, proven): certs/t56_cpu_twin-sophie_702633715173_954.cert
+  702427466895*2^954-1, 702427466895*2^954+1, 702427466895*2^955-1  (300 digits, proven): certs/t56_cpu_twin-sophie_702427466895_954.cert
+  702319878375*2^954-1, 702319878375*2^954+1, 702319878375*2^955-1  (300 digits, proven): certs/t56_cpu_twin-sophie_702319878375_954.cert
+  702716469735*2^954-1, 702716469735*2^954+1, 702716469735*2^955-1  (300 digits, proven): certs/t56_cpu_twin-sophie_702716469735_954.cert
+[t56_cpu_chain3] results folder: t56
+[t56_cpu_chain3] kind chain3: K*2^m-1, K*2^(m+1)-1, K*2^(m+2)-1; record mode: K odd in [700802482298, 702802482298) (1000000000 odd K of 40 bits), m = 954, numbers of 300-300 digits
+[t56_cpu_chain3] kind chain3: the checked Fermat test of K*2^m-1 (base 3, Gerbicz check) runs on the processor's vector chain (the fast path); each probable prime is proved with GMP (K*2^m-1 by LLR, K*2^(m+1)-1 by LLR, K*2^(m+2)-1 by LLR), and every chain gets a certificate that is re-checked
+[t56_cpu_chain3] reduce auto resolved to vfft
+[t56_cpu_chain3] load trial: 8 lanes (avx512) on 12 threads: 18721819 squarings of numbers per second  <- taken
+[t56_cpu_chain3] load trial: 4 lanes (avx2) on 12 threads: 15442215 squarings of numbers per second
+[t56_cpu_chain3] load trial: 8 lanes (avx512) on 6 threads: 15658575 squarings of numbers per second
+[t56_cpu_chain3] load trial: 4 lanes (avx2) on 6 threads: 13561949 squarings of numbers per second
+[t56_cpu_chain3] t_test = 0.000297 s (median of [0.000309125, 0.0002965125, 0.0002968875])
+[t56_cpu_chain3] depth 131072: 618176 survivors of 1000000000, expected 35418 tests per chain
+[t56_cpu_chain3] tests run 8 at a time on 12 threads (avx512)
+[t56_cpu_chain3] chain proven: 702451717323*2^954-1, 702451717323*2^955-1, 702451717323*2^956-1 (300 digits)
+[t56_cpu_chain3] chain proven: 702423846675*2^954-1, 702423846675*2^955-1, 702423846675*2^956-1 (300 digits)
+[t56_cpu_chain3] chain proven: 701092770285*2^954-1, 701092770285*2^955-1, 701092770285*2^956-1 (300 digits)
+[t56_cpu_chain3] chain proven: 702631997493*2^954-1, 702631997493*2^955-1, 702631997493*2^956-1 (300 digits)
+[t56_cpu_chain3] tests 105249 (-1) / 0 (+1), 8110.4 tests/s, -1 primes 3201, chains 4, expected time to next chain ~4.4 s, to the target of 4 chains ~0.0 s
+[t56_cpu_chain3] stopped: target of finds reached; total 88.52 s; record t56_cpu_chain3.json
+t56_cpu_chain3: 4 chains, 105249 -1 tests, 0 +1 tests, 3201 -1 primes, depth 131072, 88.52 s
+vfft: 0 fallbacks, largest error 0.0399, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 102052 Gerbicz checks, 0 failed, 3098 probable primes on the -1 side, 0 of them pseudoprimes
+  702451717323*2^954-1, 702451717323*2^955-1, 702451717323*2^956-1  (300 digits, proven): certs/t56_cpu_chain3_702451717323_954.cert
+  702423846675*2^954-1, 702423846675*2^955-1, 702423846675*2^956-1  (300 digits, proven): certs/t56_cpu_chain3_702423846675_954.cert
+  701092770285*2^954-1, 701092770285*2^955-1, 701092770285*2^956-1  (300 digits, proven): certs/t56_cpu_chain3_701092770285_954.cert
+  702631997493*2^954-1, 702631997493*2^955-1, 702631997493*2^956-1  (300 digits, proven): certs/t56_cpu_chain3_702631997493_954.cert
+[t56_cpu_chain3-2] results folder: t56
+[t56_cpu_chain3-2] kind chain3-2: K*2^m+1, K*2^(m+1)+1, K*2^(m+2)+1; record mode: K odd in [700802482298, 702802482298) (1000000000 odd K of 40 bits), m = 954, numbers of 300-300 digits
+[t56_cpu_chain3-2] kind chain3-2: the checked Fermat test of K*2^m+1 (base 3, Gerbicz check) runs on the processor's vector chain (the fast path); each probable prime is proved with GMP (K*2^m+1 by Proth, K*2^(m+1)+1 by Proth, K*2^(m+2)+1 by Proth), and every chain gets a certificate that is re-checked
+[t56_cpu_chain3-2] reduce auto resolved to vfft
+[t56_cpu_chain3-2] load trial: 8 lanes (avx512) on 12 threads: 15980907 squarings of numbers per second  <- taken
+[t56_cpu_chain3-2] load trial: 4 lanes (avx2) on 12 threads: 14609670 squarings of numbers per second
+[t56_cpu_chain3-2] load trial: 8 lanes (avx512) on 6 threads: 15125166 squarings of numbers per second
+[t56_cpu_chain3-2] load trial: 4 lanes (avx2) on 6 threads: 12520803 squarings of numbers per second
+[t56_cpu_chain3-2] t_test = 0.000315 s (median of [0.0003240625, 0.0003148125, 0.00030935])
+[t56_cpu_chain3-2] depth 131072: 618273 survivors of 1000000000, expected 35418 tests per chain
+[t56_cpu_chain3-2] tests run 8 at a time on 12 threads (avx512)
+[t56_cpu_chain3-2] chain proven: 701007011565*2^954+1, 701007011565*2^955+1, 701007011565*2^956+1 (300 digits)
+[t56_cpu_chain3-2] chain proven: 701881056387*2^954+1, 701881056387*2^955+1, 701881056387*2^956+1 (300 digits)
+[t56_cpu_chain3-2] chain proven: 702455877825*2^954+1, 702455877825*2^955+1, 702455877825*2^956+1 (300 digits)
+[t56_cpu_chain3-2] chain proven: 701838535647*2^954+1, 701838535647*2^955+1, 701838535647*2^956+1 (300 digits)
+[t56_cpu_chain3-2] tests 0 (-1) / 191116 (+1), 13763.2 tests/s, -1 primes 0, chains 4, expected time to next chain ~2.6 s, to the target of 4 chains ~0.0 s
+[t56_cpu_chain3-2] stopped: target of finds reached; total 80.91 s; record t56_cpu_chain3-2.json
+t56_cpu_chain3-2: 4 chains, 0 -1 tests, 191116 +1 tests, 0 -1 primes, depth 131072, 80.91 s
+vfft: 0 fallbacks, largest error 0.0405, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 185263 Gerbicz checks, 0 failed, 5693 probable primes on the +1 side, 0 of them pseudoprimes
+  701007011565*2^954+1, 701007011565*2^955+1, 701007011565*2^956+1  (300 digits, proven): certs/t56_cpu_chain3-2_701007011565_954.cert
+  701881056387*2^954+1, 701881056387*2^955+1, 701881056387*2^956+1  (300 digits, proven): certs/t56_cpu_chain3-2_701881056387_954.cert
+  702455877825*2^954+1, 702455877825*2^955+1, 702455877825*2^956+1  (300 digits, proven): certs/t56_cpu_chain3-2_702455877825_954.cert
+  701838535647*2^954+1, 701838535647*2^955+1, 701838535647*2^956+1  (300 digits, proven): certs/t56_cpu_chain3-2_701838535647_954.cert
+[t56_cpu_bitwin] results folder: t56
+[t56_cpu_bitwin] kind bitwin: K*2^m-1, K*2^m+1, K*2^(m+1)-1, K*2^(m+1)+1; record mode: K odd in [700802482298, 702802482298) (1000000000 odd K of 40 bits), m = 356, numbers of 120-120 digits
+[t56_cpu_bitwin] kind bitwin: the checked Fermat test of K*2^m-1 (base 3, Gerbicz check) runs on the processor's vector chain (the fast path); each probable prime is proved with GMP (K*2^m-1 by LLR, K*2^m+1 by Proth, K*2^(m+1)-1 by LLR, K*2^(m+1)+1 by Proth), and every bi-twin gets a certificate that is re-checked
+[t56_cpu_bitwin] reduce auto resolved to vfft
+[t56_cpu_bitwin] load trial: 8 lanes (avx512) on 12 threads: 17110383 squarings of numbers per second  <- taken
+[t56_cpu_bitwin] load trial: 4 lanes (avx2) on 12 threads: 13132225 squarings of numbers per second
+[t56_cpu_bitwin] load trial: 8 lanes (avx512) on 6 threads: 12710481 squarings of numbers per second
+[t56_cpu_bitwin] load trial: 4 lanes (avx2) on 6 threads: 9971846 squarings of numbers per second
+[t56_cpu_bitwin] t_test = 0.000170 s (median of [0.000179425, 0.0001696625, 0.000165975])
+[t56_cpu_bitwin] depth 131072: 42457 survivors of 1000000000, expected 29215 tests per bi-twin
+[t56_cpu_bitwin] tests run 8 at a time on 12 threads (avx512)
+[t56_cpu_bitwin] bi-twin proven: 702261933765*2^356-1, 702261933765*2^356+1, 702261933765*2^357-1, 702261933765*2^357+1 (120 digits)
+[t56_cpu_bitwin] bi-twin proven: 701937780345*2^356-1, 701937780345*2^356+1, 701937780345*2^357-1, 701937780345*2^357+1 (120 digits)
+[t56_cpu_bitwin] bi-twin proven: 701186221725*2^356-1, 701186221725*2^356+1, 701186221725*2^357-1, 701186221725*2^357+1 (120 digits)
+[t56_cpu_bitwin] tests 28468 (-1) / 2163 (+1), 44813.7 tests/s, -1 primes 2163, bi-twins 3, expected time to next bi-twin ~0.7 s, to the target of 3 bi-twins ~0.0 s
+[t56_cpu_bitwin] stopped: target of finds reached; total 114.69 s; record t56_cpu_bitwin.json
+t56_cpu_bitwin: 3 bi-twins, 28468 -1 tests, 2163 +1 tests, 2163 -1 primes, depth 131072, 114.69 s
+vfft: 0 fallbacks, largest error 0.0234, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 28304 Gerbicz checks, 0 failed, 2148 probable primes on the -1 side, 0 of them pseudoprimes
+  702261933765*2^356-1, 702261933765*2^356+1, 702261933765*2^357-1, 702261933765*2^357+1  (120 digits, proven): certs/t56_cpu_bitwin_702261933765_356.cert
+  701937780345*2^356-1, 701937780345*2^356+1, 701937780345*2^357-1, 701937780345*2^357+1  (120 digits, proven): certs/t56_cpu_bitwin_701937780345_356.cert
+  701186221725*2^356-1, 701186221725*2^356+1, 701186221725*2^357-1, 701186221725*2^357+1  (120 digits, proven): certs/t56_cpu_bitwin_701186221725_356.cert
+== 16:27:54 B1. card hunts with finds expected in minutes
+[t56_gpu_riesel] results folder: t56
+[t56_gpu_riesel] passed: kernels at m = 16568 (5000 digits, K*2^m-1): squarings, products and edges as the model, 2,000 squarings as GMP
+[t56_gpu_riesel] the card's arithmetic at this size: d = 17, length 2^12, outer passes [], 12 local stages, work group 256
+[t56_gpu_riesel] batch trial on NVIDIA GeForce RTX 4070: batch 512: 228.674 tests/s
+[t56_gpu_riesel] batch trial on NVIDIA GeForce RTX 4070: batch 1024: 241.181 tests/s  <- taken
+[t56_gpu_riesel] batch trial on NVIDIA GeForce RTX 4070: batch 2048: 239.428 tests/s
+[t56_gpu_riesel] kind riesel: K*2^m-1; record mode: K odd in [701353929774, 701354160010) (115118 odd K of 40 bits), m = 16568, numbers of 5000-5000 digits
+[t56_gpu_riesel] kind riesel: the checked Fermat test of K*2^m-1 (base 3, Gerbicz check) runs on the device NVIDIA GeForce RTX 4070; each probable prime is proved with GMP (K*2^m-1 by LLR), and every prime gets a certificate that is re-checked
+[t56_gpu_riesel] reduce auto resolved to vfft
+[t56_gpu_riesel] t_test = 0.004146 s (NVIDIA GeForce RTX 4070: 241.181 tests/s in its trial)
+[t56_gpu_riesel] depth 67108864: 7184 survivors of 115118, expected 359 tests per prime
+[t56_gpu_riesel] tests on NVIDIA GeForce RTX 4070 in batches of 1024: prepared, run and judged at once
+[t56_gpu_riesel] prime proven: 701353998315*2^16568-1 (5000 digits)
+[t56_gpu_riesel] prime proven: 701354088405*2^16568-1 (5000 digits)
+[t56_gpu_riesel] prime proven: 701353973513*2^16568-1 (5000 digits)
+[t56_gpu_riesel] prime proven: 701353984289*2^16568-1 (5000 digits)
+[t56_gpu_riesel] tests 1983 (-1) / 0 (+1), 150.7 tests/s, -1 primes 4, primes 4, expected time to next prime ~2.4 s, to the target of 4 primes ~0.0 s
+[t56_gpu_riesel] stopped: target of finds reached; total 13.22 s; record t56_gpu_riesel.json
+t56_gpu_riesel: 4 primes, 1983 -1 tests, 0 +1 tests, 4 -1 primes, depth 67108864, 13.22 s
+vfft: 0 fallbacks, largest error 0.0000, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 1983 Gerbicz checks, 0 failed, 4 probable primes on the -1 side, 0 of them pseudoprimes
+  701353998315*2^16568-1  (5000 digits, proven): certs/t56_gpu_riesel_701353998315_16568.cert
+  701354088405*2^16568-1  (5000 digits, proven): certs/t56_gpu_riesel_701354088405_16568.cert
+  701353973513*2^16568-1  (5000 digits, proven): certs/t56_gpu_riesel_701353973513_16568.cert
+  701353984289*2^16568-1  (5000 digits, proven): certs/t56_gpu_riesel_701353984289_16568.cert
+[t56_gpu_proth] results folder: t56
+[t56_gpu_proth] passed: kernels at m = 16568 (5000 digits, K*2^m+1): squarings, products and edges as the model, 2,000 squarings as GMP
+[t56_gpu_proth] the card's arithmetic at this size: d = 17, length 2^12, outer passes [], 12 local stages, work group 256
+[t56_gpu_proth] batch trial on NVIDIA GeForce RTX 4070: batch 512: 234.518 tests/s
+[t56_gpu_proth] batch trial on NVIDIA GeForce RTX 4070: batch 1024: 238.571 tests/s  <- taken
+[t56_gpu_proth] batch trial on NVIDIA GeForce RTX 4070: batch 2048: 237.434 tests/s
+[t56_gpu_proth] kind proth: K*2^m+1; record mode: K odd in [701353929774, 701354160010) (115118 odd K of 40 bits), m = 16568, numbers of 5000-5000 digits
+[t56_gpu_proth] kind proth: the checked Fermat test of K*2^m+1 (base 3, Gerbicz check) runs on the device NVIDIA GeForce RTX 4070; each probable prime is proved with GMP (K*2^m+1 by Proth), and every prime gets a certificate that is re-checked
+[t56_gpu_proth] reduce auto resolved to vfft
+[t56_gpu_proth] t_test = 0.004192 s (NVIDIA GeForce RTX 4070: 238.571 tests/s in its trial)
+[t56_gpu_proth] depth 67108864: 7275 survivors of 115118, expected 359 tests per prime
+[t56_gpu_proth] tests on NVIDIA GeForce RTX 4070 in batches of 1024: prepared, run and judged at once
+[t56_gpu_proth] prime proven: 701354071945*2^16568+1 (5000 digits)
+[t56_gpu_proth] prime proven: 701354121121*2^16568+1 (5000 digits)
+[t56_gpu_proth] prime proven: 701354048473*2^16568+1 (5000 digits)
+[t56_gpu_proth] prime proven: 701354087805*2^16568+1 (5000 digits)
+[t56_gpu_proth] tests 0 (-1) / 2323 (+1), 132.9 tests/s, -1 primes 0, primes 4, expected time to next prime ~2.7 s, to the target of 4 primes ~0.0 s
+[t56_gpu_proth] stopped: target of finds reached; total 17.55 s; record t56_gpu_proth.json
+t56_gpu_proth: 4 primes, 0 -1 tests, 2323 +1 tests, 0 -1 primes, depth 67108864, 17.55 s
+vfft: 0 fallbacks, largest error 0.0000, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 2323 Gerbicz checks, 0 failed, 4 probable primes on the +1 side, 0 of them pseudoprimes
+  701354071945*2^16568+1  (5000 digits, proven): certs/t56_gpu_proth_701354071945_16568.cert
+  701354121121*2^16568+1  (5000 digits, proven): certs/t56_gpu_proth_701354121121_16568.cert
+  701354048473*2^16568+1  (5000 digits, proven): certs/t56_gpu_proth_701354048473_16568.cert
+  701354087805*2^16568+1  (5000 digits, proven): certs/t56_gpu_proth_701354087805_16568.cert
+[t56_gpu_twin] results folder: t56
+[t56_gpu_twin] passed: kernels at m = 16568 (5000 digits, K*2^m-1): squarings, products and edges as the model, 2,000 squarings as GMP
+[t56_gpu_twin] the card's arithmetic at this size: d = 17, length 2^12, outer passes [], 12 local stages, work group 256
+[t56_gpu_twin] batch trial on NVIDIA GeForce RTX 4070: batch 512: 235.100 tests/s
+[t56_gpu_twin] batch trial on NVIDIA GeForce RTX 4070: batch 1024: 238.547 tests/s
+[t56_gpu_twin] batch trial on NVIDIA GeForce RTX 4070: batch 2048: 241.132 tests/s  <- taken
+[t56_gpu_twin] record mode: K odd in [701243691070, 701643691070) (200000000 odd K of 40 bits), m = 16568, pairs of 5000-5000 digits
+[t56_gpu_twin] reduce auto resolved to vfft
+[t56_gpu_twin] t_test = 0.004147 s (NVIDIA GeForce RTX 4070: 241.132 tests/s in its trial)
+[t56_gpu_twin] depth 8589934592: 318867 survivors of 200000000, expected 79838 tests per twin
+[t56_gpu_twin] tests on NVIDIA GeForce RTX 4070 in batches of 2048: prepared, run and judged at once
+[t56_gpu_twin] tests 8192 (-1) / 33 (+1), 233.4 tests/s, -1 primes 33, twins 0, expected time to next twin ~342.0 s, to the target of 1 twins ~342.0 s
+[t56_gpu_twin] tests 16384 (-1) / 58 (+1), 241.8 tests/s, -1 primes 58, twins 0, expected time to next twin ~330.2 s, to the target of 1 twins ~330.2 s
+[t56_gpu_twin] tests 24576 (-1) / 87 (+1), 244.8 tests/s, -1 primes 87, twins 0, expected time to next twin ~326.2 s, to the target of 1 twins ~326.2 s
+[t56_gpu_twin] tests 32768 (-1) / 122 (+1), 246.0 tests/s, -1 primes 122, twins 0, expected time to next twin ~324.5 s, to the target of 1 twins ~324.5 s
+[t56_gpu_twin] twin proven: 701299273023*2^16568 -/+ 1 (5000 digits)
+[t56_gpu_twin] tests 37657 (-1) / 142 (+1), 227.5 tests/s, -1 primes 142, twins 1, expected time to next twin ~351.0 s, to the target of 1 twins ~0.0 s
+[t56_gpu_twin] stopped: twins target reached; total 178.05 s; record t56_gpu_twin.json
+t56_gpu_twin: 1 twins, 37657 -1 tests, 142 +1 tests, 142 -1 primes, depth 8589934592, 178.05 s
+vfft: 0 fallbacks, largest error 0.0000, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 37657 Gerbicz checks, 0 failed, 142 probable primes on the -1 side, 0 of them pseudoprimes
+  701299273023*2^16568 -/+ 1  (5000 digits, proven): certs/t56_gpu_twin_701299273023_16568.cert
+[t56_gpu_sophie] results folder: t56
+[t56_gpu_sophie] passed: kernels at m = 16568 (5000 digits, K*2^m-1): squarings, products and edges as the model, 2,000 squarings as GMP
+[t56_gpu_sophie] the card's arithmetic at this size: d = 17, length 2^12, outer passes [], 12 local stages, work group 256
+[t56_gpu_sophie] batch trial on NVIDIA GeForce RTX 4070: batch 512: 235.501 tests/s
+[t56_gpu_sophie] batch trial on NVIDIA GeForce RTX 4070: batch 1024: 240.450 tests/s  <- taken
+[t56_gpu_sophie] batch trial on NVIDIA GeForce RTX 4070: batch 2048: 238.790 tests/s
+[t56_gpu_sophie] kind sophie: K*2^m-1, K*2^(m+1)-1; record mode: K odd in [701243691070, 701643691070) (200000000 odd K of 40 bits), m = 16568, numbers of 5000-5000 digits
+[t56_gpu_sophie] kind sophie: the checked Fermat test of K*2^m-1 (base 3, Gerbicz check) runs on the device NVIDIA GeForce RTX 4070; each probable prime is proved with GMP (K*2^m-1 by LLR, K*2^(m+1)-1 by LLR), and every pair gets a certificate that is re-checked
+[t56_gpu_sophie] reduce auto resolved to vfft
+[t56_gpu_sophie] t_test = 0.004159 s (NVIDIA GeForce RTX 4070: 240.450 tests/s in its trial)
+[t56_gpu_sophie] depth 4294967296: 338677 survivors of 200000000, expected 84911 tests per pair
+[t56_gpu_sophie] tests on NVIDIA GeForce RTX 4070 in batches of 1024: prepared, run and judged at once
+[t56_gpu_sophie] tests 7202 (-1) / 0 (+1), 229.1 tests/s, -1 primes 34, pairs 0, expected time to next pair ~370.7 s, to the target of 1 pairs ~370.7 s
+[t56_gpu_sophie] tests 15422 (-1) / 0 (+1), 236.8 tests/s, -1 primes 62, pairs 0, expected time to next pair ~358.6 s, to the target of 1 pairs ~358.6 s
+[t56_gpu_sophie] tests 23649 (-1) / 0 (+1), 238.8 tests/s, -1 primes 97, pairs 0, expected time to next pair ~355.5 s, to the target of 1 pairs ~355.5 s
+[t56_gpu_sophie] tests 31879 (-1) / 0 (+1), 240.2 tests/s, -1 primes 135, pairs 0, expected time to next pair ~353.5 s, to the target of 1 pairs ~353.5 s
+[t56_gpu_sophie] tests 40099 (-1) / 0 (+1), 241.0 tests/s, -1 primes 163, pairs 0, expected time to next pair ~352.4 s, to the target of 1 pairs ~352.4 s
+[t56_gpu_sophie] tests 48316 (-1) / 0 (+1), 241.2 tests/s, -1 primes 188, pairs 0, expected time to next pair ~352.0 s, to the target of 1 pairs ~352.0 s
+[t56_gpu_sophie] tests 56539 (-1) / 0 (+1), 241.5 tests/s, -1 primes 219, pairs 0, expected time to next pair ~351.6 s, to the target of 1 pairs ~351.6 s
+[t56_gpu_sophie] tests 64759 (-1) / 0 (+1), 241.6 tests/s, -1 primes 247, pairs 0, expected time to next pair ~351.5 s, to the target of 1 pairs ~351.5 s
+[t56_gpu_sophie] tests 72982 (-1) / 0 (+1), 241.6 tests/s, -1 primes 278, pairs 0, expected time to next pair ~351.4 s, to the target of 1 pairs ~351.4 s
+[t56_gpu_sophie] tests 81197 (-1) / 0 (+1), 241.7 tests/s, -1 primes 301, pairs 0, expected time to next pair ~351.3 s, to the target of 1 pairs ~351.3 s
+[t56_gpu_sophie] tests 89409 (-1) / 0 (+1), 241.7 tests/s, -1 primes 321, pairs 0, expected time to next pair ~351.3 s, to the target of 1 pairs ~351.3 s
+[t56_gpu_sophie] pair proven: 701286607515*2^16568-1, 701286607515*2^16569-1 (5000 digits)
+[t56_gpu_sophie] tests 89610 (-1) / 0 (+1), 236.7 tests/s, -1 primes 324, pairs 1, expected time to next pair ~358.7 s, to the target of 1 pairs ~0.0 s
+[t56_gpu_sophie] stopped: target of finds reached; total 388.48 s; record t56_gpu_sophie.json
+t56_gpu_sophie: 1 pairs, 89610 -1 tests, 0 +1 tests, 324 -1 primes, depth 4294967296, 388.48 s
+vfft: 0 fallbacks, largest error 0.0000, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 89287 Gerbicz checks, 0 failed, 323 probable primes on the -1 side, 0 of them pseudoprimes
+  701286607515*2^16568-1, 701286607515*2^16569-1  (5000 digits, proven): certs/t56_gpu_sophie_701286607515_16568.cert
+[t56_gpu_cunningham2] results folder: t56
+[t56_gpu_cunningham2] passed: kernels at m = 16568 (5000 digits, K*2^m+1): squarings, products and edges as the model, 2,000 squarings as GMP
+[t56_gpu_cunningham2] the card's arithmetic at this size: d = 17, length 2^12, outer passes [], 12 local stages, work group 256
+[t56_gpu_cunningham2] batch trial on NVIDIA GeForce RTX 4070: batch 512: 233.290 tests/s
+[t56_gpu_cunningham2] batch trial on NVIDIA GeForce RTX 4070: batch 1024: 238.561 tests/s  <- taken
+[t56_gpu_cunningham2] batch trial on NVIDIA GeForce RTX 4070: batch 2048: 238.355 tests/s
+[t56_gpu_cunningham2] kind cunningham2: K*2^m+1, K*2^(m+1)+1; record mode: K odd in [701243691070, 701643691070) (200000000 odd K of 40 bits), m = 16568, numbers of 5000-5000 digits
+[t56_gpu_cunningham2] kind cunningham2: the checked Fermat test of K*2^m+1 (base 3, Gerbicz check) runs on the device NVIDIA GeForce RTX 4070; each probable prime is proved with GMP (K*2^m+1 by Proth, K*2^(m+1)+1 by Proth), and every pair gets a certificate that is re-checked
+[t56_gpu_cunningham2] reduce auto resolved to vfft
+[t56_gpu_cunningham2] t_test = 0.004192 s (NVIDIA GeForce RTX 4070: 238.561 tests/s in its trial)
+[t56_gpu_cunningham2] depth 4294967296: 338375 survivors of 200000000, expected 84911 tests per pair
+[t56_gpu_cunningham2] tests on NVIDIA GeForce RTX 4070 in batches of 1024: prepared, run and judged at once
+[t56_gpu_cunningham2] tests 0 (-1) / 7193 (+1), 231.8 tests/s, -1 primes 0, pairs 0, expected time to next pair ~366.3 s, to the target of 1 pairs ~366.3 s
+[t56_gpu_cunningham2] tests 0 (-1) / 15415 (+1), 237.8 tests/s, -1 primes 0, pairs 0, expected time to next pair ~357.0 s, to the target of 1 pairs ~357.0 s
+[t56_gpu_cunningham2] tests 0 (-1) / 23635 (+1), 239.1 tests/s, -1 primes 0, pairs 0, expected time to next pair ~355.2 s, to the target of 1 pairs ~355.2 s
+[t56_gpu_cunningham2] tests 0 (-1) / 31855 (+1), 239.7 tests/s, -1 primes 0, pairs 0, expected time to next pair ~354.2 s, to the target of 1 pairs ~354.2 s
+[t56_gpu_cunningham2] tests 0 (-1) / 39050 (+1), 239.1 tests/s, -1 primes 0, pairs 0, expected time to next pair ~355.1 s, to the target of 1 pairs ~355.1 s
+[t56_gpu_cunningham2] tests 0 (-1) / 47262 (+1), 239.2 tests/s, -1 primes 0, pairs 0, expected time to next pair ~354.9 s, to the target of 1 pairs ~354.9 s
+[t56_gpu_cunningham2] tests 0 (-1) / 55485 (+1), 239.5 tests/s, -1 primes 0, pairs 0, expected time to next pair ~354.5 s, to the target of 1 pairs ~354.5 s
+[t56_gpu_cunningham2] tests 0 (-1) / 63698 (+1), 239.9 tests/s, -1 primes 0, pairs 0, expected time to next pair ~353.9 s, to the target of 1 pairs ~353.9 s
+[t56_gpu_cunningham2] tests 0 (-1) / 71924 (+1), 240.1 tests/s, -1 primes 0, pairs 0, expected time to next pair ~353.7 s, to the target of 1 pairs ~353.7 s
+[t56_gpu_cunningham2] tests 0 (-1) / 80145 (+1), 240.2 tests/s, -1 primes 0, pairs 0, expected time to next pair ~353.6 s, to the target of 1 pairs ~353.6 s
+[t56_gpu_cunningham2] pair proven: 701430197841*2^16568+1, 701430197841*2^16569+1 (5000 digits)
+[t56_gpu_cunningham2] tests 0 (-1) / 80332 (+1), 235.2 tests/s, -1 primes 0, pairs 1, expected time to next pair ~361.0 s, to the target of 1 pairs ~0.0 s
+[t56_gpu_cunningham2] stopped: target of finds reached; total 351.88 s; record t56_gpu_cunningham2.json
+t56_gpu_cunningham2: 1 pairs, 0 -1 tests, 80332 +1 tests, 0 -1 primes, depth 4294967296, 351.88 s
+vfft: 0 fallbacks, largest error 0.0000, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 80057 Gerbicz checks, 0 failed, 275 probable primes on the +1 side, 0 of them pseudoprimes
+  701430197841*2^16568+1, 701430197841*2^16569+1  (5000 digits, proven): certs/t56_gpu_cunningham2_701430197841_16568.cert
+== 16:43:54 B2. card and processor, same seed, depth and range, 4096 tests each (no find expected at 5000 digits)
+[t56_same_twin-sophie_gpu] results folder: t56
+[t56_same_twin-sophie_gpu] passed: kernels at m = 16568 (5000 digits, K*2^m-1): squarings, products and edges as the model, 2,000 squarings as GMP
+[t56_same_twin-sophie_gpu] the card's arithmetic at this size: d = 17, length 2^12, outer passes [], 12 local stages, work group 256
+[t56_same_twin-sophie_gpu] batch trial on NVIDIA GeForce RTX 4070: batch 512: 234.491 tests/s
+[t56_same_twin-sophie_gpu] batch trial on NVIDIA GeForce RTX 4070: batch 1024: 239.378 tests/s  <- taken
+[t56_same_twin-sophie_gpu] batch trial on NVIDIA GeForce RTX 4070: batch 2048: 239.033 tests/s
+[t56_same_twin-sophie_gpu] kind twin-sophie: K*2^m-1, K*2^m+1, K*2^(m+1)-1; record mode: K odd in [701348478152, 701368478152) (10000000 odd K of 40 bits), m = 16568, numbers of 5000-5000 digits
+[t56_same_twin-sophie_gpu] kind twin-sophie: the checked Fermat test of K*2^m-1 (base 3, Gerbicz check) runs on the device NVIDIA GeForce RTX 4070; each probable prime is proved with GMP (K*2^m-1 by LLR, K*2^m+1 by Proth, K*2^(m+1)-1 by LLR), and every triple gets a certificate that is re-checked
+[t56_same_twin-sophie_gpu] reduce auto resolved to vfft
+[t56_same_twin-sophie_gpu] t_test = 0.004177 s (NVIDIA GeForce RTX 4070: 239.378 tests/s in its trial)
+[t56_same_twin-sophie_gpu] depth 4294967296: 916 survivors of 10000000, expected 24741875 tests per triple
+[t56_same_twin-sophie_gpu] tests on NVIDIA GeForce RTX 4070 in batches of 1024: prepared, run and judged at once
+[t56_same_twin-sophie_gpu] tests 916 (-1) / 4 (+1), 99.5 tests/s, -1 primes 4, triples 0, expected time to next triple ~248665.3 s
+[t56_same_twin-sophie_gpu] stopped: survivors exhausted; total 13.28 s; record t56_same_twin-sophie_gpu.json
+t56_same_twin-sophie_gpu: 0 triples, 916 -1 tests, 4 +1 tests, 4 -1 primes, depth 4294967296, 13.28 s
+vfft: 0 fallbacks, largest error 0.0000, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 916 Gerbicz checks, 0 failed, 4 probable primes on the -1 side, 0 of them pseudoprimes
+[t56_same_twin-sophie_cpu] results folder: t56
+[t56_same_twin-sophie_cpu] kind twin-sophie: K*2^m-1, K*2^m+1, K*2^(m+1)-1; record mode: K odd in [701348478152, 701368478152) (10000000 odd K of 40 bits), m = 16568, numbers of 5000-5000 digits
+[t56_same_twin-sophie_cpu] kind twin-sophie: the checked Fermat test of K*2^m-1 (base 3, Gerbicz check) runs on the processor's vector chain (the fast path); each probable prime is proved with GMP (K*2^m-1 by LLR, K*2^m+1 by Proth, K*2^(m+1)-1 by LLR), and every triple gets a certificate that is re-checked
+[t56_same_twin-sophie_cpu] reduce auto resolved to vfft
+[t56_same_twin-sophie_cpu] load trial: 8 lanes (avx512) on 12 threads: 1680853 squarings of numbers per second  <- taken
+[t56_same_twin-sophie_cpu] load trial: 4 lanes (avx2) on 12 threads: 1618104 squarings of numbers per second
+[t56_same_twin-sophie_cpu] load trial: 8 lanes (avx512) on 6 threads: 1558502 squarings of numbers per second
+[t56_same_twin-sophie_cpu] load trial: 4 lanes (avx2) on 6 threads: 1366084 squarings of numbers per second
+[t56_same_twin-sophie_cpu] t_test = 0.048302 s (median of [0.0482225875, 0.048302, 0.048557225])
+[t56_same_twin-sophie_cpu] depth 4294967296: 916 survivors of 10000000, expected 24741875 tests per triple
+[t56_same_twin-sophie_cpu] tests run 8 at a time on 12 threads (avx512)
+[t56_same_twin-sophie_cpu] tests 916 (-1) / 4 (+1), 85.7 tests/s, -1 primes 4, triples 0, expected time to next triple ~288639.8 s
+[t56_same_twin-sophie_cpu] stopped: survivors exhausted; total 19.70 s; record t56_same_twin-sophie_cpu.json
+t56_same_twin-sophie_cpu: 0 triples, 916 -1 tests, 4 +1 tests, 4 -1 primes, depth 4294967296, 19.70 s
+vfft: 0 fallbacks, largest error 0.0557, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 916 Gerbicz checks, 0 failed, 4 probable primes on the -1 side, 0 of them pseudoprimes
+[t56_same_chain3_gpu] results folder: t56
+[t56_same_chain3_gpu] passed: kernels at m = 16568 (5000 digits, K*2^m-1): squarings, products and edges as the model, 2,000 squarings as GMP
+[t56_same_chain3_gpu] the card's arithmetic at this size: d = 17, length 2^12, outer passes [], 12 local stages, work group 256
+[t56_same_chain3_gpu] batch trial on NVIDIA GeForce RTX 4070: batch 512: 234.234 tests/s
+[t56_same_chain3_gpu] batch trial on NVIDIA GeForce RTX 4070: batch 1024: 240.606 tests/s  <- taken
+[t56_same_chain3_gpu] batch trial on NVIDIA GeForce RTX 4070: batch 2048: 239.866 tests/s
+[t56_same_chain3_gpu] kind chain3: K*2^m-1, K*2^(m+1)-1, K*2^(m+2)-1; record mode: K odd in [701348478152, 701368478152) (10000000 odd K of 40 bits), m = 16568, numbers of 5000-5000 digits
+[t56_same_chain3_gpu] kind chain3: the checked Fermat test of K*2^m-1 (base 3, Gerbicz check) runs on the device NVIDIA GeForce RTX 4070; each probable prime is proved with GMP (K*2^m-1 by LLR, K*2^(m+1)-1 by LLR, K*2^(m+2)-1 by LLR), and every chain gets a certificate that is re-checked
+[t56_same_chain3_gpu] reduce auto resolved to vfft
+[t56_same_chain3_gpu] t_test = 0.004156 s (NVIDIA GeForce RTX 4070: 240.606 tests/s in its trial)
+[t56_same_chain3_gpu] depth 4294967296: 978 survivors of 10000000, expected 24744854 tests per chain
+[t56_same_chain3_gpu] tests on NVIDIA GeForce RTX 4070 in batches of 1024: prepared, run and judged at once
+[t56_same_chain3_gpu] tests 980 (-1) / 0 (+1), 105.6 tests/s, -1 primes 2, chains 0, expected time to next chain ~234265.3 s
+[t56_same_chain3_gpu] stopped: survivors exhausted; total 14.91 s; record t56_same_chain3_gpu.json
+t56_same_chain3_gpu: 0 chains, 980 -1 tests, 0 +1 tests, 2 -1 primes, depth 4294967296, 14.91 s
+vfft: 0 fallbacks, largest error 0.0000, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 978 Gerbicz checks, 0 failed, 2 probable primes on the -1 side, 0 of them pseudoprimes
+[t56_same_chain3_cpu] results folder: t56
+[t56_same_chain3_cpu] kind chain3: K*2^m-1, K*2^(m+1)-1, K*2^(m+2)-1; record mode: K odd in [701348478152, 701368478152) (10000000 odd K of 40 bits), m = 16568, numbers of 5000-5000 digits
+[t56_same_chain3_cpu] kind chain3: the checked Fermat test of K*2^m-1 (base 3, Gerbicz check) runs on the processor's vector chain (the fast path); each probable prime is proved with GMP (K*2^m-1 by LLR, K*2^(m+1)-1 by LLR, K*2^(m+2)-1 by LLR), and every chain gets a certificate that is re-checked
+[t56_same_chain3_cpu] reduce auto resolved to vfft
+[t56_same_chain3_cpu] load trial: 8 lanes (avx512) on 12 threads: 1682918 squarings of numbers per second  <- taken
+[t56_same_chain3_cpu] load trial: 4 lanes (avx2) on 12 threads: 1598431 squarings of numbers per second
+[t56_same_chain3_cpu] load trial: 8 lanes (avx512) on 6 threads: 1536244 squarings of numbers per second
+[t56_same_chain3_cpu] load trial: 4 lanes (avx2) on 6 threads: 1396216 squarings of numbers per second
+[t56_same_chain3_cpu] t_test = 0.048483 s (median of [0.0485320875, 0.0484831625, 0.048147525])
+[t56_same_chain3_cpu] depth 4294967296: 978 survivors of 10000000, expected 24744854 tests per chain
+[t56_same_chain3_cpu] tests run 8 at a time on 12 threads (avx512)
+[t56_same_chain3_cpu] tests 980 (-1) / 0 (+1), 81.0 tests/s, -1 primes 2, chains 0, expected time to next chain ~305620.3 s
+[t56_same_chain3_cpu] stopped: survivors exhausted; total 22.34 s; record t56_same_chain3_cpu.json
+t56_same_chain3_cpu: 0 chains, 980 -1 tests, 0 +1 tests, 2 -1 primes, depth 4294967296, 22.34 s
+vfft: 0 fallbacks, largest error 0.0552, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 978 Gerbicz checks, 0 failed, 2 probable primes on the -1 side, 0 of them pseudoprimes
+[t56_same_chain3-2_gpu] results folder: t56
+[t56_same_chain3-2_gpu] passed: kernels at m = 16568 (5000 digits, K*2^m+1): squarings, products and edges as the model, 2,000 squarings as GMP
+[t56_same_chain3-2_gpu] the card's arithmetic at this size: d = 17, length 2^12, outer passes [], 12 local stages, work group 256
+[t56_same_chain3-2_gpu] batch trial on NVIDIA GeForce RTX 4070: batch 512: 231.727 tests/s
+[t56_same_chain3-2_gpu] batch trial on NVIDIA GeForce RTX 4070: batch 1024: 239.997 tests/s  <- taken
+[t56_same_chain3-2_gpu] batch trial on NVIDIA GeForce RTX 4070: batch 2048: 239.114 tests/s
+[t56_same_chain3-2_gpu] kind chain3-2: K*2^m+1, K*2^(m+1)+1, K*2^(m+2)+1; record mode: K odd in [701348478152, 701368478152) (10000000 odd K of 40 bits), m = 16568, numbers of 5000-5000 digits
+[t56_same_chain3-2_gpu] kind chain3-2: the checked Fermat test of K*2^m+1 (base 3, Gerbicz check) runs on the device NVIDIA GeForce RTX 4070; each probable prime is proved with GMP (K*2^m+1 by Proth, K*2^(m+1)+1 by Proth, K*2^(m+2)+1 by Proth), and every chain gets a certificate that is re-checked
+[t56_same_chain3-2_gpu] reduce auto resolved to vfft
+[t56_same_chain3-2_gpu] t_test = 0.004167 s (NVIDIA GeForce RTX 4070: 239.997 tests/s in its trial)
+[t56_same_chain3-2_gpu] depth 4294967296: 947 survivors of 10000000, expected 24744854 tests per chain
+[t56_same_chain3-2_gpu] tests on NVIDIA GeForce RTX 4070 in batches of 1024: prepared, run and judged at once
+[t56_same_chain3-2_gpu] tests 0 (-1) / 948 (+1), 104.5 tests/s, -1 primes 0, chains 0, expected time to next chain ~236877.2 s
+[t56_same_chain3-2_gpu] stopped: survivors exhausted; total 14.40 s; record t56_same_chain3-2_gpu.json
+t56_same_chain3-2_gpu: 0 chains, 0 -1 tests, 948 +1 tests, 0 -1 primes, depth 4294967296, 14.40 s
+vfft: 0 fallbacks, largest error 0.0000, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 947 Gerbicz checks, 0 failed, 1 probable primes on the +1 side, 0 of them pseudoprimes
+[t56_same_chain3-2_cpu] results folder: t56
+[t56_same_chain3-2_cpu] kind chain3-2: K*2^m+1, K*2^(m+1)+1, K*2^(m+2)+1; record mode: K odd in [701348478152, 701368478152) (10000000 odd K of 40 bits), m = 16568, numbers of 5000-5000 digits
+[t56_same_chain3-2_cpu] kind chain3-2: the checked Fermat test of K*2^m+1 (base 3, Gerbicz check) runs on the processor's vector chain (the fast path); each probable prime is proved with GMP (K*2^m+1 by Proth, K*2^(m+1)+1 by Proth, K*2^(m+2)+1 by Proth), and every chain gets a certificate that is re-checked
+[t56_same_chain3-2_cpu] reduce auto resolved to vfft
+[t56_same_chain3-2_cpu] load trial: 8 lanes (avx512) on 12 threads: 1683327 squarings of numbers per second  <- taken
+[t56_same_chain3-2_cpu] load trial: 4 lanes (avx2) on 12 threads: 1685360 squarings of numbers per second
+[t56_same_chain3-2_cpu] load trial: 8 lanes (avx512) on 6 threads: 1520955 squarings of numbers per second
+[t56_same_chain3-2_cpu] load trial: 4 lanes (avx2) on 6 threads: 1399541 squarings of numbers per second
+[t56_same_chain3-2_cpu] t_test = 0.048290 s (median of [0.048289825, 0.048453525, 0.0482697125])
+[t56_same_chain3-2_cpu] depth 4294967296: 947 survivors of 10000000, expected 24744854 tests per chain
+[t56_same_chain3-2_cpu] tests run 8 at a time on 12 threads (avx512)
+[t56_same_chain3-2_cpu] tests 0 (-1) / 948 (+1), 74.6 tests/s, -1 primes 0, chains 0, expected time to next chain ~331718.3 s
+[t56_same_chain3-2_cpu] stopped: survivors exhausted; total 22.90 s; record t56_same_chain3-2_cpu.json
+t56_same_chain3-2_cpu: 0 chains, 0 -1 tests, 948 +1 tests, 0 -1 primes, depth 4294967296, 22.90 s
+vfft: 0 fallbacks, largest error 0.0522, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 947 Gerbicz checks, 0 failed, 1 probable primes on the +1 side, 0 of them pseudoprimes
+[t56_same_bitwin_gpu] results folder: t56
+[t56_same_bitwin_gpu] passed: kernels at m = 16568 (5000 digits, K*2^m-1): squarings, products and edges as the model, 2,000 squarings as GMP
+[t56_same_bitwin_gpu] the card's arithmetic at this size: d = 17, length 2^12, outer passes [], 12 local stages, work group 256
+[t56_same_bitwin_gpu] batch trial on NVIDIA GeForce RTX 4070: batch 512: 233.375 tests/s
+[t56_same_bitwin_gpu] batch trial on NVIDIA GeForce RTX 4070: batch 1024: 239.956 tests/s
+[t56_same_bitwin_gpu] batch trial on NVIDIA GeForce RTX 4070: batch 2048: 240.616 tests/s  <- taken
+[t56_same_bitwin_gpu] kind bitwin: K*2^m-1, K*2^m+1, K*2^(m+1)-1, K*2^(m+1)+1; record mode: K odd in [701348478152, 701368478152) (10000000 odd K of 40 bits), m = 16568, numbers of 5000-5000 digits
+[t56_same_bitwin_gpu] kind bitwin: the checked Fermat test of K*2^m-1 (base 3, Gerbicz check) runs on the device NVIDIA GeForce RTX 4070; each probable prime is proved with GMP (K*2^m-1 by LLR, K*2^m+1 by Proth, K*2^(m+1)-1 by LLR, K*2^(m+1)+1 by Proth), and every bi-twin gets a certificate that is re-checked
+[t56_same_bitwin_gpu] reduce auto resolved to vfft
+[t56_same_bitwin_gpu] t_test = 0.004156 s (NVIDIA GeForce RTX 4070: 240.616 tests/s in its trial)
+[t56_same_bitwin_gpu] depth 4294967296: 35 survivors of 10000000, expected 7209872265 tests per bi-twin
+[t56_same_bitwin_gpu] tests on NVIDIA GeForce RTX 4070 in batches of 2048: prepared, run and judged at once
+[t56_same_bitwin_gpu] tests 35 (-1) / 0 (+1), 7.6 tests/s, -1 primes 0, bi-twins 0, expected time to next bi-twin ~949663095.3 s
+[t56_same_bitwin_gpu] stopped: survivors exhausted; total 8.59 s; record t56_same_bitwin_gpu.json
+t56_same_bitwin_gpu: 0 bi-twins, 35 -1 tests, 0 +1 tests, 0 -1 primes, depth 4294967296, 8.59 s
+vfft: 0 fallbacks, largest error 0.0000, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 35 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
+[t56_same_bitwin_cpu] results folder: t56
+[t56_same_bitwin_cpu] kind bitwin: K*2^m-1, K*2^m+1, K*2^(m+1)-1, K*2^(m+1)+1; record mode: K odd in [701348478152, 701368478152) (10000000 odd K of 40 bits), m = 16568, numbers of 5000-5000 digits
+[t56_same_bitwin_cpu] kind bitwin: the checked Fermat test of K*2^m-1 (base 3, Gerbicz check) runs on the processor's vector chain (the fast path); each probable prime is proved with GMP (K*2^m-1 by LLR, K*2^m+1 by Proth, K*2^(m+1)-1 by LLR, K*2^(m+1)+1 by Proth), and every bi-twin gets a certificate that is re-checked
+[t56_same_bitwin_cpu] reduce auto resolved to vfft
+[t56_same_bitwin_cpu] load trial: 8 lanes (avx512) on 12 threads: 1662859 squarings of numbers per second  <- taken
+[t56_same_bitwin_cpu] load trial: 4 lanes (avx2) on 12 threads: 1615081 squarings of numbers per second
+[t56_same_bitwin_cpu] load trial: 8 lanes (avx512) on 6 threads: 1596656 squarings of numbers per second
+[t56_same_bitwin_cpu] load trial: 4 lanes (avx2) on 6 threads: 1401615 squarings of numbers per second
+[t56_same_bitwin_cpu] t_test = 0.048162 s (median of [0.048162375, 0.0481091875, 0.0483638375])
+[t56_same_bitwin_cpu] depth 4294967296: 35 survivors of 10000000, expected 7209872265 tests per bi-twin
+[t56_same_bitwin_cpu] tests run 8 at a time on 12 threads (avx512)
+[t56_same_bitwin_cpu] tests 35 (-1) / 0 (+1), 60.3 tests/s, -1 primes 0, bi-twins 0, expected time to next bi-twin ~119564628.3 s
+[t56_same_bitwin_cpu] stopped: survivors exhausted; total 10.00 s; record t56_same_bitwin_cpu.json
+t56_same_bitwin_cpu: 0 bi-twins, 35 -1 tests, 0 +1 tests, 0 -1 primes, depth 4294967296, 10.00 s
+vfft: 0 fallbacks, largest error 0.0474, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 35 Gerbicz checks, 0 failed, 0 probable primes on the -1 side, 0 of them pseudoprimes
+same twin-sophie: EQUAL card {'next_index': 916, 'tests_minus': 916, 'tests_plus': 4, 'minus_primes': 4, 'fermat_prp': 4, 'survivors': 916, 'depth': 4294967296, 'gerbicz_failures': 0, 'finds': 0} processor {'next_index': 916, 'tests_minus': 916, 'tests_plus': 4, 'minus_primes': 4, 'fermat_prp': 4, 'survivors': 916, 'depth': 4294967296, 'gerbicz_failures': 0, 'finds': 0}
+same chain3: EQUAL card {'next_index': 978, 'tests_minus': 980, 'tests_plus': 0, 'minus_primes': 2, 'fermat_prp': 2, 'survivors': 978, 'depth': 4294967296, 'gerbicz_failures': 0, 'finds': 0} processor {'next_index': 978, 'tests_minus': 980, 'tests_plus': 0, 'minus_primes': 2, 'fermat_prp': 2, 'survivors': 978, 'depth': 4294967296, 'gerbicz_failures': 0, 'finds': 0}
+same chain3-2: EQUAL card {'next_index': 947, 'tests_minus': 0, 'tests_plus': 948, 'minus_primes': 0, 'fermat_prp': 1, 'survivors': 947, 'depth': 4294967296, 'gerbicz_failures': 0, 'finds': 0} processor {'next_index': 947, 'tests_minus': 0, 'tests_plus': 948, 'minus_primes': 0, 'fermat_prp': 1, 'survivors': 947, 'depth': 4294967296, 'gerbicz_failures': 0, 'finds': 0}
+same bitwin: EQUAL card {'next_index': 35, 'tests_minus': 35, 'tests_plus': 0, 'minus_primes': 0, 'fermat_prp': 0, 'survivors': 35, 'depth': 4294967296, 'gerbicz_failures': 0, 'finds': 0} processor {'next_index': 35, 'tests_minus': 35, 'tests_plus': 0, 'minus_primes': 0, 'fermat_prp': 0, 'survivors': 35, 'depth': 4294967296, 'gerbicz_failures': 0, 'finds': 0}
+== 16:46:10 A+B. every find: proved status, separate checker, each member by PFGW
+OK   t56_cpu_bitwin bitwin K=702261933765 m=356 digits=120 status=proven checker=OK members=4/4 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_bitwin bitwin K=701937780345 m=356 digits=120 status=proven checker=OK members=4/4 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_bitwin bitwin K=701186221725 m=356 digits=120 status=proven checker=OK members=4/4 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_chain3-2 chain3-2 K=701007011565 m=954 digits=300 status=proven checker=OK members=3/3 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_chain3-2 chain3-2 K=701881056387 m=954 digits=300 status=proven checker=OK members=3/3 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_chain3-2 chain3-2 K=702455877825 m=954 digits=300 status=proven checker=OK members=3/3 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_chain3-2 chain3-2 K=701838535647 m=954 digits=300 status=proven checker=OK members=3/3 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_chain3 chain3 K=702451717323 m=954 digits=300 status=proven checker=OK members=3/3 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_chain3 chain3 K=702423846675 m=954 digits=300 status=proven checker=OK members=3/3 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_chain3 chain3 K=701092770285 m=954 digits=300 status=proven checker=OK members=3/3 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_chain3 chain3 K=702631997493 m=954 digits=300 status=proven checker=OK members=3/3 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_cunningham2 cunningham2 K=701452894005 m=6602 digits=2000 status=proven checker=OK members=2/2 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_cunningham2 cunningham2 K=701368549107 m=6602 digits=2000 status=proven checker=OK members=2/2 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_cunningham2 cunningham2 K=701457330717 m=6602 digits=2000 status=proven checker=OK members=2/2 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_cunningham2 cunningham2 K=701442498117 m=6602 digits=2000 status=proven checker=OK members=2/2 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_proth proth K=701354152017 m=16568 digits=5000 status=proven checker=OK members=1/1 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_proth proth K=701354013933 m=16568 digits=5000 status=proven checker=OK members=1/1 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_proth proth K=701353930783 m=16568 digits=5000 status=proven checker=OK members=1/1 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_proth proth K=701354121121 m=16568 digits=5000 status=proven checker=OK members=1/1 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_proth proth K=701354027577 m=16568 digits=5000 status=proven checker=OK members=1/1 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_proth proth K=701354153091 m=16568 digits=5000 status=proven checker=OK members=1/1 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_proth proth K=701353960497 m=16568 digits=5000 status=proven checker=OK members=1/1 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_proth proth K=701354087805 m=16568 digits=5000 status=proven checker=OK members=1/1 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_riesel riesel K=701354070569 m=16568 digits=5000 status=proven checker=OK members=1/1 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_riesel riesel K=701354041959 m=16568 digits=5000 status=proven checker=OK members=1/1 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_riesel riesel K=701354092319 m=16568 digits=5000 status=proven checker=OK members=1/1 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_riesel riesel K=701354103093 m=16568 digits=5000 status=proven checker=OK members=1/1 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_riesel riesel K=701354030313 m=16568 digits=5000 status=proven checker=OK members=1/1 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_riesel riesel K=701354060559 m=16568 digits=5000 status=proven checker=OK members=1/1 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_riesel riesel K=701354006879 m=16568 digits=5000 status=proven checker=OK members=1/1 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_riesel riesel K=701353985799 m=16568 digits=5000 status=proven checker=OK members=1/1 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_sophie sophie K=701328985053 m=6602 digits=2000 status=proven checker=OK members=2/2 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_sophie sophie K=701580742905 m=6602 digits=2000 status=proven checker=OK members=2/2 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_sophie sophie K=701274735213 m=6602 digits=2000 status=proven checker=OK members=2/2 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_sophie sophie K=701357181021 m=6602 digits=2000 status=proven checker=OK members=2/2 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_twin-sophie twin-sophie K=702633715173 m=954 digits=300 status=proven checker=OK members=3/3 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_twin-sophie twin-sophie K=702427466895 m=954 digits=300 status=proven checker=OK members=3/3 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_twin-sophie twin-sophie K=702319878375 m=954 digits=300 status=proven checker=OK members=3/3 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_twin-sophie twin-sophie K=702716469735 m=954 digits=300 status=proven checker=OK members=3/3 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_twin twin K=701483991093 m=6602 digits=2000 status=proven checker=OK members=2/2 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_twin twin K=701444281545 m=6602 digits=2000 status=proven checker=OK members=2/2 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_twin twin K=701435299803 m=6602 digits=2000 status=proven checker=OK members=2/2 by PFGW (N-1/N+1 proof)
+OK   t56_cpu_twin twin K=701481615537 m=6602 digits=2000 status=proven checker=OK members=2/2 by PFGW (N-1/N+1 proof)
+OK   t56_gpu_cunningham2 cunningham2 K=701430197841 m=16568 digits=5000 status=proven checker=OK members=2/2 by PFGW (N-1/N+1 proof)
+OK   t56_gpu_proth proth K=701354071945 m=16568 digits=5000 status=proven checker=OK members=1/1 by PFGW (N-1/N+1 proof)
+OK   t56_gpu_proth proth K=701354121121 m=16568 digits=5000 status=proven checker=OK members=1/1 by PFGW (N-1/N+1 proof)
+OK   t56_gpu_proth proth K=701354048473 m=16568 digits=5000 status=proven checker=OK members=1/1 by PFGW (N-1/N+1 proof)
+OK   t56_gpu_proth proth K=701354087805 m=16568 digits=5000 status=proven checker=OK members=1/1 by PFGW (N-1/N+1 proof)
+OK   t56_gpu_riesel riesel K=701353998315 m=16568 digits=5000 status=proven checker=OK members=1/1 by PFGW (N-1/N+1 proof)
+OK   t56_gpu_riesel riesel K=701354088405 m=16568 digits=5000 status=proven checker=OK members=1/1 by PFGW (N-1/N+1 proof)
+OK   t56_gpu_riesel riesel K=701353973513 m=16568 digits=5000 status=proven checker=OK members=1/1 by PFGW (N-1/N+1 proof)
+OK   t56_gpu_riesel riesel K=701353984289 m=16568 digits=5000 status=proven checker=OK members=1/1 by PFGW (N-1/N+1 proof)
+OK   t56_gpu_sophie sophie K=701286607515 m=16568 digits=5000 status=proven checker=OK members=2/2 by PFGW (N-1/N+1 proof)
+OK   t56_gpu_twin twin K=701299273023 m=16568 digits=5000 status=proven checker=OK members=2/2 by PFGW (N-1/N+1 proof)
+total: 54 finds, 102 members, 0 failed
+== 16:46:49 C. known primes proved again by kt
+3 12676 -1 prime 0.055678
+3 18819 -1 prime 0.124786
+3 41628 -1 prime 0.675166
+1 19937 -1 prime 0.132839
+109433307 66452 -1 prime 2.382917
+109433307 66453 -1 prime 2.371245
+984798015 66444 -1 prime 2.359215
+984798015 66445 -1 prime 2.394987
+1213822389 81131 -1 prime 2.985572
+1213822389 81132 -1 prime 2.992511
+2540041185 114729 -1 prime 6.246719
+2540041185 114730 -1 prime 7.463781
+bench: 12 tests (-1, fft reduction), 12 prime, 30.185417 s in tests, 2.515451 s per test
+fft: Avx512 passes, 750552 squarings, 0 fallbacks, largest error 0.0938
+3 20909 +1 prime 0.144218
+3 34350 +1 prime 0.474124
+bench: 2 tests (+1, fft reduction), 2 prime, 0.618342 s in tests, 0.309171 s per test
+fft: Avx512 passes, 55257 squarings, 0 fallbacks, largest error 0.0625
+== 16:47:20 kt test --k 4648619711505 --m 60000
+reduce auto: fft
+K = 4648619711505, m = 60000 (18075 digits)
+K*2^m-1: prime (LLR, x = 11)
+K*2^m+1: prime (Proth, a = 19)
+verdict: twin primes, proven; certificate results/stage2/t56/certs/t56_known_4648619711505_60000.cert written and re-checked
+OK results/stage2/t56/certs/t56_known_4648619711505_60000.cert
+== 16:48:31 kt test --k 1693965 --m 66443
+reduce auto: fft
+K = 1693965, m = 66443 (20008 digits)
+K*2^m-1: prime (LLR, x = 9)
+K*2^m+1: prime (Proth, a = 11)
+verdict: twin primes, proven; certificate results/stage2/t56/certs/t56_known_1693965_66443.cert written and re-checked
+OK results/stage2/t56/certs/t56_known_1693965_66443.cert
+== 16:50:06 kt test --k 665551035 --m 80025
+reduce auto: fft
+K = 665551035, m = 80025 (24099 digits)
+K*2^m-1: prime (LLR, x = 5)
+K*2^m+1: prime (Proth, a = 7)
+verdict: twin primes, proven; certificate results/stage2/t56/certs/t56_known_665551035_80025.cert written and re-checked
+OK results/stage2/t56/certs/t56_known_665551035_80025.cert
+== 16:53:02 D. large sizes, short: card self-test and 2,000 squarings against GMP
+graphics card 0: NVIDIA GeForce RTX 4070 (NVIDIA Corporation)
+passed: kernels at m = 33178 (10000 digits, K*2^m-1): squarings, products and edges as the model, 2,000 squarings as GMP
+passed: kernels at m = 166096 (50012 digits, K*2^m-1): squarings, products and edges as the model, 2,000 squarings as GMP
+passed: kernels at m = 333645 (100449 digits, K*2^m-1): squarings, products and edges as the model, 2,000 squarings as GMP
+passed: kernels at m = 33178 (10000 digits, K*2^m+1): squarings, products and edges as the model, 2,000 squarings as GMP
+passed: 64 whole tests of K*2^m-1 at 5,000 digits as the processor's; the changed word was caught by the check and the number tested again
+passed: 64 whole tests of K*2^m+1 at 5,000 digits as the processor's; the changed word was caught by the check and the number tested again
+self-test passed (16.9 s)
+== 16:53:21 bench gpu 100448 digits, side minus
+NVIDIA GeForce RTX 4070: K*2^m-1, K = 15898321815, m = 333644 (100448 digits), batch 64
+arithmetic: d = 21, length 2^15, outer passes [4], 11 local stages, work group 128
+bench gpu: 5.6881 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.527 tests per second from the squarings alone
+== 16:53:56 bench gpu 100448 digits, side plus
+NVIDIA GeForce RTX 4070: K*2^m+1, K = 15898321815, m = 333644 (100448 digits), batch 64
+arithmetic: d = 21, length 2^15, outer passes [4], 11 local stages, work group 128
+bench gpu: 4.4648 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.671 tests per second from the squarings alone
+== 16:54:12 bench gpu 500000 digits, side minus
+NVIDIA GeForce RTX 4070: K*2^m-1, K = 15898321815, m = 1660927 (500000 digits), batch 16
+arithmetic: d = 30, length 2^17, outer passes [4], 13 local stages, work group 256, three primes
+bench gpu: 19.7015 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.031 tests per second from the squarings alone
+== 16:54:46 bench gpu 500000 digits, side plus
+NVIDIA GeForce RTX 4070: K*2^m+1, K = 15898321815, m = 1660927 (500000 digits), batch 16
+arithmetic: d = 30, length 2^17, outer passes [4], 13 local stages, work group 256, three primes
+bench gpu: 19.6783 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.031 tests per second from the squarings alone
+== 16:55:42 E. a riesel hunt in windows of 2,000 odd K that goes on to the next windows
+[t56_windows] results folder: t56
+[t56_windows] kind riesel: K*2^m-1; record mode: K odd in [701353992160, 701353996160) (2000 odd K of 40 bits), m = 954, numbers of 300-300 digits
+[t56_windows] kind riesel: the checked Fermat test of K*2^m-1 (base 3, Gerbicz check) runs on the processor's vector chain (the fast path); each probable prime is proved with GMP (K*2^m-1 by LLR), and every prime gets a certificate that is re-checked
+[t56_windows] reduce auto resolved to vfft
+[t56_windows] load trial: 8 lanes (avx512) on 12 threads: 14737406 squarings of numbers per second  <- taken
+[t56_windows] load trial: 4 lanes (avx2) on 12 threads: 13826740 squarings of numbers per second
+[t56_windows] load trial: 8 lanes (avx512) on 6 threads: 8216245 squarings of numbers per second
+[t56_windows] load trial: 4 lanes (avx2) on 6 threads: 3720228 squarings of numbers per second
+[t56_windows] t_test = 0.000565 s (median of [0.0005501125, 0.000564675, 0.0006357125])
+[t56_windows] depth 131072: 172 survivors of 2000, expected 33 tests per prime
+[t56_windows] tests run 8 at a time on 12 threads (avx512)
+[t56_windows] prime proven: 701353995191*2^954-1 (300 digits)
+[t56_windows] prime proven: 701353995453*2^954-1 (300 digits)
+[t56_windows] prime proven: 701353993725*2^954-1 (300 digits)
+[t56_windows] prime proven: 701353993583*2^954-1 (300 digits)
+[t56_windows] prime proven: 701353994325*2^954-1 (300 digits)
+[t56_windows] prime proven: 701353995773*2^954-1 (300 digits)
+[t56_windows] window 1: K odd in [701353996160, 701354000160) (2000 odd K); sieved to the depth of the first window, 131072
+[t56_windows] window 1: 176 survivors of 2000, expected 33 tests per prime
+[t56_windows] prime proven: 701353997823*2^954-1 (300 digits)
+[t56_windows] prime proven: 701353997183*2^954-1 (300 digits)
+[t56_windows] prime proven: 701353997523*2^954-1 (300 digits)
+[t56_windows] prime proven: 701353996707*2^954-1 (300 digits)
+[t56_windows] prime proven: 701353997841*2^954-1 (300 digits)
+[t56_windows] prime proven: 701353999275*2^954-1 (300 digits)
+[t56_windows] window 2: K odd in [701354000160, 701354004160) (2000 odd K); sieved to the depth of the first window, 131072
+[t56_windows] window 2: 172 survivors of 2000, expected 33 tests per prime
+[t56_windows] prime proven: 701354004141*2^954-1 (300 digits)
+[t56_windows] prime proven: 701354001065*2^954-1 (300 digits)
+[t56_windows] prime proven: 701354001921*2^954-1 (300 digits)
+[t56_windows] prime proven: 701354002557*2^954-1 (300 digits)
+[t56_windows] prime proven: 701354004015*2^954-1 (300 digits)
+[t56_windows] prime proven: 701354002781*2^954-1 (300 digits)
+[t56_windows] prime proven: 701354000787*2^954-1 (300 digits)
+[t56_windows] window 2, survivor 152 of 172; tests 500 (-1) / 0 (+1), 655.8 tests/s, -1 primes 19, primes 19, expected time to next prime ~0.1 s
+[t56_windows] stopped: test cap; total 5.13 s; record t56_windows.json
+t56_windows: 19 primes, 500 -1 tests, 0 +1 tests, 19 -1 primes, depth 131072, 5.13 s
+t56_windows: in window 2 of K (odd K in [701354000160, 701354004160), 172 survivors), the first window [701353992160, 701353996160)
+vfft: 0 fallbacks, largest error 0.0312, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 500 Gerbicz checks, 0 failed, 19 probable primes on the -1 side, 0 of them pseudoprimes
+  701353995191*2^954-1  (300 digits, proven): certs/t56_windows_701353995191_954.cert
+  701353995453*2^954-1  (300 digits, proven): certs/t56_windows_701353995453_954.cert
+  701353993725*2^954-1  (300 digits, proven): certs/t56_windows_701353993725_954.cert
+  701353993583*2^954-1  (300 digits, proven): certs/t56_windows_701353993583_954.cert
+  701353994325*2^954-1  (300 digits, proven): certs/t56_windows_701353994325_954.cert
+  701353995773*2^954-1  (300 digits, proven): certs/t56_windows_701353995773_954.cert
+  701353997823*2^954-1  (300 digits, proven): certs/t56_windows_701353997823_954.cert
+  701353997183*2^954-1  (300 digits, proven): certs/t56_windows_701353997183_954.cert
+  701353997523*2^954-1  (300 digits, proven): certs/t56_windows_701353997523_954.cert
+  701353996707*2^954-1  (300 digits, proven): certs/t56_windows_701353996707_954.cert
+  701353997841*2^954-1  (300 digits, proven): certs/t56_windows_701353997841_954.cert
+  701353999275*2^954-1  (300 digits, proven): certs/t56_windows_701353999275_954.cert
+  701354004141*2^954-1  (300 digits, proven): certs/t56_windows_701354004141_954.cert
+  701354001065*2^954-1  (300 digits, proven): certs/t56_windows_701354001065_954.cert
+  701354001921*2^954-1  (300 digits, proven): certs/t56_windows_701354001921_954.cert
+  701354002557*2^954-1  (300 digits, proven): certs/t56_windows_701354002557_954.cert
+  701354004015*2^954-1  (300 digits, proven): certs/t56_windows_701354004015_954.cert
+  701354002781*2^954-1  (300 digits, proven): certs/t56_windows_701354002781_954.cert
+  701354000787*2^954-1  (300 digits, proven): certs/t56_windows_701354000787_954.cert
+window 0 [701353992160, 701353996160) whole: hunt 6 finds, counted here 6, same K: True
+window 1 [701353996160, 701354000160) whole: hunt 6 finds, counted here 6, same K: True
+window 2 [701354000160, 701354004160) part tested: 7 finds, all prime: True
+3 windows, m = 954, no overlap: True; finds in no window: 0
+== 16:55:52 T56 done
+== 16:56:30 B2b. card and processor again, range of 2*10^8 odd K
+[t56_sameb_twin-sophie_gpu] results folder: t56
+[t56_sameb_twin-sophie_gpu] passed: kernels at m = 16568 (5000 digits, K*2^m-1): squarings, products and edges as the model, 2,000 squarings as GMP
+[t56_sameb_twin-sophie_gpu] the card's arithmetic at this size: d = 17, length 2^12, outer passes [], 12 local stages, work group 256
+[t56_sameb_twin-sophie_gpu] batch trial on NVIDIA GeForce RTX 4070: batch 512: 194.168 tests/s
+[t56_sameb_twin-sophie_gpu] batch trial on NVIDIA GeForce RTX 4070: batch 1024: 211.140 tests/s  <- taken
+[t56_sameb_twin-sophie_gpu] batch trial on NVIDIA GeForce RTX 4070: batch 2048: 174.653 tests/s
+[t56_sameb_twin-sophie_gpu] kind twin-sophie: K*2^m-1, K*2^m+1, K*2^(m+1)-1; record mode: K odd in [701243691070, 701643691070) (200000000 odd K of 40 bits), m = 16568, numbers of 5000-5000 digits
+[t56_sameb_twin-sophie_gpu] kind twin-sophie: the checked Fermat test of K*2^m-1 (base 3, Gerbicz check) runs on the device NVIDIA GeForce RTX 4070; each probable prime is proved with GMP (K*2^m-1 by LLR, K*2^m+1 by Proth, K*2^(m+1)-1 by LLR), and every triple gets a certificate that is re-checked
+[t56_sameb_twin-sophie_gpu] reduce auto resolved to vfft
+[t56_sameb_twin-sophie_gpu] t_test = 0.004736 s (NVIDIA GeForce RTX 4070: 211.140 tests/s in its trial)
+[t56_sameb_twin-sophie_gpu] depth 4294967296: 18637 survivors of 200000000, expected 24741875 tests per triple
+[t56_sameb_twin-sophie_gpu] tests on NVIDIA GeForce RTX 4070 in batches of 1024: prepared, run and judged at once
+[t56_sameb_twin-sophie_gpu] tests 4096 (-1) / 17 (+1), 182.9 tests/s, -1 primes 17, triples 0, expected time to next triple ~135301.5 s
+[t56_sameb_twin-sophie_gpu] stopped: test cap; total 59.64 s; record t56_sameb_twin-sophie_gpu.json
+t56_sameb_twin-sophie_gpu: 0 triples, 4096 -1 tests, 17 +1 tests, 17 -1 primes, depth 4294967296, 59.64 s
+vfft: 0 fallbacks, largest error 0.0000, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 4096 Gerbicz checks, 0 failed, 17 probable primes on the -1 side, 0 of them pseudoprimes
+[t56_sameb_twin-sophie_cpu] results folder: t56
+[t56_sameb_twin-sophie_cpu] kind twin-sophie: K*2^m-1, K*2^m+1, K*2^(m+1)-1; record mode: K odd in [701243691070, 701643691070) (200000000 odd K of 40 bits), m = 16568, numbers of 5000-5000 digits
+[t56_sameb_twin-sophie_cpu] kind twin-sophie: the checked Fermat test of K*2^m-1 (base 3, Gerbicz check) runs on the processor's vector chain (the fast path); each probable prime is proved with GMP (K*2^m-1 by LLR, K*2^m+1 by Proth, K*2^(m+1)-1 by LLR), and every triple gets a certificate that is re-checked
+[t56_sameb_twin-sophie_cpu] reduce auto resolved to vfft
+[t56_sameb_twin-sophie_cpu] load trial: 8 lanes (avx512) on 12 threads: 825461 squarings of numbers per second  <- taken
+[t56_sameb_twin-sophie_cpu] load trial: 4 lanes (avx2) on 12 threads: 740795 squarings of numbers per second
+[t56_sameb_twin-sophie_cpu] load trial: 8 lanes (avx512) on 6 threads: 759642 squarings of numbers per second
+[t56_sameb_twin-sophie_cpu] load trial: 4 lanes (avx2) on 6 threads: 505443 squarings of numbers per second
+[t56_sameb_twin-sophie_cpu] t_test = 0.133892 s (median of [0.114172675, 0.133892175, 0.1962787])
+[t56_sameb_twin-sophie_cpu] depth 4294967296: 18637 survivors of 200000000, expected 24741875 tests per triple
+[t56_sameb_twin-sophie_cpu] tests run 8 at a time on 12 threads (avx512)
+[t56_sameb_twin-sophie_cpu] tests 2880 (-1) / 11 (+1), 74.6 tests/s, -1 primes 11, triples 0, expected time to next triple ~331583.0 s
+[t56_sameb_twin-sophie_cpu] tests 4096 (-1) / 17 (+1), 74.4 tests/s, -1 primes 17, triples 0, expected time to next triple ~332670.1 s
+[t56_sameb_twin-sophie_cpu] stopped: test cap; total 98.16 s; record t56_sameb_twin-sophie_cpu.json
+t56_sameb_twin-sophie_cpu: 0 triples, 4096 -1 tests, 17 +1 tests, 17 -1 primes, depth 4294967296, 98.16 s
+vfft: 0 fallbacks, largest error 0.0586, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 4096 Gerbicz checks, 0 failed, 17 probable primes on the -1 side, 0 of them pseudoprimes
+[t56_sameb_chain3_gpu] results folder: t56
+[t56_sameb_chain3_gpu] passed: kernels at m = 16568 (5000 digits, K*2^m-1): squarings, products and edges as the model, 2,000 squarings as GMP
+[t56_sameb_chain3_gpu] the card's arithmetic at this size: d = 17, length 2^12, outer passes [], 12 local stages, work group 256
+[t56_sameb_chain3_gpu] batch trial on NVIDIA GeForce RTX 4070: batch 512: 235.635 tests/s
+[t56_sameb_chain3_gpu] batch trial on NVIDIA GeForce RTX 4070: batch 1024: 241.263 tests/s  <- taken
+[t56_sameb_chain3_gpu] batch trial on NVIDIA GeForce RTX 4070: batch 2048: 237.195 tests/s
+[t56_sameb_chain3_gpu] kind chain3: K*2^m-1, K*2^(m+1)-1, K*2^(m+2)-1; record mode: K odd in [701243691070, 701643691070) (200000000 odd K of 40 bits), m = 16568, numbers of 5000-5000 digits
+[t56_sameb_chain3_gpu] kind chain3: the checked Fermat test of K*2^m-1 (base 3, Gerbicz check) runs on the device NVIDIA GeForce RTX 4070; each probable prime is proved with GMP (K*2^m-1 by LLR, K*2^(m+1)-1 by LLR, K*2^(m+2)-1 by LLR), and every chain gets a certificate that is re-checked
+[t56_sameb_chain3_gpu] reduce auto resolved to vfft
+[t56_sameb_chain3_gpu] t_test = 0.004145 s (NVIDIA GeForce RTX 4070: 241.263 tests/s in its trial)
+[t56_sameb_chain3_gpu] depth 4294967296: 18524 survivors of 200000000, expected 24744855 tests per chain
+[t56_sameb_chain3_gpu] tests on NVIDIA GeForce RTX 4070 in batches of 1024: prepared, run and judged at once
+[t56_sameb_chain3_gpu] tests 4109 (-1) / 0 (+1), 226.8 tests/s, -1 primes 13, chains 0, expected time to next chain ~109106.0 s
+[t56_sameb_chain3_gpu] stopped: test cap; total 44.95 s; record t56_sameb_chain3_gpu.json
+t56_sameb_chain3_gpu: 0 chains, 4109 -1 tests, 0 +1 tests, 13 -1 primes, depth 4294967296, 44.95 s
+vfft: 0 fallbacks, largest error 0.0000, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 4096 Gerbicz checks, 0 failed, 13 probable primes on the -1 side, 0 of them pseudoprimes
+[t56_sameb_chain3_cpu] results folder: t56
+[t56_sameb_chain3_cpu] kind chain3: K*2^m-1, K*2^(m+1)-1, K*2^(m+2)-1; record mode: K odd in [701243691070, 701643691070) (200000000 odd K of 40 bits), m = 16568, numbers of 5000-5000 digits
+[t56_sameb_chain3_cpu] kind chain3: the checked Fermat test of K*2^m-1 (base 3, Gerbicz check) runs on the processor's vector chain (the fast path); each probable prime is proved with GMP (K*2^m-1 by LLR, K*2^(m+1)-1 by LLR, K*2^(m+2)-1 by LLR), and every chain gets a certificate that is re-checked
+[t56_sameb_chain3_cpu] reduce auto resolved to vfft
+[t56_sameb_chain3_cpu] load trial: 8 lanes (avx512) on 12 threads: 1486963 squarings of numbers per second  <- taken
+[t56_sameb_chain3_cpu] load trial: 4 lanes (avx2) on 12 threads: 1330983 squarings of numbers per second
+[t56_sameb_chain3_cpu] load trial: 8 lanes (avx512) on 6 threads: 1243065 squarings of numbers per second
+[t56_sameb_chain3_cpu] load trial: 4 lanes (avx2) on 6 threads: 1099900 squarings of numbers per second
+[t56_sameb_chain3_cpu] t_test = 0.051964 s (median of [0.051059025, 0.05478465, 0.0519641875])
+[t56_sameb_chain3_cpu] depth 4294967296: 18524 survivors of 200000000, expected 24744855 tests per chain
+[t56_sameb_chain3_cpu] tests run 8 at a time on 12 threads (avx512)
+[t56_sameb_chain3_cpu] tests 2409 (-1) / 0 (+1), 77.8 tests/s, -1 primes 9, chains 0, expected time to next chain ~317910.0 s
+[t56_sameb_chain3_cpu] tests 4109 (-1) / 0 (+1), 77.5 tests/s, -1 primes 13, chains 0, expected time to next chain ~319426.0 s
+[t56_sameb_chain3_cpu] stopped: test cap; total 80.82 s; record t56_sameb_chain3_cpu.json
+t56_sameb_chain3_cpu: 0 chains, 4109 -1 tests, 0 +1 tests, 13 -1 primes, depth 4294967296, 80.82 s
+vfft: 0 fallbacks, largest error 0.0586, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 4096 Gerbicz checks, 0 failed, 13 probable primes on the -1 side, 0 of them pseudoprimes
+[t56_sameb_chain3-2_gpu] results folder: t56
+[t56_sameb_chain3-2_gpu] passed: kernels at m = 16568 (5000 digits, K*2^m+1): squarings, products and edges as the model, 2,000 squarings as GMP
+[t56_sameb_chain3-2_gpu] the card's arithmetic at this size: d = 17, length 2^12, outer passes [], 12 local stages, work group 256
+[t56_sameb_chain3-2_gpu] batch trial on NVIDIA GeForce RTX 4070: batch 512: 137.080 tests/s
+[t56_sameb_chain3-2_gpu] batch trial on NVIDIA GeForce RTX 4070: batch 1024: 141.024 tests/s
+[t56_sameb_chain3-2_gpu] batch trial on NVIDIA GeForce RTX 4070: batch 2048: 160.888 tests/s  <- taken
+[t56_sameb_chain3-2_gpu] kind chain3-2: K*2^m+1, K*2^(m+1)+1, K*2^(m+2)+1; record mode: K odd in [701243691070, 701643691070) (200000000 odd K of 40 bits), m = 16568, numbers of 5000-5000 digits
+[t56_sameb_chain3-2_gpu] kind chain3-2: the checked Fermat test of K*2^m+1 (base 3, Gerbicz check) runs on the device NVIDIA GeForce RTX 4070; each probable prime is proved with GMP (K*2^m+1 by Proth, K*2^(m+1)+1 by Proth, K*2^(m+2)+1 by Proth), and every chain gets a certificate that is re-checked
+[t56_sameb_chain3-2_gpu] reduce auto resolved to vfft
+[t56_sameb_chain3-2_gpu] t_test = 0.006215 s (NVIDIA GeForce RTX 4070: 160.888 tests/s in its trial)
+[t56_sameb_chain3-2_gpu] depth 4294967296: 18263 survivors of 200000000, expected 24744855 tests per chain
+[t56_sameb_chain3-2_gpu] tests on NVIDIA GeForce RTX 4070 in batches of 2048: prepared, run and judged at once
+[t56_sameb_chain3-2_gpu] tests 0 (-1) / 4115 (+1), 167.5 tests/s, -1 primes 0, chains 0, expected time to next chain ~147736.7 s
+[t56_sameb_chain3-2_gpu] stopped: test cap; total 53.38 s; record t56_sameb_chain3-2_gpu.json
+t56_sameb_chain3-2_gpu: 0 chains, 0 -1 tests, 4115 +1 tests, 0 -1 primes, depth 4294967296, 53.38 s
+vfft: 0 fallbacks, largest error 0.0000, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 4096 Gerbicz checks, 0 failed, 19 probable primes on the +1 side, 0 of them pseudoprimes
+[t56_sameb_chain3-2_cpu] results folder: t56
+[t56_sameb_chain3-2_cpu] kind chain3-2: K*2^m+1, K*2^(m+1)+1, K*2^(m+2)+1; record mode: K odd in [701243691070, 701643691070) (200000000 odd K of 40 bits), m = 16568, numbers of 5000-5000 digits
+[t56_sameb_chain3-2_cpu] kind chain3-2: the checked Fermat test of K*2^m+1 (base 3, Gerbicz check) runs on the processor's vector chain (the fast path); each probable prime is proved with GMP (K*2^m+1 by Proth, K*2^(m+1)+1 by Proth, K*2^(m+2)+1 by Proth), and every chain gets a certificate that is re-checked
+[t56_sameb_chain3-2_cpu] reduce auto resolved to vfft
+[t56_sameb_chain3-2_cpu] load trial: 8 lanes (avx512) on 12 threads: 1605272 squarings of numbers per second  <- taken
+[t56_sameb_chain3-2_cpu] load trial: 4 lanes (avx2) on 12 threads: 1298607 squarings of numbers per second
+[t56_sameb_chain3-2_cpu] load trial: 8 lanes (avx512) on 6 threads: 1423667 squarings of numbers per second
+[t56_sameb_chain3-2_cpu] load trial: 4 lanes (avx2) on 6 threads: 1370151 squarings of numbers per second
+[t56_sameb_chain3-2_cpu] t_test = 0.049921 s (median of [0.0499557625, 0.0487601625, 0.0499214])
+[t56_sameb_chain3-2_cpu] depth 4294967296: 18263 survivors of 200000000, expected 24744855 tests per chain
+[t56_sameb_chain3-2_cpu] tests run 8 at a time on 12 threads (avx512)
+[t56_sameb_chain3-2_cpu] tests 0 (-1) / 2506 (+1), 53.4 tests/s, -1 primes 0, chains 0, expected time to next chain ~463768.8 s
+[t56_sameb_chain3-2_cpu] tests 0 (-1) / 4115 (+1), 53.8 tests/s, -1 primes 0, chains 0, expected time to next chain ~459863.8 s
+[t56_sameb_chain3-2_cpu] stopped: test cap; total 108.93 s; record t56_sameb_chain3-2_cpu.json
+t56_sameb_chain3-2_cpu: 0 chains, 0 -1 tests, 4115 +1 tests, 0 -1 primes, depth 4294967296, 108.93 s
+vfft: 0 fallbacks, largest error 0.0576, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 4096 Gerbicz checks, 0 failed, 19 probable primes on the +1 side, 0 of them pseudoprimes
+[t56_sameb_bitwin_gpu] results folder: t56
+[t56_sameb_bitwin_gpu] passed: kernels at m = 16568 (5000 digits, K*2^m-1): squarings, products and edges as the model, 2,000 squarings as GMP
+[t56_sameb_bitwin_gpu] the card's arithmetic at this size: d = 17, length 2^12, outer passes [], 12 local stages, work group 256
+[t56_sameb_bitwin_gpu] batch trial on NVIDIA GeForce RTX 4070: batch 512: 90.563 tests/s
+[t56_sameb_bitwin_gpu] batch trial on NVIDIA GeForce RTX 4070: batch 1024: 93.724 tests/s
+[t56_sameb_bitwin_gpu] batch trial on NVIDIA GeForce RTX 4070: batch 2048: 93.954 tests/s  <- taken
+[t56_sameb_bitwin_gpu] kind bitwin: K*2^m-1, K*2^m+1, K*2^(m+1)-1, K*2^(m+1)+1; record mode: K odd in [701243691070, 701643691070) (200000000 odd K of 40 bits), m = 16568, numbers of 5000-5000 digits
+[t56_sameb_bitwin_gpu] kind bitwin: the checked Fermat test of K*2^m-1 (base 3, Gerbicz check) runs on the device NVIDIA GeForce RTX 4070; each probable prime is proved with GMP (K*2^m-1 by LLR, K*2^m+1 by Proth, K*2^(m+1)-1 by LLR, K*2^(m+1)+1 by Proth), and every bi-twin gets a certificate that is re-checked
+[t56_sameb_bitwin_gpu] reduce auto resolved to vfft
+[t56_sameb_bitwin_gpu] t_test = 0.010643 s (NVIDIA GeForce RTX 4070: 93.954 tests/s in its trial)
+[t56_sameb_bitwin_gpu] depth 4294967296: 677 survivors of 200000000, expected 7209872569 tests per bi-twin
+[t56_sameb_bitwin_gpu] tests on NVIDIA GeForce RTX 4070 in batches of 2048: prepared, run and judged at once
+[t56_sameb_bitwin_gpu] tests 677 (-1) / 3 (+1), 67.3 tests/s, -1 primes 3, bi-twins 0, expected time to next bi-twin ~107080704.7 s
+[t56_sameb_bitwin_gpu] stopped: survivors exhausted; total 43.49 s; record t56_sameb_bitwin_gpu.json
+t56_sameb_bitwin_gpu: 0 bi-twins, 677 -1 tests, 3 +1 tests, 3 -1 primes, depth 4294967296, 43.49 s
+vfft: 0 fallbacks, largest error 0.0000, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 677 Gerbicz checks, 0 failed, 3 probable primes on the -1 side, 0 of them pseudoprimes
+[t56_sameb_bitwin_cpu] results folder: t56
+[t56_sameb_bitwin_cpu] kind bitwin: K*2^m-1, K*2^m+1, K*2^(m+1)-1, K*2^(m+1)+1; record mode: K odd in [701243691070, 701643691070) (200000000 odd K of 40 bits), m = 16568, numbers of 5000-5000 digits
+[t56_sameb_bitwin_cpu] kind bitwin: the checked Fermat test of K*2^m-1 (base 3, Gerbicz check) runs on the processor's vector chain (the fast path); each probable prime is proved with GMP (K*2^m-1 by LLR, K*2^m+1 by Proth, K*2^(m+1)-1 by LLR, K*2^(m+1)+1 by Proth), and every bi-twin gets a certificate that is re-checked
+[t56_sameb_bitwin_cpu] reduce auto resolved to vfft
+[t56_sameb_bitwin_cpu] load trial: 8 lanes (avx512) on 12 threads: 1539054 squarings of numbers per second  <- taken
+[t56_sameb_bitwin_cpu] load trial: 4 lanes (avx2) on 12 threads: 1284170 squarings of numbers per second
+[t56_sameb_bitwin_cpu] load trial: 8 lanes (avx512) on 6 threads: 1032611 squarings of numbers per second
+[t56_sameb_bitwin_cpu] load trial: 4 lanes (avx2) on 6 threads: 929724 squarings of numbers per second
+[t56_sameb_bitwin_cpu] t_test = 0.057409 s (median of [0.056334775, 0.0575490625, 0.0574085625])
+[t56_sameb_bitwin_cpu] depth 4294967296: 677 survivors of 200000000, expected 7209872569 tests per bi-twin
+[t56_sameb_bitwin_cpu] tests run 8 at a time on 12 threads (avx512)
+[t56_sameb_bitwin_cpu] tests 677 (-1) / 3 (+1), 77.2 tests/s, -1 primes 3, bi-twins 0, expected time to next bi-twin ~93361651.6 s
+[t56_sameb_bitwin_cpu] stopped: survivors exhausted; total 47.13 s; record t56_sameb_bitwin_cpu.json
+t56_sameb_bitwin_cpu: 0 bi-twins, 677 -1 tests, 3 +1 tests, 3 -1 primes, depth 4294967296, 47.13 s
+vfft: 0 fallbacks, largest error 0.0581, 0 spot checks, 0 disagreements, 0 +1 checks, 0 disagreements
+checked: 677 Gerbicz checks, 0 failed, 3 probable primes on the -1 side, 0 of them pseudoprimes
+sameb twin-sophie: EQUAL card {'next_index': 4096, 'tests_minus': 4096, 'tests_plus': 17, 'minus_primes': 17, 'fermat_prp': 17, 'survivors': 18637, 'depth': 4294967296, 'gerbicz_failures': 0, 'finds': 0} processor {'next_index': 4096, 'tests_minus': 4096, 'tests_plus': 17, 'minus_primes': 17, 'fermat_prp': 17, 'survivors': 18637, 'depth': 4294967296, 'gerbicz_failures': 0, 'finds': 0}
+sameb chain3: EQUAL card {'next_index': 4096, 'tests_minus': 4109, 'tests_plus': 0, 'minus_primes': 13, 'fermat_prp': 13, 'survivors': 18524, 'depth': 4294967296, 'gerbicz_failures': 0, 'finds': 0} processor {'next_index': 4096, 'tests_minus': 4109, 'tests_plus': 0, 'minus_primes': 13, 'fermat_prp': 13, 'survivors': 18524, 'depth': 4294967296, 'gerbicz_failures': 0, 'finds': 0}
+sameb chain3-2: EQUAL card {'next_index': 4096, 'tests_minus': 0, 'tests_plus': 4115, 'minus_primes': 0, 'fermat_prp': 19, 'survivors': 18263, 'depth': 4294967296, 'gerbicz_failures': 0, 'finds': 0} processor {'next_index': 4096, 'tests_minus': 0, 'tests_plus': 4115, 'minus_primes': 0, 'fermat_prp': 19, 'survivors': 18263, 'depth': 4294967296, 'gerbicz_failures': 0, 'finds': 0}
+sameb bitwin: EQUAL card {'next_index': 677, 'tests_minus': 677, 'tests_plus': 3, 'minus_primes': 3, 'fermat_prp': 3, 'survivors': 677, 'depth': 4294967296, 'gerbicz_failures': 0, 'finds': 0} processor {'next_index': 677, 'tests_minus': 677, 'tests_plus': 3, 'minus_primes': 3, 'fermat_prp': 3, 'survivors': 677, 'depth': 4294967296, 'gerbicz_failures': 0, 'finds': 0}
+== 17:05:38 B2b done

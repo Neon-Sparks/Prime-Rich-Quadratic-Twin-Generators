@@ -1,0 +1,116 @@
+{
+  "format": "kt-hunt-2",
+  "tag": "t56_sameb_chain3_cpu",
+  "settings": {
+    "mode": "record",
+    "k": null,
+    "k_bits": 40,
+    "digits": 5000,
+    "m": 16568,
+    "e": null,
+    "range_lo": 701243691070,
+    "range_hi": 701643691070,
+    "seed": 56,
+    "depth": "4294967296",
+    "reduce": "auto",
+    "reduce_resolved": "vfft",
+    "exact_digits": false,
+    "chain": "checked",
+    "kind": "chain3"
+  },
+  "k_label": null,
+  "depth_rule": "fixed: sieve straight to B = 4294967296",
+  "threads": 12,
+  "twins_target": null,
+  "pair_digits": [
+    5000,
+    5000
+  ],
+  "candidates": 200000000,
+  "sieve_file": "sieve/t56_sameb_chain3_cpu.sieve",
+  "sieve_stages": [
+    {
+      "from_p": 3,
+      "to_p": 4294967296,
+      "removed": 199981476,
+      "seconds": 22.5173265,
+      "threads": 12,
+      "thread_seconds_per_removed": 1.3511647348777445e-6,
+      "survivors": 18524,
+      "value_factor": null
+    }
+  ],
+  "depth": 4294967296,
+  "sieve_seconds": 22.6139292,
+  "t_test": 0.0519641875,
+  "t_test_samples": [
+    0.051059025,
+    0.05478465,
+    0.0519641875
+  ],
+  "survivors": 18524,
+  "expected_tests_per_twin": 24744855.098375767,
+  "next_index": 4096,
+  "tests_minus": 4109,
+  "tests_plus": 0,
+  "minus_primes": 13,
+  "twins": [],
+  "rejected": [],
+  "test_seconds": 52.8723299,
+  "total_seconds": 80.8191253,
+  "status": "test cap",
+  "sessions": [
+    {
+      "started_utc": "2026-12-10T16:59:58Z",
+      "threads": 12,
+      "tests_minus": 4096,
+      "seconds": 80.819123,
+      "stop": "test cap",
+      "batch": 2400,
+      "spot_check": 0,
+      "simd": "avx512",
+      "device": "cpu"
+    }
+  ],
+  "fft_fallbacks": 0,
+  "max_fft_error": 0.05859375,
+  "spot_checks": 0,
+  "spot_disagreements": 0,
+  "plus_checks": 0,
+  "plus_disagreements": 0,
+  "gerbicz_checks": 4096,
+  "gerbicz_failures": 0,
+  "fermat_prp": 13,
+  "fermat_pseudoprimes": 0,
+  "trial": {
+    "rows": [
+      {
+        "simd": "avx512",
+        "lanes": 8,
+        "threads": 12,
+        "rate": 1486963.0468846143
+      },
+      {
+        "simd": "avx2",
+        "lanes": 4,
+        "threads": 12,
+        "rate": 1330983.0005955661
+      },
+      {
+        "simd": "avx512",
+        "lanes": 8,
+        "threads": 6,
+        "rate": 1243065.0507283206
+      },
+      {
+        "simd": "avx2",
+        "lanes": 4,
+        "threads": 6,
+        "rate": 1099899.5084623718
+      }
+    ],
+    "chosen": 0,
+    "seconds": 4.0634276
+  },
+  "device": null
+}

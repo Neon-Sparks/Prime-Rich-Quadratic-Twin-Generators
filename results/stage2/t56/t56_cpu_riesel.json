@@ -1,0 +1,347 @@
+{
+  "format": "kt-hunt-2",
+  "tag": "t56_cpu_riesel",
+  "settings": {
+    "mode": "record",
+    "k": null,
+    "k_bits": 40,
+    "digits": 5000,
+    "m": 16568,
+    "e": null,
+    "range_lo": 701353929774,
+    "range_hi": 701354160010,
+    "seed": 56,
+    "depth": "auto",
+    "reduce": "auto",
+    "reduce_resolved": "vfft",
+    "exact_digits": false,
+    "chain": "checked",
+    "kind": "riesel"
+  },
+  "k_label": null,
+  "depth_rule": "stages to B = 2^16, 2^17, ...; after each stage cost = stage wall seconds x threads / pairs removed and f = min(1, N_needed / S) with S = survivors after the stage; stop after the first stage with cost > t_test x f (t_test = median single-thread seconds of 3 LLR tests at this size), or before a stage above 2^40 or reaching N_min - 1. N_needed = expected tests still to run: twins wanted x E(B), E(B) = (ln N / (e^gamma ln B))^2; with no twin target but a time cap of X s, X x threads / t_test; with neither, f = 1; this run: twin target 8, N_needed = 8 x E(B)",
+  "threads": 12,
+  "twins_target": 8,
+  "pair_digits": [
+    5000,
+    5000
+  ],
+  "candidates": 115118,
+  "sieve_file": "sieve/t56_cpu_riesel.sieve",
+  "sieve_stages": [
+    {
+      "from_p": 3,
+      "to_p": 65536,
+      "removed": 103477,
+      "seconds": 0.0039434,
+      "threads": 12,
+      "thread_seconds_per_removed": 4.5730742097277654e-7,
+      "survivors": 11641,
+      "value_factor": 0.4004963024430059
+    },
+    {
+      "from_p": 65536,
+      "to_p": 131072,
+      "removed": 674,
+      "seconds": 0.0017654,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00003143145400593472,
+      "survivors": 10967,
+      "value_factor": 0.4001031935798008
+    },
+    {
+      "from_p": 131072,
+      "to_p": 262144,
+      "removed": 611,
+      "seconds": 0.0032486,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00006380229132569558,
+      "survivors": 10356,
+      "value_factor": 0.4001697314912691
+    },
+    {
+      "from_p": 262144,
+      "to_p": 524288,
+      "removed": 557,
+      "seconds": 0.0089842,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00019355547576301615,
+      "survivors": 9799,
+      "value_factor": 0.4006576358910119
+    },
+    {
+      "from_p": 524288,
+      "to_p": 1048576,
+      "removed": 515,
+      "seconds": 0.0063516,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00014799844660194175,
+      "survivors": 9284,
+      "value_factor": 0.4017386864919458
+    },
+    {
+      "from_p": 1048576,
+      "to_p": 2097152,
+      "removed": 442,
+      "seconds": 0.0072133,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00019583619909502263,
+      "survivors": 8842,
+      "value_factor": 0.40173435932306034
+    },
+    {
+      "from_p": 2097152,
+      "to_p": 4194304,
+      "removed": 367,
+      "seconds": 0.0103939,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.0003398550408719346,
+      "survivors": 8475,
+      "value_factor": 0.400079588671625
+    },
+    {
+      "from_p": 4194304,
+      "to_p": 8388608,
+      "removed": 344,
+      "seconds": 0.0151668,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.0005290744186046511,
+      "survivors": 8131,
+      "value_factor": 0.3988751547102313
+    },
+    {
+      "from_p": 8388608,
+      "to_p": 16777216,
+      "removed": 359,
+      "seconds": 0.0192006,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.0006418027855153205,
+      "survivors": 7772,
+      "value_factor": 0.39991228827749453
+    },
+    {
+      "from_p": 16777216,
+      "to_p": 33554432,
+      "removed": 315,
+      "seconds": 0.0200712,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.000764617142857143,
+      "survivors": 7457,
+      "value_factor": 0.4001332402189861
+    },
+    {
+      "from_p": 33554432,
+      "to_p": 67108864,
+      "removed": 273,
+      "seconds": 0.0358309,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.0015749846153846154,
+      "survivors": 7184,
+      "value_factor": 0.39936418166344273
+    },
+    {
+      "from_p": 67108864,
+      "to_p": 134217728,
+      "removed": 282,
+      "seconds": 0.0594873,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.0025313744680851066,
+      "survivors": 6902,
+      "value_factor": 0.40028568910688517
+    },
+    {
+      "from_p": 134217728,
+      "to_p": 268435456,
+      "removed": 242,
+      "seconds": 0.1555958,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.0077154942148760335,
+      "survivors": 6660,
+      "value_factor": 0.4000152258034346
+    },
+    {
+      "from_p": 268435456,
+      "to_p": 536870912,
+      "removed": 234,
+      "seconds": 0.2301737,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.011803779487179486,
+      "survivors": 6426,
+      "value_factor": 0.40028568910688517
+    },
+    {
+      "from_p": 536870912,
+      "to_p": 1073741824,
+      "removed": 208,
+      "seconds": 0.4069618,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.023478565384615385,
+      "survivors": 6218,
+      "value_factor": 0.3998865621733917
+    },
+    {
+      "from_p": 1073741824,
+      "to_p": 2147483648,
+      "removed": 223,
+      "seconds": 2.2465377,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.1208899210762332,
+      "survivors": 5995,
+      "value_factor": 0.4013820081671527
+    }
+  ],
+  "depth": 2147483648,
+  "sieve_seconds": 3.2353994,
+  "t_test": 0.0914343125,
+  "t_test_samples": [
+    0.09266925,
+    0.0914343125,
+    0.088170925
+  ],
+  "survivors": 5995,
+  "expected_tests_per_twin": 300.78564237026006,
+  "next_index": 3388,
+  "tests_minus": 3388,
+  "tests_plus": 0,
+  "minus_primes": 8,
+  "twins": [
+    {
+      "k": "701354070569",
+      "m": 16568,
+      "c": null,
+      "digits": 5000,
+      "cert": "certs/t56_cpu_riesel_701354070569_16568.cert",
+      "seconds": 1.1180832567708332,
+      "index": 266,
+      "status": "proven"
+    },
+    {
+      "k": "701354041959",
+      "m": 16568,
+      "c": null,
+      "digits": 5000,
+      "cert": "certs/t56_cpu_riesel_701354041959_16568.cert",
+      "seconds": 1.3550758567708332,
+      "index": 1098,
+      "status": "proven"
+    },
+    {
+      "k": "701354092319",
+      "m": 16568,
+      "c": null,
+      "digits": 5000,
+      "cert": "certs/t56_cpu_riesel_701354092319_16568.cert",
+      "seconds": 1.3768749567708334,
+      "index": 1160,
+      "status": "proven"
+    },
+    {
+      "k": "701354103093",
+      "m": 16568,
+      "c": null,
+      "digits": 5000,
+      "cert": "certs/t56_cpu_riesel_701354103093_16568.cert",
+      "seconds": 1.3847536567708334,
+      "index": 1200,
+      "status": "proven"
+    },
+    {
+      "k": "701354030313",
+      "m": 16568,
+      "c": null,
+      "digits": 5000,
+      "cert": "certs/t56_cpu_riesel_701354030313_16568.cert",
+      "seconds": 1.0306306281994047,
+      "index": 1449,
+      "status": "proven"
+    },
+    {
+      "k": "701354060559",
+      "m": 16568,
+      "c": null,
+      "digits": 5000,
+      "cert": "certs/t56_cpu_riesel_701354060559_16568.cert",
+      "seconds": 1.0202925281994049,
+      "index": 2095,
+      "status": "proven"
+    },
+    {
+      "k": "701354006879",
+      "m": 16568,
+      "c": null,
+      "digits": 5000,
+      "cert": "certs/t56_cpu_riesel_701354006879_16568.cert",
+      "seconds": 0.9321822281994048,
+      "index": 2637,
+      "status": "proven"
+    },
+    {
+      "k": "701353985799",
+      "m": 16568,
+      "c": null,
+      "digits": 5000,
+      "cert": "certs/t56_cpu_riesel_701353985799_16568.cert",
+      "seconds": 0.9159543352678572,
+      "index": 3387,
+      "status": "proven"
+    }
+  ],
+  "rejected": [],
+  "test_seconds": 113.2205062,
+  "total_seconds": 122.754335,
+  "status": "target of finds reached",
+  "sessions": [
+    {
+      "started_utc": "2026-12-10T16:11:58Z",
+      "threads": 12,
+      "tests_minus": 3388,
+      "seconds": 122.7543325,
+      "stop": "target of finds reached",
+      "batch": 1344,
+      "spot_check": 0,
+      "simd": "avx512",
+      "device": "cpu"
+    }
+  ],
+  "fft_fallbacks": 0,
+  "max_fft_error": 0.056640625,
+  "spot_checks": 0,
+  "spot_disagreements": 0,
+  "plus_checks": 0,
+  "plus_disagreements": 0,
+  "gerbicz_checks": 3388,
+  "gerbicz_failures": 0,
+  "fermat_prp": 8,
+  "fermat_pseudoprimes": 0,
+  "trial": {
+    "rows": [
+      {
+        "simd": "avx512",
+        "lanes": 8,
+        "threads": 12,
+        "rate": 1185514.1053293534
+      },
+      {
+        "simd": "avx2",
+        "lanes": 4,
+        "threads": 12,
+        "rate": 1114148.7052720238
+      },
+      {
+        "simd": "avx512",
+        "lanes": 8,
+        "threads": 6,
+        "rate": 648475.6764468312
+      },
+      {
+        "simd": "avx2",
+        "lanes": 4,
+        "threads": 6,
+        "rate": 467163.3529178941
+      }
+    ],
+    "chosen": 0,
+    "seconds": 4.1154267
+  },
+  "device": null
+}

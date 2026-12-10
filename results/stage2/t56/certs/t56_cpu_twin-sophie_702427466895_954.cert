@@ -1,0 +1,11 @@
+format = kt-cert-2
+kind = twin-sophie
+K = 702427466895
+m = 954
+member = K*2^m-1 prime by LLR (Rodseth), x = 21
+member = K*2^m+1 prime by Proth, a = 17
+member = K*2^(m+1)-1 prime by LLR (Rodseth), x = 15
+digits = 300
+found = 2026-12-10T16:23:07Z
+seconds = 0.002919743410852713
+program = kt 0.2.0

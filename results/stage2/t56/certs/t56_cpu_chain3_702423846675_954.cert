@@ -1,0 +1,11 @@
+format = kt-cert-2
+kind = chain3
+K = 702423846675
+m = 954
+member = K*2^m-1 prime by LLR (Rodseth), x = 5
+member = K*2^(m+1)-1 prime by LLR (Rodseth), x = 5
+member = K*2^(m+2)-1 prime by LLR (Rodseth), x = 11
+digits = 300
+found = 2026-12-10T16:24:28Z
+seconds = 0.0033653835271317827
+program = kt 0.2.0

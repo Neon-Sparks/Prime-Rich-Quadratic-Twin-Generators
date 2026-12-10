@@ -1,0 +1,9 @@
+format = kt-cert-2
+kind = riesel
+K = 701353997523
+m = 954
+member = K*2^m-1 prime by LLR (Rodseth), x = 9
+digits = 300
+found = 2026-12-10T16:55:47Z
+seconds = 0.0015278147727272727
+program = kt 0.2.0

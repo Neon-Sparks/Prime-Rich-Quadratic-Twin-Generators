@@ -1,0 +1,9 @@
+format = kt-cert-2
+kind = proth
+K = 701354048473
+m = 16568
+member = K*2^m+1 prime by Proth, a = 3
+digits = 5000
+found = 2026-12-10T16:28:21Z
+seconds = 0.2575917202148438
+program = kt 0.2.0

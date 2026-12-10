@@ -3049,3 +3049,144 @@ not run separately. Microseconds per squaring per number:
   stand for 0.030 tests per second at 500,000 digits (two primes: 0.021) and 0.0070 at 1,000,000.
 - **What it does not show:** as registered. Three-prime bands below 2^14 were not screened and stay on
   two primes. The joined kernels' settings were not screened.
+
+## T56: every kind of `kt` against its proofs, the separate checker and PFGW, on processor and card (all short)
+
+- **Registered:** 10 Dec 2026, about 16:15 UTC, before any of its runs. Code: commit 06cebc7 on branch `v2`
+  (`kt 0.2.0`), built with `cargo build --release`. Short sizing runs (a few hundred tests per kind, outside the
+  repository) were made before this registration only to read the program's "expected tests per find" line
+  and its rate; they are not part of the result.
+- **Question:** does each of the nine kinds (`twin`, `riesel`, `proth`, `sophie`, `cunningham2`, `twin-sophie`,
+  `chain3`, `chain3-2`, `bitwin`) find, prove and certify what it should, on the processor and on the card, with
+  every find confirmed by a program that shares no code with `kt`? The owner's rule holds: no long proofs while
+  building; primes that prove in minutes, and short correctness checks at large sizes.
+- **Method:** `bash logs/t56.sh` (log `logs/t56.log`, records and certificates under `results/stage2/t56/`,
+  sieve files deleted at the end). Another agent runs short tests on the same card at the same time, so every
+  rate here is rough.
+  - **A. Processor hunts**, seed 56, each capped at 6 minutes: `riesel` and `proth` at 5,000 digits (target 8
+    primes; about 300 tests per prime expected), `twin`, `sophie`, `cunningham2` at 2,000 digits (4 finds;
+    about 14,000 tests per find), `twin-sophie`, `chain3`, `chain3-2` at 300 digits (4 finds; about 35,000), and
+    `bitwin` at 120 digits (3 finds; about 29,000).
+  - **B1. Card hunts** (`--device gpu`), 5,000 digits: `riesel`, `proth` (4 primes, 6 minutes); `twin`,
+    `sophie`, `cunningham2` (1 find, 10 minutes, a range of 2·10^8 odd K; about 67,000 tests per find at about
+    240 tests/s, so about 4.5 minutes per find on average).
+  - **B2. Card against processor where no find is expected in minutes:** `twin-sophie`, `chain3`, `chain3-2`,
+    `bitwin` at 5,000 digits, 4,096 tests each on card and processor with the same seed, range (10^7 odd K)
+    and sieve depth (2^32), records compared count by count. The records hold counts, not each candidate's
+    verdict, so the comparison is of counts.
+  - **Every find of A, B1 and B2:** status "proven" in the record; its certificate accepted by
+    `software/recheck_cert.py`; every member proved again by PFGW (N−1 test for a +1 member, N+1 test for a −1
+    member), run from a scratch folder outside the repository (`logs/t56_check.py`).
+  - **C. Known primes proved again by `kt`.** Values recalled from the published lists and each confirmed here
+    by a PFGW proof before this registration (all 22 proved prime): Riesel 3·2^12676 − 1, 3·2^18819 − 1,
+    3·2^41628 − 1 (3,817 to 12,532 digits); Proth 3·2^20909 + 1, 3·2^34350 + 1 (6,295 and 10,342 digits); the
+    Mersenne prime 2^19937 − 1 (K = 1, 6,002 digits); both members of the Sophie Germain pairs 109433307·2^66452
+    − 1, 984798015·2^66444 − 1, 1213822389·2^81131 − 1 and 2540041185·2^114729 − 1 (20,011 to 34,547 digits);
+    and the twins 4648619711505·2^60000 ± 1, 1693965·2^66443 ± 1 and 665551035·2^80025 ± 1 (18,075 to 24,099
+    digits). Singles and the members of the pairs with `kt bench --file --side minus|plus` (a verdict per
+    number, no certificate); the twins with `kt test --cert`, each certificate through the separate checker.
+  - **D. Large sizes, short:** `kt selftest --device gpu`; `kt bench --device gpu --digits D --side minus|plus`
+    at 100,448 and 500,000 digits (2,000 squarings checked against GMP).
+  - **E. Next window:** a `riesel` hunt at 300 digits in windows of 2,000 odd K (`--k-count 2000
+    --next-window on --max-tests 500`, about 6 primes and 200 survivors per window expected), so it crosses at
+    least two windows; its finds in each whole window against a count made with gmpy2 over every odd K of the
+    window (`logs/t56_windows.py`).
+- **Predictions** (each can fail):
+  1. Every hunt of A and B1 ends with at least one find (A: at least 2 for each kind; B1: at least 1 for
+     `riesel` and `proth`; for the card's `twin`, `sophie` and `cunningham2` at least 2 of the 3 have a find in
+     10 minutes).
+  2. Every find of every hunt is recorded "proven", its certificate passes the separate checker, and PFGW proves
+     every member prime: no exception.
+  3. No failed Gerbicz check and no number sent back to the processor in any hunt.
+  4. B2: the card's record equals the processor's in every compared count (tests of each side, probable
+     primes of the first member, finds, survivors, depth) for all four kinds.
+  5. C: `kt` calls every known number prime (22 numbers in `kt bench` and the three twins), and the three twin
+     certificates pass the separate checker.
+  6. D: the self-test passes and all four bench runs equal GMP.
+  7. E: the hunt reaches at least its third window; in every whole window its finds are exactly the K counted
+     by gmpy2; the windows do not overlap.
+  8. Each kind's output names its finds with its own word (prime, pair, triple, chain, bi-twin), not "twin".
+- **Failure:** any of the above not met. A wrong verdict, a certificate the checker refuses, or a member PFGW
+  does not prove is looked into before anything else. No product code is changed in this test.
+- **What it does not show:** sizes above a few thousand digits for whole hunts; long proofs (the known primes
+  are kept to minutes); the card's speed (shared); each candidate's verdict in B2 (counts only).
+
+### Result (10 Dec 2026)
+
+`bash logs/t56.sh` from 16:12 to 16:56 UTC, then `bash logs/t56.sh b2b` from 16:56 to 17:06 (B2 again, see
+below): 54 minutes in all, plus about 6 minutes of sizing runs before the registration. Log `logs/t56.log`;
+records and 76 certificates in `results/stage2/t56/`; no sieve file left. PFGW was set (4.1.9). Another agent
+used the card at the same time: **every rate below is rough**.
+
+| Kind | Device | Digits | Tests (first member) | Finds | All proven | Checker | PFGW, every member | Rough rate, tests/s |
+|---|---|---|---|---|---|---|---|---|
+| riesel | processor | 5,000 | 3,388 | 8 | yes | 8 OK | proved | 30 |
+| proth | processor | 5,000 | 3,128 | 8 | yes | 8 OK | proved | 35 |
+| twin | processor | 2,000 | 39,088 | 4 | yes | 4 OK | proved | 360 |
+| sophie | processor | 2,000 | about 35,040 | 4 | yes | 4 OK | proved | 390 |
+| cunningham2 | processor | 2,000 | about 38,730 | 4 | yes | 4 OK | proved | 330 |
+| twin-sophie | processor | 300 | 126,074 | 4 | yes | 4 OK | proved | sieve-bound |
+| chain3 | processor | 300 | about 102,050 | 4 | yes | 4 OK | proved | sieve-bound |
+| chain3-2 | processor | 300 | about 185,260 | 4 | yes | 4 OK | proved | sieve-bound |
+| bitwin | processor | 120 | 28,468 | 3 | yes | 3 OK | proved | sieve-bound |
+| riesel | card | 5,000 | 1,983 | 4 | yes | 4 OK | proved | 150 |
+| proth | card | 5,000 | 2,323 | 4 | yes | 4 OK | proved | 133 |
+| twin | card | 5,000 | 37,657 | 1 (3.0 min) | yes | OK | proved | 228 |
+| sophie | card | 5,000 | about 89,290 | 1 (6.5 min) | yes | OK | proved | 238 |
+| cunningham2 | card | 5,000 | about 80,060 | 1 (5.9 min) | yes | OK | proved | 236 |
+| twin-sophie, chain3, chain3-2, bitwin | card and processor | 5,000 | 4,096, 4,096, 4,096, 677 | 0 (none expected) | | | | records equal |
+| riesel, 3 windows of 2,000 K | processor | 300 | 500 | 19 | yes | | gmpy2 count | |
+
+"About": the record's test counters also count the GMP tests of the later members (see "Seen" below); the
+figure here is the number of Gerbicz-checked first-member tests. All 54 finds (102 members) passed
+`logs/t56_check.py`: status "proven", certificate accepted by `software/recheck_cert.py`, each member proved by
+PFGW's N−1 or N+1 test. Two proth primes (K = 701354121121 and 701354087805 at m = 16568) were found by both the
+processor's and the card's hunt.
+
+- **Prediction 1 (finds): held.** Every hunt of A reached its target well inside 6 minutes (73 to 141 s each);
+  the card's `riesel` and `proth` in under 20 s, and all three card pair hunts found one in 3.0 to 6.5 minutes.
+- **Prediction 2 (proven, checker, PFGW): held**, 54 of 54 finds, 102 of 102 members.
+- **Prediction 3 (no failed check, nothing sent back): held.** 0 Gerbicz failures and 0 rejected numbers in
+  every record.
+- **Prediction 4 (card equals processor): held, after a fault in the test's own plan.** In the registered runs
+  the range of 10^7 odd K held fewer survivors than 4,096 at depth 2^32 (916, 978, 947 and 35), so each run
+  ended with "survivors exhausted"; card and processor were equal in every count all the same. The part was run
+  again (B2b) with 2·10^8 odd K: 4,096 first-member tests for the three triples (17, 13 and 19 probable primes
+  of the first member, the same on both devices) and all 677 survivors for `bitwin` (3 probable primes): equal
+  in every count. Counts only: the records hold no per-candidate verdict.
+- **Prediction 5 (known primes): held.** `kt bench` called all 14 numbers given to it prime: the Riesel and
+  Proth primes, 2^19937 − 1 (K = 1, no trouble), and both members of the four Sophie Germain pairs (up to 34,547
+  digits, 7.5 s for the largest, fft). `kt test --cert` proved the three twins (18,075, 20,008 and 24,099
+  digits) in 71, 95 and 176 s with GMP's re-check; the three certificates pass the separate checker. The
+  registration said "22 numbers in `kt bench`": 22 was the count of PFGW's check before registration, which also
+  took the twin 2409110779845·2^60000 ± 1 that was then not given to `kt`; `kt bench` had 14 numbers, `kt
+  test` the 6 members of three twins.
+- **Prediction 6 (large sizes): held.** Self-test passed (16.9 s). 2,000 squarings equal to GMP on both sides:
+  100,448 digits 5.69 µs (−1) and 4.46 µs (+1) per squaring per number; 500,000 digits 19.70 and 19.68 µs
+  (three primes). Rough: the card was shared.
+- **Prediction 7 (next window): held.** The hunt reached its third window; windows 0 and 1 (tested to their
+  end) gave 6 and 6 primes, exactly the K that gmpy2 finds among all 2,000 odd K of each; the 7 finds of the
+  part-tested window 2 are prime; the three windows lie side by side without overlap.
+- **Prediction 8 (each kind's word): held** for finds: "prime proven", "pair proven", "triple proven", "chain
+  proven", "bi-twin". Other wording is listed below.
+- **Gaps (no product code changed):** `kt test` proves only a twin: it has no `--kind`, so no command proves a
+  single prime or a pair, triple or chain by K and m with a certificate. `kt bench --file --side minus|plus`
+  gives a verdict per number (no certificate), and a tuple needs one line per member.
+- **Seen, wording and counts in the output of the new kinds** (exact lines from the log):
+  - The test counters include the GMP tests of later members, though `--max-tests` is documented as "tests of
+    its first member": with `--max-tests 4096`, `chain3` ends at `next_index 4096` but prints `4109 -1 tests`;
+    `chain3-2` prints `4115 +1 tests`; `sophie` on the card `89610 -1 tests` against 89,287 Gerbicz checks. In
+    the sizing runs `--max-tests 400` showed `tests 405 (-1)` (sophie) and `tests 413 (-1)` (chain3).
+  - Kinds whose first member is +1 show an empty −1 column and no count of their own probable primes:
+    `[t56_cpu_cunningham2] tests 0 (-1) / 39020 (+1), 324.0 tests/s, -1 primes 0, pairs 4, ...`.
+  - Plural after 1: `t56_gpu_sophie: 1 pairs, ...`, `t56_gpu_twin: 1 twins, ...`, `... to the target of 1
+    pairs ~0.0 s`.
+  - Card hunts print processor lines: `[t56_gpu_riesel] reduce auto resolved to vfft` and `vfft: 0 fallbacks,
+    largest error 0.0000, 0 spot checks, ...`.
+  - The twin hunt's last progress line is printed twice (`tests 39088 (-1) / 350 (+1), ... twins 4` twice).
+  - Help: `kt hunt` is "Search for twins: ..."; `--device`: "Where the -1 tests run" (the +1 kinds also run on
+    the card); `--k-count`: "about 20 expected twins"; `kt sieve record --twins`: "the twins the hunt will want".
+  - Record fields keep twin names for every kind: `twins` (the finds), `pair_digits`, `expected_tests_per_twin`.
+- **Cut to keep it short:** the 58,711-digit twin 2003663613·2^195000 ± 1 (about 17 minutes with the GMP
+  re-check, from T39's times); proofs above 34,547 digits; card hunts of the triples to a find; `bitwin` at
+  4,096 tests (a range of 10^9 K would be needed).
