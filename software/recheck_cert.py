@@ -1,4 +1,5 @@
-"""Independent re-check of kt twin-prime certificates (format kt-cert-1).
+"""Independent re-check of kt twin-prime certificates (format kt-cert-1) and of the certificates of the other
+kinds of search (format kt-cert-2: kinds riesel and proth).
 
     python software/recheck_cert.py FILE...
 
@@ -12,6 +13,10 @@ Checks, for P = K*2^m - 1 and Q = K*2^m + 1:
     u <- u^2 - 2 (mod P) m - 2 times, and the result is 0  =>  P prime.
 V_K is computed here by powers of the 2x2 matrix [[x, -1], [1, 0]] (V_{n+1} = x V_n - V_{n-1}), a method
 written separately from the Lucas ladder in the Rust program.
+
+A kt-cert-2 certificate names its kind and has one `member` line per member, K*2^m-1 (LLR, x) or K*2^m+1
+(Proth, a); the members must be the kind's, each is checked as above on its own number, and `digits` is the
+digit count of the largest member.
 """
 import sys
 
@@ -87,7 +92,89 @@ def lucas_v(k, x, n):
     return (result[1][0] * x + result[1][1] * 2) % n
 
 
+# The members of each kind with kt-cert-2 certificates, as (exponent label, sign).
+KINDS2 = {"riesel": [("m", "-")], "proth": [("m", "+")]}
+KEYS2 = ("format", "kind", "K", "m", "digits", "found", "seconds", "program")
+PROOF = {"-": "prime by LLR (Rodseth), x = ", "+": "prime by Proth, a = "}
+
+
+def check_minus(P, m, x):
+    """LLR of P = K*2^m - 1 with x, as in `check`; K is read from P."""
+    K = (P + 1) >> m
+    if x < 3 or gmpy2.jacobi(x - 2, P) != 1 or gmpy2.jacobi(x + 2, P) != -1:
+        raise Bad(f"Jacobi conditions ((x-2)/P) = 1, ((x+2)/P) = -1 fail for x = {x}")
+    u = lucas_v(K, x, P)
+    for _ in range(m - 2):
+        u = (u * u - 2) % P
+    if u != 0:
+        raise Bad("LLR: u_(m-2) is not 0 mod P")
+
+
+def check_plus(Q, a):
+    if a < 3 or gmpy2.jacobi(a, Q) != -1:
+        raise Bad(f"Jacobi(a/Q) is not -1 for a = {a}")
+    if gmpy2.powmod(a, (Q - 1) // 2, Q) != Q - 1:
+        raise Bad("Proth: a^((Q-1)/2) is not -1 mod Q")
+
+
+def check2(text):
+    def integer(s, what):
+        if not (s.isascii() and s.isdigit()):
+            raise Bad(f"{what} is not a non-negative integer: {ascii(s)}")
+        return mpz(s)
+
+    vals, members = {}, []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if " = " not in line:
+            raise Bad(f"bad line {line!r}")
+        key, val = line.split(" = ", 1)
+        if key == "member":
+            members.append(val)
+            continue
+        if key not in KEYS2:
+            raise Bad(f"unknown key {key!r}")
+        if key in vals:
+            raise Bad(f"repeated key {key!r}")
+        vals[key] = val
+    for key in KEYS2:
+        if key not in vals:
+            raise Bad(f"missing key {key!r}")
+    if vals["kind"] not in KINDS2:
+        raise Bad(f"unknown kind {vals['kind']!r}")
+    want = KINDS2[vals["kind"]]
+    if len(members) != len(want):
+        raise Bad(f"kind {vals['kind']} has {len(want)} members, the certificate {len(members)}")
+    K, m = integer(vals["K"], "K"), int(integer(vals["m"], "m"))
+    digits = int(integer(vals["digits"], "digits"))
+    if K < 1 or K % 2 == 0:
+        raise Bad("K is not odd and positive")
+    largest = 0
+    for line, (exp, sign) in zip(members, want):
+        head = f"K*2^{exp}{sign}1 {PROOF[sign]}"
+        if not line.startswith(head):
+            raise Bad(f"member line {line!r} does not read {head!r}")
+        tag = integer(line[len(head):], "x" if sign == "-" else "a")
+        e = m if exp == "m" else m + int(exp[3:-1])
+        if e < 2:
+            raise Bad(f"m = {e} is below 2")
+        if K >= mpz(1) << e:
+            raise Bad("K is not below 2^m")
+        N = K * (mpz(1) << e) + (1 if sign == "+" else -1)
+        largest = max(largest, N)
+        if sign == "-":
+            check_minus(N, e, tag)
+        else:
+            check_plus(N, tag)
+    if len(str(largest)) != digits:
+        raise Bad(f"digits = {digits} but the largest member has {len(str(largest))}")
+
+
 def check(text):
+    if any(line.strip() == "format = kt-cert-2" for line in text.splitlines()):
+        return check2(text)
     c = parse(text)
     K, m, a, x = c["K"], c["m"], c["a"], c["x"]
     if m < 2:
@@ -115,7 +202,7 @@ def check(text):
 
 def main(argv):
     if not argv:
-        print(__doc__.strip().splitlines()[2].strip(), file=sys.stderr)
+        print(__doc__.strip().splitlines()[3].strip(), file=sys.stderr)
         return 2
     failed = False
     for name in argv:

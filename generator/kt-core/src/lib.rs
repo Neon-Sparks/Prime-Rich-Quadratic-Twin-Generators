@@ -3,6 +3,7 @@
 pub mod device;
 pub mod family;
 pub mod fftsq;
+pub mod kind;
 pub mod modp;
 pub mod primes;
 pub mod proof;

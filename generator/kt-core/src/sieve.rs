@@ -2,6 +2,9 @@
 //!
 //! * `RecordSieve`: N = K·2^m for fixed m and odd K in [k_lo, k_hi). One bit per odd K.
 //!   For a prime p, with r = 2^(−m) mod p, p | N − 1 exactly when K ≡ r and p | N + 1 exactly when K ≡ −r.
+//!   With other members (the kinds of [`crate::kind`]): each member K·2^(m+j) ± 1 is a linear form in K with the
+//!   one root K ≡ ±2^(−(m+j)) mod p, and a K is removed when any member's root takes it. The twin members (N − 1,
+//!   N + 1) run the code above, and their file is the twin file as before.
 //! * `FamilySieve`: N = k·c²·4^e for fixed k, e and c in [c_lo, c_hi). One bit per c.
 //!   For p ∤ 2k, with s = (k·4^e)^(−1) mod p: p | N − 1 ⇔ c² ≡ s, and p | N + 1 ⇔ c² ≡ −s.
 //!   For p | k nothing is removed (N ≡ 0, so N ± 1 ≡ ±1). c ≡ 0 is never a root, as s ≢ 0.
@@ -15,6 +18,7 @@
 //! every worker's marks and does not depend on the number of threads or the order of work.
 
 use crate::family::Result;
+use crate::kind::{Member, Sign};
 use crate::modp::{inv, jacobi_u64};
 use crate::primes::PrimeChunks;
 use rayon::prelude::*;
@@ -280,26 +284,48 @@ pub struct RecordSieve {
     m: u32,
     k_lo: u64,
     k_hi: u64,
+    /// The numbers sieved: N − 1 and N + 1 ([`TWIN`]) or a kind's members.
+    members: Vec<Member>,
     bits: Vec<u64>,
     depth: u64,
 }
 
+/// The members of the twin sieve: N − 1, N + 1.
+const TWIN: [Member; 2] = [Member::minus(0), Member::plus(0)];
+
 impl RecordSieve {
-    /// Errors unless m >= 1, k_lo >= 1, and [k_lo, k_hi) holds at least one odd K.
+    /// The twin sieve (N − 1 and N + 1). Errors unless m >= 1, k_lo >= 1, and [k_lo, k_hi) holds at least one odd K.
     pub fn new(m: u32, k_lo: u64, k_hi: u64) -> Result<Self> {
+        Self::with_members(m, k_lo, k_hi, &TWIN)
+    }
+
+    /// The sieve of these members (at least one, at most 16); see the module notes. Errors as [`RecordSieve::new`].
+    pub fn with_members(m: u32, k_lo: u64, k_hi: u64, members: &[Member]) -> Result<Self> {
         if m == 0 || k_lo == 0 {
             return Err("record sieve needs m >= 1 and K >= 1".into());
+        }
+        if members.is_empty() || members.len() > 16 {
+            return Err(format!("record sieve needs 1 to 16 members, not {}", members.len()));
         }
         let first = k_lo | 1;
         if first >= k_hi {
             return Err(format!("no odd K in [{k_lo}, {k_hi})"));
         }
         let n = (k_hi - first).div_ceil(2);
-        Ok(RecordSieve { m, k_lo, k_hi, bits: full_bits(n), depth: 3 })
+        Ok(RecordSieve { m, k_lo, k_hi, members: members.to_vec(), bits: full_bits(n), depth: 3 })
     }
 
     pub fn m(&self) -> u32 {
         self.m
+    }
+
+    /// The members sieved.
+    pub fn members(&self) -> &[Member] {
+        &self.members
+    }
+
+    fn is_twin(&self) -> bool {
+        self.members == TWIN
     }
 
     pub fn k_range(&self) -> (u64, u64) {
@@ -318,7 +344,32 @@ impl RecordSieve {
 impl Sieve for RecordSieve {
     fn sieve_to(&mut self, b: u64, threads: usize) -> Result<StageStats> {
         let (first, n, m) = (self.first(), self.len(), self.m as u64);
+        // Every member is at least K·2^m − 1, so a prime below this bound equals none of them.
         let n_min_minus_1 = (Integer::from(first) << self.m) - 1u32;
+        if !self.is_twin() {
+            let members = self.members.clone();
+            return run_stage(&mut self.bits, &mut self.depth, &n_min_minus_1, b, threads, |p, bits| {
+                let mt = Mont::new(p);
+                let f = first % p;
+                // r = 2^(−(m+j)) mod p, once per shift j.
+                let mut done: [Option<(u32, u64)>; 16] = [None; 16];
+                for (i, mb) in members.iter().enumerate() {
+                    let r = match done[..i].iter().flatten().find(|(j, _)| *j == mb.shift) {
+                        Some(&(_, r)) => r,
+                        None => mt.pow(p.div_ceil(2), m + u64::from(mb.shift)),
+                    };
+                    done[i] = Some((mb.shift, r));
+                    // K·2^(m+j) − 1 ≡ 0 ⇔ K ≡ r; K·2^(m+j) + 1 ≡ 0 ⇔ K ≡ −r.
+                    let root = match mb.sign {
+                        Sign::Minus => r,
+                        Sign::Plus => p - r,
+                    };
+                    let x = if root >= f { root - f } else { root + p - f };
+                    let i0 = if x % 2 == 0 { x / 2 } else { (x + p) / 2 };
+                    clear_progression(bits, n, i0, p);
+                }
+            });
+        }
         run_stage(&mut self.bits, &mut self.depth, &n_min_minus_1, b, threads, |p, bits| {
             let mt = Mont::new(p);
             let r = mt.pow(p.div_ceil(2), m); // 2^(−m) mod p
@@ -346,15 +397,37 @@ impl Sieve for RecordSieve {
         head.extend_from_slice(&self.m.to_le_bytes());
         head.extend_from_slice(&self.k_lo.to_le_bytes());
         head.extend_from_slice(&self.k_hi.to_le_bytes());
-        write_checkpoint(path, KIND_RECORD, &head, self.depth, &self.bits)
+        if self.is_twin() {
+            return write_checkpoint(path, KIND_RECORD, &head, self.depth, &self.bits);
+        }
+        head.extend_from_slice(&(self.members.len() as u32).to_le_bytes());
+        for mb in &self.members {
+            head.extend_from_slice(&mb.shift.to_le_bytes());
+            head.push(u8::from(mb.sign == Sign::Plus));
+        }
+        write_checkpoint(path, KIND_MEMBERS, &head, self.depth, &self.bits)
     }
 
     fn load(path: &Path) -> Result<Self> {
-        let mut rd = read_checkpoint(path, KIND_RECORD)?;
+        let (mut rd, kind) = read_checkpoint_of(path, &[KIND_RECORD, KIND_MEMBERS])?;
         let m = rd.u32()?;
         let k_lo = rd.u64()?;
         let k_hi = rd.u64()?;
-        let mut s = RecordSieve::new(m, k_lo, k_hi)?;
+        let mut members = TWIN.to_vec();
+        if kind == KIND_MEMBERS {
+            let count = rd.u32()?;
+            members.clear();
+            for _ in 0..count.min(17) {
+                let shift = rd.u32()?;
+                let sign = match rd.take(1)?[0] {
+                    0 => Sign::Minus,
+                    1 => Sign::Plus,
+                    _ => return Err("checkpoint: bad member sign".into()),
+                };
+                members.push(Member { shift, sign });
+            }
+        }
+        let mut s = RecordSieve::with_members(m, k_lo, k_hi, &members)?;
         s.bits = rd.bits(s.len())?;
         s.depth = rd.depth;
         Ok(s)
@@ -493,11 +566,13 @@ impl Sieve for FamilySieve {
 //   magic "KTSIEVE1" | kind u8 (1 record, 2 family) | header length u32 | header | depth u64 |
 //   word count u64 | words (u64 each) | FNV-1a 64 checksum of every byte before it.
 // Record header: m u32, k_lo u64, k_hi u64. Family header: k as decimal (u32 length + bytes), e u32,
-// c_lo u64, c_hi u64.
+// c_lo u64, c_hi u64. A record sieve of other members than the twin's (kind 3): the record header, then the member
+// count u32 and per member its shift j u32 and sign u8 (0: −1, 1: +1).
 
 const MAGIC: &[u8; 8] = b"KTSIEVE1";
 const KIND_RECORD: u8 = 1;
 const KIND_FAMILY: u8 = 2;
+const KIND_MEMBERS: u8 = 3;
 
 /// FNV-1a 64 (also the checksum of the batch save, `device::PartFile`).
 pub(crate) struct Fnv(pub(crate) u64);
@@ -613,6 +688,11 @@ impl Reader {
 
 /// Check the checksum, magic and mode; read the depth. Returns a reader at the start of the header.
 fn read_checkpoint(path: &Path, kind: u8) -> Result<Reader> {
+    read_checkpoint_of(path, &[kind]).map(|(rd, _)| rd)
+}
+
+/// [`read_checkpoint`] for a file of any of `kinds`; also returns its kind.
+fn read_checkpoint_of(path: &Path, kinds: &[u8]) -> Result<(Reader, u8)> {
     let mut data = std::fs::read(path).map_err(|e| format!("checkpoint {}: {e}", path.display()))?;
     if data.len() < MAGIC.len() + 1 + 4 + 8 + 8 + 8 {
         return Err("checkpoint: file too short".into());
@@ -627,7 +707,8 @@ fn read_checkpoint(path: &Path, kind: u8) -> Result<Reader> {
     if &data[..8] != MAGIC {
         return Err("checkpoint: not a sieve checkpoint".into());
     }
-    if data[8] != kind {
+    let kind = data[8];
+    if !kinds.contains(&kind) {
         return Err("checkpoint: written by the other sieve mode".into());
     }
     let mut rd = Reader { data, pos: 9, head_end: 0, depth: 0 };
@@ -640,12 +721,13 @@ fn read_checkpoint(path: &Path, kind: u8) -> Result<Reader> {
         return Err("checkpoint: depth below 3".into());
     }
     rd.pos = head_at;
-    Ok(rd)
+    Ok((rd, kind))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::family::Form;
     use crate::modp::{inv, jacobi_u64, mulmod, sqrt_mod};
     use crate::primes::primes_in;
 
@@ -728,6 +810,58 @@ mod tests {
             assert_eq!(st.removed as usize, cands.len() - want.len(), "family k={k} e={e} [{lo},{hi}) removed");
             assert_eq!(s.survivors(), want, "family k={k} e={e} [{lo},{hi})");
         }
+    }
+
+    /// A record sieve of other members (kinds): it removes exactly the K for which a member K·2^(m+j) ± 1 has a
+    /// prime factor 3 <= p < B (trial division by the primorial); the twin members give the twin sieve; the state
+    /// round-trips through its file, and a file of other members is told apart.
+    #[test]
+    fn member_sieve_matches_trial_division() {
+        let b = 30_000u64;
+        let sets: [&[Member]; 4] = [
+            &[Member::minus(0)],
+            &[Member::plus(0)],
+            &[Member::minus(0), Member::minus(1)],
+            &[Member::minus(0), Member::plus(0), Member::minus(1)],
+        ];
+        let pr = primorial(b);
+        for (m, lo, hi) in [(64u32, 1u64, 60_000u64), (200, 1_000_001, 1_060_000)] {
+            let cands: Vec<u64> = ((lo | 1)..hi).step_by(2).collect();
+            for members in sets {
+                let mut s = RecordSieve::with_members(m, lo, hi, members).unwrap();
+                let st = s.sieve_to(b, 4).unwrap();
+                let want: Vec<u64> = cands
+                    .iter()
+                    .copied()
+                    .filter(|&k| {
+                        let f = Form { k: Integer::from(k), m };
+                        members.iter().all(|mb| mb.value(&f).gcd(&pr) == 1)
+                    })
+                    .collect();
+                assert_eq!(s.survivors(), want, "m={m} [{lo},{hi}) {members:?}");
+                assert_eq!(st.removed as usize, cands.len() - want.len());
+                assert_eq!(s.members(), members);
+                let path = tmp_path(&format!("members{}_{m}", members.len()));
+                s.save(&path).unwrap();
+                let back = RecordSieve::load(&path).unwrap();
+                assert_eq!(back, s);
+                std::fs::remove_file(&path).unwrap();
+            }
+            // The twin members are the twin sieve, file and all.
+            let mut a = RecordSieve::with_members(m, lo, hi, &[Member::minus(0), Member::plus(0)]).unwrap();
+            let mut t = RecordSieve::new(m, lo, hi).unwrap();
+            a.sieve_to(b, 2).unwrap();
+            t.sieve_to(b, 2).unwrap();
+            assert_eq!(a, t);
+            let (pa, pt) = (tmp_path("twin_members"), tmp_path("twin_new"));
+            a.save(&pa).unwrap();
+            t.save(&pt).unwrap();
+            assert_eq!(std::fs::read(&pa).unwrap(), std::fs::read(&pt).unwrap());
+            assert_eq!(std::fs::read(&pt).unwrap()[8], KIND_RECORD, "a twin sieve file is as before");
+            std::fs::remove_file(&pa).unwrap();
+            std::fs::remove_file(&pt).unwrap();
+        }
+        assert!(RecordSieve::with_members(64, 1, 100, &[]).is_err());
     }
 
     #[test]

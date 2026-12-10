@@ -181,6 +181,50 @@ fn same_seed_same_record_5000() {
     same_seed_same_record(5000, 2048);
 }
 
+/// A hunt of kind riesel (single primes K*2^m-1) at 5000 digits: the card's record is the processor's (counts,
+/// primes found and proved, every candidate's verdict), and the record carries the kind. A proth hunt, whose first
+/// member is K*2^m+1, is refused on the card before anything is written.
+#[test]
+fn riesel_on_card_same_record_5000() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(dev) = card() else { return };
+    let riesel = kt_core::kind::by_name("riesel").unwrap();
+    let (ra, rb) = (results("riesel_cpu"), results("riesel_card"));
+    let cfg = |r: &Path| {
+        let mut c = config(5000, 5, r, 1024);
+        c.kind = riesel;
+        c
+    };
+    let cpu = cpu();
+    let on_cpu = Recording::new(&cpu);
+    let a = hunt_with(&cfg(&ra), &AtomicBool::new(false), Some(&on_cpu)).unwrap();
+    let on_card = Recording::new(&dev);
+    let b = hunt_with(&cfg(&rb), &AtomicBool::new(false), Some(&on_card)).unwrap();
+    println!("processor: {} ({:.2} tests/s)", core(&a), session_rate(&a));
+    println!("card:      {} ({:.2} tests/s, batch {})", core(&b), session_rate(&b), b.sessions[0].batch);
+    let plan = kt_core::search::plan_for(&cfg(&ra).target, riesel).unwrap();
+    print_primes("processor", plan.form_of(plan.candidate(0)).unwrap().m, &on_cpu.verdicts());
+    assert_eq!((a.tests_minus, a.tests_plus), (1024, 0));
+    assert_eq!(a.twins.len() as u64, a.minus_primes, "every prime found is proved");
+    assert_eq!(core(&b), core(&a));
+    assert_eq!(on_card.verdicts(), on_cpu.verdicts(), "every candidate's verdict");
+    assert_eq!((a.settings.kind.as_deref(), b.settings.kind.as_deref()), (Some("riesel"), Some("riesel")));
+    assert_eq!((a.sessions[0].device.as_str(), b.sessions[0].device.as_str()), ("cpu", dev.name().as_str()));
+    for t in &b.twins {
+        let text = std::fs::read_to_string(rb.join(&t.cert)).unwrap();
+        assert!(kt_core::kind::verify_kind_certificate(&kt_core::kind::KindCertificate::from_text(&text).unwrap()));
+    }
+    let rc = results("proth_card");
+    let mut c = config(5000, 5, &rc, 16);
+    c.kind = kt_core::kind::by_name("proth").unwrap();
+    let err = hunt_with(&c, &AtomicBool::new(false), Some(&dev)).expect_err("the card does not take K*2^m+1");
+    assert!(err.contains("K*2^m-1 only"), "{err}");
+    assert!(!rc.join("h.json").exists());
+    for d in [ra, rb, rc] {
+        std::fs::remove_dir_all(&d).ok();
+    }
+}
+
 /// Run once by the builder (about ten minutes on the processor).
 #[test]
 #[ignore]

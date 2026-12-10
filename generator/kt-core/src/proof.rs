@@ -1198,15 +1198,25 @@ pub fn gerbicz_blocks_at(n: u32, product_cost: f64) -> (u32, u32, u32) {
     (n % t, t, n / t)
 }
 
-/// The Fermat test to base 3 of N = K·2^m − 1 with GMP: (3^K)^(2^m) = 3^(N+1) ≡ 9 (mod N).
-fn fermat_special(form: &Form) -> bool {
-    let mut red = SpecialMod::new(form, true);
+/// The Fermat test to base 3 of N = K·2^m − 1 (`minus`) with GMP: (3^K)^(2^m) = 3^(N+1) ≡ 9 (mod N); of
+/// N = K·2^m + 1: (3^K)^(2^m) = 3^(N−1) ≡ 1 (mod N).
+fn fermat_special(form: &Form, minus: bool) -> bool {
+    let mut red = SpecialMod::new(form, minus);
     let mut x = Integer::from(3u32).pow_mod(&form.k, red.modulus()).expect("positive exponent");
     for _ in 0..form.m {
         x.square_mut();
         red.reduce(&mut x);
     }
-    x == Integer::from(9u32) % red.modulus()
+    x == fermat_end(minus, red.modulus())
+}
+
+/// The last residue (3^K)^(2^m) mod N of a prime N: 9 for N = K·2^m − 1 (`minus`), 1 for N = K·2^m + 1.
+fn fermat_end(minus: bool, n: &Integer) -> Integer {
+    if minus {
+        Integer::from(9u32) % n
+    } else {
+        Integer::from(1u32)
+    }
 }
 
 /// Checked Fermat tests to base 3 of the −1 sides of many forms (T31): forms of one m run side by side in the
@@ -1226,6 +1236,19 @@ fn fermat_special(form: &Form) -> bool {
 /// vector level, every form is (the card's fallback at a size or on a PC the chain does not take). Error if a form
 /// is outside the range of the test.
 pub fn fermat_batch(forms: &[Form]) -> Result<Vec<(FermatResult, ArithStats)>> {
+    fermat_batch_signed(forms, true)
+}
+
+/// The checked Fermat tests to base 3 of the +1 sides K·2^m + 1 of many forms, as [`fermat_batch`] runs those of
+/// the −1 sides: the same chain with the reduction of the other sign (the one [`proth_batch`] uses), the same
+/// Gerbicz check, and GMP where the chain does not take a form or a check fails. A prime N passes, since
+/// (3^K)^(2^m) = 3^(N−1) ≡ 1 (mod N); a number that fails is composite. `base` is 0 if N has the factor 3 or 5.
+pub fn fermat_batch_plus(forms: &[Form]) -> Result<Vec<(FermatResult, ArithStats)>> {
+    fermat_batch_signed(forms, false)
+}
+
+/// [`fermat_batch`] (`minus`) or [`fermat_batch_plus`].
+fn fermat_batch_signed(forms: &[Form], minus: bool) -> Result<Vec<(FermatResult, ArithStats)>> {
     let level = fftsq::simd_in_use();
     let mut out: Vec<Option<(FermatResult, ArithStats)>> = vec![None; forms.len()];
     let mut by_m: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
@@ -1234,12 +1257,12 @@ pub fn fermat_batch(forms: &[Form]) -> Result<Vec<(FermatResult, ArithStats)>> {
         if f.m < 2 {
             return Err(format!("the Fermat test needs m >= 2 (m = {})", f.m));
         }
-        if has_3_or_5(&minus_of(f)) {
+        if has_3_or_5(&if minus { minus_of(f) } else { plus_of(f) }) {
             out[i] = Some((FermatResult { probable_prime: false, base: 0 }, ArithStats::default()));
         } else if vfft_available(f) {
             by_m.entry(f.m).or_default().push(i);
         } else {
-            out[i] = Some((FermatResult { probable_prime: fermat_special(f), base: 3 }, ArithStats::default()));
+            out[i] = Some((FermatResult { probable_prime: fermat_special(f, minus), base: 3 }, ArithStats::default()));
         }
     }
     for members in by_m.into_values() {
@@ -1247,7 +1270,7 @@ pub fn fermat_batch(forms: &[Form]) -> Result<Vec<(FermatResult, ArithStats)>> {
         let w = vsq::lanes(level).ok_or(NO_LANES)?;
         for group in members.chunks(w) {
             let fs: Vec<Form> = group.iter().map(|&i| forms[i].clone()).collect();
-            for (&i, (probable_prime, stats)) in group.iter().zip(fermat_group(&fs, level)?) {
+            for (&i, (probable_prime, stats)) in group.iter().zip(fermat_group(&fs, level, minus)?) {
                 out[i] = Some((FermatResult { probable_prime, base: 3 }, stats));
             }
         }
@@ -1255,10 +1278,10 @@ pub fn fermat_batch(forms: &[Form]) -> Result<Vec<(FermatResult, ArithStats)>> {
     Ok(out.into_iter().map(|o| o.expect("every form was answered")).collect())
 }
 
-/// One group of [`fermat_batch`]: forms of one m that the chain takes, at most as many as it has lanes.
-fn fermat_group(fs: &[Form], level: fftsq::Simd) -> Result<Vec<(bool, ArithStats)>> {
+/// One group of [`fermat_batch_signed`]: forms of one m that the chain takes, at most as many as it has lanes.
+fn fermat_group(fs: &[Form], level: fftsq::Simd, minus: bool) -> Result<Vec<(bool, ArithStats)>> {
     let (head, blocks, len) = gerbicz_blocks(fs[0].m);
-    let mut reds: Vec<SpecialMod> = fs.iter().map(|f| SpecialMod::new(f, true)).collect();
+    let mut reds: Vec<SpecialMod> = fs.iter().map(|f| SpecialMod::new(f, minus)).collect();
     // x_r: the start value and the head, with GMP.
     let start: Vec<Integer> = fs
         .iter()
@@ -1272,7 +1295,7 @@ fn fermat_group(fs: &[Form], level: fftsq::Simd) -> Result<Vec<(bool, ArithStats
             x
         })
         .collect();
-    let mut ch = VChain::new(fs, true, level)?;
+    let mut ch = VChain::new(fs, minus, level)?;
     for (lane, x) in start.iter().enumerate() {
         ch.set(lane, x);
     }
@@ -1320,7 +1343,7 @@ fn fermat_group(fs: &[Form], level: fftsq::Simd) -> Result<Vec<(bool, ArithStats
             let mut stats = ch.stats(lane);
             if lost[lane] || ch.failed(lane) {
                 stats.fft_fallbacks = 1;
-                return (fermat_special(&fs[lane]), stats);
+                return (fermat_special(&fs[lane], minus), stats);
             }
             let mut right = ch.get(lane);
             right *= &start[lane];
@@ -1329,9 +1352,9 @@ fn fermat_group(fs: &[Form], level: fftsq::Simd) -> Result<Vec<(bool, ArithStats
             // A true chain never holds zero (3 is prime to N); a zero product would make the identity 0 = 0.
             if right != d[lane] || d[lane].is_zero() {
                 stats.gerbicz_failures = 1;
-                return (fermat_special(&fs[lane]), stats);
+                return (fermat_special(&fs[lane], minus), stats);
             }
-            (end[lane] == Integer::from(9u32) % reds[lane].modulus(), stats)
+            (end[lane] == fermat_end(minus, reds[lane].modulus()), stats)
         })
         .collect())
 }
@@ -1490,6 +1513,22 @@ impl Certificate {
             seconds: get(7)?.parse().map_err(|e| format!("bad seconds: {e}"))?,
             program: get(8)?.to_string(),
         })
+    }
+}
+
+/// Whether `tag` proves K·2^m − 1 (`minus`, `tag` the LLR start value x) or K·2^m + 1 (`tag` the Proth base a)
+/// prime, with the generic GMP reduction as [`verify_certificate`] uses it: K odd, 1 <= K < 2^m (and m >= 2 for
+/// LLR), the Jacobi conditions on x or a, and the test run again.
+pub fn verify_member(form: &Form, minus: bool, tag: u32) -> bool {
+    if form.check_proth_range().is_err() {
+        return false;
+    }
+    if minus {
+        let p = minus_of(form);
+        form.m >= 2 && llr_x_ok(tag, &p) && llr_chain(&form.k, form.m, &p, tag)
+    } else {
+        let q = plus_of(form);
+        proth_base_ok(tag, &q) && proth_power(&q, tag)
     }
 }
 
@@ -2372,6 +2411,66 @@ mod tests {
                 assert_eq!(st.gerbicz_checks, u64::from(!hit), "step {step}, form {i}");
             }
         }
+    }
+
+    /// The checked Fermat test of the +1 sides (kind `proth`): verdicts equal GMP's 3^(N−1) ≡ 1 (mod N) for
+    /// N = K·2^m + 1 on forms of two sizes (the +1 sides of twins, which are prime, and their neighbours), on forms
+    /// the chain does not take and with a factor 3 or 5; every Proth prime passes; a silent fault in one lane fails
+    /// that lane's check only, and its verdict is still GMP's.
+    #[test]
+    fn fermat_plus_matches_gmp() {
+        let gmp = |f: &Form| {
+            let n = plus_of(f);
+            Integer::from(3u32).pow_mod(&Integer::from(&n - 1u32), &n).unwrap() == 1u32
+        };
+        let mut fs: Vec<Form> = TWINS_M954[..6].iter().flat_map(|&k| [k, k + 2, k + 4]).map(|k| form(k, 954)).collect();
+        fs.extend(TWINS_M3280[..3].iter().flat_map(|&k| [k, k + 2]).map(|k| form(k, 3280)));
+        fs.extend([form((1u64 << 61) | 12345, 954), form(3, 12), form(1, 954)]);
+        let out = fermat_batch_plus(&fs).unwrap();
+        assert_eq!(out.len(), fs.len());
+        let mut prp = 0;
+        for (f, (r, st)) in fs.iter().zip(&out) {
+            assert_eq!(r.probable_prime, gmp(f), "K={} m={}", f.k, f.m);
+            let p = proth_with(f, Reduce::Special).unwrap();
+            assert!(!p.prime || r.probable_prime, "a Proth prime that is no probable prime, K={} m={}", f.k, f.m);
+            assert_eq!(r.base, if has_3_or_5(&plus_of(f)) { 0 } else { 3 }, "K={} m={}", f.k, f.m);
+            assert_eq!(st.gerbicz_failures, 0);
+            if vfft_here() && r.base != 0 && vfft_available(f) {
+                assert_eq!(st.gerbicz_checks, 1, "K={} m={}", f.k, f.m);
+            }
+            prp += u32::from(r.probable_prime);
+        }
+        assert!(prp >= 9, "the +1 sides of the nine twins are prime: {prp}");
+        assert!(fermat_batch_plus(&[]).unwrap().is_empty());
+        assert!(fermat_batch_plus(&[form(4, 954)]).is_err());
+        // A silent fault in lane 1 at several steps: that check fails, the verdicts stay GMP's.
+        let Some(w) = vfft_lanes() else { return };
+        let group: Vec<Form> = TWINS_M954[..w].iter().map(|&k| form(k, 954)).collect();
+        let (_, t, l) = gerbicz_blocks(954);
+        for step in [0, t * l / 2, t * l - 1, t * l] {
+            VFFT_FAULT.with(|f| f.set(Some((1, step, 5, 7.0))));
+            let out = fermat_batch_plus(&group);
+            VFFT_FAULT.with(|f| f.set(None));
+            for (i, (res, st)) in out.unwrap().iter().enumerate() {
+                assert!(res.probable_prime, "step {step}, form {i}");
+                assert_eq!(st.gerbicz_failures, u64::from(i == 1), "step {step}, form {i}");
+            }
+        }
+        // The −1 sides through the same code: as before.
+        assert_eq!(fermat_against_gmp(&group).0, vec![true; w]);
+    }
+
+    /// `verify_member`: a Riesel and a Proth prime verify with their x and a, a composite or a wrong tag does not.
+    #[test]
+    fn verify_member_cases() {
+        let f = form(TWINS_M954[0], 954);
+        let (l, p) = (llr(&f).unwrap(), proth(&f).unwrap());
+        assert!(verify_member(&f, true, l.x) && verify_member(&f, false, p.base));
+        assert!(!verify_member(&f, true, l.x + 1) || !verify_member(&f, true, l.x + 2));
+        let g = form(TWINS_M954[0] + 2, 954);
+        assert!((3..30).all(|t| !verify_member(&g, false, t) || proth(&g).unwrap().prime));
+        assert!(!verify_member(&form(4, 954), true, 3));
+        assert!(!verify_member(&form(3, 1), true, 3), "LLR needs m >= 2");
     }
 
     #[test]

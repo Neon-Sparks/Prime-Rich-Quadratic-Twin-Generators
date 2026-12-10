@@ -5,7 +5,7 @@
 
 use crate::family::{Form, Result};
 use crate::fftsq::Simd;
-use crate::proof::{fermat_batch, ArithStats, FermatResult};
+use crate::proof::{fermat_batch, fermat_batch_plus, ArithStats, FermatResult};
 use rayon::prelude::*;
 use rug::integer::Order;
 use rug::Integer;
@@ -14,7 +14,8 @@ use std::any::Any;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// A device that runs checked Fermat tests to base 3 of the −1 sides of a list of forms.
+/// A device that runs checked Fermat tests to base 3 of the −1 sides of a list of forms (and, where it says so, of
+/// the +1 sides).
 pub trait FermatDevice: Send + Sync {
     /// "cpu", or the card's name as its driver gives it.
     fn name(&self) -> String;
@@ -23,6 +24,17 @@ pub trait FermatDevice: Send + Sync {
     /// Checked Fermat tests of the −1 sides, one answer per form, in order. All forms have one m (the
     /// processor takes several, a card refuses them). An empty list gives an empty answer.
     fn fermat(&self, forms: &[Form]) -> Result<Vec<(FermatResult, ArithStats)>>;
+    /// Whether the device also runs the checked test of the +1 sides ([`FermatDevice::fermat_plus`]), which a kind
+    /// whose first member is K·2^m + 1 needs (kind `proth`). Default: no.
+    fn takes_plus(&self) -> bool {
+        false
+    }
+    /// Checked Fermat tests to base 3 of the +1 sides K·2^m + 1, as [`FermatDevice::fermat`] runs those of the −1
+    /// sides. Default: an error (the device's arithmetic serves K·2^m − 1 only).
+    fn fermat_plus(&self, forms: &[Form]) -> Result<Vec<(FermatResult, ArithStats)>> {
+        let _ = forms;
+        Err(format!("device {} tests K*2^m-1 only", self.name()))
+    }
     /// The same test in three stages that may overlap between batches, where the device has them (a card);
     /// None for the processor, which the hunt asks once per batch.
     fn staged(&self) -> Option<&dyn StagedDevice> {
@@ -265,6 +277,18 @@ impl FermatDevice for CpuDevice {
         let w = self.width();
         let groups: Result<Vec<Vec<(FermatResult, ArithStats)>>> =
             self.pool.install(|| forms.par_chunks(w).map(fermat_batch).collect());
+        Ok(groups?.into_iter().flatten().collect())
+    }
+
+    fn takes_plus(&self) -> bool {
+        true
+    }
+
+    /// [`fermat_batch_plus`] per group of the vector width, as [`FermatDevice::fermat`].
+    fn fermat_plus(&self, forms: &[Form]) -> Result<Vec<(FermatResult, ArithStats)>> {
+        let w = self.width();
+        let groups: Result<Vec<Vec<(FermatResult, ArithStats)>>> =
+            self.pool.install(|| forms.par_chunks(w).map(fermat_batch_plus).collect());
         Ok(groups?.into_iter().flatten().collect())
     }
 }

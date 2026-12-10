@@ -113,6 +113,38 @@ fn record(dir: &std::path::Path, tag: &str) -> serde_json::Value {
     serde_json::from_str(&std::fs::read_to_string(dir.join(format!("{tag}.json"))).unwrap()).unwrap()
 }
 
+/// `kt kinds` lists the three kinds, one line each.
+#[test]
+fn kinds_lists_the_kinds() {
+    let o = kt(&["kinds"], true);
+    let out = text(&o);
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    let names: Vec<&str> = out.lines().map(|l| l.split_whitespace().next().unwrap()).collect();
+    assert_eq!(names, ["twin", "proth", "riesel"], "{out}");
+}
+
+/// A riesel hunt from the command line says among its first lines where its tests run and how its primes are
+/// proved, finds a prime with --primes 1, and records the kind; a proth hunt with --device gpu is refused.
+#[test]
+fn riesel_hunt_from_the_command_line() {
+    let dir = results("riesel");
+    let r = dir.to_str().unwrap();
+    let args = ["hunt", "record", "--kind", "riesel", "--digits", "300", "--primes", "1", "--depth", "1e5"];
+    let o = kt(&[&args[..], &["--tag", "r", "--results", r, "--device", "cpu"]].concat(), true);
+    let out = text(&o);
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    let first: Vec<&str> = out.lines().take(4).collect();
+    assert!(first.iter().any(|l| l.contains("kind riesel: the checked Fermat test of K*2^m-1")), "{out}");
+    assert!(out.contains("prime proven: ") && out.contains("r: 1 primes"), "{out}");
+    let rec = record(&dir, "r");
+    assert_eq!((rec["settings"]["kind"].as_str(), rec["format"].as_str()), (Some("riesel"), Some("kt-hunt-2")));
+    let o = kt(&["hunt", "record", "--kind", "proth", "--digits", "5000", "--tag", "p", "--results", r, "--device", "gpu"], true);
+    let out = text(&o);
+    assert_eq!(o.status.code(), Some(1), "{out}");
+    assert!(out.contains("K*2^m-1 only"), "{out}");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// `--device gpu` on a PC without a card fails before the sieve, with a plain message.
 #[test]
 fn hunt_gpu_without_card_fails_before_sieve() {

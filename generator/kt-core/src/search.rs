@@ -87,8 +87,10 @@
 
 use crate::device::{CpuDevice, DeviceReport, FailureRule, FermatDevice, MidBatch, Part, PartFile, StagedDevice};
 use crate::family::{family_sizing, record_sizing, record_sizing_exact, Form, Result};
+use crate::kind::{Kind, Member};
 use crate::proof::{
-    fermat_batch, llr_batch, llr_with, llr_with_stats, proth_batch, proth_with, proth_with_stats, resolve_auto, utc_now,
+    fermat_batch, fermat_batch_plus, llr_batch, llr_with, llr_with_stats, proth_batch, proth_with, proth_with_stats,
+    resolve_auto, utc_now,
     verify_certificate, vfft_lanes, ArithStats, Certificate, LlrResult, ProthResult, Reduce,
 };
 use crate::sieve::{FamilySieve, RecordSieve, Sieve, StageStats};
@@ -219,9 +221,11 @@ enum Shape {
     Family { k: Integer, e: u32 },
 }
 
-/// A sized search: the form, the candidate range and derived numbers.
+/// A sized search: the kind, the form, the candidate range and derived numbers.
 #[derive(Clone, Debug)]
 pub struct Plan {
+    /// What is searched for ([`crate::kind`]); the twin kind unless [`plan_for`] names another.
+    pub kind: &'static dyn Kind,
     shape: Shape,
     /// Record mode: sized by the exact-digits rule.
     pub exact_digits: bool,
@@ -240,10 +244,19 @@ pub struct Plan {
     n_min_minus_1: Integer,
 }
 
-/// Size the form and choose the range (see the module notes).
+/// Size the form and choose the range of a twin hunt (see the module notes).
 pub fn plan(t: &Target) -> Result<Plan> {
+    plan_for(t, crate::kind::twin())
+}
+
+/// [`plan`] for a hunt of `kind`: the default range holds about 20 of its finds, and the sieve removes what any of
+/// its members excludes. Family hunts run the twin kind only.
+pub fn plan_for(t: &Target, kind: &'static dyn Kind) -> Result<Plan> {
     if t.digits < 2 {
         return Err("digits must be at least 2".into());
+    }
+    if matches!(t.mode, ModeSpec::Family { .. }) && !kind.family() {
+        return Err(format!("family hunts search twins only; kind {} runs as a record hunt", kind.name()));
     }
     let mut p = match &t.mode {
         ModeSpec::Record { k_bits, k_count, exact } => {
@@ -258,11 +271,12 @@ pub fn plan(t: &Target) -> Result<Plan> {
                 Some(0) => return Err("k-count must be at least 1".into()),
                 Some(n) if *n > total => return Err(format!("k-count {n} exceeds the {total} odd K of {kb} bits")),
                 Some(n) => *n,
-                None => default_range_len(ln_of(&reference)).min(total),
+                None => kind.range_len(ln_of(&reference)).min(total),
             };
             let offset = SplitMix64(t.seed ^ SEED_OFFSET).below(total - n + 1);
             let lo = (1u64 << (kb - 1)) + 2 * offset;
             Plan {
+                kind,
                 shape: Shape::Record { m },
                 exact_digits: *exact,
                 k_bits: Some(kb),
@@ -286,12 +300,13 @@ pub fn plan(t: &Target) -> Result<Plan> {
             let lo = c_lo.unwrap_or(1);
             let hi = match c_hi {
                 Some(h) => *h,
-                None => lo.checked_add(default_range_len(ln1)).ok_or("c range overflows")?,
+                None => lo.checked_add(kind.range_len(ln1)).ok_or("c range overflows")?,
             };
             if lo == 0 || lo >= hi {
                 return Err(format!("family mode needs 1 <= c_lo < c_hi, got [{lo}, {hi})"));
             }
             Plan {
+                kind,
                 shape: Shape::Family { k: k.clone(), e },
                 exact_digits: false,
                 k_bits: None,
@@ -379,11 +394,30 @@ impl Plan {
             reduce_resolved: resolved.name().into(),
             exact_digits: self.exact_digits,
             chain: Chain::Plain.name().into(),
+            kind: self.kind.record_kind().map(String::from),
         }
+    }
+
+    /// The kind's first member: the one tested on the fast checked path.
+    pub fn first(&self) -> Member {
+        self.kind.members()[0]
     }
 
     pub fn describe(&self) -> String {
         let (d0, d1) = self.pair_digits;
+        if self.kind.record_kind().is_some() {
+            let Shape::Record { m } = &self.shape else { unreachable!("family hunts are of twins only") };
+            let members: Vec<String> = self.kind.members().iter().map(|mb| mb.label()).collect();
+            return format!(
+                "kind {}: {}; record mode: K odd in [{}, {}) ({} odd K of {} bits), m = {m}, numbers of {d0}-{d1} digits",
+                self.kind.name(),
+                members.join(", "),
+                self.lo,
+                self.hi,
+                self.candidates,
+                self.k_bits.unwrap_or(0)
+            );
+        }
         match &self.shape {
             Shape::Record { m } => format!(
                 "record mode: K odd in [{}, {}) ({} odd K of {} bits), m = {m}, pairs of {d0}-{d1} digits",
@@ -404,7 +438,7 @@ impl Plan {
 
     fn new_sieve(&self) -> Result<AnySieve> {
         Ok(match &self.shape {
-            Shape::Record { m } => AnySieve::Record(RecordSieve::new(*m, self.lo, self.hi)?),
+            Shape::Record { m } => AnySieve::Record(RecordSieve::with_members(*m, self.lo, self.hi, self.kind.members())?),
             Shape::Family { k, e } => AnySieve::Family(FamilySieve::new(k.clone(), *e, self.lo, self.hi)?),
         })
     }
@@ -414,7 +448,7 @@ impl Plan {
         match &self.shape {
             Shape::Record { m } => {
                 let s = RecordSieve::load(path)?;
-                if s.m() != *m || s.k_range() != (self.lo, self.hi) {
+                if s.m() != *m || s.k_range() != (self.lo, self.hi) || s.members() != self.kind.members() {
                     return Err(format!("sieve file {} is for another range", path.display()));
                 }
                 Ok(AnySieve::Record(s))
@@ -507,13 +541,16 @@ pub fn group_of(reduce: Reduce) -> usize {
     }
 }
 
-/// Seconds per number of the −1 tests of `forms` on one thread: one group for Vfft (the checked Fermat test if
-/// `checked`, else LLR), else one LLR test after another.
-fn time_minus(forms: &[Form], reduce: Reduce, checked: bool) -> Result<(f64, ArithStats)> {
+/// Seconds per number of the −1 tests of `forms` on one thread: with `checked` the checked Fermat test in one call
+/// (the vector chain's group for Vfft; of the +1 sides unless `minus`), else one group of LLR tests for Vfft, else
+/// one LLR test after another.
+fn time_minus(forms: &[Form], reduce: Reduce, checked: bool, minus: bool) -> Result<(f64, ArithStats)> {
     let t = Instant::now();
     let mut stats = ArithStats::default();
-    if reduce == Reduce::Vfft && checked {
+    if checked && minus {
         fermat_batch(forms)?.iter().for_each(|(_, st)| stats.add(st));
+    } else if checked {
+        fermat_batch_plus(forms)?.iter().for_each(|(_, st)| stats.add(st));
     } else if reduce == Reduce::Vfft {
         llr_batch(forms)?.iter().for_each(|(_, st)| stats.add(st));
     } else {
@@ -627,12 +664,13 @@ pub fn trial_settings(levels: &[(crate::fftsq::Simd, usize)], threads: usize) ->
     counts.iter().flat_map(|&n| levels.iter().map(move |&(level, lanes)| (level, lanes, n))).collect()
 }
 
-/// The first `count` candidates of the range whose −1 side has no factor 3 or 5 (fewer if the range is short).
+/// The first `count` candidates of the range whose first member (the −1 side of a twin) has no factor 3 or 5
+/// (fewer if the range is short).
 fn first_forms(plan: &Plan, count: usize) -> Result<Vec<Form>> {
     let mut forms = Vec::new();
     for i in 0..plan.candidates.min(100_000) {
         let form = plan.form_of(plan.candidate(i))?;
-        if free_of_3_and_5(&((form.k.clone() << form.m) - 1u32)) {
+        if free_of_3_and_5(&plan.first().value(&form)) {
             forms.push(form);
             if forms.len() == count {
                 break;
@@ -643,8 +681,9 @@ fn first_forms(plan: &Plan, count: usize) -> Result<Vec<Form>> {
 }
 
 /// Squarings per second of one setting, summed over its threads: every thread builds a chain of `forms` at
-/// `level`, all start together, and each squares until `secs` have passed and counts by its own clock.
-fn trial_rate(forms: &[Form], level: crate::fftsq::Simd, threads: usize, secs: f64) -> Result<f64> {
+/// `level` (modulo the −1 sides, or the +1 sides unless `minus`), all start together, and each squares until `secs`
+/// have passed and counts by its own clock.
+fn trial_rate(forms: &[Form], level: crate::fftsq::Simd, threads: usize, secs: f64, minus: bool) -> Result<f64> {
     let barrier = Barrier::new(threads + 1);
     let stop = AtomicBool::new(false);
     let rates: Vec<Result<f64>> = std::thread::scope(|s| {
@@ -655,7 +694,7 @@ fn trial_rate(forms: &[Form], level: crate::fftsq::Simd, threads: usize, secs: f
                     // value is of full size after the first squaring. A panic here must not keep this thread
                     // from the barrier (the others would wait for it for ever), so it becomes an error.
                     let made = std::panic::catch_unwind(|| {
-                        crate::vsq::VChain::new(forms, true, level).map(|mut ch| {
+                        crate::vsq::VChain::new(forms, minus, level).map(|mut ch| {
                             for lane in 0..forms.len() {
                                 let x = Integer::from(ch.modulus(lane) / 3u32) + 7u32;
                                 ch.set(lane, &x);
@@ -704,7 +743,7 @@ pub fn load_trial(plan: &Plan, threads: usize, secs: f64) -> Result<Trial> {
     }
     let mut rows = Vec::new();
     for (level, lanes, n) in settings {
-        let rate = trial_rate(&forms[..forms.len().min(lanes)], level, n, secs)? * lanes as f64;
+        let rate = trial_rate(&forms[..forms.len().min(lanes)], level, n, secs, plan.first().is_minus())? * lanes as f64;
         rows.push(TrialRow { simd: crate::fftsq::simd_name(level), lanes, threads: n, rate });
     }
     let chosen = pick_setting(&rows.iter().map(|r| r.rate).collect::<Vec<_>>());
@@ -731,19 +770,23 @@ pub fn measure_llr(plan: &Plan, count: usize, reduce: Reduce) -> Result<Vec<f64>
     measure_test(plan, count, reduce, false)
 }
 
-/// [`measure_llr`], or with `checked` (Vfft) the same for the checked Fermat test that a checked hunt runs.
+/// [`measure_llr`], or with `checked` (Vfft) the same for the checked Fermat test that a checked hunt runs. For a
+/// kind other than twin the test is that of its first member, and `checked` means the checked test whatever the
+/// reduction (such kinds run it with GMP where the vector chain does not take the size).
 pub fn measure_test(plan: &Plan, count: usize, reduce: Reduce, checked: bool) -> Result<Vec<f64>> {
     let group = group_of(reduce);
+    let checked = checked && (reduce == Reduce::Vfft || !plan.kind.plain_order());
+    let minus = plan.first().is_minus();
     let mut out = Vec::new();
     let mut forms = Vec::new();
     for i in 0..plan.candidates.min(100_000) {
         let form = plan.form_of(plan.candidate(i))?;
-        if !free_of_3_and_5(&((form.k.clone() << form.m) - 1u32)) {
+        if !free_of_3_and_5(&plan.first().value(&form)) {
             continue;
         }
         forms.push(form);
         if forms.len() == group {
-            out.push(time_minus(&forms, reduce, checked)?.0);
+            out.push(time_minus(&forms, reduce, checked, minus)?.0);
             forms.clear();
             if out.len() == count {
                 return Ok(out);
@@ -755,7 +798,7 @@ pub fn measure_test(plan: &Plan, count: usize, reduce: Reduce, checked: bool) ->
         if forms.is_empty() {
             return Err("no candidate to time the LLR test on".into());
         }
-        out.push(time_minus(&forms, reduce, checked)?.0);
+        out.push(time_minus(&forms, reduce, checked, minus)?.0);
     }
     Ok(out)
 }
@@ -813,18 +856,19 @@ impl StageRec {
 pub enum Need {
     /// Every survivor may be tested (f = 1).
     All,
-    /// This many more twins wanted: N_needed = twins × E(B).
+    /// This many more twins (finds of the hunt's kind) wanted: N_needed = twins × E(B), E(B) the kind's expected
+    /// tests per find.
     Twins(u64),
     /// A time budget of this many wall seconds: N_needed = seconds × threads / t.
     Seconds(f64),
 }
 
 impl Need {
-    /// f = min(1, N_needed / survivors) after a stage to `b`.
-    fn factor(&self, ln_n: f64, b: u64, survivors: u64, threads: usize, t: f64) -> f64 {
+    /// f = min(1, N_needed / survivors) after a stage to `b`, for finds of `kind`.
+    fn factor(&self, kind: &dyn Kind, ln_n: f64, b: u64, survivors: u64, threads: usize, t: f64) -> f64 {
         let needed = match *self {
             Need::All => return 1.0,
-            Need::Twins(r) => r as f64 * expected_tests_per_twin(ln_n, b),
+            Need::Twins(r) => r as f64 * kind.tests_per_find(ln_n, b),
             Need::Seconds(x) => x * threads as f64 / t,
         };
         if survivors == 0 {
@@ -864,7 +908,7 @@ fn run_sieve(
                 let st = sieve.sieve_to(b, threads)?;
                 left -= st.removed;
                 let mut s = StageRec::of(&st, threads, left);
-                let f = need.factor(plan.ln_n, b, left, threads, t);
+                let f = need.factor(plan.kind, plan.ln_n, b, left, threads, t);
                 s.value_factor = Some(f);
                 log(&s);
                 let cost = s.thread_seconds_per_removed.unwrap_or(f64::INFINITY);
@@ -904,14 +948,28 @@ pub fn sieve_only(
     reduce: Reduce,
     log: &mut dyn FnMut(&StageRec),
 ) -> Result<SieveReport> {
-    let plan = plan(t)?;
+    sieve_only_for(t, crate::kind::twin(), rule, threads, need, reduce, log)
+}
+
+/// [`sieve_only`] for a hunt of `kind`: its members are sieved, and the test time is that of the test its hunt runs
+/// first (for a kind other than twin, the checked test of its first member).
+pub fn sieve_only_for(
+    t: &Target,
+    kind: &'static dyn Kind,
+    rule: DepthRule,
+    threads: usize,
+    need: Need,
+    reduce: Reduce,
+    log: &mut dyn FnMut(&StageRec),
+) -> Result<SieveReport> {
+    let plan = plan_for(t, kind)?;
     let reduce = match (rule, reduce) {
         (DepthRule::Fixed(_), _) => None,
         (DepthRule::Auto, Reduce::Auto) => Some(resolve_for_hunt(&plan)?),
         (DepthRule::Auto, r) => Some(r),
     };
     let t_samples = match reduce {
-        Some(r) => measure_llr(&plan, 3, r)?,
+        Some(r) => measure_test(&plan, 3, r, !kind.plain_order())?,
         None => Vec::new(),
     };
     let t_test = median(&t_samples);
@@ -924,7 +982,7 @@ pub fn sieve_only(
         stages,
         depth,
         survivors: sieve.survivors().len() as u64,
-        expected_tests_per_twin: expected_tests_per_twin(plan.ln_n, depth),
+        expected_tests_per_twin: kind.tests_per_find(plan.ln_n, depth),
         ln_n: plan.ln_n,
         reduce,
     })
@@ -984,7 +1042,7 @@ pub fn time_size(k: Option<&Integer>, digits: u64, reduce: Reduce) -> Result<Tim
             let group = group_of(rep.reduce);
             if rep.forms.len() == 3 * group {
                 for g in rep.forms.chunks(group) {
-                    let (tl, sl) = time_minus(g, rep.reduce, false)?;
+                    let (tl, sl) = time_minus(g, rep.reduce, false, true)?;
                     let (tp, sp) = time_plus(g, rep.reduce)?;
                     rep.llr.push(tl);
                     rep.proth.push(tp);
@@ -1008,7 +1066,7 @@ fn tmp_of(path: &Path) -> PathBuf {
     PathBuf::from(s)
 }
 
-fn rename_retry(from: &Path, to: &Path) -> Result<()> {
+pub(crate) fn rename_retry(from: &Path, to: &Path) -> Result<()> {
     // Windows can refuse a rename for a moment (virus scanner, indexer): retry for about 10 s.
     let mut tries = 0;
     loop {
@@ -1110,6 +1168,10 @@ pub struct Settings {
     /// used the plain order.
     #[serde(default = "chain_before_option")]
     pub chain: String,
+    /// The kind of search ([`crate::kind`]); absent (None) for the twin kind, so twin records are as before kinds
+    /// existed, and a record without it is a twin record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
 }
 
 fn reduce_before_option() -> String {
@@ -1162,9 +1224,11 @@ impl Chain {
     }
 }
 
+/// A find of the hunt, proved: a twin pair for the twin kind, else the find of the record's kind (for `proth` and
+/// `riesel` a single prime). The record keeps the name `twins` for the list of finds of every kind.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Twin {
-    /// Odd K (decimal) of the pair K·2^m ∓ 1.
+    /// Odd K (decimal) of the pair K·2^m ∓ 1 (of the find's members).
     pub k: String,
     pub m: u32,
     /// Family mode: c.
@@ -1236,9 +1300,12 @@ pub struct HuntRecord {
     pub survivors: u64,
     pub expected_tests_per_twin: f64,
     pub next_index: u64,
+    /// Tests of −1 members (in a twin hunt one per position applied), tests of +1 members, and −1 members found
+    /// prime, over all sessions.
     pub tests_minus: u64,
     pub tests_plus: u64,
     pub minus_primes: u64,
+    /// The finds (see [`Twin`]).
     pub twins: Vec<Twin>,
     pub rejected: Vec<Rejected>,
     pub test_seconds: f64,
@@ -1284,6 +1351,23 @@ pub struct HuntRecord {
     pub device: Option<DeviceReport>,
 }
 
+impl HuntRecord {
+    /// The record's kind: the stored one, or "twin" for a record without a kind field.
+    pub fn kind_name(&self) -> &str {
+        self.settings.kind.as_deref().unwrap_or("twin")
+    }
+
+    /// Tests of the kind's first member over all sessions, one per position applied: `tests_minus` in a twin
+    /// record, `next_index` in the others (whose first member may be a +1 member).
+    pub fn first_tests(&self) -> u64 {
+        if self.settings.kind.is_none() {
+            self.tests_minus
+        } else {
+            self.next_index
+        }
+    }
+}
+
 pub fn read_record(path: &Path) -> Result<HuntRecord> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
@@ -1297,9 +1381,12 @@ fn write_record(path: &Path, rec: &HuntRecord) -> Result<()> {
 fn settings_diff(a: &Settings, b: &Settings) -> String {
     let (va, vb) = (serde_json::to_value(a).unwrap(), serde_json::to_value(b).unwrap());
     let (oa, ob) = (va.as_object().unwrap(), vb.as_object().unwrap());
-    oa.iter()
-        .filter(|(k, v)| ob.get(*k) != Some(v))
-        .map(|(k, v)| format!("{k}: stored {v}, asked {}", ob[k]))
+    // A key on one side only (the kind) shows as null on the other.
+    let null = serde_json::Value::Null;
+    let keys: std::collections::BTreeSet<&String> = oa.keys().chain(ob.keys()).collect();
+    keys.into_iter()
+        .filter(|k| oa.get(*k) != ob.get(*k))
+        .map(|k| format!("{k}: stored {}, asked {}", oa.get(k).unwrap_or(&null), ob.get(k).unwrap_or(&null)))
         .collect::<Vec<_>>()
         .join("; ")
 }
@@ -1315,9 +1402,12 @@ pub const PART_SECS: f64 = 60.0;
 
 pub struct HuntConfig {
     pub target: Target,
+    /// What is searched for ([`crate::kind`]); the twin kind by default. Stored in the record of a new tag (as
+    /// nothing for twin), and a resume with another kind is refused.
+    pub kind: &'static dyn Kind,
     pub depth: DepthRule,
     pub threads: usize,
-    /// Stop when this many proven twins are in the record (all sessions).
+    /// Stop when this many proven twins (finds of the kind) are in the record (all sessions).
     pub twins: Option<u64>,
     /// Stop (at a batch boundary) after this many seconds of this session.
     pub max_seconds: Option<f64>,
@@ -1380,6 +1470,7 @@ impl HuntConfig {
     pub fn new(target: Target, tag: &str, results: &Path) -> HuntConfig {
         HuntConfig {
             target,
+            kind: crate::kind::twin(),
             depth: DepthRule::Auto,
             threads: 1,
             twins: Some(1),
@@ -1405,11 +1496,31 @@ impl HuntConfig {
     }
 }
 
+/// The most members a kind may have (the registry's test checks every kind against it).
+pub const MAX_MEMBERS: usize = 8;
+
+/// The members of one candidate tested so far, in test order: (prime, x or a). Held in place, so that a candidate's
+/// result needs no allocation.
+#[derive(Clone, Copy, Default)]
+struct Tested {
+    n: usize,
+    r: [(bool, u32); MAX_MEMBERS],
+}
+
+impl Tested {
+    fn push(&mut self, prime: bool, tag: u32) {
+        self.r[self.n] = (prime, tag);
+        self.n += 1;
+    }
+    fn as_slice(&self) -> &[(bool, u32)] {
+        &self.r[..self.n]
+    }
+}
+
 struct Outcome {
-    minus: bool,
-    x: u32,
-    plus: bool,
-    base: u32,
+    /// The kind's members in test order as far as they were tested: (prime, x or a). A member is tested only when
+    /// those before it are prime; for a twin, (the −1 side, x) and, if that is prime, (the +1 side, a).
+    members: Tested,
     seconds: f64,
     stats: ArithStats,
     /// Spot check made: the −1 results of Fft and of Special.
@@ -1467,8 +1578,8 @@ fn test_group(plan: &Plan, cands: &[u64], idx0: u64, spot: u64, fault: Option<(u
 }
 
 /// The candidates at the test-order positions `idx0`, `idx0 + 1`, … as one batch of the checked order: the
-/// checked Fermat tests of their −1 sides by `device` in one call; then on `pool`, for a probable prime the LLR
-/// test with Special, and if that is prime the Proth test with Special. One result per candidate, in order, as
+/// checked Fermat tests of their first members (the −1 sides of twins) by `device` in one call; then on `pool`, for
+/// a probable prime the members' tests with Special ([`follow_up`]). One result per candidate, in order, as
 /// [`test_group`]; an error of the device is the result of each of them. Each candidate's seconds are its share
 /// of the device's wall time, plus its own follow-up.
 fn test_batch_checked(
@@ -1482,22 +1593,42 @@ fn test_batch_checked(
     let t = Instant::now();
     let forms: Result<Vec<Form>> = cands.iter().map(|&c| plan.form_of(c)).collect();
     let answer = forms.and_then(|fs| {
-        let r = device.fermat(&fs)?;
+        let r = if plan.first().is_minus() { device.fermat(&fs)? } else { device.fermat_plus(&fs)? };
         Ok((fs, r))
     });
-    follow_up(&device.name(), pool, cands.len(), answer, idx0, t.elapsed().as_secs_f64(), fault)
+    follow_up(&device.name(), pool, plan.kind, cands.len(), answer, idx0, t.elapsed().as_secs_f64(), fault)
+}
+
+/// The test of one member of a candidate's form with Special: (prime, x) by LLR for a −1 member, (prime, a) by
+/// Proth for a +1 member. A member at m + j is tested on its own form K·2^(m+j).
+fn test_member(form: &Form, mb: Member) -> Result<(bool, u32)> {
+    let own;
+    let f = if mb.shift == 0 {
+        form
+    } else {
+        own = mb.form(form);
+        &own
+    };
+    if mb.is_minus() {
+        llr_with(f, Reduce::Special).map(|l| (l.prime, l.x))
+    } else {
+        proth_with(f, Reduce::Special).map(|p| (p.prime, p.base))
+    }
 }
 
 /// A batch's forms and the device's verdicts for them.
 type Answer = (Vec<Form>, Vec<(crate::proof::FermatResult, ArithStats)>);
 
 /// The rest of a batch of the checked order after the device's answer (`answer`: the forms and the device's
-/// verdicts, or its error) for `count` candidates at positions `idx0`, …: on `pool`, for a probable prime the LLR
-/// test with Special, and if that is prime the Proth test with Special. One result per candidate, in order; an
-/// error of the device is the result of each of them. `secs`: the device's wall time, shared equally.
+/// verdicts, or its error) for `count` candidates at positions `idx0`, …: on `pool`, for a probable prime the tests
+/// of `kind`'s members in order with Special, the next only while the earlier ones are prime (for a twin the LLR
+/// test, and if that is prime the Proth test). One result per candidate, in order; an error of the device is the
+/// result of each of them. `secs`: the device's wall time, shared equally.
+#[allow(clippy::too_many_arguments)]
 fn follow_up(
     device: &str,
     pool: &rayon::ThreadPool,
+    kind: &dyn Kind,
     count: usize,
     answer: Result<Answer>,
     idx0: u64,
@@ -1527,10 +1658,7 @@ fn follow_up(
                 }
                 let t = Instant::now();
                 let mut o = Outcome {
-                    minus: false,
-                    x: 0,
-                    plus: false,
-                    base: 0,
+                    members: Tested::default(),
                     seconds: share,
                     stats,
                     spot: None,
@@ -1538,13 +1666,16 @@ fn follow_up(
                     prp: f.probable_prime || (cfg!(test) && fault == Some((idx, Fault::Prp))),
                 };
                 if o.prp {
-                    let l = llr_with(form, Reduce::Special)?;
-                    (o.minus, o.x) = (l.prime, l.x);
-                    if l.prime {
-                        let p = proth_with(form, Reduce::Special)?;
-                        (o.plus, o.base) = (p.prime, p.base);
+                    for &mb in kind.members() {
+                        let (prime, tag) = test_member(form, mb)?;
+                        o.members.push(prime, tag);
+                        if !prime {
+                            break;
+                        }
                     }
                     o.seconds += t.elapsed().as_secs_f64();
+                } else {
+                    o.members.push(false, 0);
                 }
                 Ok(o)
             })
@@ -1721,7 +1852,7 @@ fn staged_loop(
                 let t = Instant::now();
                 let answer = r.and_then(|(fs, r)| Ok((fs, run.pool.install(|| run.st.judge(r))?)));
                 let secs = secs + t.elapsed().as_secs_f64();
-                let outs = follow_up(name, run.pool, end - start, answer, start as u64, secs, run.fault);
+                let outs = follow_up(name, run.pool, run.plan.kind, end - start, answer, start as u64, secs, run.fault);
                 if tx_j.send((start, outs)).is_err() {
                     break;
                 }
@@ -1801,16 +1932,14 @@ fn after_minus(
         l.prime = !l.prime;
     }
     let mut o = Outcome {
-        minus: l.prime,
-        x: l.x,
-        plus: false,
-        base: 0,
+        members: Tested::default(),
         seconds: 0.0,
         stats,
         spot: None,
         plus_check: None,
         prp: false,
     };
+    o.members.push(l.prime, l.x);
     if matches!(reduce, Reduce::Fft | Reduce::Vfft) && spot > 0 && !l.prime && idx.is_multiple_of(spot) {
         o.spot = Some((l, llr_with(form, Reduce::Special)?));
     }
@@ -1823,13 +1952,39 @@ fn after_minus(
         if reduce == Reduce::Fft && !p.prime {
             o.plus_check = Some((p, proth_with(form, Reduce::Special)?));
         }
-        o.plus = p.prime;
-        o.base = p.base;
+        o.members.push(p.prime, p.base);
         stats.add(&sp);
         o.stats = stats;
     }
     o.seconds = minus_seconds + t.elapsed().as_secs_f64();
     Ok(o)
+}
+
+/// The line that says plainly where a hunt's tests run and how its finds are proved; printed among the first lines
+/// of a hunt of a kind other than twin. `device`: the device handed in, if any.
+fn path_line(plan: &Plan, device: Option<&dyn FermatDevice>) -> Result<String> {
+    let form = plan.form_of(plan.candidate(0))?;
+    let on = match device.map(|d| d.name()) {
+        Some(name) if name != "cpu" => format!("on the device {name}"),
+        _ if crate::proof::vfft_available(&form) => "on the processor's vector chain (the fast path)".into(),
+        _ => "on the processor with GMP (the vector chain does not take this size here, or this CPU has no AVX2 or \
+              AVX-512)"
+            .into(),
+    };
+    let proofs: Vec<String> = plan
+        .kind
+        .members()
+        .iter()
+        .map(|mb| format!("{} by {}", mb.label(), if mb.is_minus() { "LLR" } else { "Proth" }))
+        .collect();
+    Ok(format!(
+        "kind {}: the checked Fermat test of {} (base 3, Gerbicz check) runs {on}; each probable prime is proved with \
+         GMP ({}), and every {} gets a certificate that is re-checked",
+        plan.kind.name(),
+        plan.first().label(),
+        proofs.join(", "),
+        plan.kind.words().0
+    ))
 }
 
 fn check_tag(tag: &str) -> Result<()> {
@@ -1898,7 +2053,10 @@ pub fn auto_batch(threads: usize, t_test: f64) -> usize {
     (b.min(4096.0) as usize).max(threads).max(1)
 }
 
-fn progress_line(rec: &HuntRecord, session_tests: u64, secs: f64) -> String {
+/// The progress line: counts, the session's rate of first-member tests, and the expected time to the next find of
+/// `kind` and to the target (the words are the kind's: "twin", "twins" for a twin hunt).
+fn progress_line(kind: &dyn Kind, rec: &HuntRecord, session_tests: u64, secs: f64) -> String {
+    let (one, many) = kind.words();
     let rate = if secs > 0.0 { session_tests as f64 / secs } else { 0.0 };
     let eta = |twins: f64| {
         if rate > 0.0 {
@@ -1907,13 +2065,13 @@ fn progress_line(rec: &HuntRecord, session_tests: u64, secs: f64) -> String {
             "unknown".into()
         }
     };
-    let mut left = format!("expected time to next twin {}", eta(1.0));
+    let mut left = format!("expected time to next {one} {}", eta(1.0));
     if let Some(t) = rec.twins_target {
         let rem = t.saturating_sub(rec.twins.len() as u64);
-        left.push_str(&format!(", to the target of {t} twins {}", eta(rem as f64)));
+        left.push_str(&format!(", to the target of {t} {many} {}", eta(rem as f64)));
     }
     format!(
-        "[{}] tests {} (-1) / {} (+1), {:.1} tests/s, -1 primes {}, twins {}, {left}",
+        "[{}] tests {} (-1) / {} (+1), {:.1} tests/s, -1 primes {}, {many} {}, {left}",
         rec.tag,
         rec.tests_minus,
         rec.tests_plus,
@@ -1944,11 +2102,29 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             println!("{s}");
         }
     };
-    let plan = plan(&cfg.target)?;
+    let plan = plan_for(&cfg.target, cfg.kind)?;
+    let (one, many) = plan.kind.words();
+    // The checked test of a +1 first member (kind proth) runs where the device takes that sign.
+    if let Some(d) = device.filter(|d| !plan.first().is_minus() && !d.takes_plus()) {
+        return Err(format!(
+            "kind {}: device {} tests K*2^m-1 only, and this kind's first member is {}; run it on the processor",
+            plan.kind.name(),
+            d.name(),
+            plan.first().label()
+        ));
+    }
     let json_path = cfg.results.join(format!("{}.json", cfg.tag));
     let certs = cfg.results.join("certs");
     let (mut rec, sieve, prior_total) = if json_path.exists() {
         let mut rec = read_record(&json_path)?;
+        if rec.kind_name() != plan.kind.name() {
+            return Err(format!(
+                "tag {} is a hunt of kind {}, not {}; use another tag (the record is unchanged)",
+                cfg.tag,
+                rec.kind_name(),
+                plan.kind.name()
+            ));
+        }
         if rec.settings.reduce_resolved.is_empty() {
             rec.settings.reduce_resolved = rec.settings.reduce.clone();
         }
@@ -1969,8 +2145,10 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
         }
         need_lanes(&cfg.tag, resolved, true)?;
         // The checked order without a device and its report runs on the processor's vector chain: where that chain
-        // does not take the size (a tag made on the card), it is refused before anything is written.
+        // does not take the size (a tag made on the card), a twin hunt is refused before anything is written. (The
+        // other kinds run the checked order with GMP there.)
         if chain == Chain::Checked
+            && plan.kind.plain_order()
             && !(device.is_some() && cfg.device_report.is_some())
             && (plan.is_family() || !crate::proof::vfft_available(&plan.form_of(plan.candidate(0))?))
         {
@@ -1984,14 +2162,18 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
         if sieve.depth() != rec.depth {
             return Err(format!("sieve file depth {} differs from the record's {}", sieve.depth(), rec.depth));
         }
+        let tests = if plan.kind.record_kind().is_none() { "-1 tests" } else { "tests" };
         say(&format!(
-            "[{}] resuming at position {} of {} ({} -1 tests, {} twins so far)",
+            "[{}] resuming at position {} of {} ({} {tests}, {} {many} so far)",
             cfg.tag,
             rec.next_index,
             rec.survivors,
-            rec.tests_minus,
+            rec.first_tests(),
             rec.twins.len()
         ));
+        if plan.kind.record_kind().is_some() {
+            say(&format!("[{}] {}", cfg.tag, path_line(&plan, device)?));
+        }
         let prior = rec.total_seconds;
         (rec, sieve, prior)
     } else {
@@ -2000,6 +2182,9 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
         }
         say(&format!("[{}] {}", cfg.tag, plan.describe()));
+        if plan.kind.record_kind().is_some() {
+            say(&format!("[{}] {}", cfg.tag, path_line(&plan, device)?));
+        }
         let resolved = match cfg.reduce {
             Reduce::Auto => {
                 let r = resolve_for_hunt(&plan)?;
@@ -2012,13 +2197,19 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             && !plan.is_family()
             && crate::proof::vfft_available(&plan.form_of(plan.candidate(0))?);
         let chain = match cfg.chain {
+            // Kinds other than twin run the checked order only.
+            Chain::Plain if !plan.kind.plain_order() => {
+                return Err(format!("kind {} runs the checked order only (--chain checked or auto)", plan.kind.name()))
+            }
+            _ if !plan.kind.plain_order() => Chain::Checked,
             Chain::Auto if taken => Chain::for_new_tag(resolved),
             Chain::Auto => Chain::Plain,
             c => c,
         };
         // A device handed in with its report (a card) runs the checked Fermat tests itself, so the processor's
-        // vector chain need not take the size; the record keeps the processor's resolved reduction.
-        let on_device = device.is_some() && cfg.device_report.is_some();
+        // vector chain need not take the size; the record keeps the processor's resolved reduction. The other
+        // kinds than twin run the checked tests with GMP where the chain does not take the size.
+        let on_device = (device.is_some() && cfg.device_report.is_some()) || !plan.kind.plain_order();
         if chain == Chain::Checked && resolved != Reduce::Vfft && !on_device {
             return Err(format!("--chain checked needs --reduce vfft (the reduction here is {})", resolved.name()));
         }
@@ -2078,7 +2269,8 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
         let depth = sieve.depth();
         let survivors = sieve.survivors().len() as u64;
         let rec = HuntRecord {
-            format: "kt-hunt-1".into(),
+            // A record of another kind than twin carries its kind (in the settings) and the format kt-hunt-2.
+            format: if plan.kind.record_kind().is_some() { "kt-hunt-2" } else { "kt-hunt-1" }.into(),
             tag: cfg.tag.clone(),
             settings: settings.clone(),
             k_label: plan.k_label.clone(),
@@ -2097,7 +2289,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             t_test,
             t_test_samples: t_samples,
             survivors,
-            expected_tests_per_twin: expected_tests_per_twin(plan.ln_n, depth),
+            expected_tests_per_twin: plan.kind.tests_per_find(plan.ln_n, depth),
             next_index: 0,
             tests_minus: 0,
             tests_plus: 0,
@@ -2122,7 +2314,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             device: cfg.device_report.clone(),
         };
         say(&format!(
-            "[{}] depth {depth}: {survivors} survivors of {}, expected {:.0} tests per twin",
+            "[{}] depth {depth}: {survivors} survivors of {}, expected {:.0} tests per {one}",
             cfg.tag, plan.candidates, rec.expected_tests_per_twin
         ));
         write_record(&json_path, &rec)?;
@@ -2180,7 +2372,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
     let cpu = CpuDevice::on_pool(Arc::clone(&pool), level);
     let device: &dyn FermatDevice = device.unwrap_or(&cpu);
     // A device with stages (a card) runs the checked order as a pipeline, in batches of its own size.
-    let staged = if checked { device.staged() } else { None };
+    let staged = if checked && plan.first().is_minus() { device.staged() } else { None };
     // Whole groups per batch; the default batch a whole number of groups per thread, so that the workers end a
     // batch together. On a staged device: the batch asked for, or the device's.
     let batch = match (staged, cfg.batch) {
@@ -2196,7 +2388,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
     }
     let tl0 = Instant::now();
     let prior_test = rec.test_seconds;
-    let tests0 = rec.tests_minus;
+    let tests0 = rec.first_tests();
     let (mut last_ckpt, mut last_prog) = (Instant::now(), Instant::now());
     let save = |rec: &mut HuntRecord, status: &str| -> Result<()> {
         rec.status = status.to_string();
@@ -2209,7 +2401,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
         rec.sessions.push(Session {
             started_utc: started_utc.clone(),
             threads: test_threads,
-            tests_minus: rec.tests_minus - tests0,
+            tests_minus: rec.first_tests() - tests0,
             batch,
             seconds: t0.elapsed().as_secs_f64(),
             stop: format!("error: {e}"),
@@ -2271,25 +2463,42 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
                     return Ok(Err(e));
                 }
             }
-            rec.tests_minus += 1;
-            if out.minus {
-                rec.minus_primes += 1;
-                rec.tests_plus += 1;
+            // Counted by sign: for a twin one −1 test per position, and a +1 test where the −1 side is prime.
+            let tested = out.members.as_slice();
+            let kind_members = plan.kind.members();
+            for (mb, &(prime, _)) in kind_members.iter().zip(tested) {
+                if mb.is_minus() {
+                    rec.tests_minus += 1;
+                    rec.minus_primes += u64::from(prime);
+                } else {
+                    rec.tests_plus += 1;
+                }
             }
+            let first_prime = tested.first().is_some_and(|t| t.0);
+            let found = tested.len() == kind_members.len() && tested.iter().all(|t| t.0);
             rec.next_index = idx as u64 + 1;
             rec.fft_fallbacks += out.stats.fft_fallbacks;
             rec.max_fft_error = rec.max_fft_error.max(out.stats.max_error);
             rec.gerbicz_checks += out.stats.gerbicz_checks;
             rec.gerbicz_failures += out.stats.gerbicz_failures;
             rec.fermat_prp += u64::from(out.prp);
-            rec.fermat_pseudoprimes += u64::from(out.prp && !out.minus);
+            rec.fermat_pseudoprimes += u64::from(out.prp && !first_prime);
             let failures = out.stats.gerbicz_failures;
-            if out.minus && out.plus {
+            if found {
                 let form = plan.form_of(order[idx])?;
                 let name = format!("{}_{}_{}.cert", cfg.tag, form.k, form.m);
-                match prove_twin(&form, out.base, out.x, out.seconds, &certs.join(&name)) {
+                let mut tags = [0u32; MAX_MEMBERS];
+                for (t, &(_, tag)) in tags.iter_mut().zip(tested) {
+                    *t = tag;
+                }
+                match plan.kind.prove(&form, &tags[..tested.len()], out.seconds, &certs.join(&name)) {
                     Ok(_) => {
-                        say(&format!("[{}] twin proven: {}*2^{} -/+ 1 ({} digits)", cfg.tag, form.k, form.m, form.digits()));
+                        say(&format!(
+                            "[{}] {one} proven: {} ({} digits)",
+                            cfg.tag,
+                            plan.kind.find_text(&form),
+                            form.digits()
+                        ));
                         rec.twins.push(Twin {
                             k: form.k.to_string(),
                             m: form.m,
@@ -2302,7 +2511,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
                         });
                     }
                     Err(e) => {
-                        eprintln!("[{}] WARNING: twin {}*2^{} not recorded as proven: {e}", cfg.tag, form.k, form.m);
+                        eprintln!("[{}] WARNING: {one} {}*2^{} not recorded as proven: {e}", cfg.tag, form.k, form.m);
                         rec.rejected.push(Rejected { k: form.k.to_string(), m: form.m, index: idx as u64, reason: e });
                     }
                 }
@@ -2324,7 +2533,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             stop.store(true, Ordering::SeqCst);
         }
         if last_prog.elapsed().as_secs_f64() >= cfg.progress_secs {
-            say(&progress_line(rec, rec.tests_minus - tests0, tl0.elapsed().as_secs_f64()));
+            say(&progress_line(plan.kind, rec, rec.first_tests() - tests0, tl0.elapsed().as_secs_f64()));
             last_prog = Instant::now();
         }
         if last_ckpt.elapsed().as_secs_f64() >= cfg.checkpoint_secs {
@@ -2342,7 +2551,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             Some("twins target reached")
         } else if rec.next_index >= order.len() as u64 {
             Some("survivors exhausted")
-        } else if cfg.max_tests.is_some_and(|mx| rec.tests_minus >= mx) {
+        } else if cfg.max_tests.is_some_and(|mx| rec.first_tests() >= mx) {
             Some("test cap")
         } else if time_up() {
             Some("time cap")
@@ -2353,7 +2562,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
         }
     };
     let to = match cfg.max_tests {
-        Some(mx) => (rec.next_index + mx.saturating_sub(rec.tests_minus)).min(order.len() as u64) as usize,
+        Some(mx) => (rec.next_index + mx.saturating_sub(rec.first_tests())).min(order.len() as u64) as usize,
         None => order.len(),
     };
     // A part batch saved by an earlier session on a staged device: gone on with when it is the batch this hunt
@@ -2445,7 +2654,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             let start = rec.next_index as usize;
             let mut end = (start + batch).min(order.len());
             if let Some(mx) = cfg.max_tests {
-                end = end.min(start + (mx - rec.tests_minus) as usize);
+                end = end.min(start + (mx - rec.first_tests()) as usize);
             }
             let outs: Vec<Result<Outcome>> = if checked {
                 test_batch_checked(device, &pool, &plan, &order[start..end], start as u64, fault)
@@ -2478,7 +2687,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
     rec.sessions.push(Session {
         started_utc,
         threads: test_threads,
-        tests_minus: rec.tests_minus - tests0,
+        tests_minus: rec.first_tests() - tests0,
         batch,
         seconds: t0.elapsed().as_secs_f64(),
         stop: reason.into(),
@@ -2487,7 +2696,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
         device: device_name,
     });
     save(&mut rec, reason)?;
-    say(&progress_line(&rec, rec.tests_minus - tests0, tl0.elapsed().as_secs_f64()));
+    say(&progress_line(plan.kind, &rec, rec.first_tests() - tests0, tl0.elapsed().as_secs_f64()));
     if let Some((start, end, squarings, m)) = *part.stopped.lock().unwrap() {
         say(&format!(
             "[{}] part batch saved in {}: positions {start} to {}, squaring {squarings} of {m} ({:.1}%); the record holds \
@@ -2594,6 +2803,118 @@ mod tests {
         assert!(out.status.success(), "recheck_cert failed: {stdout} {}", String::from_utf8_lossy(&out.stderr));
         assert!(stdout.starts_with("OK "), "{stdout}");
         std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// Re-check one certificate with the Python checker the twin tests use.
+    fn python_recheck(cert_path: &Path) {
+        let out = std::process::Command::new("python")
+            .arg("software/recheck_cert.py")
+            .arg(cert_path)
+            .current_dir(repo_root())
+            .output()
+            .expect("python runs");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "recheck_cert failed: {stdout} {}", String::from_utf8_lossy(&out.stderr));
+        assert!(stdout.starts_with("OK "), "{stdout}");
+    }
+
+    /// A hunt of a single-prime kind over a whole small range (about 300 digits, 3,000 odd K) finds exactly the K
+    /// whose member GMP's `is_probably_prime` calls prime, each proved, with a `kt-cert-2` certificate that the Rust
+    /// re-check and the Python checker accept; the record carries the kind.
+    fn single_kind_hunt_matches_gmp(name: &str) {
+        let kind = crate::kind::by_name(name).unwrap();
+        let target = Target { mode: ModeSpec::Record { k_bits: 40, k_count: Some(3000), exact: false }, digits: 300, seed: 3 };
+        let results = temp_results(&format!("single_{name}"));
+        let mut cfg = config(target.clone(), name, &results, 4);
+        cfg.kind = kind;
+        cfg.twins = None;
+        cfg.depth = DepthRule::Fixed(1 << 16);
+        let rec = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+        assert_eq!(rec.next_index, rec.survivors, "{name}: the whole range is tested");
+        assert_eq!(rec.settings.kind.as_deref(), Some(name));
+        assert_eq!(rec.format, "kt-hunt-2");
+        // The independent count: every odd K of the range, GMP's probable-prime test of the member.
+        let p = plan_for(&target, kind).unwrap();
+        let mb = kind.members()[0];
+        let mut expected = std::collections::BTreeSet::new();
+        for i in 0..p.candidates {
+            let form = p.form_of(p.candidate(i)).unwrap();
+            if mb.value(&form).is_probably_prime(25) != rug::integer::IsPrime::No {
+                expected.insert(form.k.to_string());
+            }
+        }
+        let found: std::collections::BTreeSet<String> = rec.twins.iter().map(|t| t.k.clone()).collect();
+        assert!(expected.len() >= 3, "{name}: the range should hold a few primes, has {}", expected.len());
+        assert_eq!(found, expected, "{name}: the hunt finds the primes GMP finds");
+        assert_eq!(rec.twins.len(), found.len());
+        for t in &rec.twins {
+            assert_eq!(t.status, "proven");
+            let text = std::fs::read_to_string(results.join(&t.cert)).expect("certificate file exists");
+            let c = crate::kind::KindCertificate::from_text(&text).unwrap();
+            assert_eq!((c.kind.as_str(), c.k.to_string(), c.m), (name, t.k.clone(), t.m));
+            assert!(crate::kind::verify_kind_certificate(&c), "certificate {} verifies", t.cert);
+            python_recheck(&results.join(&t.cert));
+        }
+        // Counts by sign: a riesel hunt tests −1 members only, a proth hunt +1 members only.
+        if mb.is_minus() {
+            assert_eq!((rec.tests_minus, rec.tests_plus, rec.minus_primes), (rec.survivors, 0, found.len() as u64));
+        } else {
+            assert_eq!((rec.tests_minus, rec.tests_plus, rec.minus_primes), (0, rec.survivors, 0));
+        }
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    #[test]
+    fn riesel_hunt_matches_gmp() {
+        single_kind_hunt_matches_gmp("riesel");
+    }
+
+    #[test]
+    fn proth_hunt_matches_gmp() {
+        single_kind_hunt_matches_gmp("proth");
+    }
+
+    /// A tag is resumed only with its own kind: a twin tag refuses riesel, a riesel tag refuses twin and proth, and
+    /// the record is left unchanged.
+    #[test]
+    fn resume_with_another_kind_is_refused() {
+        let results = temp_results("kind_resume");
+        let stop = AtomicBool::new(false);
+        let mut cfg = config(record_target(1), "tw", &results, 2);
+        cfg.max_tests = Some(2);
+        hunt(&cfg, &stop).unwrap();
+        let before = std::fs::read(results.join("tw.json")).unwrap();
+        cfg.kind = crate::kind::by_name("riesel").unwrap();
+        cfg.max_tests = Some(4);
+        let err = hunt(&cfg, &stop).expect_err("a twin tag is not resumed as riesel");
+        assert!(err.contains("kind twin, not riesel"), "{err}");
+        assert_eq!(std::fs::read(results.join("tw.json")).unwrap(), before);
+
+        let mut cfg = config(record_target(1), "ri", &results, 2);
+        cfg.kind = crate::kind::by_name("riesel").unwrap();
+        cfg.max_tests = Some(2);
+        hunt(&cfg, &stop).unwrap();
+        let before = std::fs::read(results.join("ri.json")).unwrap();
+        for other in ["twin", "proth"] {
+            cfg.kind = crate::kind::by_name(other).unwrap();
+            cfg.max_tests = Some(4);
+            let err = hunt(&cfg, &stop).expect_err("a riesel tag is not resumed as another kind");
+            assert!(err.contains(&format!("kind riesel, not {other}")), "{err}");
+        }
+        assert_eq!(std::fs::read(results.join("ri.json")).unwrap(), before);
+        // A riesel resume goes on, and its test cap counts its tests.
+        cfg.kind = crate::kind::by_name("riesel").unwrap();
+        let rec = hunt(&cfg, &stop).unwrap();
+        assert_eq!((rec.next_index, rec.tests_minus, rec.sessions.len()), (4, 4, 2));
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// Family hunts are of twins only.
+    #[test]
+    fn family_hunt_of_another_kind_is_refused() {
+        let t = Target { mode: ModeSpec::Family { k: Integer::from(3u32), label: "3".into(), c_lo: None, c_hi: None }, digits: 300, seed: 1 };
+        let err = plan_for(&t, crate::kind::by_name("riesel").unwrap()).expect_err("no family riesel hunt");
+        assert!(err.contains("family hunts search twins only"), "{err}");
     }
 
     #[test]
