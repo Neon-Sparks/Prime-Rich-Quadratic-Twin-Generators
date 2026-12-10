@@ -494,7 +494,7 @@ What the five results change, and the order that follows from them (the order is
 | C4 | **A weighted transform in whole numbers for K·2^m ∓ 1** (no zero half) | T46: the second form wins by 2.7 times fewer words, at the same cost per word. Whether primes exist that allow the weights for our form has not been looked at | reading first; not promised **9 Dec 2026:** it exists for every K over the squared fields of 2^31 − 1 and 2^61 − 1 (every K is an N-th power there, since p + 1 is a power of two; `prior_work.md`, card arithmetic); modulo ordinary primes only one K in N has the root. By a count of multiplications it about equals three primes at half the length (T49's variant B) for 40-bit K and wins for small K. B is tried first because it is the smaller build |
 | C5 | **Never let the card idle inside a test** | T45's follow-up: after any pause the card needs about a quarter of a second to come back to speed | a rule for C2's design |
 | M2 | **The second mode's bar:** 3.0 tests/s at n = 13 and 0.94 at n = 14 on this card (ctwin's Cyclo) | T46 | after C2; three primes with a cofactor divisible by 3, the kernels' arithmetic shared |
-| P1 | **Single primes K·2^m + 1 and K·2^m − 1** (Proth, Riesel) | each side of a twin is already tested and proved on its own; a single-prime mode drops the demand for both | later stage (asked for by the author, 9 Dec 2026); very small |
+| P1 | **Single primes K·2^m + 1 and K·2^m − 1** (Proth, Riesel) | each side of a twin is already tested and proved on its own; a single-prime mode drops the demand for both | moved forward on 10 Dec 2026 with the other K·2^m kinds. **The author's requirement (10 Dec 2026): single primes get no upper size limit built in**, so that someone with a powerful system can try for a record; the limits are then memory and time only. That needs: transform lengths beyond 2^18 on the card and the processor (more outer passes), proofs run with the fast checked arithmetic (S8; GMP alone takes too long at millions of digits), and the expected time per find shown before a hunt |
 | P2 | **Generalised Fermat numbers b^(2^n) + 1** | the same kind of transform as the second mode (M2), and its +1 member is Φ6 of b^(2^(n−1)), so sieve and arithmetic are shared | later stage, after M2 |
 | P3 | **The author's own forms from his earlier programs:** N = 2^(2m) − k·2^m + 1 (a product of two numbers next to 2^m in a quadratic field; a Proth test to base 3 proves it; a weighted transform over a field of P² elements needs no reduction step) and N = \|z^L − i\|² for a Gaussian integer z and L a power of two (factors ≡ 1 mod 4L; a proof with the curve y² = x³ − x; the axis b = 0 gives P2) | proven primes of 30,209 and 60,448 digits exist from those programs; forms no other search program offers. The weighted transform over P² is the same idea as C4 and has run on this card | later stage; read those programs before C4 is tried |
 | P4 | **A sieve over the exponent m on the card** (from K fixed to m varying: one doubling and one halving per step) | in the author's earlier programs it sieves to 10^12; here it would serve family hunts and P1 | later stage |
@@ -507,3 +507,21 @@ What the five results change, and the order that follows from them (the order is
   longer transforms), so its design is written while R1 and T44 are built and tested. The second mode shares
   the card kernels and comes after them.
 - **T40's change of default at 20,000 digits** is part of R1 and is not switched on by itself.
+
+### Kinds of prime from the author's research on prime-rich forms (surveyed 10 Dec 2026)
+
+Read from the public repository `prime-rich-polynomials` (tag `full-record-2026-12-03`) and its working
+records. Classes: A = every prime provable at about the cost of one test, at any size; B = only a general
+proof (practical to a few thousand digits) or probable primes; C = not a large-prime search.
+
+| Row | Form | Class | What it needs | Known proved primes to test against |
+|---|---|---|---|---|
+| G1 | **Spiral with a multiplier:** N = \|c·z^L − i\|², c = 1 + i and its powers; and the mirror target −i | A | the spiral kind's arithmetic and curve proof (y² = x³ − x) unchanged; the sieve loses the factor law for c ≠ 1 | 12,033 and 12,056 digits (c = 1 + i, L = 2048); four of about 12,000 digits for target −i |
+| G2 | **Step-changing spiral:** N = \|z(z+1)···(z+m−1) − i\|² | A | general-modulus arithmetic (no special reduction), a sliding-window sieve on primes ≡ 1 (mod 4); the curve's point count is fully factored; real z needs the N − 1 route; no separate checker exists yet | nine, 3,041 to 21,032 digits |
+| G3 | **Triangular-grid spiral:** Norm(z^L + ω) over the Eisenstein integers, also L = 3·2^k | A in principle | its own carry, sieve and curve; fills sizes between powers of two; only small primes proved so far | 69 to 230 digits |
+| G4 | **Other sibling grids:** Norm(z^L + 1) on x² + xy + m·y², m = 2, 3, 5, 11, 17, 41 | A in principle | as G3, lower gain | small only |
+| G5 | **Space spiral** N = \|z^L − i·w^L\|² and **roof formula** N = 2^b − (n² + n + A) | B | no cheap proof found | 1,958 and 2,004 digits with general proofs |
+| — | n² + n + A constants, cyclic families, woven polynomials, constellations | C | studies of density at small sizes; after sieving, richness gave no more primes per test | |
+
+Order: G1 with the spiral kind; G2 after it (it needs the general-modulus arithmetic); G3 once the transform
+for lengths 3·2^k exists; G4 and G5 with the later group that needs general proofs.
