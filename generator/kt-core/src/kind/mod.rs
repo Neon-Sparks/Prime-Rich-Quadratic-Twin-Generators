@@ -65,8 +65,9 @@ pub static KINDS: &[&dyn Kind] = &[&Twin, &Proth, &Riesel, &SOPHIE, &CUNNINGHAM2
 ///
 /// **Later forms.** A family over the Gaussian or Eisenstein integers, with candidates (a, b) and members that are
 /// norms of a + bω, is a third variant here with its own candidate index and sieve; nothing above it changes. The
-/// fast arithmetic and the graphics card for the base family would take batches of (b, n) and return Fermat verdicts
-/// with a Gerbicz–Li check, behind the same test step of [`crate::basehunt`], as the devices of K·2^m take forms.
+/// processor's fast arithmetic for the base family ([`crate::vsq::base`]) takes groups of b at one n and returns
+/// Fermat verdicts with a Gerbicz–Li check, behind the test step of [`crate::basehunt::test_group`]; the graphics
+/// card would do the same, as the devices of K·2^m take forms.
 #[derive(Clone, Copy, Debug)]
 pub enum AnyKind {
     Power2(&'static dyn Kind),

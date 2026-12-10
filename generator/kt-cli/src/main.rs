@@ -506,6 +506,8 @@ struct HuntOpts {
     /// chosen once for a new tag: vfft for a record hunt where the CPU and the size allow it, else the faster of
     /// special and fft on one thread). Stored in the
     /// record; a resumed tag must use the same method (auto keeps the stored one without timing again).
+    /// Kinds of a base b: generic (GMP), vfft (the checked fast chain for b^(2^n)+1 and the +1 cyclotomic member
+    /// where it takes n and b, else GMP) or auto (default: the faster of the two, timed at the start of each run).
     #[arg(long, value_parser = parse_reduce, default_value = "auto")]
     reduce: Reduce,
     /// The order of the tests: plain (kind twin only: the LLR test on the -1 side, with spot checks for fft and
@@ -1613,12 +1615,13 @@ fn cmd_hunt_base(t: Target, spec: BaseSpec, o: &HuntOpts, tag: String) -> Result
     cfg.max_seconds = o.minutes.map(|m| m * 60.0);
     cfg.max_tests = o.max_tests;
     cfg.batch = o.batch;
+    cfg.reduce = o.reduce;
     cfg.next_window = match o.next_window.as_str() {
         "on" => Some(true),
         "off" => Some(false),
         _ => None,
     };
-    let why = if o.device == "auto" { "the processor: this kind runs there only (GMP)" } else { "asked for (--device cpu)" };
+    let why = if o.device == "auto" { "the processor: this kind runs there only (GMP, or the fast chain for its +1 members)" } else { "asked for (--device cpu)" };
     emit(
         "device",
         json!({ "device": "cpu", "asked": o.device, "name": null, "card": null, "threads": threads, "why": why }),
@@ -2322,7 +2325,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("kt_prove_base_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let lines = prove_base(&CYCLO, 28, 5, None, &dir).unwrap();
-        assert!(lines[0].contains("processor only, with GMP"), "{lines:?}");
+        assert!(lines[0].contains("runs on the processor only") && lines[0].contains("GMP"), "{lines:?}");
         assert!(lines.iter().any(|l| l.starts_with("twin proven: ")), "{lines:?}");
         let cert = dir.join("certs").join("prove_cyclo_28_5.cert");
         let c = kt_core::kind::base_proof::BaseCertificate::from_text(&std::fs::read_to_string(&cert).unwrap()).unwrap();

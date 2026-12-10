@@ -497,10 +497,17 @@ pub fn estimate_base(ask: &BaseEstimateAsk, say: &mut dyn FnMut(String)) -> Resu
         Some(r) => (Some(r), Some("given"), Some(threads as f64 / r)),
         None if !ask.trial => (None, None, None),
         None => {
-            let mut v = kt_core::basehunt::time_tests(&plan);
+            use kt_core::basehunt::{fast_takes_plan, time_tests, BasePath};
+            let mut v = time_tests(&plan, BasePath::Gmp);
             v.sort_by(f64::total_cmp);
-            let t = v[v.len() / 2].max(1e-9);
+            let mut t = v[v.len() / 2].max(1e-9);
             say(format!("processor: {t:.6} s per Fermat test of {} on one thread (GMP, median of {v:?})", kind.members()[0].label()));
+            // A hunt's auto path takes the faster of GMP and the fast chain; so does the estimate.
+            if fast_takes_plan(&plan) {
+                let f = time_tests(&plan, BasePath::Fast)[0].max(1e-9);
+                say(format!("processor: {f:.6} s per Fermat test on one thread with the fast checked chain (a group, per number)"));
+                t = t.min(f);
+            }
             (Some(threads as f64 / t), Some("measured"), Some(t))
         }
     };
@@ -528,7 +535,7 @@ pub fn estimate_base(ask: &BaseEstimateAsk, say: &mut dyn FnMut(String)) -> Resu
         "constant": kind.constant(plan.n),
         "device": "cpu",
         "device_name": null,
-        "why": "this kind runs on the processor only (GMP)",
+        "why": "this kind runs on the processor only (GMP, or the fast chain for its +1 members)",
         "threads": threads,
         "rate": rate,
         "rate_source": rate_source,

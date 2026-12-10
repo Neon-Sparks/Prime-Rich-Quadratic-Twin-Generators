@@ -1,5 +1,5 @@
 //! The hunt of the base family ([`crate::kind::base`]: `gfermat`, `cyclo-plus`, `cyclo-minus`, `cyclo`): a window
-//! of b at a fixed level n, sieved by the primes the factor laws admit, tested with GMP on the processor, every find
+//! of b at a fixed level n, sieved by the primes the factor laws admit, tested on the processor, every find
 //! proved with a `kt-base-cert-1` certificate, and the same resumable record (`<results>/<tag>.json`, format
 //! `kt-hunt-2`) as the hunts of K·2^m ± 1. It runs inside [`crate::search::hunt_with`] (the tag's lock, the control
 //! file, the progress output) when [`crate::search::HuntConfig::base`] is set.
@@ -20,7 +20,11 @@
 //! b saves what the sieve spends on it. `--depth B` sieves to B. Every window is sieved to the depth of the first.
 //!
 //! **Tests.** The survivors in a seeded order (the record hunts' shuffle), in batches on the hunt's threads: the
-//! first member gets a Fermat test to base 3 with GMP; a probable prime is proved ([`crate::kind::base_proof`]); a
+//! first member gets a Fermat test to base 3, with GMP or with the checked chain of [`crate::vsq::base`] (the +1
+//! members b^(2^n) + 1 and N₊ where it takes n and b; [`choose_path`] from `--reduce`: generic GMP, vfft the chain,
+//! auto the faster on the window's first b; the chain's failed checks are tested again with GMP and counted in
+//! `fft_fallbacks` and `gerbicz_failures`, its checks in `gerbicz_checks`, its round-off in `max_fft_error`); the
+//! verdicts are the same on either path, so the record's finds and counts of tests are too; a probable prime is proved ([`crate::kind::base_proof`]); a
 //! later member is tested and proved only while those before it are prime. A first member that passes the Fermat test
 //! and fails its proof is counted as a pseudoprime. Results are applied in test order, so the record does not depend
 //! on the threads or the batch. Counts: `tests_plus` the tests of +1 members (b^(2^n) + 1, N₊), `tests_minus` those
@@ -37,6 +41,9 @@
 use crate::family::Result;
 use crate::kind::base::{band, level_for, ln_member, BaseKind, BaseMember, B_LIMIT};
 use crate::kind::base_proof::{prove_find, prove_member, prp, MemberProof, Verdict};
+use crate::proof::{ArithStats, Reduce};
+use crate::vsq;
+use crate::vsq::base::{fast_takes, fermat_checked};
 use crate::search::{
     auto_batch, emit_in, median, permute, progress_fields, read_record, remove_if_there, say_in, settings_diff,
     sieve_fields, window_seed, window_sieve_file, write_atomic, write_record, DepthRule, HuntConfig, HuntRecord, Rejected,
@@ -404,45 +411,144 @@ pub struct BaseOutcome {
     /// The first member passed the Fermat test.
     pub prp: bool,
     pub seconds: f64,
+    /// Counts of the fast chain's Fermat test of the first member (all zero with GMP).
+    pub stats: ArithStats,
+}
+
+/// Where the Fermat tests of the first member run: GMP, or the checked chain of [`crate::vsq::base`] for every b
+/// it takes ([`crate::vsq::base::fast_takes`]; GMP for the others).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BasePath {
+    Gmp,
+    Fast,
 }
 
 /// Tests the members of b in order (Fermat to base 3, then the proof of a probable prime), stopping at the first
-/// composite.
+/// composite; GMP throughout.
 pub fn test_candidate(kind: &BaseKind, b: u64, n: u32) -> Result<BaseOutcome> {
+    Ok(test_group(kind, &[b], n, BasePath::Gmp)?.pop().expect("one outcome"))
+}
+
+/// [`test_candidate`] for several b at once: with [`BasePath::Fast`] the first members the chain takes get its
+/// checked Fermat test, as many side by side as the vector lanes (a failed check falls back to GMP inside it), the
+/// others GMP's; everything after the first Fermat test as in [`test_candidate`]. The verdicts are GMP's or those
+/// of a checked chain, so the outcomes do not depend on the path. The group's time is shared equally.
+pub fn test_group(kind: &BaseKind, bs: &[u64], n: u32, path: BasePath) -> Result<Vec<BaseOutcome>> {
     let t0 = Instant::now();
-    let mut out = BaseOutcome::default();
-    for (j, &m) in kind.members().iter().enumerate() {
-        let probable = prp(&m.value(b, n));
-        if j == 0 {
-            out.prp = probable;
-        }
-        let verdict = if probable { prove_member(m, b, n)? } else { Verdict::Composite };
-        match verdict {
-            Verdict::Prime(p) => {
-                out.tested.push((m, true));
-                out.proofs.push(p);
-            }
-            Verdict::Composite => {
-                out.tested.push((m, false));
-                break;
+    let first = kind.members()[0];
+    let mut fermat: Vec<Option<(bool, ArithStats)>> = vec![None; bs.len()];
+    if path == BasePath::Fast {
+        let w = vsq::lanes(crate::fftsq::simd_in_use()).unwrap_or(1);
+        let taken: Vec<usize> = (0..bs.len()).filter(|&i| fast_takes(first, bs[i], n)).collect();
+        for group in taken.chunks(w) {
+            let gb: Vec<u64> = group.iter().map(|&i| bs[i]).collect();
+            for (&i, r) in group.iter().zip(fermat_checked(first, &gb, n)?) {
+                fermat[i] = Some(r);
             }
         }
     }
-    out.seconds = t0.elapsed().as_secs_f64();
-    Ok(out)
+    let mut outs = Vec::with_capacity(bs.len());
+    for (&b, f) in bs.iter().zip(fermat) {
+        let mut out = BaseOutcome::default();
+        for (j, &m) in kind.members().iter().enumerate() {
+            let probable = match (j, f) {
+                (0, Some((p, stats))) => {
+                    out.stats = stats;
+                    p
+                }
+                _ => prp(&m.value(b, n)),
+            };
+            if j == 0 {
+                out.prp = probable;
+            }
+            let verdict = if probable { prove_member(m, b, n)? } else { Verdict::Composite };
+            match verdict {
+                Verdict::Prime(p) => {
+                    out.tested.push((m, true));
+                    out.proofs.push(p);
+                }
+                Verdict::Composite => {
+                    out.tested.push((m, false));
+                    break;
+                }
+            }
+        }
+        outs.push(out);
+    }
+    let share = t0.elapsed().as_secs_f64() / bs.len().max(1) as f64;
+    for o in &mut outs {
+        o.seconds = share;
+    }
+    Ok(outs)
 }
 
-/// Seconds of a Fermat test of the first member on each of the window's first 3 b (one thread, GMP).
-pub fn time_tests(plan: &BasePlan) -> Vec<f64> {
+/// Seconds per Fermat test of the first member on the window's first b (one thread): with GMP on each of the
+/// first 3 b; with the fast path one group of as many b as the lanes, its time divided among them.
+pub fn time_tests(plan: &BasePlan, path: BasePath) -> Vec<f64> {
     let m = plan.kind.members()[0];
-    (0..plan.candidates.min(3))
-        .map(|i| {
-            let v = m.value(plan.b_of(i), plan.n);
+    let count = match path {
+        BasePath::Gmp => 3,
+        BasePath::Fast => vsq::lanes(crate::fftsq::simd_in_use()).unwrap_or(1) as u64,
+    };
+    let bs: Vec<u64> = (0..plan.candidates.min(count)).map(|i| plan.b_of(i)).collect();
+    match path {
+        BasePath::Gmp => bs
+            .iter()
+            .map(|&b| {
+                let v = m.value(b, plan.n);
+                let t = Instant::now();
+                let _ = prp(&v);
+                t.elapsed().as_secs_f64()
+            })
+            .collect(),
+        BasePath::Fast => {
             let t = Instant::now();
-            let _ = prp(&v);
-            t.elapsed().as_secs_f64()
-        })
-        .collect()
+            let _ = fermat_checked(m, &bs, plan.n);
+            vec![t.elapsed().as_secs_f64() / bs.len() as f64]
+        }
+    }
+}
+
+/// Whether the fast path takes the first member of every b of the window (both ends: the limit is on b).
+pub fn fast_takes_plan(plan: &BasePlan) -> bool {
+    let m = plan.kind.members()[0];
+    let last = plan.b_of(plan.candidates - 1);
+    fast_takes(m, plan.lo, plan.n) && fast_takes(m, last, plan.n)
+}
+
+/// The path of a hunt from `--reduce` (`generic`: GMP; `vfft`: the fast path where it takes the window, else GMP;
+/// `auto`, and `special`, the default of a hunt made in code: the faster of the two on the window's first b,
+/// timed once, where the fast path takes the window) and the line that says why.
+pub fn choose_path(plan: &BasePlan, reduce: Reduce, gmp_seconds: f64) -> Result<(BasePath, String)> {
+    let m = plan.kind.members()[0];
+    let takes = fast_takes_plan(plan);
+    let limit = || match crate::vsq::base::fast_limit(m, plan.n) {
+        Some(l) => format!("b up to {l} at n = {}", plan.n),
+        None => format!("not at n = {} (it takes n from {} to {})", plan.n, crate::vsq::base::N_FAST_MIN, crate::vsq::base::N_FAST_MAX),
+    };
+    let no_fast = || {
+        if m == BaseMember::CycloMinus {
+            "the fast chain does not take N- (no wrap reduces modulo it); GMP".to_string()
+        } else if vsq::lanes(crate::fftsq::simd_in_use()).is_none() {
+            "the fast chain needs AVX2 with FMA, or AVX-512; GMP".to_string()
+        } else {
+            format!("the fast chain does not take this window (it takes {}); GMP", limit())
+        }
+    };
+    match reduce {
+        Reduce::Generic => Ok((BasePath::Gmp, "GMP, as asked (--reduce generic)".into())),
+        Reduce::Fft => Err(format!("kind {}: --reduce takes auto, vfft (the fast chain) or generic (GMP)", plan.kind.name())),
+        _ if !takes => Ok((BasePath::Gmp, no_fast())),
+        Reduce::Vfft => Ok((BasePath::Fast, "the fast chain, as asked (--reduce vfft)".into())),
+        _ => {
+            let fast = median(&time_tests(plan, BasePath::Fast));
+            Ok(if fast < gmp_seconds {
+                (BasePath::Fast, format!("the fast chain: {fast:.6} s per test against {gmp_seconds:.6} s with GMP"))
+            } else {
+                (BasePath::Gmp, format!("GMP: {gmp_seconds:.6} s per test against {fast:.6} s with the fast chain"))
+            })
+        }
+    }
 }
 
 /// A number of finds of `kind` in its own word: "1 prime", "2 twins".
@@ -486,12 +592,13 @@ fn progress_line(kind: &BaseKind, rec: &HuntRecord, session_tests: u64, secs: f6
     }
 }
 
-/// The line that says plainly where the tests run and how the finds are proved.
+/// The line that says plainly where the tests run and how the finds are proved (`kt prove` uses GMP throughout).
 pub fn path_line(kind: &BaseKind) -> String {
     format!(
-        "kind {} runs on the processor only, with GMP: a Fermat test to base 3 of {}, then each probable prime proved \
-         by {}, and every {} gets a certificate that is re-checked. The fast arithmetic and the graphics card do not \
-         take this kind yet",
+        "kind {} runs on the processor only: a Fermat test to base 3 of {} (with GMP, or in a hunt with the fast \
+         checked chain where it takes the size, any failed check repeated with GMP), then each probable prime proved \
+         with GMP by {}, and every {} gets a certificate that is re-checked. The graphics card does not take this \
+         kind yet",
         kind.name(),
         kind.members()[0].label(),
         kind.proofs_text(),
@@ -578,7 +685,7 @@ pub(crate) fn hunt_base_locked(cfg: &HuntConfig, spec: &BaseSpec, stop: &AtomicB
         }
         say(&format!("[{}] {}", cfg.tag, plan.describe()));
         say(&format!("[{}] {}", cfg.tag, path_line(kind)));
-        let t_samples = time_tests(&plan);
+        let t_samples = time_tests(&plan, BasePath::Gmp);
         let t_test = median(&t_samples);
         say(&format!("[{}] t_test = {t_test:.6} s (median of {t_samples:?}, GMP)", cfg.tag));
         let depth = match cfg.depth {
@@ -663,10 +770,17 @@ pub(crate) fn hunt_base_locked(cfg: &HuntConfig, spec: &BaseSpec, stop: &AtomicB
     };
     rec.threads = cfg.threads;
     rec.twins_target = cfg.twins;
+    // The path of this session (the record does not depend on it: see `test_group`).
+    let (path, why) = choose_path(&plan, cfg.reduce, rec.t_test)?;
+    say(&format!("[{}] Fermat tests of {}: {why}", cfg.tag, kind.members()[0].label()));
+    let group = match path {
+        BasePath::Fast => vsq::lanes(crate::fftsq::simd_in_use()).unwrap_or(1),
+        BasePath::Gmp => 1,
+    };
     let mut survivors = sieve.survivors();
     drop(sieve);
     let pool = rayon::ThreadPoolBuilder::new().num_threads(cfg.threads).build().map_err(|e| format!("thread pool: {e}"))?;
-    let batch = cfg.batch.unwrap_or_else(|| auto_batch(cfg.threads, rec.t_test));
+    let batch = cfg.batch.unwrap_or_else(|| auto_batch(cfg.threads, rec.t_test).max(cfg.threads * group));
     if let Some(p) = &cfg.progress {
         p.stage("testing");
     }
@@ -689,7 +803,10 @@ pub(crate) fn hunt_base_locked(cfg: &HuntConfig, spec: &BaseSpec, stop: &AtomicB
         seconds: t0.elapsed().as_secs_f64(),
         stop,
         spot_check: 0,
-        simd: String::new(),
+        simd: match path {
+            BasePath::Fast => format!("vfft {}", crate::fftsq::simd_name(crate::fftsq::simd_in_use())),
+            BasePath::Gmp => String::new(),
+        },
         device: "cpu".into(),
     };
     let fail = |rec: &mut HuntRecord, e: String| -> String {
@@ -735,8 +852,18 @@ pub(crate) fn hunt_base_locked(cfg: &HuntConfig, spec: &BaseSpec, stop: &AtomicB
             if let Some(mx) = cfg.max_tests {
                 end = end.min(start + (mx - rec.first_tests()) as usize);
             }
-            let outs: Vec<Result<BaseOutcome>> =
-                pool.install(|| order[start - base..end - base].par_iter().map(|&b| test_candidate(kind, b, plan.n)).collect());
+            let outs: Vec<Result<BaseOutcome>> = pool.install(|| {
+                order[start - base..end - base]
+                    .par_chunks(group)
+                    .map(|bs| test_group(kind, bs, plan.n, path))
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .flat_map(|r| match r {
+                        Ok(v) => v.into_iter().map(Ok).collect::<Vec<_>>(),
+                        Err(e) => vec![Err(e)],
+                    })
+                    .collect()
+            });
             for (j, out) in outs.into_iter().enumerate() {
                 let idx = start + j;
                 let b = order[idx - base];
@@ -745,6 +872,11 @@ pub(crate) fn hunt_base_locked(cfg: &HuntConfig, spec: &BaseSpec, stop: &AtomicB
                     Err(e) => return Err(fail(&mut rec, format!("b = {b} (position {idx}): {e}"))),
                 };
                 let before = (rec.next_index, rec.tests_minus, rec.tests_plus, rec.minus_primes, rec.fermat_prp, rec.fermat_pseudoprimes);
+                let counts = (rec.gerbicz_checks, rec.gerbicz_failures, rec.fft_fallbacks, rec.max_fft_error);
+                rec.gerbicz_checks += out.stats.gerbicz_checks;
+                rec.gerbicz_failures += out.stats.gerbicz_failures;
+                rec.fft_fallbacks += out.stats.fft_fallbacks;
+                rec.max_fft_error = rec.max_fft_error.max(out.stats.max_error);
                 for &(m, prime) in &out.tested {
                     if m == BaseMember::CycloMinus {
                         rec.tests_minus += 1;
@@ -810,6 +942,7 @@ pub(crate) fn hunt_base_locked(cfg: &HuntConfig, spec: &BaseSpec, stop: &AtomicB
                     Err(e) if e.contains(crate::progress::DISK_FULL) => {
                         (rec.next_index, rec.tests_minus, rec.tests_plus, rec.minus_primes, rec.fermat_prp, rec.fermat_pseudoprimes) =
                             before;
+                        (rec.gerbicz_checks, rec.gerbicz_failures, rec.fft_fallbacks, rec.max_fft_error) = counts;
                         return Err(fail(&mut rec, e));
                     }
                     Err(e) => {
@@ -1141,6 +1274,67 @@ mod tests {
         let other = config(ranged(&CYCLO, 3, lo, hi), 0, "r", &results);
         assert!(hunt(&other, &AtomicBool::new(false)).unwrap_err().contains("is a hunt of kind gfermat"));
         std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// For each kind, a hunt on the fast path (`--reduce vfft`) and one forced onto GMP (`--reduce generic`) give the
+    /// same record (finds, their positions, digits and certificates, every count of tests) apart from times and the
+    /// chain's own counts; on the fast path every first-member test of the +1 kinds ran in the chain and passed its
+    /// Gerbicz check. The cyclo-minus kind has no fast path and stays on GMP.
+    #[test]
+    fn fast_and_gmp_hunts_agree() {
+        if vsq::lanes(crate::fftsq::simd_in_use()).is_none() {
+            eprintln!("fast_and_gmp_hunts_agree: no vector level here; skipped");
+            return;
+        }
+        let cases: [(&'static BaseKind, u32, u64, u64); 4] = [
+            (&GFERMAT, 7, 2, 6000),
+            (&crate::kind::base::CYCLO_PLUS, 7, 2, 3000),
+            (&crate::kind::base::CYCLO_MINUS, 7, 2, 1500),
+            (&CYCLO, 7, 2, 40000),
+        ];
+        // The record without what may differ: times, threads' sessions and the chain's counts.
+        let key = |r: &HuntRecord| {
+            let mut v = serde_json::to_value(r).unwrap();
+            let o = v.as_object_mut().unwrap();
+            for f in ["sessions", "test_seconds", "total_seconds", "sieve_seconds", "t_test", "t_test_samples", "gerbicz_checks",
+                "gerbicz_failures", "fft_fallbacks", "max_fft_error", "sieve_stages"] {
+                o.remove(f);
+            }
+            for t in o["twins"].as_array_mut().unwrap() {
+                t.as_object_mut().unwrap().remove("seconds");
+            }
+            v
+        };
+        // A certificate without its time lines (found, seconds).
+        let cert = |dir: &Path, name: &str| -> String {
+            std::fs::read_to_string(dir.join(name)).unwrap().lines().filter(|l| !l.contains("seconds") && !l.starts_with("found =")).collect::<Vec<_>>().join("\n")
+        };
+        for (kind, n, lo, hi) in cases {
+            let mut recs = Vec::new();
+            for (tag, reduce) in [("gmp", Reduce::Generic), ("fast", Reduce::Vfft)] {
+                let results = temp_results(&format!("agree_{}_{tag}", kind.name()));
+                let mut cfg = config(ranged(kind, n, lo, hi), 0, "a", &results);
+                cfg.reduce = reduce;
+                let rec = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+                recs.push((rec, results));
+            }
+            let ((g, gdir), (f, fdir)) = (&recs[0], &recs[1]);
+            assert_eq!(key(g), key(f), "{}", kind.name());
+            // Twins are rare: for cyclo, its N+ primes (tests of N-) show the fast verdicts at work.
+            let enough = if kind.name() == "cyclo" { !g.twins.is_empty() && g.tests_minus >= 10 } else { g.twins.len() >= 3 };
+            assert!(enough, "{}: {} finds, {} tests of N- is too few a test", kind.name(), g.twins.len(), g.tests_minus);
+            for t in &g.twins {
+                assert_eq!(cert(gdir, &t.cert), cert(fdir, &t.cert), "{} {}", kind.name(), t.cert);
+            }
+            assert_eq!((g.gerbicz_checks, g.fft_fallbacks), (0, 0));
+            let fast = kind.members()[0] != BaseMember::CycloMinus;
+            let want = if fast { f.first_tests() } else { 0 };
+            assert_eq!((f.gerbicz_checks, f.gerbicz_failures, f.fft_fallbacks), (want, 0, 0), "{}", kind.name());
+            assert_eq!(f.sessions[0].simd.starts_with("vfft"), fast, "{}", kind.name());
+            for (_, d) in &recs {
+                std::fs::remove_dir_all(d).ok();
+            }
+        }
     }
 
     /// The sieve file round-trips, and a damaged one is refused.

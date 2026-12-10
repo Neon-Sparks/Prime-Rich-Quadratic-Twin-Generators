@@ -6,6 +6,7 @@
 //!
 //! `kernel` holds the transform and all of the module's unsafe code.
 
+pub mod base;
 pub mod chain;
 pub mod kernel;
 
