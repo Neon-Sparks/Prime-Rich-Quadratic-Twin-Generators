@@ -360,6 +360,13 @@ struct HuntOpts {
     /// With --device gpu or auto: the graphics card's number in `kt devices`. A number with no card is an error.
     #[arg(long, default_value_t = 0)]
     card: usize,
+    /// Record hunts: what the hunt does when every survivor of its window of K is tested and no target or cap is
+    /// reached. on: it sieves the next window (as many odd K of --k-bits bits, next to the windows before it: first
+    /// upwards, then downwards from the first window; to the first window's depth) and goes on with the same tag
+    /// and record. off: it stops with "survivors exhausted". auto (default): on, unless --k-count is given. May
+    /// change when a tag is resumed. Family hunts have one range of c.
+    #[arg(long, value_parser = ["auto", "on", "off"], default_value = "auto")]
+    next_window: String,
 }
 
 #[derive(Subcommand)]
@@ -922,6 +929,11 @@ fn cmd_hunt(t: Target, o: &HuntOpts, default_tag: String) -> Result<(), String> 
     cfg.reduce = o.reduce;
     cfg.chain = o.chain;
     cfg.spot_check = o.spot_check;
+    cfg.next_window = match o.next_window.as_str() {
+        "on" => Some(true),
+        "off" => Some(false),
+        _ => None,
+    };
     cfg.lane_trial = o.load_trial == "on" && o.threads.is_none() && !kt_core::fftsq::simd_env_given();
     // A card number past the list is an error under auto too (number 0 with no card is auto's quiet fallback).
     if o.device != "cpu" && o.card > 0 {
@@ -960,6 +972,12 @@ fn cmd_hunt(t: Target, o: &HuntOpts, default_tag: String) -> Result<(), String> 
         rec.depth,
         rec.total_seconds
     );
+    if let Some(w) = rec.windows.last() {
+        println!(
+            "{}: in window {} of K (odd K in [{}, {}), {} survivors), the first window [{}, {})",
+            rec.tag, w.window, w.range_lo, w.range_hi, w.survivors, rec.settings.range_lo, rec.settings.range_hi
+        );
+    }
     if [Reduce::Fft.name(), Reduce::Vfft.name()].contains(&rec.settings.reduce_resolved.as_str()) {
         println!(
             "{}: {} fallbacks, largest error {:.4}, {} spot checks, {} disagreements, {} +1 checks, {} disagreements",

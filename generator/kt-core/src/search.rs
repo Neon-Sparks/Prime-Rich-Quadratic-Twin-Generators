@@ -34,9 +34,32 @@
 //!
 //! **Checkpoint and resume.** The JSON record is the checkpoint: settings, sieve file (`sieve/<tag>.sieve`),
 //! next index, counts and twins. It is written (atomically) after the sieve, every 60 s at a batch boundary and at
-//! exit (twin target, test cap, time cap, Ctrl+C, survivors exhausted). Running the same tag again resumes from
-//! `next_index` and refuses if the settings differ (mode, k / k_bits, digits, m / e, range, seed, depth rule,
-//! resolved reduction; threads, batch, spot checks and the stop conditions may change).
+//! exit (twin target, test cap, time cap, Ctrl+C, survivors exhausted, no next window). Running the same tag again
+//! resumes from `next_index` and refuses if the settings differ (mode, k / k_bits, digits, m / e, range, seed, depth
+//! rule, resolved reduction; threads, batch, spot checks, the stop conditions and `next_window` may change).
+//!
+//! **Windows** (record mode; `HuntConfig::next_window`, `kt hunt --next-window`). The range of a record hunt is its
+//! first window. When every survivor of the current window is tested and no target or cap is reached, the hunt
+//! goes on in the next window, by default when the program chose the range (no `k_count`), not when the user gave
+//! `k_count` (then the hunt ends "survivors exhausted", as before). With n odd K in the first window [lo, hi) and
+//! the K of k_bits bits in [2^(k_bits−1), 2^k_bits): window w = 1, 2, … is [hi + 2n(w − 1), hi + 2nw) while that
+//! begins below 2^k_bits (the last of these cut at 2^k_bits), then, going down from lo, [lo − 2nj, lo − 2n(j − 1))
+//! for j = 1, 2, … (the last cut at 2^(k_bits−1)); after that there is none and the hunt ends "no next window". So
+//! windows never overlap, depend on nothing but the first window, and together hold every odd K of k_bits bits
+//! once; m, and so the digits, stay those of the first window. Each window is sieved in one stage to the depth of
+//! the first (so the expected tests per find stay the first window's figure, and no test is timed again), and its
+//! survivors are tested in the order of a seed mixed from the hunt's seed and the window's number. Test positions
+//! (`next_index`, a find's `index`, the test cap, the spot checks) run on across windows. The record lists every
+//! window after the first in `windows` (range, first position, sieve file, stages, depth, survivors, sieve
+//! seconds); the fields `candidates`, `sieve_file`, `sieve_stages`, `depth`, `sieve_seconds` and `survivors` stay
+//! those of the first window, and a record in its first window has no `windows` field, so it is as before. The
+//! counts, finds and times are totals over all windows. A window's sieve file is `sieve/<tag>.w<w>.sieve`; it is
+//! written and named in the record before the file of the window before it is removed, so a stop at any point
+//! leaves the record with its file (a file left by a stop between those two steps is removed on resume), and at
+//! most one window's file is kept. A test cap, time cap or stop request due when a window ends stops the hunt
+//! before the next window is sieved; a stop asked for during that sieve stops it once the sieve is saved. A next
+//! window whose K the device of the checked order does not take, or that leaves the Proth range, is not begun:
+//! the hunt ends "no next window" and says why.
 //!
 //! **Reduction.** `--reduce special|generic|fft|vfft|auto`. `auto` is resolved once, for a new tag, by
 //! [`resolve_for_hunt`] (Vfft for a record hunt where the CPU and the size allow it, else Special or Fft by
@@ -170,6 +193,7 @@ impl SplitMix64 {
 
 const SEED_OFFSET: u64 = 0xE703_7ED1_A0B4_28DB;
 const SEED_ORDER: u64 = 0xA076_1D64_78BD_642F;
+const SEED_WINDOW: u64 = 0xD6E8_FEB8_6659_FD93;
 
 /// Fisher–Yates shuffle of the survivors, from the seed.
 pub fn permute(v: &mut [u64], seed: u64) {
@@ -467,6 +491,86 @@ impl Plan {
                 Ok(AnySieve::Family(s))
             }
         }
+    }
+
+    /// Record mode: window `w` of this hunt's K (see the module notes, **Windows**); window 0 is the plan itself.
+    /// Ok(None) when every odd K of `k_bits` bits has been in an earlier window; an error when the window's K are
+    /// outside the Proth range (K below 2^m) or the plan is a family plan. The window keeps the plan's m, seed and
+    /// ln N (so the expected tests per find are those of the first window).
+    pub fn window(&self, w: u64) -> Result<Option<Plan>> {
+        let (Shape::Record { .. }, Some(kb)) = (&self.shape, self.k_bits) else {
+            return Err("a family hunt has one range of c; only record hunts go on in a next window".into());
+        };
+        if w == 0 {
+            return Ok(Some(self.clone()));
+        }
+        // All in u128: the bounds of 62-bit K and products of the window number cannot overflow.
+        let (bottom, top) = (1u128 << (kb - 1), 1u128 << kb);
+        let (lo, hi, span, w) = (u128::from(self.lo), u128::from(self.hi), 2 * u128::from(self.candidates), u128::from(w));
+        let above = (top - hi).div_ceil(span);
+        let (a, b) = if w <= above {
+            let a = hi + span * (w - 1);
+            (a, (a + span).min(top))
+        } else {
+            match lo.checked_sub(span * (w - above - 1)) {
+                Some(b) if b > bottom => (b.saturating_sub(span).max(bottom), b),
+                _ => return Ok(None),
+            }
+        };
+        let mut p = self.clone();
+        p.lo = a as u64;
+        p.hi = b as u64;
+        p.candidates = ((b - a) / 2) as u64;
+        let first = p.form_of(p.candidate(0))?;
+        let last = p.form_of(p.candidate(p.candidates - 1))?;
+        for f in [&first, &last] {
+            f.check_proth_range()?;
+        }
+        p.pair_digits = (first.digits(), last.digits());
+        p.n_min_minus_1 = (first.k.clone() << first.m) - 1u32;
+        Ok(Some(p))
+    }
+}
+
+/// The seed of the test order of window `w`: the hunt's seed for the first window, so that its order is as before
+/// windows existed; for a later window the seed mixed with the window's number.
+fn window_seed(seed: u64, w: u64) -> u64 {
+    if w == 0 {
+        seed
+    } else {
+        SplitMix64(seed ^ w.wrapping_mul(SEED_WINDOW)).next()
+    }
+}
+
+/// The sieve file of window `w` of a tag, relative to the results folder.
+fn window_sieve_file(tag: &str, w: u64) -> String {
+    if w == 0 {
+        format!("sieve/{tag}.sieve")
+    } else {
+        format!("sieve/{tag}.w{w}.sieve")
+    }
+}
+
+/// The plan of the record's current window, checked against the range the record holds for it.
+fn window_plan(plan: &Plan, rec: &HuntRecord) -> Result<Plan> {
+    let Some(w) = rec.windows.last() else { return Ok(plan.clone()) };
+    let p = plan
+        .window(w.window)?
+        .ok_or_else(|| format!("window {} of the record is not a window of this hunt", w.window))?;
+    if (p.lo, p.hi) != (w.range_lo, w.range_hi) {
+        return Err(format!(
+            "window {} of the record is [{}, {}), the hunt's window {} is [{}, {})",
+            w.window, w.range_lo, w.range_hi, w.window, p.lo, p.hi
+        ));
+    }
+    Ok(p)
+}
+
+/// Removes a file; a file already gone is no error.
+fn remove_if_there(path: &Path) -> Result<()> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("remove {}: {e}", path.display())),
+        _ => Ok(()),
     }
 }
 
@@ -1368,9 +1472,60 @@ pub struct HuntRecord {
     /// when the processor made it.
     #[serde(default)]
     pub device: Option<DeviceReport>,
+    /// The windows of K after the first, in the order the hunt reached them (see the module notes, **Windows**);
+    /// the last one is the current window. Empty (and left out of the file) while the hunt is in its first window,
+    /// whose facts are the fields above; a record without the field is in its first window.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub windows: Vec<WindowRec>,
+}
+
+/// A window of K after the first: its number, its range, where its tests begin, and its sieve.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WindowRec {
+    /// 1 for the second window, 2 for the third, …
+    pub window: u64,
+    /// [range_lo, range_hi): the odd K of the window.
+    pub range_lo: u64,
+    pub range_hi: u64,
+    /// Odd K in the range.
+    pub candidates: u64,
+    /// The test position of the window's first survivor: `next_index` when the window was begun. Positions go on
+    /// counting across windows, so a position names one test of the tag.
+    pub first_index: u64,
+    /// The window's sieve file, relative to the results folder (removed once the next window's file is written).
+    pub sieve_file: String,
+    pub sieve_stages: Vec<StageRec>,
+    pub depth: u64,
+    pub sieve_seconds: f64,
+    pub survivors: u64,
 }
 
 impl HuntRecord {
+    /// The current window: 0 for the first.
+    pub fn window(&self) -> u64 {
+        self.windows.last().map_or(0, |w| w.window)
+    }
+
+    /// The test position of the current window's first survivor.
+    pub fn window_start(&self) -> u64 {
+        self.windows.last().map_or(0, |w| w.first_index)
+    }
+
+    /// The current window's survivors.
+    pub fn window_survivors(&self) -> u64 {
+        self.windows.last().map_or(self.survivors, |w| w.survivors)
+    }
+
+    /// The current window's sieve file, relative to the results folder.
+    pub fn window_sieve_file(&self) -> &str {
+        self.windows.last().map_or(&self.sieve_file, |w| &w.sieve_file)
+    }
+
+    /// The current window's sieve depth.
+    pub fn window_depth(&self) -> u64 {
+        self.windows.last().map_or(self.depth, |w| w.depth)
+    }
+
     /// The record's kind: the stored one, or "twin" for a record without a kind field.
     pub fn kind_name(&self) -> &str {
         self.settings.kind.as_deref().unwrap_or("twin")
@@ -1465,8 +1620,14 @@ pub struct HuntConfig {
     /// its next passed check. Tests lower both.
     pub part_digits: u64,
     pub part_secs: f64,
+    /// Whether a record hunt goes on in the next window of K when the survivors of its window are all tested and
+    /// no target or cap is reached (see the module notes, **Windows**). None: yes when the program chose the
+    /// window (no `k_count`), no when the user gave `k_count`. Not a setting: it may change on resume. Family
+    /// hunts have one range: Some(true) is refused for them.
+    pub next_window: Option<bool>,
     /// Test-only fault injected at one test position (`spot_check_disagreement_stops`,
-    /// `plus_side_checked_with_special`, `test_error_records_session`).
+    /// `plus_side_checked_with_special`, `test_error_records_session`); for [`Fault::StopInSieve`] the number is
+    /// a window.
     #[cfg(test)]
     pub fault: Option<(u64, Fault)>,
 }
@@ -1483,6 +1644,8 @@ pub enum Fault {
     /// Checked order: the Fermat test of this position says "probable prime" whatever it found (a composite
     /// there then stands for a base-3 pseudoprime).
     Prp,
+    /// Raise the stop request when the sieve of this window begins (as Ctrl+C during that sieve would).
+    StopInSieve,
 }
 
 impl HuntConfig {
@@ -1509,6 +1672,7 @@ impl HuntConfig {
             device_report: None,
             part_digits: PART_DIGITS,
             part_secs: PART_SECS,
+            next_window: None,
             #[cfg(test)]
             fault: None,
         }
@@ -1702,14 +1866,16 @@ fn follow_up(
     })
 }
 
-/// What the stages of a staged hunt share: the device, the hunt's pool, the plan and the test order, the positions
-/// [`from`, `to`) still to test (the test cap applied), the batch, the test fault, and whether a stop of the kind
-/// that keeps the device's batch (the user's interrupt, the time cap) has been asked for.
+/// What the stages of a staged hunt share: the device, the hunt's pool, the plan and the test order of the window
+/// (whose first entry is test position `base`), the positions [`from`, `to`) still to test (the test cap applied),
+/// the batch, the test fault, and whether a stop of the kind that keeps the device's batch (the user's interrupt,
+/// the time cap) has been asked for.
 struct StagedRun<'a> {
     st: &'a dyn StagedDevice,
     pool: &'a rayon::ThreadPool,
     plan: &'a Plan,
     order: &'a [u64],
+    base: usize,
     from: usize,
     to: usize,
     batch: usize,
@@ -1795,7 +1961,7 @@ fn staged_loop(
             while start < run.to && !halt.load(Ordering::SeqCst) && !(run.requested)() {
                 let end = (start + run.batch).min(run.to);
                 let t = Instant::now();
-                let p = run.order[start..end]
+                let p = run.order[start - run.base..end - run.base]
                     .iter()
                     .map(|&c| run.plan.form_of(c))
                     .collect::<Result<Vec<Form>>>()
@@ -2089,8 +2255,17 @@ fn progress_line(kind: &dyn Kind, rec: &HuntRecord, session_tests: u64, secs: f6
         let rem = t.saturating_sub(rec.twins.len() as u64);
         left.push_str(&format!(", to the target of {t} {many} {}", eta(rem as f64)));
     }
+    // Past the first window: which window, and how far through its survivors.
+    let window = match rec.window() {
+        0 => String::new(),
+        w => format!(
+            "window {w}, survivor {} of {}; ",
+            rec.next_index - rec.window_start(),
+            rec.window_survivors()
+        ),
+    };
     format!(
-        "[{}] tests {} (-1) / {} (+1), {:.1} tests/s, -1 primes {}, {many} {}, {left}",
+        "[{}] {window}tests {} (-1) / {} (+1), {:.1} tests/s, -1 primes {}, {many} {}, {left}",
         rec.tag,
         rec.tests_minus,
         rec.tests_plus,
@@ -2115,6 +2290,15 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
     if cfg.threads == 0 || cfg.batch == Some(0) {
         return Err("threads and batch must be at least 1".into());
     }
+    // Whether the hunt goes on in the next window of K when its window's survivors are all tested.
+    let next_window = match (&cfg.target.mode, cfg.next_window) {
+        (ModeSpec::Family { .. }, Some(true)) => {
+            return Err("a family hunt has one range of c; only record hunts go on in a next window".into())
+        }
+        (ModeSpec::Family { .. }, _) => false,
+        (ModeSpec::Record { .. }, Some(on)) => on,
+        (ModeSpec::Record { k_count, .. }, None) => k_count.is_none(),
+    };
     let _lock = TagLock::take(&cfg.results, &cfg.tag)?;
     let say = |s: &str| {
         if cfg.verbose {
@@ -2177,19 +2361,36 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
                 cfg.tag
             ));
         }
-        let sieve = plan.load_sieve(&cfg.results.join(&rec.sieve_file))?;
-        if sieve.depth() != rec.depth {
-            return Err(format!("sieve file depth {} differs from the record's {}", sieve.depth(), rec.depth));
+        let wplan = window_plan(&plan, &rec)?;
+        let sieve = wplan.load_sieve(&cfg.results.join(rec.window_sieve_file()))?;
+        if sieve.depth() != rec.window_depth() {
+            return Err(format!("sieve file depth {} differs from the record's {}", sieve.depth(), rec.window_depth()));
         }
         let tests = if plan.kind.record_kind().is_none() { "-1 tests" } else { "tests" };
-        say(&format!(
-            "[{}] resuming at position {} of {} ({} {tests}, {} {many} so far)",
-            cfg.tag,
-            rec.next_index,
-            rec.survivors,
-            rec.first_tests(),
-            rec.twins.len()
-        ));
+        let w = rec.window();
+        if w == 0 {
+            say(&format!(
+                "[{}] resuming at position {} of {} ({} {tests}, {} {many} so far)",
+                cfg.tag,
+                rec.next_index,
+                rec.survivors,
+                rec.first_tests(),
+                rec.twins.len()
+            ));
+        } else {
+            // A stop between the record naming this window's file and the removal of the last window's file left
+            // that file behind.
+            let before = rec.windows.len().checked_sub(2).map_or(&rec.sieve_file, |i| &rec.windows[i].sieve_file);
+            remove_if_there(&cfg.results.join(before))?;
+            say(&format!(
+                "[{}] resuming in window {w} at its survivor {} of {} ({} {tests}, {} {many} so far)",
+                cfg.tag,
+                rec.next_index - rec.window_start(),
+                rec.window_survivors(),
+                rec.first_tests(),
+                rec.twins.len()
+            ));
+        }
         if plan.kind.record_kind().is_some() {
             say(&format!("[{}] {}", cfg.tag, path_line(&plan, device)?));
         }
@@ -2331,6 +2532,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             fermat_pseudoprimes: 0,
             trial,
             device: cfg.device_report.clone(),
+            windows: Vec::new(),
         };
         say(&format!(
             "[{}] depth {depth}: {survivors} survivors of {}, expected {:.0} tests per {one}",
@@ -2380,12 +2582,9 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
     #[cfg(not(test))]
     let fault: Option<(u64, Fault)> = None;
 
-    let mut order = sieve.survivors();
+    // The current window's survivors (in increasing order); the loop over the windows below takes them.
+    let mut survivors = sieve.survivors();
     drop(sieve);
-    if order.len() as u64 != rec.survivors {
-        return Err(format!("sieve file has {} survivors, the record {}", order.len(), rec.survivors));
-    }
-    permute(&mut order, rec.settings.seed);
 
     let pool = Arc::new(test_pool(test_threads, level)?);
     let cpu = CpuDevice::on_pool(Arc::clone(&pool), level);
@@ -2434,141 +2633,13 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
         }
     };
     let twins_done = |rec: &HuntRecord| cfg.twins.is_some_and(|t| rec.twins.len() as u64 >= t);
-
-    // Applies the results of the batch that starts at position `start`, in test order: Ok(Err(e)) for an error
-    // that stops the hunt with its session recorded; the failure rule is fed where one is given.
-    let apply = |rec: &mut HuntRecord,
-                 start: usize,
-                 outs: Vec<Result<Outcome>>,
-                 mut rule: Option<&mut FailureRule>|
-     -> Result<std::result::Result<(), String>> {
-        for (j, out) in outs.into_iter().enumerate() {
-            let idx = start + j;
-            let out = match out {
-                Ok(o) => o,
-                Err(e) => return Ok(Err(e)),
-            };
-            if let Some((f, sp)) = out.spot {
-                rec.spot_checks += 1;
-                if f != sp {
-                    // This position is not counted as tested (next_index stays on it), so a resume tests it again.
-                    rec.spot_disagreements += 1;
-                    let form = plan.form_of(order[idx])?;
-                    let e = format!(
-                        "spot check disagreement at K={} m={} (position {idx}): K*2^m-1 with {}: prime={} x={}; \
-                         with special: prime={} x={}; hunt stopped",
-                        form.k,
-                        form.m,
-                        reduce.name(),
-                        f.prime,
-                        f.x,
-                        sp.prime,
-                        sp.x
-                    );
-                    return Ok(Err(e));
-                }
-            }
-            if let Some((f, sp)) = out.plus_check {
-                rec.plus_checks += 1;
-                if f != sp {
-                    // As above: the position stays untested, so a resume tests it again.
-                    rec.plus_disagreements += 1;
-                    let form = plan.form_of(order[idx])?;
-                    let e = format!(
-                        "plus-side check disagreement at K={} m={} (position {idx}): K*2^m+1 with fft: prime={} a={}; \
-                         with special: prime={} a={}; hunt stopped",
-                        form.k, form.m, f.prime, f.base, sp.prime, sp.base
-                    );
-                    return Ok(Err(e));
-                }
-            }
-            // Counted by sign: for a twin one −1 test per position, and a +1 test where the −1 side is prime.
-            let tested = out.members.as_slice();
-            let kind_members = plan.kind.members();
-            for (mb, &(prime, _)) in kind_members.iter().zip(tested) {
-                if mb.is_minus() {
-                    rec.tests_minus += 1;
-                    rec.minus_primes += u64::from(prime);
-                } else {
-                    rec.tests_plus += 1;
-                }
-            }
-            let first_prime = tested.first().is_some_and(|t| t.0);
-            let found = tested.len() == kind_members.len() && tested.iter().all(|t| t.0);
-            rec.next_index = idx as u64 + 1;
-            rec.fft_fallbacks += out.stats.fft_fallbacks;
-            rec.max_fft_error = rec.max_fft_error.max(out.stats.max_error);
-            rec.gerbicz_checks += out.stats.gerbicz_checks;
-            rec.gerbicz_failures += out.stats.gerbicz_failures;
-            rec.fermat_prp += u64::from(out.prp);
-            rec.fermat_pseudoprimes += u64::from(out.prp && !first_prime);
-            let failures = out.stats.gerbicz_failures;
-            if found {
-                let form = plan.form_of(order[idx])?;
-                let name = format!("{}_{}_{}.cert", cfg.tag, form.k, form.m);
-                let mut tags = [0u32; MAX_MEMBERS];
-                for (t, &(_, tag)) in tags.iter_mut().zip(tested) {
-                    *t = tag;
-                }
-                match plan.kind.prove(&form, &tags[..tested.len()], out.seconds, &certs.join(&name)) {
-                    Ok(_) => {
-                        // The digits of the largest member: of K·2^m + 1 for twin, riesel and proth, as before.
-                        let digits = plan.kind.digits(&form);
-                        say(&format!("[{}] {one} proven: {} ({digits} digits)", cfg.tag, plan.kind.find_text(&form)));
-                        rec.twins.push(Twin {
-                            k: form.k.to_string(),
-                            m: form.m,
-                            c: plan.is_family().then_some(order[idx]),
-                            digits,
-                            cert: format!("certs/{name}"),
-                            seconds: out.seconds,
-                            index: idx as u64,
-                            status: "proven".into(),
-                        });
-                    }
-                    Err(e) => {
-                        eprintln!("[{}] WARNING: {one} {}*2^{} not recorded as proven: {e}", cfg.tag, form.k, form.m);
-                        rec.rejected.push(Rejected { k: form.k.to_string(), m: form.m, index: idx as u64, reason: e });
-                    }
-                }
-                if twins_done(rec) {
-                    break;
-                }
-            }
-            if let Some(rule) = rule.as_deref_mut() {
-                if let Err(e) = rule.feed(failures, &device.name()) {
-                    return Ok(Err(e));
-                }
-            }
-        }
-        Ok(Ok(()))
-    };
-    // After each applied batch: the test fault that raises the stop request, the progress line, the checkpoint.
-    let mut after_batch = |rec: &mut HuntRecord| -> Result<()> {
-        if cfg!(test) && matches!(fault, Some((i, Fault::Stop)) if rec.next_index > i) {
-            stop.store(true, Ordering::SeqCst);
-        }
-        if last_prog.elapsed().as_secs_f64() >= cfg.progress_secs {
-            say(&progress_line(plan.kind, rec, rec.first_tests() - tests0, tl0.elapsed().as_secs_f64()));
-            last_prog = Instant::now();
-        }
-        if last_ckpt.elapsed().as_secs_f64() >= cfg.checkpoint_secs {
-            save(rec, "running")?;
-            last_ckpt = Instant::now();
-        }
-        Ok(())
-    };
     // The stops that come from outside the tests: the time cap and the user's interrupt.
     let time_up = || cfg.max_seconds.is_some_and(|s| t0.elapsed().as_secs_f64() >= s);
     let requested = || time_up() || stop.load(Ordering::SeqCst);
-    // Why the hunt stops before its next batch, if it does.
-    let stop_now = |rec: &HuntRecord| -> Option<&'static str> {
-        if twins_done(rec) {
-            // Twin records keep the words they always had; the other kinds' finds are not twins.
-            Some(if plan.kind.record_kind().is_none() { "twins target reached" } else { "target of finds reached" })
-        } else if rec.next_index >= order.len() as u64 {
-            Some("survivors exhausted")
-        } else if cfg.max_tests.is_some_and(|mx| rec.first_tests() >= mx) {
+    // The stops other than a target reached and the end of the window's survivors: the test cap, the time cap and
+    // the user's interrupt.
+    let other_stop = |rec: &HuntRecord| -> Option<&'static str> {
+        if cfg.max_tests.is_some_and(|mx| rec.first_tests() >= mx) {
             Some("test cap")
         } else if time_up() {
             Some("time cap")
@@ -2577,10 +2648,6 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
         } else {
             None
         }
-    };
-    let to = match cfg.max_tests {
-        Some(mx) => (rec.next_index + mx.saturating_sub(rec.first_tests())).min(order.len() as u64) as usize,
-        None => order.len(),
     };
     // A part batch saved by an earlier session on a staged device: gone on with when it is the batch this hunt
     // begins next on a staged device; else refused and removed (staged), or left until that batch is applied (the
@@ -2596,110 +2663,348 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
     };
     let file_name = format!("{}.batch", cfg.tag);
     let mut stale_part = false;
-    if part.path.exists() {
-        let from = rec.next_index as usize;
-        match staged {
-            None => {
-                say(&format!(
-                    "[{}] {file_name} holds a part batch from the graphics card, which the device here ({device_name}) \
-                     does not go on from: that batch starts again, and the file is removed once it is applied",
-                    cfg.tag
-                ));
-                stale_part = true;
+    let mut first_window = true;
+    // One pass per window of K: the hunt's current window, then (with `next_window`) each next one.
+    let reason = loop {
+        // The window's survivors in test order; they hold the test positions [base, end_pos).
+        let mut order = std::mem::take(&mut survivors);
+        if order.len() as u64 != rec.window_survivors() {
+            return Err(format!("sieve file has {} survivors, the record {}", order.len(), rec.window_survivors()));
+        }
+        permute(&mut order, window_seed(rec.settings.seed, rec.window()));
+        let base = rec.window_start() as usize;
+        let end_pos = base + order.len();
+        let at = |idx: usize| order[idx - base];
+
+        // Applies the results of the batch that starts at position `start`, in test order: Ok(Err(e)) for an error
+        // that stops the hunt with its session recorded; the failure rule is fed where one is given.
+        let apply = |rec: &mut HuntRecord,
+                     start: usize,
+                     outs: Vec<Result<Outcome>>,
+                     mut rule: Option<&mut FailureRule>|
+         -> Result<std::result::Result<(), String>> {
+            for (j, out) in outs.into_iter().enumerate() {
+                let idx = start + j;
+                let out = match out {
+                    Ok(o) => o,
+                    Err(e) => return Ok(Err(e)),
+                };
+                if let Some((f, sp)) = out.spot {
+                    rec.spot_checks += 1;
+                    if f != sp {
+                        // This position is not counted as tested (next_index stays on it), so a resume tests it again.
+                        rec.spot_disagreements += 1;
+                        let form = plan.form_of(at(idx))?;
+                        let e = format!(
+                            "spot check disagreement at K={} m={} (position {idx}): K*2^m-1 with {}: prime={} x={}; \
+                             with special: prime={} x={}; hunt stopped",
+                            form.k,
+                            form.m,
+                            reduce.name(),
+                            f.prime,
+                            f.x,
+                            sp.prime,
+                            sp.x
+                        );
+                        return Ok(Err(e));
+                    }
+                }
+                if let Some((f, sp)) = out.plus_check {
+                    rec.plus_checks += 1;
+                    if f != sp {
+                        // As above: the position stays untested, so a resume tests it again.
+                        rec.plus_disagreements += 1;
+                        let form = plan.form_of(at(idx))?;
+                        let e = format!(
+                            "plus-side check disagreement at K={} m={} (position {idx}): K*2^m+1 with fft: prime={} a={}; \
+                             with special: prime={} a={}; hunt stopped",
+                            form.k, form.m, f.prime, f.base, sp.prime, sp.base
+                        );
+                        return Ok(Err(e));
+                    }
+                }
+                // Counted by sign: for a twin one −1 test per position, and a +1 test where the −1 side is prime.
+                let tested = out.members.as_slice();
+                let kind_members = plan.kind.members();
+                for (mb, &(prime, _)) in kind_members.iter().zip(tested) {
+                    if mb.is_minus() {
+                        rec.tests_minus += 1;
+                        rec.minus_primes += u64::from(prime);
+                    } else {
+                        rec.tests_plus += 1;
+                    }
+                }
+                let first_prime = tested.first().is_some_and(|t| t.0);
+                let found = tested.len() == kind_members.len() && tested.iter().all(|t| t.0);
+                rec.next_index = idx as u64 + 1;
+                rec.fft_fallbacks += out.stats.fft_fallbacks;
+                rec.max_fft_error = rec.max_fft_error.max(out.stats.max_error);
+                rec.gerbicz_checks += out.stats.gerbicz_checks;
+                rec.gerbicz_failures += out.stats.gerbicz_failures;
+                rec.fermat_prp += u64::from(out.prp);
+                rec.fermat_pseudoprimes += u64::from(out.prp && !first_prime);
+                let failures = out.stats.gerbicz_failures;
+                if found {
+                    let form = plan.form_of(at(idx))?;
+                    let name = format!("{}_{}_{}.cert", cfg.tag, form.k, form.m);
+                    let mut tags = [0u32; MAX_MEMBERS];
+                    for (t, &(_, tag)) in tags.iter_mut().zip(tested) {
+                        *t = tag;
+                    }
+                    match plan.kind.prove(&form, &tags[..tested.len()], out.seconds, &certs.join(&name)) {
+                        Ok(_) => {
+                            // The digits of the largest member: of K·2^m + 1 for twin, riesel and proth, as before.
+                            let digits = plan.kind.digits(&form);
+                            say(&format!("[{}] {one} proven: {} ({digits} digits)", cfg.tag, plan.kind.find_text(&form)));
+                            rec.twins.push(Twin {
+                                k: form.k.to_string(),
+                                m: form.m,
+                                c: plan.is_family().then_some(at(idx)),
+                                digits,
+                                cert: format!("certs/{name}"),
+                                seconds: out.seconds,
+                                index: idx as u64,
+                                status: "proven".into(),
+                            });
+                        }
+                        Err(e) => {
+                            eprintln!("[{}] WARNING: {one} {}*2^{} not recorded as proven: {e}", cfg.tag, form.k, form.m);
+                            rec.rejected.push(Rejected { k: form.k.to_string(), m: form.m, index: idx as u64, reason: e });
+                        }
+                    }
+                    if twins_done(rec) {
+                        break;
+                    }
+                }
+                if let Some(rule) = rule.as_deref_mut() {
+                    if let Err(e) = rule.feed(failures, &device.name()) {
+                        return Ok(Err(e));
+                    }
+                }
             }
-            Some(st) => {
-                let checked = (|| -> std::result::Result<PartFile, String> {
-                    let bytes = std::fs::read(&part.path).map_err(|e| format!("it cannot be read ({e})"))?;
-                    let f = PartFile::from_bytes(&bytes)?;
-                    if f.tag != cfg.tag {
-                        return Err(format!("it belongs to tag {:?}", f.tag));
-                    }
-                    if f.start != from as u64 {
-                        return Err(format!("it is for the batch at position {}, the hunt goes on at {from}", f.start));
-                    }
-                    let end = (from + batch).min(to);
-                    let forms = order.get(from..end).unwrap_or(&[]).iter().map(|&c| plan.form_of(c)).collect::<Result<Vec<Form>>>()?;
-                    if f.forms != forms {
-                        return Err(format!("its numbers are not those of the batch at position {from}"));
-                    }
-                    st.part_fits(&forms, &f.part)?;
-                    Ok(f)
-                })();
-                match checked {
-                    Ok(f) => {
-                        let m = f.forms[0].m;
-                        say(&format!(
-                            "[{}] going on with the part batch in {file_name}: positions {from} to {}, squaring {} of {m} \
-                             ({:.1}%)",
-                            cfg.tag,
-                            from + f.forms.len() - 1,
-                            f.part.squarings,
-                            100.0 * f.part.squarings as f64 / f64::from(m)
-                        ));
-                        *part.saved.lock().unwrap() = Some(from);
-                        *part.resume.lock().unwrap() = Some(f);
-                    }
-                    Err(why) => {
-                        say(&format!("[{}] {file_name} refused: {why}; removed, the batch starts from its beginning", cfg.tag));
-                        part.remove()?;
+            Ok(Ok(()))
+        };
+        // After each applied batch: the test fault that raises the stop request, the progress line, the checkpoint.
+        let mut after_batch = |rec: &mut HuntRecord| -> Result<()> {
+            if cfg!(test) && matches!(fault, Some((i, Fault::Stop)) if rec.next_index > i) {
+                stop.store(true, Ordering::SeqCst);
+            }
+            if last_prog.elapsed().as_secs_f64() >= cfg.progress_secs {
+                say(&progress_line(plan.kind, rec, rec.first_tests() - tests0, tl0.elapsed().as_secs_f64()));
+                last_prog = Instant::now();
+            }
+            if last_ckpt.elapsed().as_secs_f64() >= cfg.checkpoint_secs {
+                save(rec, "running")?;
+                last_ckpt = Instant::now();
+            }
+            Ok(())
+        };
+        // Why the hunt stops before its next batch, if it does.
+        let stop_now = |rec: &HuntRecord| -> Option<&'static str> {
+            if twins_done(rec) {
+                // Twin records keep the words they always had; the other kinds' finds are not twins.
+                Some(if plan.kind.record_kind().is_none() { "twins target reached" } else { "target of finds reached" })
+            } else if rec.next_index >= end_pos as u64 {
+                Some("survivors exhausted")
+            } else {
+                other_stop(rec)
+            }
+        };
+        let to = match cfg.max_tests {
+            Some(mx) => (rec.next_index + mx.saturating_sub(rec.first_tests())).min(end_pos as u64) as usize,
+            None => end_pos,
+        };
+        if std::mem::take(&mut first_window) && part.path.exists() {
+            let from = rec.next_index as usize;
+            match staged {
+                None => {
+                    say(&format!(
+                        "[{}] {file_name} holds a part batch from the graphics card, which the device here ({device_name}) \
+                         does not go on from: that batch starts again, and the file is removed once it is applied",
+                        cfg.tag
+                    ));
+                    stale_part = true;
+                }
+                Some(st) => {
+                    let checked = (|| -> std::result::Result<PartFile, String> {
+                        let bytes = std::fs::read(&part.path).map_err(|e| format!("it cannot be read ({e})"))?;
+                        let f = PartFile::from_bytes(&bytes)?;
+                        if f.tag != cfg.tag {
+                            return Err(format!("it belongs to tag {:?}", f.tag));
+                        }
+                        if f.start != from as u64 {
+                            return Err(format!("it is for the batch at position {}, the hunt goes on at {from}", f.start));
+                        }
+                        let end = (from + batch).min(to);
+                        let forms = order
+                            .get(from.saturating_sub(base)..end.saturating_sub(base))
+                            .unwrap_or(&[])
+                            .iter()
+                            .map(|&c| plan.form_of(c))
+                            .collect::<Result<Vec<Form>>>()?;
+                        if f.forms != forms {
+                            return Err(format!("its numbers are not those of the batch at position {from}"));
+                        }
+                        st.part_fits(&forms, &f.part)?;
+                        Ok(f)
+                    })();
+                    match checked {
+                        Ok(f) => {
+                            let m = f.forms[0].m;
+                            say(&format!(
+                                "[{}] going on with the part batch in {file_name}: positions {from} to {}, squaring {} of {m} \
+                                 ({:.1}%)",
+                                cfg.tag,
+                                from + f.forms.len() - 1,
+                                f.part.squarings,
+                                100.0 * f.part.squarings as f64 / f64::from(m)
+                            ));
+                            *part.saved.lock().unwrap() = Some(from);
+                            *part.resume.lock().unwrap() = Some(f);
+                        }
+                        Err(why) => {
+                            say(&format!("[{}] {file_name} refused: {why}; removed, the batch starts from its beginning", cfg.tag));
+                            part.remove()?;
+                        }
                     }
                 }
             }
         }
-    }
-    let reason = if let Some(st) = staged {
-        match staged_loop(&StagedRun {
-            st,
-            pool: &pool,
-            plan: &plan,
-            order: &order,
-            from: rec.next_index as usize,
-            to,
-            batch,
-            fault,
-            requested: &requested,
-            part: &part,
-        }, &mut rec, &stop_now, &mut |rec, start, outs, rule| apply(rec, start, outs, Some(rule)), &mut after_batch)? {
-            Ok(reason) => reason,
-            Err(e) => return Err(fail(&mut rec, e)),
+        let reason = if let Some(st) = staged {
+            match staged_loop(&StagedRun {
+                st,
+                pool: &pool,
+                plan: &plan,
+                order: &order,
+                base,
+                from: rec.next_index as usize,
+                to,
+                batch,
+                fault,
+                requested: &requested,
+                part: &part,
+            }, &mut rec, &stop_now, &mut |rec, start, outs, rule| apply(rec, start, outs, Some(rule)), &mut after_batch)? {
+                Ok(reason) => reason,
+                Err(e) => return Err(fail(&mut rec, e)),
+            }
+        } else {
+            loop {
+                if let Some(reason) = stop_now(&rec) {
+                    break reason;
+                }
+                let start = rec.next_index as usize;
+                let mut end = (start + batch).min(end_pos);
+                if let Some(mx) = cfg.max_tests {
+                    end = end.min(start + (mx - rec.first_tests()) as usize);
+                }
+                let cands = &order[start - base..end - base];
+                let outs: Vec<Result<Outcome>> = if checked {
+                    test_batch_checked(device, &pool, &plan, cands, start as u64, fault)
+                } else {
+                    pool.install(|| {
+                        if reduce == Reduce::Vfft {
+                            cands
+                                .par_chunks(group)
+                                .enumerate()
+                                .flat_map_iter(|(g, cs)| test_group(&plan, cs, (start + g * group) as u64, spot, fault))
+                                .collect()
+                        } else {
+                            cands
+                                .par_iter()
+                                .enumerate()
+                                .map(|(j, &c)| test_one(&plan, c, (start + j) as u64, reduce, spot, fault))
+                                .collect()
+                        }
+                    })
+                };
+                if let Err(e) = apply(&mut rec, start, outs, None)? {
+                    return Err(fail(&mut rec, e));
+                }
+                if std::mem::take(&mut stale_part) {
+                    part.remove()?;
+                }
+                after_batch(&mut rec)?;
+            }
+        };
+        if reason != "survivors exhausted" || !next_window {
+            break reason;
         }
-    } else {
-        loop {
-            if let Some(reason) = stop_now(&rec) {
-                break reason;
-            }
-            let start = rec.next_index as usize;
-            let mut end = (start + batch).min(order.len());
-            if let Some(mx) = cfg.max_tests {
-                end = end.min(start + (mx - rec.first_tests()) as usize);
-            }
-            let outs: Vec<Result<Outcome>> = if checked {
-                test_batch_checked(device, &pool, &plan, &order[start..end], start as u64, fault)
-            } else {
-                pool.install(|| {
-                    if reduce == Reduce::Vfft {
-                        order[start..end]
-                            .par_chunks(group)
-                            .enumerate()
-                            .flat_map_iter(|(g, cs)| test_group(&plan, cs, (start + g * group) as u64, spot, fault))
-                            .collect()
-                    } else {
-                        order[start..end]
-                            .par_iter()
-                            .enumerate()
-                            .map(|(j, &c)| test_one(&plan, c, (start + j) as u64, reduce, spot, fault))
-                            .collect()
-                    }
-                })
-            };
-            if let Err(e) = apply(&mut rec, start, outs, None)? {
-                return Err(fail(&mut rec, e));
-            }
-            if std::mem::take(&mut stale_part) {
-                part.remove()?;
-            }
-            after_batch(&mut rec)?;
+        // The window's survivors are all tested: a cap reached at its end stops the hunt there (a resume begins the
+        // next window); else the next window is sieved and the tests go on in it.
+        if let Some(r) = other_stop(&rec) {
+            break r;
         }
+        let next = rec.window() + 1;
+        let np = match plan.window(next) {
+            Ok(Some(p)) => p,
+            Ok(None) => {
+                say(&format!(
+                    "[{}] no next window: every odd K of {} bits has been in a window of this tag; a new tag with \
+                     another --k-bits goes on",
+                    cfg.tag,
+                    plan.k_bits.unwrap_or(0)
+                ));
+                break "no next window";
+            }
+            Err(e) => {
+                say(&format!("[{}] no next window: its K are outside what the arithmetic takes ({e})", cfg.tag));
+                break "no next window";
+            }
+        };
+        let ends = [np.form_of(np.candidate(0))?, np.form_of(np.candidate(np.candidates - 1))?];
+        if checked && !ends.iter().all(|f| device.accepts(f)) {
+            say(&format!(
+                "[{}] no next window: the device {} does not take its K in [{}, {})",
+                cfg.tag,
+                device.name(),
+                np.lo,
+                np.hi
+            ));
+            break "no next window";
+        }
+        say(&format!(
+            "[{}] window {next}: K odd in [{}, {}) ({} odd K); sieved to the depth of the first window, {}",
+            cfg.tag, np.lo, np.hi, np.candidates, rec.depth
+        ));
+        if cfg!(test) && fault == Some((next, Fault::StopInSieve)) {
+            stop.store(true, Ordering::SeqCst);
+        }
+        let ts = Instant::now();
+        let mut sieve = np.new_sieve()?;
+        let stages = run_sieve(&np, &mut sieve, &DepthRule::Fixed(rec.depth), cfg.threads, rec.t_test, Need::All, &mut |s| {
+            if cfg.verbose {
+                println!("[{}] {}", cfg.tag, s.line_for(plan.kind));
+            }
+        })?;
+        // The new window's file is written and named in the record before the old one goes, so that a stop at any
+        // point leaves the record with its sieve file.
+        let file = window_sieve_file(&cfg.tag, next);
+        sieve.save(&cfg.results.join(&file))?;
+        let old = rec.window_sieve_file().to_string();
+        survivors = sieve.survivors();
+        rec.windows.push(WindowRec {
+            window: next,
+            range_lo: np.lo,
+            range_hi: np.hi,
+            candidates: np.candidates,
+            first_index: rec.next_index,
+            sieve_file: file,
+            sieve_stages: stages,
+            depth: sieve.depth(),
+            sieve_seconds: ts.elapsed().as_secs_f64(),
+            survivors: survivors.len() as u64,
+        });
+        drop(sieve);
+        save(&mut rec, "running")?;
+        last_ckpt = Instant::now();
+        remove_if_there(&cfg.results.join(old))?;
+        say(&format!(
+            "[{}] window {next}: {} survivors of {}, expected {:.0} tests per {one}",
+            cfg.tag,
+            survivors.len(),
+            np.candidates,
+            rec.expected_tests_per_twin
+        ));
     };
     rec.sessions.push(Session {
         started_utc,
@@ -4123,6 +4428,16 @@ mod tests {
                 }
             }
         }
+        // The windows after the first (a record in its first window has none): their sieve times.
+        for w in o.get_mut("windows").and_then(|w| w.as_array_mut()).into_iter().flatten() {
+            let w = w.as_object_mut().unwrap();
+            w.remove("sieve_seconds").expect("a field of the window");
+            for st in w["sieve_stages"].as_array_mut().unwrap() {
+                for key in ["seconds", "thread_seconds_per_removed"] {
+                    st.as_object_mut().unwrap().remove(key).expect("a field of the stage");
+                }
+            }
+        }
         v
     }
 
@@ -4700,5 +5015,243 @@ mod tests {
         let again = again.unwrap();
         assert_eq!((again.tests_minus, again.sessions.len()), (32, 2));
         std::fs::remove_dir_all(&results).ok();
+    }
+
+    // -----------------------------------------------------------------------------------------------------
+    // Windows: a record hunt goes on in the next window of K when its window's survivors are all tested.
+
+    /// The odd K of a plan's range.
+    fn odd_ks(p: &Plan) -> Vec<u64> {
+        (0..p.candidates).map(|i| p.candidate(i)).collect()
+    }
+
+    /// The windows of a record plan never overlap, never repeat, and together hold every odd K of its bits once;
+    /// the first is the plan itself, and after the last there is none. A range of every odd K has no next window,
+    /// and a family plan has no windows.
+    #[test]
+    fn windows_never_overlap_and_cover_the_bits() {
+        for (kb, count) in [(12u32, 100u64), (12, 37), (12, 256), (12, 1000), (14, 1500)] {
+            for seed in 0..12 {
+                let t = Target { mode: ModeSpec::Record { k_bits: kb, k_count: Some(count), exact: false }, digits: 300, seed };
+                let p = plan(&t).unwrap();
+                assert_eq!((p.window(0).unwrap().unwrap().lo, p.window(0).unwrap().unwrap().hi), (p.lo, p.hi));
+                let mut seen = std::collections::BTreeSet::new();
+                let mut w = 0;
+                while let Some(q) = p.window(w).unwrap() {
+                    assert!(q.candidates >= 1 && q.candidates <= count, "kb {kb} count {count} seed {seed} window {w}");
+                    assert_eq!(q.lo % 2, 0);
+                    for k in odd_ks(&q) {
+                        assert!(k >= 1 << (kb - 1) && k < 1 << kb && k % 2 == 1);
+                        assert!(seen.insert(k), "K {k} in two windows (kb {kb}, count {count}, seed {seed}, window {w})");
+                    }
+                    w += 1;
+                }
+                assert_eq!(seen.len() as u64, 1 << (kb - 2), "every odd K of {kb} bits is in a window");
+                assert!(p.window(w + 1).unwrap().is_none() && p.window(u64::MAX).unwrap().is_none());
+            }
+        }
+        let all = Target { mode: ModeSpec::Record { k_bits: 12, k_count: Some(1 << 10), exact: false }, digits: 300, seed: 5 };
+        assert!(plan(&all).unwrap().window(1).unwrap().is_none());
+        let fam = Target { mode: ModeSpec::Family { k: Integer::from(3u32), label: "3".into(), c_lo: None, c_hi: None }, digits: 300, seed: 1 };
+        assert!(plan(&fam).unwrap().window(1).is_err());
+    }
+
+    /// A twin hunt over windows of 200,000 odd K of 21 bits at 300 digits: every odd K of 21 bits in about three
+    /// windows. The bits hold three twins; with this seed one is in the first window and two in the second.
+    fn windows_target() -> Target {
+        Target { mode: ModeSpec::Record { k_bits: 21, k_count: Some(200_000), exact: false }, digits: 300, seed: 2 }
+    }
+
+    fn windows_config(tag: &str, results: &Path) -> HuntConfig {
+        let mut c = config(windows_target(), tag, results, 4);
+        c.depth = DepthRule::Fixed(1 << 16);
+        c.twins = None;
+        c.next_window = Some(true);
+        c
+    }
+
+    /// The files in the results folder's sieve folder.
+    fn sieve_files(results: &Path) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(results.join("sieve"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// The hunt goes on past its window, through every window of its bits, and its finds are exactly the twins
+    /// GMP finds among all odd K of 21 bits; the windows are recorded without overlap, positions run on across
+    /// them, only the current window's sieve file is kept, and the hunt ends with "no next window".
+    #[test]
+    fn hunt_goes_on_past_its_window() {
+        use rayon::prelude::*;
+        let results = temp_results("windows_whole");
+        let a = hunt(&windows_config("w", &results), &AtomicBool::new(false)).unwrap();
+        assert_eq!(a.status, "no next window");
+        assert!(a.windows.len() >= 2, "{} windows after the first", a.windows.len());
+        let p = plan(&windows_target()).unwrap();
+        let mut first = 0;
+        let mut ks = std::collections::BTreeSet::new();
+        let mut ranges = vec![(a.settings.range_lo, a.settings.range_hi, a.survivors)];
+        ranges.extend(a.windows.iter().map(|w| (w.range_lo, w.range_hi, w.survivors)));
+        for (i, w) in a.windows.iter().enumerate() {
+            assert_eq!(w.window, i as u64 + 1);
+            assert_eq!(w.depth, a.depth, "every window is sieved to the first window's depth");
+            assert_eq!(w.sieve_file, format!("sieve/w.w{}.sieve", w.window));
+            first += if i == 0 { a.survivors } else { a.windows[i - 1].survivors };
+            assert_eq!(w.first_index, first, "positions run on across windows");
+            let q = p.window(w.window).unwrap().unwrap();
+            assert_eq!((q.lo, q.hi, q.candidates), (w.range_lo, w.range_hi, w.candidates));
+        }
+        for &(lo, hi, _) in &ranges {
+            for k in (lo | 1..hi).step_by(2) {
+                assert!(ks.insert(k), "K {k} in two windows");
+            }
+        }
+        assert_eq!(ks.len(), 1 << 19, "every odd K of 21 bits");
+        let total: u64 = ranges.iter().map(|r| r.2).sum();
+        assert_eq!((a.next_index, a.tests_minus), (total, total), "every survivor of every window tested once");
+        assert_eq!(sieve_files(&results), vec![a.windows.last().unwrap().sieve_file.trim_start_matches("sieve/").to_string()]);
+        // The independent count: GMP on both sides of every odd K of 21 bits.
+        let m = p.form_of(p.candidate(0)).unwrap().m;
+        let all: Vec<u64> = ks.iter().copied().collect();
+        let expected: std::collections::BTreeSet<String> = all
+            .par_iter()
+            .filter_map(|&k| {
+                let n = Integer::from(k) << m;
+                let prime = |x: Integer| x.is_probably_prime(25) != rug::integer::IsPrime::No;
+                (prime(n.clone() - 1u32) && prime(n + 1u32)).then(|| k.to_string())
+            })
+            .collect();
+        let found: std::collections::BTreeSet<String> = a.twins.iter().map(|t| t.k.clone()).collect();
+        println!("{} twins among {} survivors in {} windows", found.len(), total, ranges.len());
+        assert!(!expected.is_empty(), "the bits should hold a twin");
+        assert_eq!(found, expected, "the hunt finds what GMP finds");
+        let past_first = a.twins.iter().filter(|t| t.index >= a.survivors).count();
+        assert_eq!(past_first, 2, "finds past the first window");
+        assert_eq!(check_json_twins(&results, "w"), found.len());
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// Stopped by the test cap at the end of the first window (the next one not yet sieved) and in the middle of
+    /// the second, and stopped by the user's request while the second window's sieve runs: each resume ends with
+    /// the record of the uninterrupted hunt (times and sessions aside).
+    #[test]
+    fn window_stops_resume_to_the_same_record() {
+        let (ra, rb, rc) = (temp_results("windows_a"), temp_results("windows_b"), temp_results("windows_c"));
+        let stop = AtomicBool::new(false);
+        let a = hunt(&windows_config("w", &ra), &stop).unwrap();
+        let w1 = a.windows[0].first_index;
+        // The test cap at the end of the first window: the next window is not begun.
+        let mut b = windows_config("w", &rb);
+        b.max_tests = Some(w1);
+        let b1 = hunt(&b, &stop).unwrap();
+        assert_eq!((b1.status.as_str(), b1.next_index, b1.windows.len()), ("test cap", w1, 0));
+        assert_eq!(sieve_files(&rb), vec!["w.sieve".to_string()]);
+        // In the middle of the second window.
+        b.max_tests = Some(w1 + 7);
+        let b2 = hunt(&b, &stop).unwrap();
+        assert_eq!((b2.status.as_str(), b2.next_index, b2.window()), ("test cap", w1 + 7, 1));
+        assert_eq!(sieve_files(&rb), vec!["w.w1.sieve".to_string()], "the first window's file is gone");
+        b.max_tests = None;
+        let b3 = hunt(&b, &stop).unwrap();
+        assert_eq!(b3.sessions.len(), 3);
+        assert_eq!(record_core(&b3), record_core(&a));
+        assert_eq!(b3.status, a.status);
+        // A stop asked for while the second window is sieved: the sieve is kept, the hunt stops before a test.
+        let mut c = windows_config("w", &rc);
+        c.fault = Some((1, Fault::StopInSieve));
+        let c1 = hunt(&c, &stop).unwrap();
+        assert_eq!((c1.status.as_str(), c1.next_index, c1.window()), ("interrupted", w1, 1));
+        assert_eq!(c1.sessions[0].stop, "interrupted");
+        assert_eq!(read_record(&rc.join("w.json")).unwrap(), c1);
+        assert_eq!(sieve_files(&rc), vec!["w.w1.sieve".to_string()]);
+        c.fault = None;
+        stop.store(false, Ordering::SeqCst);
+        let c2 = hunt(&c, &stop).unwrap();
+        assert_eq!(record_core(&c2), record_core(&a));
+        for r in [ra, rb, rc] {
+            std::fs::remove_dir_all(&r).ok();
+        }
+    }
+
+    /// With the user's own --k-count and no choice made, the range is the whole job: "survivors exhausted", and the
+    /// record is in the old format (no windows field). That record, resumed with the next window asked for, goes
+    /// on to the record of a hunt that went on from the start.
+    #[test]
+    fn own_range_ends_and_old_record_goes_on() {
+        let (ra, rb) = (temp_results("windows_own_a"), temp_results("windows_own_b"));
+        let stop = AtomicBool::new(false);
+        let a = hunt(&windows_config("w", &ra), &stop).unwrap();
+        let mut b = windows_config("w", &rb);
+        b.next_window = None;
+        let b1 = hunt(&b, &stop).unwrap();
+        assert_eq!((b1.status.as_str(), b1.next_index, b1.windows.len()), ("survivors exhausted", a.survivors, 0));
+        let text = std::fs::read_to_string(rb.join("w.json")).unwrap();
+        assert!(!text.contains("window"), "a record in its first window has no window field");
+        b.next_window = Some(false);
+        assert_eq!(hunt(&b, &stop).unwrap().status, "survivors exhausted");
+        b.next_window = Some(true);
+        let b2 = hunt(&b, &stop).unwrap();
+        assert_eq!(record_core(&b2), record_core(&a));
+        assert_eq!(b2.sessions.len(), 3);
+        // A family hunt has one range.
+        let fam = Target { mode: ModeSpec::Family { k: Integer::from(3u32), label: "3".into(), c_lo: None, c_hi: None }, digits: 300, seed: 1 };
+        let mut f = config(fam, "f", &rb, 2);
+        f.next_window = Some(true);
+        let err = hunt(&f, &stop).expect_err("no next window for a family hunt");
+        assert!(err.contains("one range"), "{err}");
+        for r in [ra, rb] {
+            std::fs::remove_dir_all(&r).ok();
+        }
+    }
+
+    /// A riesel hunt crosses its windows (1500 odd K of 14 bits each, at 300 digits) and finds exactly the K for
+    /// which GMP calls K*2^m-1 prime among all odd K of 14 bits; stopped in its second window and resumed, it gives
+    /// the same record.
+    #[test]
+    fn riesel_hunt_goes_on_past_its_window() {
+        let riesel = crate::kind::by_name("riesel").unwrap();
+        let target = Target { mode: ModeSpec::Record { k_bits: 14, k_count: Some(1500), exact: false }, digits: 300, seed: 2 };
+        let (ra, rb) = (temp_results("windows_riesel_a"), temp_results("windows_riesel_b"));
+        let cfg = |r: &Path| {
+            let mut c = config(target.clone(), "r", r, 4);
+            c.kind = riesel;
+            c.twins = None;
+            c.depth = DepthRule::Fixed(1 << 16);
+            c.next_window = Some(true);
+            c
+        };
+        let stop = AtomicBool::new(false);
+        let a = hunt(&cfg(&ra), &stop).unwrap();
+        assert_eq!(a.status, "no next window");
+        assert!(a.windows.len() >= 2);
+        let p = plan_for(&target, riesel).unwrap();
+        let m = p.form_of(p.candidate(0)).unwrap().m;
+        let expected: std::collections::BTreeSet<String> = ((1u64 << 13) + 1..1 << 14)
+            .step_by(2)
+            .filter(|&k| ((Integer::from(k) << m) - 1u32).is_probably_prime(25) != rug::integer::IsPrime::No)
+            .map(|k| k.to_string())
+            .collect();
+        let found: std::collections::BTreeSet<String> = a.twins.iter().map(|t| t.k.clone()).collect();
+        println!("riesel: {} primes in {} windows", found.len(), a.windows.len() + 1);
+        assert!(a.twins.iter().any(|t| t.index >= a.survivors), "a find past the first window");
+        assert_eq!(found, expected);
+        assert_eq!(a.next_index, a.tests_minus);
+        for t in &a.twins {
+            let text = std::fs::read_to_string(ra.join(&t.cert)).unwrap();
+            assert!(crate::kind::verify_kind_certificate(&crate::kind::KindCertificate::from_text(&text).unwrap()));
+        }
+        let mut b = cfg(&rb);
+        b.max_tests = Some(a.windows[0].first_index + 5);
+        let b1 = hunt(&b, &stop).unwrap();
+        assert_eq!((b1.status.as_str(), b1.window()), ("test cap", 1));
+        b.max_tests = None;
+        let b2 = hunt(&b, &stop).unwrap();
+        assert_eq!(record_core(&b2), record_core(&a));
+        for r in [ra, rb] {
+            std::fs::remove_dir_all(&r).ok();
+        }
     }
 }

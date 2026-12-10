@@ -225,6 +225,46 @@ fn riesel_on_card_same_record_5000() {
     }
 }
 
+/// A riesel hunt at 5000 digits in windows of 1000 odd K that goes on past them (about 80 survivors each), stopped
+/// by its test cap in its third window: the card's record is the processor's, windows included, every candidate's
+/// verdict is the same, and only the current window's sieve file is kept.
+#[test]
+fn riesel_on_card_crosses_windows_5000() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(dev) = card() else { return };
+    let riesel = kt_core::kind::by_name("riesel").unwrap();
+    let (ra, rb) = (results("windows_cpu"), results("windows_card"));
+    let cfg = |r: &Path| {
+        let mut c = config(5000, 6, r, 200);
+        c.target.mode = ModeSpec::Record { k_bits: 40, k_count: Some(1000), exact: false };
+        c.kind = riesel;
+        c.next_window = Some(true);
+        c
+    };
+    let windows = |r: &HuntRecord| -> Vec<(u64, u64, u64, u64, u64)> {
+        r.windows.iter().map(|w| (w.window, w.range_lo, w.range_hi, w.first_index, w.survivors)).collect()
+    };
+    let cpu = cpu();
+    let on_cpu = Recording::new(&cpu);
+    let a = hunt_with(&cfg(&ra), &AtomicBool::new(false), Some(&on_cpu)).unwrap();
+    let on_card = Recording::new(&dev);
+    let b = hunt_with(&cfg(&rb), &AtomicBool::new(false), Some(&on_card)).unwrap();
+    println!("processor: {} windows {:?}", core(&a), windows(&a));
+    println!("card:      {} windows {:?} (batch {})", core(&b), windows(&b), b.sessions[0].batch);
+    assert_eq!((a.status.as_str(), a.next_index), ("test cap", 200));
+    assert!(a.window() >= 2, "the hunt is past its second window");
+    assert_eq!(core(&b), core(&a));
+    assert_eq!(windows(&b), windows(&a));
+    assert_eq!(on_card.verdicts(), on_cpu.verdicts(), "every candidate's verdict");
+    assert_eq!(on_card.verdicts().len(), 200);
+    let files: Vec<String> =
+        std::fs::read_dir(rb.join("sieve")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(files, vec![format!("h.w{}.sieve", b.window())]);
+    for d in [ra, rb] {
+        std::fs::remove_dir_all(&d).ok();
+    }
+}
+
 /// A hunt of kind sophie (pairs K*2^m-1, K*2^(m+1)-1) at 5000 digits: the card tests the first member in its
 /// batches, the second member of each probable prime is tested with GMP on the processor, and the card's record is
 /// the processor's (counts, finds, every candidate's verdict). The pair kind with +1 members (cunningham2) is
