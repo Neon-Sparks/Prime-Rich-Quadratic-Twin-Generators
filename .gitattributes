@@ -1,2 +1,5 @@
 # Shell scripts keep Unix line ends on every system (a Windows checkout would otherwise break them).
 *.sh text eol=lf
+# Windows command files and the installer script keep Windows line ends on every system.
+*.cmd text eol=crlf
+*.iss text eol=crlf

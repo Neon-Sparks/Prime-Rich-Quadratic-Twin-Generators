@@ -1,7 +1,15 @@
-# Builds kt for Windows and Linux and runs the Rust tests on both.
-# Runs when the generator or this file changes, when a version tag (v*) is pushed, or when started by hand.
-# On a version tag the two programs are attached to a DRAFT release: nothing is public until the draft is
-# published by hand on the repository's Releases page.
+# Builds kt for Windows and Linux, runs the Rust tests on both, and makes the downloads: for Windows an installer
+# (Inno Setup, per user, no administrator rights) and a zip, for Linux a tar.gz. Every run keeps them as the
+# run's artifacts, so a branch push can be tried before any release; a branch push publishes nothing.
+# Runs when the program, its packaging or this file changes, when a version tag (v*) is pushed (GitHub does not
+# apply the path filter to tags), or when started by hand.
+#
+# On a version tag vX.Y.Z (or vX.Y.Z-something) the release job publishes a GitHub release with the downloads
+# and a SHA-256 file, release notes from the tag's section of CHANGELOG.md. Rules:
+#   - `kt --version` must print exactly the tag without its "v", or the release fails (both programs are
+#     checked in their jobs, and the Linux download again in the release job).
+#   - Pre-release: a version with a hyphen (0.3.0-beta.1) or a 0.x version (0.2.0) is published as a public
+#     release marked pre-release; any other version (1.0.0) as a normal release. Never a draft.
 name: build
 
 on:
@@ -11,6 +19,10 @@ on:
     paths:
       - "generator/**"
       - "software/recheck_cert.py"
+      - "installer/**"
+      - "docs/USER_GUIDE.md"
+      - "CHANGELOG.md"
+      - "LICENSE"
       - ".github/report.sh"
       - ".gitattributes"
       - ".github/workflows/build.yml"
@@ -46,10 +58,41 @@ jobs:
           bash ../.github/report.sh cargo test -p kt-cli
       - name: The program runs
         run: generator/target/release/kt --help
+      - name: Package (tar.gz with the program, the guide, the licence, the checker and an install note)
+        run: |
+          set -euo pipefail
+          ver=$(generator/target/release/kt --version | awk '{print $2}')
+          name="kt-$ver-linux-x86_64"
+          mkdir -p "dist/$name"
+          install -m 755 generator/target/release/kt "dist/$name/kt"
+          install -m 644 docs/USER_GUIDE.md CHANGELOG.md LICENSE installer/linux/INSTALL.txt software/recheck_cert.py \
+            "dist/$name/"
+          libs=$(ldd "dist/$name/kt" | tr '\n' ' ')
+          echo "::notice title=shared libraries of kt (Linux)::$libs"
+          if echo "$libs" | grep -qi opencl; then
+            echo "::error title=OpenCL::kt must load OpenCL at run time, not link it: $libs"
+            exit 1
+          fi
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+          echo "KT_VERSION=$ver" >> "$GITHUB_ENV"
+      - name: The packaged program runs from its own folder (no graphics card on this runner)
+        run: |
+          d="dist/kt-$KT_VERSION-linux-x86_64"
+          "$d/kt" devices
+          "$d/kt" test --k 592339604955 --m 954
+      - name: On a version tag, kt --version equals the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          want="${GITHUB_REF_NAME#v}"
+          if [ "$KT_VERSION" != "$want" ]; then
+            echo "::error title=version::kt --version says $KT_VERSION, the tag $GITHUB_REF_NAME says $want"
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: kt-linux-x86_64
-          path: generator/target/release/kt
+          path: dist/kt-*-linux-x86_64.tar.gz
+          if-no-files-found: error
 
   windows:
     runs-on: windows-latest
@@ -85,12 +128,109 @@ jobs:
           bash ../.github/report.sh cargo test -p kt-cli
       - name: The program runs
         run: generator/target/release/kt.exe --help
+      - name: Gather the files to ship, with any MINGW64 DLLs kt.exe needs
+        # kt.exe is listed with objdump; every DLL it (or a DLL copied here) imports that exists in /mingw64/bin
+        # is copied beside it. DLLs of Windows itself are left alone. OpenCL is never copied: kt loads the
+        # graphics driver's OpenCL library at run time, so it is not in the import table.
+        run: |
+          set -euo pipefail
+          stage=dist/kt
+          rm -rf dist
+          mkdir -p "$stage"
+          cp generator/target/release/kt.exe "$stage/"
+          cp docs/USER_GUIDE.md CHANGELOG.md software/recheck_cert.py installer/windows/welcome.cmd "$stage/"
+          cp LICENSE "$stage/LICENSE.txt"
+          todo=("$stage/kt.exe")
+          seen=" "
+          bundled=""
+          while [ ${#todo[@]} -gt 0 ]; do
+            f=${todo[0]}
+            todo=("${todo[@]:1}")
+            for dll in $(objdump -p "$f" | awk '/DLL Name:/ {print $3}' | tr -d '\r'); do
+              lc=${dll,,}
+              case "$seen" in *" $lc "*) continue ;; esac
+              seen="$seen$lc "
+              case "$lc" in opencl*) echo "::error title=OpenCL::$f imports $dll"; exit 1 ;; esac
+              if [ -f "/mingw64/bin/$dll" ]; then
+                cp "/mingw64/bin/$dll" "$stage/"
+                todo+=("$stage/$dll")
+                bundled="$bundled $dll"
+              fi
+            done
+          done
+          echo "::notice title=DLLs of kt.exe (Windows)::imported:$seen| bundled from MINGW64:${bundled:- none}"
+          ls -l "$stage"
+      - name: The gathered kt.exe runs without MSYS2 on the PATH (no graphics card on this runner)
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $out = & dist\kt\kt.exe --version
+          if ($LASTEXITCODE -ne 0) { Write-Error "kt.exe --version failed ($LASTEXITCODE): a DLL may be missing"; exit 1 }
+          $ver = ("$out".Trim() -split '\s+')[1]
+          Write-Host "kt --version: $out"
+          & dist\kt\kt.exe devices
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & dist\kt\kt.exe test --k 592339604955 --m 954
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          "KT_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: On a version tag, kt --version equals the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $want = $env:GITHUB_REF_NAME.Substring(1)
+          if ($env:KT_VERSION -ne $want) {
+            Write-Output "::error title=version::kt --version says $env:KT_VERSION, the tag $env:GITHUB_REF_NAME says $want"
+            exit 1
+          }
+      - name: Zip and installer
+        shell: pwsh
+        run: |
+          $name = "kt-$env:KT_VERSION-windows-x86_64"
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item -Recurse dist\kt "out\$name"
+          Compress-Archive -Path "out\$name" -DestinationPath "out\$name.zip"
+          Remove-Item -Recurse -Force "out\$name"
+          # Inno Setup is on GitHub's Windows image; if a later image drops it, the pinned version is installed.
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --version=6.7.1 --no-progress -y
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          $num = ($env:KT_VERSION -split '-')[0]
+          & $iscc "/DAppVersion=$env:KT_VERSION" "/DNumVersion=$num" "/DSourceDir=$PWD\dist\kt" "/DOutputDir=$PWD\out" installer\windows\kt.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem out
+      - name: The installer installs kt for this user, and the uninstaller removes it (silent, on this runner)
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem out\*-setup.exe | Select-Object -First 1
+          $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=addtopath' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Write-Error "setup exit code $($p.ExitCode)"; exit 1 }
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\kt'
+          & "$dir\kt.exe" --version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          foreach ($f in 'USER_GUIDE.md', 'LICENSE.txt', 'recheck_cert.py', 'welcome.cmd', 'CHANGELOG.md') {
+            if (-not (Test-Path "$dir\$f")) { Write-Error "$f was not installed"; exit 1 }
+          }
+          if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'kt-results'))) { Write-Error "no results folder"; exit 1 }
+          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if (-not (($userPath -split ';') -contains $dir)) { Write-Error "$dir is not on the user's PATH: $userPath"; exit 1 }
+          $p = Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Write-Error "uninstaller exit code $($p.ExitCode)"; exit 1 }
+          # The uninstaller hands over to a copy of itself; wait up to a minute for it to finish.
+          for ($i = 0; $i -lt 60 -and (Test-Path "$dir\kt.exe"); $i++) { Start-Sleep -Seconds 1 }
+          if (Test-Path "$dir\kt.exe") { Write-Error "kt.exe is still there after uninstalling"; exit 1 }
+          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if (($userPath -split ';') -contains $dir) { Write-Error "$dir is still on the user's PATH"; exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: kt-windows-x86_64
-          path: generator/target/release/kt.exe
+          path: |
+            out/kt-*-windows-x86_64.zip
+            out/kt-*-windows-x86_64-setup.exe
+          if-no-files-found: error
 
-  draft-release:
+  release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [linux, windows]
     runs-on: ubuntu-latest
@@ -101,11 +241,54 @@ jobs:
       - uses: actions/download-artifact@v5
         with:
           path: dist
-      - name: Draft release with the two programs (published by hand)
+          merge-multiple: true
+      - name: Check the downloads, write the notes and the SHA-256 file
+        run: |
+          set -euo pipefail
+          ver="${GITHUB_REF_NAME#v}"
+          ls -l dist
+          files=("kt-$ver-windows-x86_64-setup.exe" "kt-$ver-windows-x86_64.zip" "kt-$ver-linux-x86_64.tar.gz")
+          for f in "${files[@]}"; do
+            [ -f "dist/$f" ] || { echo "::error title=missing download::$f"; exit 1; }
+          done
+          # The Linux download's kt --version equals the tag (the Windows job checked kt.exe the same way).
+          tar -xzf "dist/kt-$ver-linux-x86_64.tar.gz" -C "$RUNNER_TEMP"
+          got=$("$RUNNER_TEMP/kt-$ver-linux-x86_64/kt" --version | awk '{print $2}')
+          if [ "$got" != "$ver" ]; then
+            echo "::error title=version::kt --version says $got, the tag $GITHUB_REF_NAME says $ver"
+            exit 1
+          fi
+          # Release notes: the section "## <version>" of CHANGELOG.md; for a tag with a hyphen, if it has no
+          # section of its own, the section of the version before the hyphen.
+          section() { awk -v h="## $1" '$0 == h {on = 1; next} on && /^## / {exit} on {print}' CHANGELOG.md; }
+          notes=$(section "$ver")
+          if [ -z "$(printf '%s' "$notes" | tr -d '[:space:]')" ]; then notes=$(section "${ver%%-*}"); fi
+          if [ -z "$(printf '%s' "$notes" | tr -d '[:space:]')" ]; then
+            echo "::error title=release notes::CHANGELOG.md has no section '## $ver'"
+            exit 1
+          fi
+          {
+            printf '%s\n\n' "$notes"
+            printf 'How to install and use it: [the user guide](https://github.com/%s/blob/%s/docs/USER_GUIDE.md).\n' \
+              "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
+            printf 'The SHA-256 of every download is in kt-%s-SHA256SUMS.txt.\n' "$ver"
+          } > "$RUNNER_TEMP/notes.md"
+          (cd dist && sha256sum "${files[@]}" > "$RUNNER_TEMP/kt-$ver-SHA256SUMS.txt")
+          mv "$RUNNER_TEMP/kt-$ver-SHA256SUMS.txt" dist/
+          cat "dist/kt-$ver-SHA256SUMS.txt"
+          echo "KT_VERSION=$ver" >> "$GITHUB_ENV"
+      - name: Publish the release (pre-release for a version with a hyphen or a 0.x version)
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          mv dist/kt-linux-x86_64/kt dist/kt-linux-x86_64/kt-linux-x86_64
-          mv dist/kt-windows-x86_64/kt.exe dist/kt-windows-x86_64/kt-windows-x86_64.exe
-          gh release create "$GITHUB_REF_NAME" --draft --title "kt $GITHUB_REF_NAME" --generate-notes \
-            dist/kt-linux-x86_64/kt-linux-x86_64 dist/kt-windows-x86_64/kt-windows-x86_64.exe
+          set -euo pipefail
+          ver="$KT_VERSION"
+          case "$ver" in
+            *-* | 0.*) kind=(--prerelease) ;;
+            *) kind=() ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "kt $ver" --notes-file "$RUNNER_TEMP/notes.md" \
+            "${kind[@]}" \
+            "dist/kt-$ver-windows-x86_64-setup.exe" "dist/kt-$ver-windows-x86_64.zip" \
+            "dist/kt-$ver-linux-x86_64.tar.gz" "dist/kt-$ver-SHA256SUMS.txt"

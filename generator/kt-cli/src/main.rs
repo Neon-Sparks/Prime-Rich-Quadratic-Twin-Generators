@@ -306,7 +306,7 @@ struct HuntOpts {
     #[arg(long, value_parser = parse_reduce, default_value = "auto")]
     reduce: Reduce,
     /// The order of the tests: plain (the LLR test on the -1 side, with spot checks for fft and vfft), checked
-    /// (vfft only: first a Fermat test whose every squaring is covered by the Gerbicz check, the LLR test only
+    /// (with vfft on the processor, or on the graphics card: first a Fermat test whose every squaring is covered by the Gerbicz check, the LLR test only
     /// for probable primes; no spot checks) or auto (default: the stored order of an existing tag; for a new one
     /// checked with vfft and plain otherwise). Stored in the record; a resumed tag must use the same order.
     #[arg(long, value_parser = parse_chain, default_value = "auto")]
