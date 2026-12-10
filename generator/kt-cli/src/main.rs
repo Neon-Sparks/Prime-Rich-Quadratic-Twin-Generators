@@ -443,7 +443,7 @@ struct HuntOpts {
     /// Where the -1 tests run. auto (default): the graphics card where one is found, the hunt is one it can run (as
     /// for gpu), it passes its check and it makes more tests per second in its batch trial than the processor in
     /// its load trial; otherwise the processor, and one line says why. cpu: the processor. gpu: the graphics card
-    /// that --card names, for record hunts in the checked order inside the card's table (5000 to about 1,183,600
+    /// that --card names, for record hunts in the checked order inside the card's table (5000 to about 75,700,000
     /// digits, K below 2^47); the card's kernels are checked at the hunt's size and a short batch trial picks the
     /// batch and gives the test time the sieve depth is set by; no card, or a failed check, is an error. The device
     /// may change when a tag is resumed.
