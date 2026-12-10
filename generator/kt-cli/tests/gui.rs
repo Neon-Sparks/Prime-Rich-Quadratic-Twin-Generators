@@ -38,10 +38,19 @@ struct Gui {
 
 impl Gui {
     fn start(name: &str, extra: &[&str]) -> Gui {
+        Gui::start_with(name, extra, true)
+    }
+
+    /// With `results` false, no `--results`: the folder comes from the window's settings (or its default).
+    fn start_with(name: &str, extra: &[&str], results_option: bool) -> Gui {
         let base = temp(name);
         let (results, settings) = (base.join("results"), base.join("settings"));
-        let mut child = Command::new(env!("CARGO_BIN_EXE_kt"))
-            .args(["gui", "--no-open", "--results", results.to_str().unwrap()])
+        let mut c = Command::new(env!("CARGO_BIN_EXE_kt"));
+        c.args(["gui", "--no-open"]);
+        if results_option {
+            c.args(["--results", results.to_str().unwrap()]);
+        }
+        let mut child = c
             .args(extra)
             .env("KT_GPU_OPENCL_LIBRARY", NO_LIBRARY)
             .env("KT_GUI_DIR", &settings)
@@ -356,6 +365,193 @@ fn locked_record_shown_as_locked() {
     assert_eq!(ev.last().unwrap()["code"], "target_reached", "{:?}", ev.last());
     assert_eq!(ev[0]["resume"], true);
     assert_eq!(g.wait_ended("y", 60), Some(0));
+}
+
+/// Every POST of the API, the new ones of stage 2 included, is refused without the token, with a wrong token, from
+/// another Origin and as another content type; the new GETs want the token too.
+#[test]
+fn every_post_wants_the_token() {
+    let g = Gui::start("posts", &[]);
+    let host = g.host();
+    let posts = [
+        "/api/selftest", "/api/estimate", "/api/plan", "/api/hunt/start", "/api/hunt/stop", "/api/hunt/continue",
+        "/api/hunt/resume", "/api/results", "/api/open-folder", "/api/find/check", "/api/tools/prove", "/api/settings",
+    ];
+    let body = r#"{"tag":"x","n":0,"kind":"riesel","k":"3","m":6,"theme":"dark"}"#;
+    for p in posts {
+        let json = ("Content-Type", "application/json");
+        assert_eq!(g.raw("POST", p, &[("Host", &host), json], body).0, 403, "{p} without the token");
+        assert_eq!(g.raw("POST", p, &[("Host", &host), ("X-KT-Token", "0123"), json], body).0, 403, "{p} with a wrong token");
+        let origin = ("Origin", "http://evil.example");
+        assert_eq!(g.raw("POST", p, &[("Host", &host), ("X-KT-Token", &g.token), json, origin], body).0, 403, "{p} from another page");
+        assert_eq!(g.raw("POST", p, &[("Host", &host), ("X-KT-Token", &g.token), ("Content-Type", "text/plain")], body).0, 415, "{p} not JSON");
+    }
+    for p in ["/api/settings", "/api/finds/all", "/api/cert?tag=x&n=0", "/api/find/report?tag=x&n=0"] {
+        assert_eq!(g.raw("GET", p, &[("Host", &host)], "").0, 403, "{p} without the token");
+    }
+    // Nothing was written by the refused requests.
+    assert!(!g.settings.join("settings.json").exists());
+}
+
+/// Settings: a first run until the first save; wrong fields refused; the idle time applies at once and the Help
+/// screen reads it from the state; the default results folder becomes the window's folder.
+#[test]
+fn settings_are_kept_and_applied() {
+    let g = Gui::start_with("settings", &[], false);
+    let v = g.get("/api/settings");
+    assert_eq!((v["first_run"].as_bool(), v["settings"]["theme"].as_str(), v["settings"]["low_priority"].as_bool()), (Some(true), Some("system"), Some(true)), "{v}");
+    assert_eq!(g.get("/api/state")["idle_minutes"].as_f64(), Some(10.0));
+    for bad in [json!({ "theme": "sepia" }), json!({ "results": "relative" }), json!({ "idle_minutes": -1 }), json!({ "device": "gpu:x" })] {
+        let (st, e) = g.post("/api/settings", bad.clone());
+        assert_eq!((st, e["error"]["code"].as_str()), (400, Some("bad_request")), "{bad}: {e}");
+    }
+    assert!(!g.settings.join("settings.json").exists());
+    let other = g.results.parent().unwrap().join("other results");
+    let ask = json!({ "results": other.display().to_string(), "device": "cpu", "threads": 2, "theme": "dark", "idle_minutes": 30, "low_priority": false });
+    let (st, v) = g.post("/api/settings", ask);
+    assert_eq!(st, 200, "{v}");
+    assert_eq!((v["first_run"].as_bool(), v["settings"]["theme"].as_str(), v["settings"]["threads"].as_u64()), (Some(false), Some("dark"), Some(2)), "{v}");
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(g.settings.join("settings.json")).unwrap()).unwrap();
+    assert_eq!(saved["device"], "cpu");
+    let st = g.get("/api/state");
+    assert_eq!((st["idle_minutes"].as_f64(), st["results"].as_str()), (Some(30.0), Some(other.to_str().unwrap())), "{st}");
+}
+
+/// The Finds tab across hunts, a find's certificate, its report text and "Check again"; a record edited to name a
+/// file outside the folder certs is refused; Tools proves a number of a kind of K*2^m and of a kind of a base b.
+#[test]
+fn finds_certificates_report_check_and_prove() {
+    let g = Gui::start("finds", &[]);
+    let r = g.results.to_str().unwrap();
+    for tag in ["f1", "f2"] {
+        let o = kt(&["hunt", "record", "--kind", "riesel", "--digits", "300", "--exact-digits", "--finds", "1", "--seed", "3", "--tag", tag, "--results", r, "--device", "cpu"]);
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    }
+    let all = g.get("/api/finds/all");
+    let list = all["finds"].as_array().unwrap();
+    assert_eq!(list.len(), 2, "{all}");
+    let f = &list[0];
+    assert!(f["date"].as_str().unwrap().starts_with("20") && f["plain_name"].as_str().is_some_and(|s| !s.is_empty()), "{f}");
+    assert!(["f1", "f2"].contains(&f["tag"].as_str().unwrap()) && f["n"] == 0 && f["checked"].is_null(), "{f}");
+    // The certificate, as text.
+    let c = g.get("/api/cert?tag=f1&n=0");
+    assert!(c["text"].as_str().unwrap().starts_with("format = kt-cert-2\nkind = riesel\n"), "{c}");
+    // The report: plain text with the number, its digits, how it was proved and the program's version.
+    let rep = g.get("/api/find/report?tag=f1&n=0")["text"].as_str().unwrap().to_string();
+    let f1 = g.get("/api/finds?tag=f1");
+    let number = f1["finds"][0]["members"][0]["text"].as_str().unwrap();
+    for want in [number, "300 digits, proved prime by", &format!("kt {}", env!("CARGO_PKG_VERSION")), "Found and proved: "] {
+        assert!(rep.contains(want), "{want}: {rep}");
+    }
+    // Check again: the program's own re-check passes; the separate checker passes or says why it cannot run.
+    let (st, chk) = g.post("/api/find/check", json!({ "tag": "f1", "n": 0 }));
+    assert_eq!((st, chk["kt"]["ok"].as_bool()), (200, Some(true)), "{chk}");
+    let state = chk["separate"]["state"].as_str().unwrap();
+    assert!(["ok", "no_python", "no_gmpy2", "no_script"].contains(&state), "{chk}");
+    if state != "ok" {
+        assert!(chk["separate"]["message"].as_str().unwrap().contains("Python 3"), "{chk}");
+    }
+    println!("separate checker: {state}");
+    let f1 = g.get("/api/finds?tag=f1");
+    assert_eq!(f1["finds"][0]["checked"]["kt"], true, "{f1}");
+    // A record edited to name another file: refused, and the file is not read.
+    std::fs::write(g.results.parent().unwrap().join("outside.cert"), "format = kt-cert-2\nsecret").unwrap();
+    let rec_path = g.results.join("f2.json");
+    let rec = std::fs::read_to_string(&rec_path).unwrap();
+    let cert = g.get("/api/finds?tag=f2")["finds"][0]["certificate"].as_str().unwrap().to_string();
+    let outside = g.results.parent().unwrap().join("outside.cert").display().to_string();
+    for bad in ["../outside.cert".to_string(), "certs/../../outside.cert".to_string(), outside, "f2.json".to_string()] {
+        std::fs::write(&rec_path, rec.replace(&format!("\"{cert}\""), &serde_json::to_string(&bad).unwrap())).unwrap();
+        let (st, e) = g.api("GET", "/api/cert?tag=f2&n=0", None);
+        assert_eq!((st, e["error"]["code"].as_str()), (403, Some("outside")), "{bad}: {e}");
+        assert!(!e.to_string().contains("secret"));
+        let (st, e) = g.post("/api/find/check", json!({ "tag": "f2", "n": 0 }));
+        assert_eq!((st, e["error"]["code"].as_str()), (403, Some("outside")), "{bad}: {e}");
+    }
+    // Names that are not hunt names are refused before any file is looked at.
+    for bad in ["..%2Fx", "a%2Fb", "%2E%2E"] {
+        assert_eq!(g.api("GET", &format!("/api/cert?tag={bad}&n=0"), None).0, 400, "{bad}");
+    }
+    assert_eq!(g.api("GET", "/api/cert?tag=f1&n=9", None).0, 404);
+    // Tools: prove 3*2^6-1 = 191 (riesel), 5*2^6-1 = 319 = 11*29 (not prime), 10^2+1 = 101 (gfermat).
+    let (st, p) = g.post("/api/tools/prove", json!({ "kind": "riesel", "k": "3", "m": 6 }));
+    assert_eq!((st, p["proved"].as_bool()), (200, Some(true)), "{p}");
+    assert!(g.results.join("certs").join("prove_riesel_3_6.cert").is_file());
+    let (_, p) = g.post("/api/tools/prove", json!({ "kind": "riesel", "k": "5", "m": 6 }));
+    assert_eq!(p["proved"], false, "{p}");
+    let (st, p) = g.post("/api/tools/prove", json!({ "kind": "gfermat", "b": 10, "n": 1 }));
+    assert_eq!((st, p["proved"].as_bool()), (200, Some(true)), "{p}");
+    for bad in [json!({ "kind": "riesel", "k": "3 --cert x", "m": 6 }), json!({ "kind": "riesel", "k": "-3", "m": 6 }), json!({ "kind": "gfermat", "b": 1, "n": 1 }), json!({ "kind": "nosuch", "k": "3", "m": 6 })] {
+        assert_eq!(g.post("/api/tools/prove", bad.clone()).0, 400, "{bad}");
+    }
+    let (st, e) = g.post("/api/tools/prove", json!({ "kind": "riesel", "k": "9", "m": 2 }));
+    assert_eq!(st, 400, "K not below 2^m: {e}");
+}
+
+/// The priority class of a process: "BelowNormal", "Normal", ... on Windows; the nice value elsewhere.
+fn priority_of(pid: u64) -> String {
+    let o = if cfg!(windows) {
+        Command::new("powershell").args(["-NoProfile", "-Command", &format!("(Get-Process -Id {pid}).PriorityClass")]).output().unwrap()
+    } else {
+        Command::new("ps").args(["-o", "ni=", "-p", &pid.to_string()]).output().unwrap()
+    };
+    String::from_utf8_lossy(&o.stdout).trim().to_string()
+}
+
+/// A hunt started at low priority runs below normal priority (nice 10 elsewhere); Pause stops it and saves; Resume
+/// runs its last command again from the saved point, here at normal priority.
+#[test]
+fn low_priority_pause_and_resume() {
+    let mut g = Gui::start("pause", &[]);
+    let mut f = form("p300");
+    f["low_priority"] = json!(true);
+    let (st, s) = g.post("/api/hunt/start", f);
+    assert_eq!((st, s["low_priority"].as_bool()), (200, Some(true)), "{s}");
+    g.started.push("p300".into());
+    let pid = s["pid"].as_u64().unwrap();
+    let want = if cfg!(windows) { "BelowNormal" } else { "10" };
+    assert_eq!(priority_of(pid), want);
+    g.follow("p300", 0, 120, &|ev| has(ev, "progress"));
+    // Pause: the same stop as Stop; the hunt saves and ends.
+    assert_eq!(g.post("/api/hunt/stop", json!({ "tag": "p300" })).0, 200);
+    g.follow("p300", 0, 120, &|ev| has(ev, "stopped"));
+    assert_eq!(g.wait_ended("p300", 60), Some(0));
+    // Resume: the last session's command again.
+    let (st, r) = g.post("/api/hunt/resume", json!({ "tag": "p300", "low_priority": false }));
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["command"], s["command"], "the same command");
+    let pid2 = r["pid"].as_u64().unwrap();
+    let ev = g.follow("p300", r["offset"].as_u64().unwrap(), 120, &|ev| has(ev, "started"));
+    assert_eq!(ev[0]["resume"], true, "{}", ev[0]);
+    let normal = if cfg!(windows) { "Normal" } else { "0" };
+    let p = priority_of(pid2);
+    assert!(p == normal || p.is_empty(), "{p}");
+    assert_eq!(g.post("/api/hunt/stop", json!({ "tag": "p300" })).0, 200);
+    assert_eq!(g.wait_ended("p300", 120), Some(0));
+    // A hunt with no events file (made in a terminal) has no last command to resume.
+    let o = kt(&["hunt", "record", "--kind", "riesel", "--digits", "300", "--max-tests", "2", "--tag", "cli", "--results", g.results.to_str().unwrap(), "--device", "cpu"]);
+    assert!(o.status.success());
+    let (st, e) = g.post("/api/hunt/resume", json!({ "tag": "cli" }));
+    assert_eq!((st, e["error"]["code"].as_str()), (409, Some("not_from_window")), "{e}");
+}
+
+/// `kt recheck`: OK for a certificate of `kt prove`, FAIL (exit code 1) for a changed one.
+#[test]
+fn recheck_command() {
+    let d = temp("recheck");
+    let o = kt(&["prove", "--kind", "twin", "--k", "3", "--m", "2", "--results", d.to_str().unwrap()]);
+    assert!(o.status.success());
+    let cert = d.join("certs").join("prove_twin_3_2.cert");
+    let o = kt(&["recheck", cert.to_str().unwrap()]);
+    assert!(o.status.success() && String::from_utf8_lossy(&o.stdout).starts_with("OK "), "{o:?}");
+    let o = kt(&["recheck", cert.to_str().unwrap(), "--json"]);
+    let v: Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!((v["ok"].as_bool(), v["format"].as_str(), v["kind"].as_str()), (Some(true), Some("kt-cert-1"), Some("twin")), "{v}");
+    let text = std::fs::read_to_string(&cert).unwrap().replace("a = 5", "a = 3");
+    std::fs::write(&cert, text).unwrap();
+    let o = kt(&["recheck", cert.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&o.stdout).starts_with("FAIL "), "{o:?}");
 }
 
 /// A second `kt gui` of the same settings folder opens the first instead of starting another server; a server

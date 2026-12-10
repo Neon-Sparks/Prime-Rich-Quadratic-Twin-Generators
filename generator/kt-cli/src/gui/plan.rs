@@ -320,6 +320,13 @@ pub fn args_from_record(rec: &Value, c: &ContinueForm, results: &Path) -> Result
 /// The command as typed in a terminal: `kt` and the arguments, each quoted where it holds a space or a character
 /// a shell would read.
 pub fn display_command(args: &[String]) -> String {
+    let mut all = vec!["kt".to_string()];
+    all.extend(args.iter().cloned());
+    display_command_of(&all)
+}
+
+/// Any command as typed in a terminal: the program and its arguments, each quoted as [`display_command`] does.
+pub fn display_command_of(words: &[String]) -> String {
     let quote = |s: &String| {
         if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.,:/\\=+^".contains(c)) {
             s.clone()
@@ -327,7 +334,27 @@ pub fn display_command(args: &[String]) -> String {
             format!("\"{}\"", s.replace('"', "\\\""))
         }
     };
-    std::iter::once("kt".to_string()).chain(args.iter().map(quote)).collect::<Vec<_>>().join(" ")
+    words.iter().map(quote).collect::<Vec<_>>().join(" ")
+}
+
+/// The arguments that run a paused hunt again exactly as its last session ran (the `command` of its last
+/// `started` event, without the program's path): the same command, less `--progress` and with the results folder
+/// given.
+pub fn resume_args(started: &[String], results: &Path) -> Vec<String> {
+    let mut a = Vec::new();
+    let mut i = 0;
+    while i < started.len() {
+        let s = &started[i];
+        let name = s.split('=').next().unwrap_or(s);
+        if name == "--progress" || name == "--results" {
+            i += if s.contains('=') { 1 } else { 2 };
+            continue;
+        }
+        a.push(s.clone());
+        i += 1;
+    }
+    a.extend(["--results".to_string(), results.display().to_string()]);
+    a
 }
 
 #[cfg(test)]
@@ -422,6 +449,16 @@ mod tests {
         // The `--option=value` form is replaced too.
         let a = continue_args(&strings(&["hunt", "record", "--digits=5", "--minutes=3", "--tag=x"]), &c, Path::new("n"));
         assert_eq!(a, strings(&["hunt", "record", "--digits=5", "--tag=x", "--threads", "2", "--finds", "3", "--results", "n"]));
+    }
+
+    #[test]
+    fn resume_runs_the_last_session_again() {
+        let started = strings(&["hunt", "record", "--kind", "riesel", "--digits", "300", "--device", "cpu", "--finds", "none", "--minutes=5", "--tag", "r", "--results", "old", "--progress", "json"]);
+        assert_eq!(
+            resume_args(&started, Path::new("new")),
+            strings(&["hunt", "record", "--kind", "riesel", "--digits", "300", "--device", "cpu", "--finds", "none", "--minutes=5", "--tag", "r", "--results", "new"])
+        );
+        assert_eq!(display_command_of(&strings(&["py", "-3", "C:\\a b\\x.py"])), "py -3 \"C:\\a b\\x.py\"");
     }
 
     #[test]

@@ -164,7 +164,8 @@
 
   // ---------------------------------------------------------------- screens
 
-  var SCREENS = ['start', 'running', 'hunts', 'help', 'find'];
+  var SCREENS = ['welcome', 'start', 'running', 'hunts', 'tools', 'settings', 'help', 'find'];
+  var TABS = ['start', 'running', 'hunts', 'tools', 'settings', 'help'];
   var current = 'start', previous = 'start';
 
   function go(id, focus) {
@@ -180,16 +181,18 @@
       var heads = $(id).querySelectorAll('h1');
       for (var i = 0; i < heads.length; i++) { if (heads[i].offsetParent !== null) { heads[i].focus(); break; } }
     }
-    if (id === 'hunts') loadHunts();
+    if (id === 'hunts') { if (subShown === 'finds') loadAllFinds(); else loadHunts(); }
+    if (id === 'settings') loadSettings();
+    if (id === 'tools') renderTools();
   }
 
   document.querySelectorAll('nav button').forEach(function (b) {
     b.addEventListener('click', function () { go(b.getAttribute('data-go')); });
   });
   document.addEventListener('keydown', function (e) {
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key >= '1' && e.key <= '4') {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key >= '1' && e.key <= '6') {
       e.preventDefault();
-      go(['start', 'running', 'hunts', 'help'][Number(e.key) - 1]);
+      go(TABS[Number(e.key) - 1]);
     }
     if (e.key === 'Escape') {
       var open = document.querySelector('details[open]');
@@ -376,6 +379,7 @@
       tag: $('tag').value.trim(),
       seed: seed === '' ? 0 : Number(seed), k_bits: kb === '' ? 40 : Number(kb),
       exact_digits: $('exact').checked, threads: threadsValue($('threads')),
+      low_priority: $('low-priority').checked,
     };
   }
 
@@ -402,6 +406,7 @@
       var p = await api('/api/plan', formJson());
       if (seq !== planSeq) return;
       $('cmd').textContent = p.command || '';
+      $('cmd-low').hidden = !$('low-priority').checked;
       showFieldErrors(p.errors);
     } catch (e) { /* the connection bar says it */ }
   }
@@ -511,7 +516,7 @@
     var v = Number($('digits-other').value);
     if (v >= 2 && Math.floor(v) === v) { S.digits = v; sizeChanged(); }
   });
-  ['device', 'stop-time', 'stop-amount', 'stop-unit', 'stop-finds', 'stop-count', 'seed', 'kbits', 'exact', 'threads'].forEach(function (id) {
+  ['device', 'stop-time', 'stop-amount', 'stop-unit', 'stop-finds', 'stop-count', 'seed', 'kbits', 'exact', 'threads', 'low-priority'].forEach(function (id) {
     $(id).addEventListener('input', formChanged);
     $(id).addEventListener('change', formChanged);
   });
@@ -534,7 +539,7 @@
       S.tagEdited = false;
       $('seed').value = String(rand(1000000));
       formChanged();
-      watch(r.tag, r.offset, f.stop_minutes);
+      watch(r.tag, r.offset, f.stop_minutes, null, f.low_priority);
       go('running');
     } catch (e) {
       out.appendChild(errorBox(e));
@@ -554,16 +559,18 @@
 
   // Follows a hunt from byte `from` of its events file (null: from the start of its last session). `info` gives the
   // kind and size of a hunt started elsewhere, whose events this window does not have.
-  function watch(tag, from, minutes, info) {
+  function watch(tag, from, minutes, info, low) {
     // A hunt shown from its history (no offset) announces only what happens from now on.
     var history = from === undefined || from === null;
-    S.watch = { tag: tag, from: history ? null : from, R: newRun(tag), busy: false, quiet: history };
+    var lowNow = low === undefined || low === null ? !!(S.settings && S.settings.low_priority) : !!low;
+    S.watch = { tag: tag, from: history ? null : from, R: newRun(tag), busy: false, quiet: history, low: lowNow, pausing: false };
     if (minutes) S.watch.R.minutes = minutes;
     if (info) { S.watch.R.kind = info.kind; S.watch.R.digits = info.digits; }
     $('run-empty').hidden = true;
     $('run-view').hidden = false;
-    clear($('run-alert'));
+    clear($('run-alert')).removeAttribute('data-for');
     $('find-notice').hidden = true;
+    $('find-notice').removeAttribute('data-for');
     renderRun();
     pollHunt();
   }
@@ -597,7 +604,8 @@
     }
   }
 
-  function stoppedWords(end) {
+  function stoppedWords(end, paused) {
+    if (paused && end.code === 'interrupted') return 'Paused: the hunt saved and stopped. Resume continues it with the same settings.';
     switch (end.code) {
       case 'interrupted': return 'Stopped and saved. You can continue it from Hunts and finds.';
       case 'target_reached': return 'Finished: ' + num(end.finds) + ' ' + plural(end.finds, 'find', 'finds') + ', as asked.';
@@ -642,7 +650,7 @@
       wasEnded = !!R.ended;
     }
     if (R.ended && !wasEnded) {
-      if (R.ended.type === 'stopped') announce(stoppedWords(R.ended));
+      if (R.ended.type === 'stopped') announce(stoppedWords(R.ended, w.pausing));
       else if (R.ended.type === 'error') announce(errorWords(R.ended));
       else announce('The hunt ended unexpectedly. Its last saved point is kept.');
     }
@@ -715,32 +723,44 @@
     $('check-failed').hidden = !((checks && checks.failed > 0) || R.failed);
     // Finds.
     var notice = $('find-notice');
-    if (R.finds.length) {
+    // Built again only when a new find comes, so that a focused "Show it" keeps the keyboard's focus.
+    if (R.finds.length && notice.getAttribute('data-for') !== w.tag + ':' + R.finds.length) {
       var f = R.finds[R.finds.length - 1];
+      notice.setAttribute('data-for', w.tag + ':' + R.finds.length);
       clear(notice);
       notice.appendChild(el('b', { text: 'Found and proved: ' }));
       notice.appendChild(document.createTextNode(plainName(f.kind) + ', ' + num(f.digits) + ' digits. '));
-      notice.appendChild(el('button', { type: 'button', class: 'btn sm', text: 'Show it', onclick: function () { showFind(f, w.tag); } }));
+      notice.appendChild(el('button', { type: 'button', class: 'btn sm', text: 'Show it', onclick: function () { showFindOf(w.tag, f.certificate); } }));
       notice.hidden = false;
-    } else notice.hidden = true;
+    } else if (!R.finds.length) { notice.hidden = true; notice.removeAttribute('data-for'); }
     // Stop and the end.
     var stopState = $('stop-state');
-    var alert = clear($('run-alert'));
+    var alert = $('run-alert');
+    var alertKey = JSON.stringify(R.ended && R.ended.type !== 'stopped' ? R.ended : null);
+    // The alert too is built again only when it changes (its Details fold keeps its state).
+    if (alert.getAttribute('data-for') !== alertKey) { alert.setAttribute('data-for', alertKey); clear(alert); } else alert = null;
     $('stop-btn').hidden = !!R.ended;
     $('stop-btn').disabled = R.stopping;
-    $('continue-btn').hidden = !R.ended || (R.ended.type === 'stopped' && (R.ended.code === 'range_used_up' || R.ended.code === 'no_next_window'));
+    $('pause-btn').hidden = !!R.ended;
+    $('pause-btn').disabled = R.stopping;
+    var usedUp = R.ended && R.ended.type === 'stopped' && (R.ended.code === 'range_used_up' || R.ended.code === 'no_next_window');
+    var canResume = R.ended && R.ended.type === 'stopped' && (R.ended.code === 'interrupted' || R.ended.code === 'time_cap');
+    $('resume-btn').hidden = !canResume;
+    $('continue-btn').hidden = !R.ended || usedUp;
+    $('continue-btn').textContent = canResume ? 'Continue with other settings' : 'Continue';
+    $('continue-btn').className = canResume ? 'btn out' : 'btn';
     if (!R.ended) {
       stopState.className = 'small muted';
-      stopState.textContent = R.stopping ? 'Stopping at the end of the current batch…' : '';
+      stopState.textContent = R.stopping ? (w.pausing ? 'Pausing: saving at the end of the current batch…' : 'Stopping at the end of the current batch…') : '';
     } else if (R.ended.type === 'stopped') {
       stopState.className = '';
-      stopState.textContent = stoppedWords(R.ended);
+      stopState.textContent = stoppedWords(R.ended, w.pausing);
     } else if (R.ended.type === 'error') {
       stopState.textContent = '';
-      alert.appendChild(errorBox(R.ended));
+      if (alert) alert.appendChild(errorBox(R.ended));
     } else {
       stopState.textContent = '';
-      alert.appendChild(errorBox({ code: 'crash', message: 'The hunt ended unexpectedly. Its last saved point is kept.' + (R.ended.exit !== null && R.ended.exit !== undefined ? ' (exit code ' + R.ended.exit + ')' : '') }));
+      if (alert) alert.appendChild(errorBox({ code: 'crash', message: 'The hunt ended unexpectedly. Its last saved point is kept.' + (R.ended.exit !== null && R.ended.exit !== undefined ? ' (exit code ' + R.ended.exit + ')' : '') }));
     }
     // Details.
     var d = [];
@@ -756,16 +776,32 @@
     $('nav-running').title = live ? 'Running (Alt+2)' : 'No hunt is running. (Alt+2)';
   }
 
-  $('stop-btn').addEventListener('click', async function () {
+  async function stopOrPause(pause) {
     var w = S.watch;
     if (!w) return;
     try {
       await api('/api/hunt/stop', { tag: w.tag });
+      w.pausing = pause;
       w.R.stopping = true;
       renderRun();
     } catch (e) {
       clear($('run-alert')).appendChild(errorBox(e));
     }
+  }
+  $('stop-btn').addEventListener('click', function () { stopOrPause(false); });
+  $('pause-btn').addEventListener('click', function () { stopOrPause(true); });
+  $('resume-btn').addEventListener('click', async function () {
+    var w = S.watch;
+    if (!w) return;
+    $('resume-btn').disabled = true;
+    try {
+      var v = await api('/api/hunt/resume', { tag: w.tag, low_priority: w.low });
+      watch(v.tag, v.offset, null, null, w.low);
+      $('h-run').focus();
+    } catch (e) {
+      clear($('run-alert')).appendChild(errorBox(e));
+    }
+    $('resume-btn').disabled = false;
   });
   $('continue-btn').addEventListener('click', function () {
     if (!S.watch) return;
@@ -857,6 +893,7 @@
     $('cont-stop-time').checked = false;
     $('cont-stop-finds').checked = false;
     $('cont-count').value = String((finds || 0) + 1);
+    $('cont-low').checked = !!(S.settings && S.settings.low_priority);
     contSummary();
     clear($('cont-error'));
     $('continue-panel').hidden = false;
@@ -874,11 +911,12 @@
     if (!contTag) return;
     var dv = deviceValue($('cont-device'));
     var r = contRules();
-    var body = { tag: contTag, device: dv.device, card: dv.card, threads: threadsValue($('cont-threads')), stop_minutes: r.stop_minutes, stop_finds: r.stop_finds };
+    var body = { tag: contTag, device: dv.device, card: dv.card, threads: threadsValue($('cont-threads')), stop_minutes: r.stop_minutes, stop_finds: r.stop_finds,
+                 low_priority: $('cont-low').checked };
     try {
       var v = await api('/api/hunt/continue', body);
       $('continue-panel').hidden = true;
-      watch(v.tag, v.offset, r.stop_minutes);
+      watch(v.tag, v.offset, r.stop_minutes, null, body.low_priority);
       go('running');
     } catch (e) {
       clear($('cont-error')).appendChild(errorBox(e));
@@ -905,10 +943,26 @@
   // ---------------------------------------------------------------- A find
 
   var shownFind = null;
+  var shownTag = null;
+
+  // A find of a hunt by its certificate (from the Running screen's notice): the hunt's finds are asked for, so the
+  // page has the find's number in its record.
+  async function showFindOf(tag, certificate) {
+    try {
+      var v = await api('/api/finds?tag=' + encodeURIComponent(tag));
+      var list = v.finds || [];
+      var f = list.filter(function (x) { return x.certificate === certificate; })[0] || list[list.length - 1];
+      if (f) showFind(f, tag);
+    } catch (e) {
+      clear($('run-alert')).appendChild(errorBox(e));
+    }
+  }
+
   function showFind(f, tag) {
     shownFind = f;
+    shownTag = tag;
     $('find-title').textContent = plainName(f.kind) + ', ' + num(f.digits) + ' digits';
-    $('find-sub').textContent = 'Found by the hunt ' + tag + (f.time ? ', ' + new Date(f.time).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '') + '.';
+    $('find-sub').textContent = 'Found by the hunt ' + tag + (f.date ? ', ' + dateTimeWords(f.date) : '') + '.';
     var box = clear($('find-members'));
     (f.members || []).forEach(function (m) {
       box.appendChild(el('div', { class: 'member' }, eqNode(exprText(m.text)),
@@ -916,19 +970,404 @@
     });
     $('find-cert').textContent = 'Certificate: ' + f.certificate + '.';
     $('find-cert-path').textContent = f.certificate_path || '';
+    $('find-cert-text').hidden = true;
+    $('find-show-cert').textContent = 'Show certificate';
+    $('find-show-cert').setAttribute('aria-expanded', 'false');
+    clear($('find-check-result'));
+    if (f.checked) $('find-check-result').appendChild(el('p', { class: 'small muted', text: checkedWords(f.checked) }));
+    $('find-report').value = '';
     go('find');
+    api('/api/find/report?tag=' + encodeURIComponent(tag) + '&n=' + f.n).then(function (r) { if (shownFind === f) $('find-report').value = r.text; },
+      function (e) { if (shownFind === f) $('find-report').value = errorWords(e); });
   }
+
+  // "2026-12-10T19:24:18Z" as "10 Dec 2026, 19:24" in this PC's time.
+  function dateTimeWords(iso) {
+    var t = Date.parse(iso);
+    return isNaN(t) ? String(iso) : new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function checkedWords(c) {
+    if (!c) return 'Not checked again yet.';
+    var parts = [];
+    parts.push(c.kt ? 'kt: OK' : 'kt: did not accept it');
+    if (c.separate === true) parts.push('separate checker: OK');
+    else if (c.separate === false) parts.push('separate checker: did not accept it');
+    else parts.push('separate checker: could not run');
+    return 'Checked again on ' + dateWords(c.date) + ': ' + parts.join(', ') + '.';
+  }
+
+  $('find-show-cert').addEventListener('click', async function () {
+    var pre = $('find-cert-text'), btn = $('find-show-cert');
+    if (!pre.hidden) { pre.hidden = true; btn.textContent = 'Show certificate'; btn.setAttribute('aria-expanded', 'false'); return; }
+    if (!shownFind) return;
+    try {
+      var c = await api('/api/cert?tag=' + encodeURIComponent(shownTag) + '&n=' + shownFind.n);
+      pre.textContent = c.text;
+    } catch (e) {
+      pre.textContent = errorWords(e);
+    }
+    pre.hidden = false;
+    btn.textContent = 'Hide certificate';
+    btn.setAttribute('aria-expanded', 'true');
+  });
+
+  $('find-check').addEventListener('click', async function () {
+    if (!shownFind) return;
+    var out = clear($('find-check-result'));
+    var btn = $('find-check');
+    btn.disabled = true;
+    out.appendChild(el('p', { class: 'small', text: 'Checking again…' }));
+    try {
+      var r = await api('/api/find/check', { tag: shownTag, n: shownFind.n });
+      clear(out);
+      var k = r.kt || {};
+      out.appendChild(k.ok
+        ? el('p', { class: 'ok', text: '✓ kt’s own checker: OK (' + secondsWords(k.seconds) + ').' })
+        : el('p', { class: 'fail', text: '! kt’s own checker did not accept this certificate: ' + (k.reason || 'no reason given') + '. Please report it.' }));
+      var p = r.separate || {};
+      if (p.state === 'ok') out.appendChild(el('p', { class: 'ok', text: '✓ The separate checker: OK (' + secondsWords(p.seconds) + ', Python ' + p.version + ').' }));
+      else if (p.state === 'fail') out.appendChild(el('p', { class: 'fail', text: '! The separate checker did not accept this certificate. Please report it.' }));
+      else if (p.state === 'no_gmpy2') out.appendChild(el('p', { text: 'The separate checker did not run: Python ' + p.version + ' was found, but not the gmpy2 package. ' + p.message }));
+      else if (p.state === 'no_python') out.appendChild(el('p', { text: 'The separate checker did not run: Python 3 was not found on this PC. ' + p.message }));
+      else out.appendChild(el('p', { text: 'The separate checker did not run. ' + (p.message || '') }));
+      if (p.output || p.command) {
+        out.appendChild(el('details', {}, el('summary', { text: 'Details' }),
+          el('p', { class: 'small path', text: p.command ? 'Command: ' + p.command : '' }),
+          el('pre', { class: 'log', text: p.output || '' })));
+      }
+      shownFind.checked = { date: new Date().toISOString().slice(0, 10), kt: !!k.ok, separate: p.state === 'ok' ? true : (p.state === 'fail' ? false : null) };
+    } catch (e) {
+      clear(out).appendChild(errorBox(e));
+    }
+    btn.disabled = false;
+  });
+
+  function secondsWords(s) {
+    if (s === null || s === undefined) return 'time unknown';
+    return s < 1 ? 'under a second' : timeWords(s);
+  }
+
   $('find-open').addEventListener('click', function () { api('/api/open-folder', {}).catch(function () {}); });
   $('find-copy').addEventListener('click', function () {
     if (shownFind) copyText((shownFind.members || []).map(function (m) { return m.text; }).join('\n'), 'find-copy-done');
   });
+  $('find-report-copy').addEventListener('click', function () { copyText($('find-report').value, 'find-report-done'); });
   $('find-back').addEventListener('click', function () { go(previous === 'find' ? 'running' : previous); });
+
+  // ---------------------------------------------------------------- Hunts and finds: the Finds part
+
+  var subShown = 'hunts';
+  function showSub(which) {
+    subShown = which;
+    $('sub-hunts').setAttribute('aria-pressed', String(which === 'hunts'));
+    $('sub-finds').setAttribute('aria-pressed', String(which === 'finds'));
+    $('hunts-part').hidden = which !== 'hunts';
+    $('finds-part').hidden = which !== 'finds';
+    if (which === 'finds') loadAllFinds(); else loadHunts();
+  }
+  $('sub-hunts').addEventListener('click', function () { showSub('hunts'); });
+  $('sub-finds').addEventListener('click', function () { showSub('finds'); });
+
+  var allFinds = [];
+  async function loadAllFinds() {
+    var msg = clear($('all-finds-msg'));
+    try {
+      var v = await api('/api/finds/all');
+      $('hunts-folder').textContent = 'In ' + v.results;
+      allFinds = v.finds || [];
+      var sel = $('finds-filter'), keep = sel.value;
+      clear(sel).appendChild(el('option', { value: '', text: 'All kinds' }));
+      var seen = {};
+      allFinds.forEach(function (f) {
+        if (seen[f.kind]) return;
+        seen[f.kind] = true;
+        sel.appendChild(el('option', { value: f.kind, text: plainName(f.kind) }));
+      });
+      sel.value = seen[keep] ? keep : '';
+      renderAllFinds();
+    } catch (e) {
+      msg.appendChild(errorBox(e));
+    }
+  }
+
+  function renderAllFinds() {
+    var kind = $('finds-filter').value;
+    var list = allFinds.filter(function (f) { return !kind || f.kind === kind; });
+    var body = clear($('all-finds-body'));
+    $('all-finds-empty').hidden = list.length > 0;
+    $('all-finds-panel').hidden = list.length === 0;
+    list.forEach(function (f) {
+      var text = exprText(f.text);
+      var short = text.length > 60 ? text.slice(0, 28) + '…' + text.slice(-28) : text;
+      var checked = f.checked ? (f.checked.kt && f.checked.separate === true ? 'yes, by kt and the separate checker' : (f.checked.kt ? 'yes, by kt' : 'did not pass')) : 'not yet';
+      body.appendChild(el('tr', {},
+        el('td', { class: 'path', title: text }, eqNode(short)),
+        el('td', { text: plainName(f.kind) }),
+        el('td', { text: num(f.digits) + ' digits' }),
+        el('td', { text: f.date ? dateTimeWords(f.date) : 'date unknown' }),
+        el('td', { class: 'path', text: f.tag }),
+        el('td', { text: checked }),
+        el('td', {}, el('button', { type: 'button', class: 'btn out sm', text: 'Open', 'aria-label': 'Open the find ' + short + ' of ' + f.tag, onclick: function () { showFind(f, f.tag); } }))));
+    });
+  }
+  $('finds-filter').addEventListener('change', renderAllFinds);
+
+  // ---------------------------------------------------------------- Tools
+
+  // The kinds as a select, grouped by how many primes they hold.
+  function kindSelect(select, keep) {
+    var old = keep || select.value || 'twin';
+    clear(select);
+    [1, 2, 3, 4].forEach(function (n) {
+      var list = S.kinds.filter(function (k) { return k.count === n; });
+      if (!list.length) return;
+      var g = el('optgroup', { label: { 1: 'Single (one prime)', 2: 'Double (two primes)', 3: 'Triple (three primes)', 4: 'Quadruple (four primes)' }[n] });
+      list.forEach(function (k) { g.appendChild(el('option', { value: k.name, text: k.plain_name })); });
+      select.appendChild(g);
+    });
+    select.value = kindOf(old) ? old : 'twin';
+  }
+
+  function simpleDevices(select) {
+    var old = select.value || 'auto';
+    clear(select);
+    select.appendChild(el('option', { value: 'auto', text: 'Automatic (recommended)' }));
+    var d = S.devices;
+    select.appendChild(el('option', { value: 'cpu', text: 'Processor' + (d ? ', ' + d.processor.threads + ' threads' : '') }));
+    (d ? d.cards : []).forEach(function (c) {
+      select.appendChild(el('option', { value: 'gpu:' + c.index, text: 'Graphics card: ' + c.name + ', ' + num(c.memory_mb) + ' MB' }));
+    });
+    var ok = Array.prototype.some.call(select.options, function (o) { return o.value === old; });
+    select.value = ok ? old : 'auto';
+  }
+
+  var toolsReady = false;
+  function renderTools() {
+    if (!toolsReady) { kindSelect($('prove-kind'), 'riesel'); kindSelect($('est-kind'), S.kind); toolsReady = true; proveKindChanged(); }
+    simpleDevices($('est-device'));
+    var sel = clear($('self-card'));
+    var cards = S.devices ? S.devices.cards : [];
+    cards.forEach(function (c) { sel.appendChild(el('option', { value: String(c.index), text: c.name + ', ' + num(c.memory_mb) + ' MB' })); });
+    if (!cards.length) sel.appendChild(el('option', { value: '', text: S.devices ? 'No graphics card found' : 'Looking for graphics cards…' }));
+    sel.disabled = !cards.length;
+    $('self-go').disabled = !cards.length;
+    if (S.devices && !cards.length && !$('self-result').firstChild) {
+      $('self-result').appendChild(el('p', { class: 'small', text: 'No graphics card found. kt will use the processor. That is fine.' }));
+    }
+  }
+
+  function proveKindChanged() {
+    var k = kindOf($('prove-kind').value);
+    var base = !!(k && k.base);
+    $('prove-km').hidden = base; $('prove-k-help').hidden = base;
+    $('prove-bn').hidden = !base; $('prove-b-help').hidden = !base;
+    clear($('prove-eq'));
+    if (k) $('prove-eq').appendChild(el('span', {}, 'The numbers: ', eqNode(k.equation), '. ' + k.line));
+  }
+  $('prove-kind').addEventListener('change', proveKindChanged);
+
+  $('prove-go').addEventListener('click', async function () {
+    var k = kindOf($('prove-kind').value);
+    if (!k) return;
+    var body = { kind: k.name };
+    if (k.base) { body.b = Number($('prove-b').value); body.n = Number($('prove-n').value); }
+    else { body.k = $('prove-k').value.trim(); body.m = Number($('prove-m').value); }
+    var out = clear($('prove-result'));
+    var btn = $('prove-go');
+    btn.disabled = true;
+    out.appendChild(el('p', { class: 'small', text: 'Testing… Large numbers can take minutes or more.' }));
+    try {
+      var r = await api('/api/tools/prove', body);
+      clear(out);
+      out.appendChild(r.proved
+        ? el('p', { class: 'ok', text: '✓ Proved: every number is prime. The certificate is in the folder certs of the results folder.' })
+        : el('p', { class: 'fail', text: 'Not proved: at least one of the numbers is not prime (composite).' }));
+      out.appendChild(el('pre', { class: 'log', text: r.lines.join('\n') }));
+      out.appendChild(el('p', { class: 'small muted path', text: r.command }));
+    } catch (e) {
+      clear(out).appendChild(errorBox(e));
+    }
+    btn.disabled = false;
+  });
+
+  $('est-go').addEventListener('click', async function () {
+    var dv = deviceValue($('est-device'));
+    var ask = { kind: $('est-kind').value, digits: Number($('est-digits').value), device: dv.device, card: dv.card, measure: true,
+                stop_minutes: null, stop_finds: null, exact_digits: true };
+    var out = clear($('est-result'));
+    var btn = $('est-go');
+    btn.disabled = true;
+    out.appendChild(el('p', { class: 'small', text: 'Measuring the speed of this PC…' }));
+    try {
+      var r = await api('/api/estimate', ask);
+      clear(out);
+      var e = r.estimate || {};
+      var dl = el('dl');
+      dl.appendChild(el('dt', { text: 'Expected time per find on this PC' }));
+      dl.appendChild(el('dd', { text: 'about ' + timeWords(e.seconds_per_find) }));
+      if (Array.isArray(e.chance)) {
+        dl.appendChild(el('dt', { text: 'Chance of a find' }));
+        dl.appendChild(el('dd', { text: 'in 1 day: ' + percent(e.chance[0].probability) + ' · 1 week: ' + percent(e.chance[1].probability) + ' · 1 month: ' + percent(e.chance[2].probability) }));
+      }
+      dl.appendChild(el('dt', { text: 'Measured on' }));
+      dl.appendChild(el('dd', { text: (e.device === 'gpu' ? 'the graphics card' : 'the processor') + ', ' + (e.rate < 10 ? fixed(e.rate, 2) : fixed(e.rate, 1)) + ' tests per second' }));
+      out.appendChild(dl);
+    } catch (err) {
+      clear(out).appendChild(errorBox(err));
+    }
+    btn.disabled = false;
+  });
+
+  $('self-go').addEventListener('click', async function () {
+    var card = Number($('self-card').value);
+    var out = clear($('self-result'));
+    var btn = $('self-go');
+    btn.disabled = true;
+    out.appendChild(el('p', { class: 'small', text: 'Checking… about a minute.' }));
+    try {
+      var r = await api('/api/selftest', { card: card });
+      clear(out);
+      if (r.passed) out.appendChild(el('p', { class: 'ok', text: '✓ Passed: this device calculates correctly.' }));
+      else { out.appendChild(el('p', { class: 'fail', text: '! Failed: see below.' })); out.appendChild(errorBox(r.error || {})); }
+    } catch (e) {
+      clear(out).appendChild(errorBox(e));
+    }
+    btn.disabled = false;
+  });
+
+  // ---------------------------------------------------------------- Settings, theme and the first run
+
+  function applyTheme(t) {
+    if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+    else document.documentElement.removeAttribute('data-theme');
+  }
+
+  // The settings' defaults put into the New hunt form (device, threads, low priority), where they exist.
+  function applyDefaults() {
+    var s = S.settings;
+    if (!s) return;
+    var dev = $('device');
+    if (Array.prototype.some.call(dev.options, function (o) { return o.value === s.device && !o.disabled; })) dev.value = s.device;
+    var th = $('threads'), want = s.threads ? String(s.threads) : 'all';
+    if (Array.prototype.some.call(th.options, function (o) { return o.value === want; })) th.value = want;
+  }
+
+  var setInfo = null;
+  async function loadSettings() {
+    clear($('set-error'));
+    $('set-done').textContent = '';
+    try {
+      setInfo = await api('/api/settings');
+    } catch (e) {
+      $('set-error').appendChild(errorBox(e));
+      return;
+    }
+    var s = setInfo.settings;
+    $('set-results').value = s.results || setInfo.default_results;
+    var help = 'Where new hunts keep their records and certificates. The program’s own choice is ' + setInfo.default_results + '.';
+    if (setInfo.results_from_option) help += ' This window was started with --results ' + setInfo.results_now + ', which it keeps using until it ends.';
+    $('set-results-help').textContent = help;
+    simpleDevices($('set-device'));
+    if (Array.prototype.some.call($('set-device').options, function (o) { return o.value === s.device; })) $('set-device').value = s.device;
+    threadOptions($('set-threads'));
+    $('set-threads').value = s.threads ? String(s.threads) : 'all';
+    $('set-low').checked = !!s.low_priority;
+    ['system', 'light', 'dark'].forEach(function (t) { $('theme-' + t).checked = s.theme === t; });
+    $('set-idle').value = String(s.idle_minutes);
+    var idleHelp = '0 means never. Hunts are not affected: they keep running.';
+    if (setInfo.idle_from_option) idleHelp += ' This window was started with --idle-minutes ' + setInfo.idle_minutes_now + ', which it keeps until it ends; the setting is used from the next start.';
+    $('set-idle-help').textContent = idleHelp;
+    $('set-where').textContent = 'The window keeps its settings, its measured speeds and its checks in ' + setInfo.folder + '.';
+    ['err-set-results', 'err-set-idle'].forEach(function (id) { $(id).hidden = true; });
+  }
+
+  function settingsJson() {
+    var theme = document.querySelector('input[name="theme"]:checked');
+    var results = $('set-results').value.trim();
+    return {
+      results: results === (setInfo && setInfo.default_results) ? null : results,
+      device: $('set-device').value || 'auto',
+      threads: threadsValue($('set-threads')),
+      theme: theme ? theme.value : 'system',
+      idle_minutes: Number($('set-idle').value),
+      low_priority: $('set-low').checked,
+    };
+  }
+
+  $('settings-form').addEventListener('submit', async function (ev) {
+    ev.preventDefault();
+    clear($('set-error'));
+    $('set-done').textContent = '';
+    ['err-set-results', 'err-set-idle'].forEach(function (id) { $(id).hidden = true; });
+    $('set-results').removeAttribute('aria-invalid');
+    $('set-idle').removeAttribute('aria-invalid');
+    try {
+      var v = await api('/api/settings', settingsJson());
+      S.settings = v.settings;
+      applyTheme(S.settings.theme);
+      $('low-priority').checked = !!S.settings.low_priority;
+      applyDefaults();
+      $('results').value = v.results_now;
+      formChanged();
+      await loadSettings();
+      $('set-done').textContent = 'Saved.';
+    } catch (e) {
+      var map = { results: ['err-set-results', 'set-results'], idle_minutes: ['err-set-idle', 'set-idle'] };
+      var m = e && map[e.field];
+      if (m) { $(m[0]).textContent = e.message; $(m[0]).hidden = false; $(m[1]).setAttribute('aria-invalid', 'true'); $(m[1]).focus(); }
+      else $('set-error').appendChild(errorBox(e));
+    }
+  });
+
+  function showWelcome(results) {
+    kindSelect($('welcome-kind'), 'twin');
+    $('welcome-results').value = results;
+    go('welcome');
+  }
+
+  async function finishWelcome(useForm) {
+    var body = { theme: 'system', idle_minutes: 10, low_priority: true, device: 'auto', threads: null, results: null };
+    var results = $('welcome-results').value.trim();
+    if (useForm && results) body.results = results;
+    $('err-welcome').hidden = true;
+    try {
+      var v = await api('/api/settings', body);
+      S.settings = v.settings;
+      $('results').value = v.results_now;
+    } catch (e) {
+      $('err-welcome').textContent = e.message || errorWords(e);
+      $('err-welcome').hidden = false;
+      $('welcome-results').setAttribute('aria-invalid', 'true');
+      $('welcome-results').focus();
+      return;
+    }
+    if (useForm) {
+      var k = kindOf($('welcome-kind').value);
+      if (k) { S.kind = k.name; S.count = k.count; renderCounts(); renderKinds(); kindChanged(); }
+    }
+    formChanged();
+    go('start');
+  }
+  $('welcome-go').addEventListener('click', function () { finishWelcome(true); });
+  $('welcome-skip').addEventListener('click', function () { finishWelcome(false); });
+
+  // Help: the server's real idle time (from --idle-minutes or Settings).
+  function helpIdle(st) {
+    if (!st || st.idle_minutes === undefined) return;
+    var m = st.idle_minutes;
+    var from = st.idle_from_option ? ' (set with --idle-minutes when kt gui was started)' : ' (set in Settings)';
+    $('help-idle').textContent = m > 0
+      ? 'When no window has been open for ' + minutesWords(Math.round(m * 100) / 100) + from + ', the page’s server ends by itself. Hunts go on.'
+      : 'The page’s server does not end by itself' + from + '. Hunts go on whether it runs or not.';
+  }
 
   // ---------------------------------------------------------------- start-up and the heartbeat
 
   async function heartbeat() {
     try {
       var st = await api('/api/state');
+      helpIdle(st);
       if (!S.watch) {
         var mine = (st.hunts || []).filter(function (h) { return h.running; });
         if (mine.length) watch(mine[0].tag);
@@ -941,25 +1380,34 @@
     $('seed').value = String(rand(1000000));
     renderCounts();
     renderPresets();
+    var all;
     try {
-      var all = await Promise.all([api('/api/kinds'), api('/api/state')]);
+      all = await Promise.all([api('/api/kinds'), api('/api/state'), api('/api/settings')]);
       S.kinds = all[0].kinds || [];
       $('results').value = all[1].results;
+      helpIdle(all[1]);
+      S.settings = all[2].settings;
+      applyTheme(S.settings.theme);
     } catch (e) {
       clear($('start-error')).appendChild(errorBox(e));
       return;
     }
+    $('low-priority').checked = !!S.settings.low_priority;
     renderKinds();
     renderLimits();
     renderDevices();
     threadOptions($('threads'));
+    applyDefaults();
     formChanged();
+    if (all[2].first_run) showWelcome(all[1].results);
     heartbeat();
     setInterval(heartbeat, 2000);
     try {
       S.devices = await api('/api/devices');
       renderDevices();
       threadOptions($('threads'));
+      applyDefaults();
+      formChanged();
     } catch (e) { /* shown when a device is used */ }
   }
 

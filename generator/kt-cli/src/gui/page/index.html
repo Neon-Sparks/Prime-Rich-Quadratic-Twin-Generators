@@ -19,7 +19,9 @@
       <button type="button" data-go="start" aria-current="page" title="New hunt (Alt+1)">New hunt</button>
       <button type="button" data-go="running" id="nav-running" title="No hunt is running. (Alt+2)">Running<span class="dot" id="run-dot" hidden></span><span class="sr-only" id="run-dot-text"></span></button>
       <button type="button" data-go="hunts" title="Hunts and finds (Alt+3)">Hunts and finds</button>
-      <button type="button" data-go="help" title="Help (Alt+4)">Help</button>
+      <button type="button" data-go="tools" title="Tools (Alt+4)">Tools</button>
+      <button type="button" data-go="settings" title="Settings (Alt+5)">Settings</button>
+      <button type="button" data-go="help" title="Help (Alt+6)">Help</button>
     </nav>
   </div>
 </header>
@@ -27,6 +29,28 @@
 <div class="sr-only" id="announce" aria-live="polite" aria-atomic="true"></div>
 
 <main id="main" tabindex="-1">
+
+<!-- ============ WELCOME (first run) ============ -->
+<section id="welcome" class="screen" aria-labelledby="h-welcome">
+  <div class="panel welcome">
+    <h1 id="h-welcome" tabindex="-1">Welcome to kt</h1>
+    <p>kt looks for large prime numbers of a chosen form on this PC, and proves every one it finds. A proof is a calculation that shows for certain that a number is prime; kt writes it to a file, the certificate, which anyone can check again.</p>
+    <h2 id="h-welcome-kind" class="gap-section">What would you like to look for first?</h2>
+    <label class="f" for="welcome-kind">Kind of prime</label>
+    <select id="welcome-kind" aria-describedby="welcome-kind-help"></select>
+    <p class="small muted gap-top" id="welcome-kind-help">Twin primes, two primes that differ by 2, are a good start. You can pick another kind on New hunt at any time.</p>
+    <h2 class="gap-section">Where results go</h2>
+    <label class="f" for="welcome-results">Results folder</label>
+    <input id="welcome-results" type="text" class="grow" spellcheck="false" autocomplete="off" aria-describedby="welcome-results-help err-welcome">
+    <p class="small muted gap-top" id="welcome-results-help">Each hunt keeps its record, its certificates and its log here. Give the whole path of a folder; kt makes it when needed.</p>
+    <p class="field-error" id="err-welcome" hidden></p>
+    <div class="actions">
+      <button class="btn" type="button" id="welcome-go">Begin</button>
+      <button class="btn out" type="button" id="welcome-skip">Skip</button>
+    </div>
+    <p class="small muted gap-top">You can change all of this later in Settings.</p>
+  </div>
+</section>
 
 <!-- ============ NEW HUNT ============ -->
 <section id="start" class="screen on" aria-labelledby="h-start">
@@ -96,6 +120,15 @@
         <p class="small muted" id="tag-help">Used for the file names. To continue this hunt later, pick it in Hunts and finds.</p>
         <p class="field-error" id="err-tag" hidden></p>
 
+        <h3 class="gap-section">Use of this PC</h3>
+        <label class="f" for="threads">Processor threads</label>
+        <select id="threads" aria-describedby="threads-help"></select>
+        <p class="small muted gap-top" id="threads-help">Fewer threads leave more of the PC free and make the hunt slower. Setting a number turns off the speed trial at the start. <span class="o">(--threads)</span></p>
+        <div class="check">
+          <input type="checkbox" id="low-priority" aria-describedby="low-help"><label for="low-priority">Run at low priority, so the PC stays quick for other work</label>
+        </div>
+        <p class="small muted" id="low-help">Other programs get the processor first; when nothing else needs it, the hunt runs at full speed. The window starts the hunt this way ("below normal" priority on Windows, nice 10 on Linux); it is not an option of the command.</p>
+
         <details id="more">
           <summary>More settings</summary>
           <p class="small muted">Leave these as they are unless you have a reason. The command line beside the form changes as you change them.</p>
@@ -116,12 +149,6 @@
               <div class="check"><input type="checkbox" id="exact" checked><label for="exact"><b>Exactly this many digits</b></label></div>
               <div class="h">Every number found has exactly the size asked for. Without it, some may have one digit fewer.</div>
               <div class="o">--exact-digits</div>
-            </div>
-            <div class="opt">
-              <label class="f" for="threads">Processor threads</label>
-              <select id="threads"></select>
-              <div class="h">Fewer threads leave more of the PC free and make the hunt slower. Setting a number turns off the speed trial at the start.</div>
-              <div class="o">--threads</div>
             </div>
           </div>
         </details>
@@ -147,6 +174,7 @@
         <h3>The same command in a terminal</h3>
         <div class="cmd" id="cmd"></div>
         <p class="small muted gap-top">Typed in a terminal, this command does the same thing.</p>
+        <p class="small muted" id="cmd-low" hidden>With low priority ticked, the window starts it at low priority. In a terminal: start /belownormal /b in front of it (Windows command prompt), or nice -n 10 (Linux).</p>
         <button class="btn out sm" type="button" id="copy-cmd">Copy</button>
         <span class="small muted" id="copy-cmd-done" role="status"></span>
       </div>
@@ -189,11 +217,13 @@
         </details>
       </div>
       <div class="actions">
+        <button class="btn out" type="button" id="pause-btn" title="Pause saves and stops; Resume continues.">Pause</button>
         <button class="btn stop" type="button" id="stop-btn" title="Stops at the end of the current batch and saves. You can continue later from Hunts and finds.">Stop</button>
+        <button class="btn" type="button" id="resume-btn" hidden>Resume</button>
         <button class="btn" type="button" id="continue-btn" hidden>Continue</button>
       </div>
       <p id="stop-state"></p>
-      <p class="small muted">Stop finishes the current batch and saves. You can continue later from Hunts and finds.<br>Closing this window does not stop the hunt. Use Stop.</p>
+      <p class="small muted">Pause saves and stops; Resume continues with the same settings. kt cannot hold a hunt half-way in memory, so a pause ends the hunt's program at the end of its current batch, and Resume starts it again from where it was saved. A time limit counts again from Resume.<br>Stop also finishes the current batch and saves. You can continue later from Hunts and finds.<br>Closing this window does not stop the hunt. Use Stop.</p>
       <details id="run-details-fold">
         <summary>Details</summary>
         <p class="small muted" id="run-details"></p>
@@ -207,6 +237,11 @@
 <section id="hunts" class="screen" aria-labelledby="h-hunts">
   <h1 id="h-hunts" tabindex="-1">Hunts and finds</h1>
   <p class="small muted" id="hunts-folder"></p>
+  <div class="sub" role="group" aria-label="Show">
+    <button type="button" id="sub-hunts" aria-pressed="true">Hunts</button>
+    <button type="button" id="sub-finds" aria-pressed="false">Finds</button>
+  </div>
+  <div id="hunts-part">
   <div id="hunts-msg" role="status"></div>
   <div class="panel tablewrap" id="hunts-panel">
     <table class="cards">
@@ -223,6 +258,9 @@
     <select id="cont-device"></select>
     <label class="f" for="cont-threads">Processor threads</label>
     <select id="cont-threads"></select>
+    <div class="check">
+      <input type="checkbox" id="cont-low"><label for="cont-low">Run at low priority, so the PC stays quick for other work</label>
+    </div>
     <div class="check">
       <input type="checkbox" id="cont-stop-time"><label for="cont-stop-time">Stop after a time</label>
       <input type="number" id="cont-amount" class="narrow" min="1" step="1" value="1" aria-label="Amount of time">
@@ -247,6 +285,23 @@
     <h2 id="h-finds" tabindex="-1">Finds of <span id="finds-tag"></span></h2>
     <ul class="finds" id="finds-list"></ul>
   </div>
+  </div>
+
+  <div id="finds-part" hidden>
+    <p class="small muted">Every find of every hunt in the results folder, newest first. Each one was proved by kt before it was listed.</p>
+    <div class="filter">
+      <label for="finds-filter">Kind</label>
+      <select id="finds-filter"><option value="">All kinds</option></select>
+    </div>
+    <div id="all-finds-msg" role="status"></div>
+    <div class="panel tablewrap" id="all-finds-panel">
+      <table class="cards">
+        <thead><tr><th scope="col">Find</th><th scope="col">Kind</th><th scope="col">Digits</th><th scope="col">Found</th><th scope="col">Hunt</th><th scope="col">Checked again</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody id="all-finds-body"></tbody>
+      </table>
+    </div>
+    <p class="muted" id="all-finds-empty" hidden>No finds in this folder yet.</p>
+  </div>
 </section>
 
 <!-- ============ A FIND ============ -->
@@ -256,16 +311,124 @@
   <div class="panel" id="find-members"></div>
   <div class="panel">
     <h3>Certificate</h3>
-    <p class="small"><span id="find-cert"></span><br><span class="muted">Written and checked again by kt.</span></p>
+    <p class="small"><span id="find-cert"></span><br><span class="muted">Written and checked again by kt. The certificate holds the numbers each proof needs, so that the proof can be repeated.</span></p>
     <p class="small muted path" id="find-cert-path"></p>
     <div class="actions">
+      <button class="btn out sm" type="button" id="find-show-cert" aria-expanded="false" aria-controls="find-cert-text">Show certificate</button>
       <button class="btn out sm" type="button" id="find-open">Open the results folder</button>
       <button class="btn out sm" type="button" id="find-copy">Copy the numbers</button>
       <span class="small muted" id="find-copy-done" role="status"></span>
     </div>
+    <pre class="cert" id="find-cert-text" tabindex="0" aria-label="Certificate" hidden></pre>
+  </div>
+  <div class="panel">
+    <h3>Check again</h3>
+    <p class="small muted">Repeats every proof of this find from its certificate, twice: with kt's own checker, and with the separate checker recheck_cert.py, a small Python program that shares no code with kt. The separate checker needs Python 3 and the gmpy2 package.</p>
+    <button class="btn out sm" type="button" id="find-check">Check again</button>
+    <div class="result" id="find-check-result" role="status"></div>
+  </div>
+  <div class="panel">
+    <h3><label for="find-report">Text for reporting this find</label></h3>
+    <textarea id="find-report" readonly spellcheck="false" rows="10"></textarea>
+    <div class="actions">
+      <button class="btn out sm" type="button" id="find-report-copy">Copy text</button>
+      <span class="small muted" id="find-report-done" role="status"></span>
+    </div>
   </div>
   <div class="info small">Nothing has been sent anywhere. kt makes no network connections. Whether and where you announce this find is your choice.</div>
   <div class="actions"><button class="btn out" type="button" id="find-back">Back</button></div>
+</section>
+
+<!-- ============ TOOLS ============ -->
+<section id="tools" class="screen" aria-labelledby="h-tools">
+  <h1 id="h-tools" tabindex="-1">Tools</h1>
+  <p class="muted">Small jobs that are not a hunt. Each runs kt itself, as the line under its result shows.</p>
+
+  <div class="panel">
+    <h2 id="h-prove">Prove a number</h2>
+    <p class="small muted">Tests every number of one find of a kind and, when all are prime, proves them and writes a certificate to the folder certs in the results folder. Nothing else is written.</p>
+    <label class="f" for="prove-kind">Kind of prime</label>
+    <select id="prove-kind"></select>
+    <p class="small muted gap-top" id="prove-eq"></p>
+    <div class="pair" id="prove-km">
+      <div><label class="f" for="prove-k">K</label><input id="prove-k" type="text" inputmode="numeric" spellcheck="false" autocomplete="off" aria-describedby="prove-k-help"></div>
+      <div><label class="f" for="prove-m">m</label><input id="prove-m" type="number" min="1" step="1"></div>
+    </div>
+    <p class="small muted gap-top" id="prove-k-help">K: a whole number, 1 or more, below 2<sup>m</sup>. m: the power of two.</p>
+    <div class="pair" id="prove-bn" hidden>
+      <div><label class="f" for="prove-b">b</label><input id="prove-b" type="number" min="2" step="1" aria-describedby="prove-b-help"></div>
+      <div><label class="f" for="prove-n">n</label><input id="prove-n" type="number" min="0" step="1"></div>
+    </div>
+    <p class="small muted gap-top" id="prove-b-help" hidden>b: the base, a whole number from 2. n: the level; the numbers are built on b<sup>2<sup>n</sup></sup>.</p>
+    <div class="actions"><button class="btn" type="button" id="prove-go">Prove</button></div>
+    <div class="result" id="prove-result" role="status"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Estimate</h2>
+    <p class="small muted">Measures how fast this PC tests numbers of a kind and size (about 30 seconds) and works out the expected time per find. The measurement is kept for New hunt.</p>
+    <label class="f" for="est-kind">Kind of prime</label>
+    <select id="est-kind"></select>
+    <label class="f" for="est-digits">Size of the largest number, in decimal digits</label>
+    <input id="est-digits" type="number" min="2" step="1" value="10000">
+    <label class="f" for="est-device">Device</label>
+    <select id="est-device"></select>
+    <div class="actions"><button class="btn" type="button" id="est-go">Measure and estimate</button></div>
+    <div class="result" id="est-result" role="status"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Check the graphics card</h2>
+    <p class="small muted">Runs the card's self-test: its arithmetic against a model and against exact arithmetic, and a short run of whole checked tests with one deliberately changed number that must be caught. About a minute.</p>
+    <label class="f" for="self-card">Graphics card</label>
+    <select id="self-card"></select>
+    <div class="actions"><button class="btn" type="button" id="self-go">Check the card</button></div>
+    <div class="result" id="self-result" role="status"></div>
+  </div>
+</section>
+
+<!-- ============ SETTINGS ============ -->
+<section id="settings" class="screen" aria-labelledby="h-settings">
+  <h1 id="h-settings" tabindex="-1">Settings</h1>
+  <form id="settings-form" novalidate>
+  <div class="panel">
+    <h2>New hunts</h2>
+    <label class="f" for="set-results">Default results folder</label>
+    <input id="set-results" type="text" class="grow" spellcheck="false" autocomplete="off" aria-describedby="set-results-help err-set-results">
+    <p class="small muted gap-top" id="set-results-help"></p>
+    <p class="field-error" id="err-set-results" hidden></p>
+    <label class="f" for="set-device">Default device</label>
+    <select id="set-device"></select>
+    <label class="f" for="set-threads">Processor threads</label>
+    <select id="set-threads"></select>
+    <div class="check">
+      <input type="checkbox" id="set-low"><label for="set-low">Run hunts at low priority, so the PC stays quick for other work</label>
+    </div>
+  </div>
+  <div class="panel">
+    <h2>Appearance</h2>
+    <fieldset class="plain">
+      <legend class="f">Colours</legend>
+      <div class="check"><input type="radio" name="theme" id="theme-system" value="system"><label for="theme-system">As the system is set (light or dark)</label></div>
+      <div class="check"><input type="radio" name="theme" id="theme-light" value="light"><label for="theme-light">Light</label></div>
+      <div class="check"><input type="radio" name="theme" id="theme-dark" value="dark"><label for="theme-dark">Dark</label></div>
+    </fieldset>
+    <p class="small muted">Text size follows the browser's zoom (Ctrl and + or −). Movement on screen is turned off when the system asks for reduced motion.</p>
+  </div>
+  <div class="panel">
+    <h2>The window's server</h2>
+    <label class="f" for="set-idle">End the window's server after this many minutes without a page open</label>
+    <input id="set-idle" type="number" min="0" max="10080" step="1" class="narrow" aria-describedby="set-idle-help err-set-idle">
+    <p class="small muted gap-top" id="set-idle-help">0 means never. Hunts are not affected: they keep running.</p>
+    <p class="field-error" id="err-set-idle" hidden></p>
+  </div>
+  <div class="actions">
+    <button class="btn" type="submit" id="set-save">Save</button>
+    <span id="set-done" role="status"></span>
+  </div>
+  <div id="set-error"></div>
+  <p class="small muted gap-top" id="set-where"></p>
+  </form>
 </section>
 
 <!-- ============ HELP ============ -->
@@ -284,7 +447,7 @@
   <div class="panel">
     <h2>How the window works</h2>
     <p>The window is a page that kt serves on this computer only. Nothing outside this computer can reach it, and it loads nothing from the internet. Each hunt runs as a program of its own, the same command that the box <b>The same command in a terminal</b> shows. Closing the window does not stop a hunt; open kt again to see it.</p>
-    <p>When no window has been open for 10 minutes, the page's server ends by itself. Hunts go on.</p>
+    <p id="help-idle">When no window has been open for a while, the page's server ends by itself. Hunts go on.</p>
   </div>
   <div class="panel">
     <h2>How the estimate is worked out</h2>
@@ -297,7 +460,7 @@
   </div>
   <div class="panel">
     <h2>Keyboard</h2>
-    <p>Alt+1 New hunt · Alt+2 Running · Alt+3 Hunts and finds · Alt+4 Help. Tab moves through the controls in reading order; the arrow keys move within a group of choices; Enter in the form starts the hunt.</p>
+    <p>Alt+1 New hunt · Alt+2 Running · Alt+3 Hunts and finds · Alt+4 Tools · Alt+5 Settings · Alt+6 Help. Tab moves through the controls in reading order; the arrow keys move within a group of choices; Enter in the form starts the hunt.</p>
   </div>
   <div class="panel">
     <h2>About</h2>

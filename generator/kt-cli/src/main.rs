@@ -277,6 +277,16 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Check a certificate again with plain GMP (formats kt-cert-1, kt-cert-2 and kt-base-cert-1): every member's
+    /// proof is run again from the certificate's numbers. Prints `OK <file>` or `FAIL <file>: <reason>`; exit code
+    /// 1 when it fails. Writes no file.
+    Recheck {
+        /// The certificate file.
+        file: PathBuf,
+        /// One JSON document instead of the line: ok, file, format, kind, digits, seconds (or the reason).
+        #[arg(long)]
+        json: bool,
+    },
     /// The window: serves the front end's page on this computer only (127.0.0.1, with a random token in its
     /// address) and opens it in its own window (Microsoft Edge's app mode on Windows, else the default browser).
     /// Hunts started from it run as separate `kt hunt` processes and go on when the window is closed. A second
@@ -291,9 +301,10 @@ enum Cmd {
         /// Results folder of the window (default: Documents\kt-results on Windows, ~/kt-results elsewhere).
         #[arg(long)]
         results: Option<PathBuf>,
-        /// End the server this many minutes after the last page closed (0: never). Hunts go on.
-        #[arg(long, default_value_t = 10.0)]
-        idle_minutes: f64,
+        /// End the server this many minutes after the last page closed (0: never). Hunts go on. Default: the
+        /// window's setting (Settings, 10 minutes until changed).
+        #[arg(long)]
+        idle_minutes: Option<f64>,
     },
 }
 
@@ -1730,6 +1741,21 @@ fn run() -> Result<(), String> {
             } else {
                 print!("{}", front::hunts_text(&dir, &list));
                 Ok(())
+            }
+        }
+        Cmd::Recheck { file, json } => {
+            let (v, ok) = gui::finds::recheck_file(&file);
+            if json {
+                print_json(&v)?;
+            } else if ok {
+                println!("OK {} ({}, kind {}, {} digits, {:.3} s)", file.display(), v["format"].as_str().unwrap_or(""), v["kind"].as_str().unwrap_or(""), v["digits"], v["seconds"].as_f64().unwrap_or(0.0));
+            } else {
+                println!("FAIL {}: {}", file.display(), v["reason"].as_str().unwrap_or(""));
+            }
+            if ok {
+                Ok(())
+            } else {
+                std::process::exit(1)
             }
         }
         Cmd::Gui { port, no_open, results, idle_minutes } => {

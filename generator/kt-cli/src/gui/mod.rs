@@ -4,7 +4,10 @@
 //!
 //! The page can do nothing the command line cannot: every action runs `kt` itself as a child process, with the
 //! options a user would type (`kt kinds --json`, `kt devices --json`, `kt hunts --json`, `kt estimate --json`,
-//! `kt selftest --json`, `kt hunt ... --progress json`). A hunt is started as a separate process that does not
+//! `kt selftest --json`, `kt prove`, `kt recheck --json`, `kt hunt ... --progress json`; the separate checker
+//! `recheck_cert.py` through Python when it is present). Files are read only from the results folder: a hunt's
+//! name must pass the tag rule, and a certificate is read only from the folder `certs` in it ([`finds::cert_file`]).
+//! A hunt is started as a separate process that does not
 //! depend on this one: closing the window or ending this server does not stop it. Its events go to
 //! `<results>/<tag>.events.jsonl` and its lines for people to `<results>/<tag>.gui.log`; the page follows the first
 //! and the status file `<tag>.status.json`, and stops a hunt by writing `stop` into `<tag>.control`.
@@ -33,10 +36,12 @@
 //! The answers forbid caching, framing and referrers, and carry a content security policy that allows only this
 //! server's own files and requests.
 
+pub(crate) mod finds;
 mod http;
 mod open;
 pub(crate) mod plan;
 mod rates;
+mod settings;
 
 use http::{Request, Response};
 use kt_core::lockfile::{lock_state, LockState};
@@ -62,8 +67,9 @@ pub struct GuiOptions {
     pub open: bool,
     /// The results folder for the session (default: Documents\kt-results on Windows, ~/kt-results elsewhere).
     pub results: Option<PathBuf>,
-    /// End the server this many minutes after the last request of a page; 0: never.
-    pub idle_minutes: f64,
+    /// End the server this many minutes after the last request of a page; 0: never. None: the window's setting
+    /// (10 minutes until it is changed).
+    pub idle_minutes: Option<f64>,
 }
 
 /// On Windows, no console window for a program started from here (the window front end may run without one).
@@ -79,21 +85,91 @@ pub(crate) fn quiet(c: &mut Command) -> &mut Command {
 
 /// A hunt started apart from this process: on Windows with no console window and in a process group of its own
 /// (so the console `kt gui` was started from, and its Ctrl+C, do not reach it); elsewhere in a process group of its
-/// own. It reads nothing from standard input.
-fn detached(c: &mut Command) -> &mut Command {
+/// own. It reads nothing from standard input. With `low`, it runs at low priority: the priority class "below
+/// normal" on Windows, a nice value of 10 elsewhere. Other programs then get the processor first; when nothing else
+/// wants it, the hunt runs as fast as before.
+fn detached(c: &mut Command, low: bool) -> &mut Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        c.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
+        const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+        let priority = if low { BELOW_NORMAL_PRIORITY_CLASS } else { 0 };
+        c.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | priority);
     }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
         c.process_group(0);
+        if low {
+            extern "C" {
+                fn nice(inc: std::os::raw::c_int) -> std::os::raw::c_int;
+            }
+            // SAFETY: nice(2) only changes this new process's own priority; it allocates nothing and takes no lock,
+            // so it may run between fork and exec. Its result is not needed: a refused change leaves the priority.
+            unsafe {
+                c.pre_exec(|| {
+                    nice(10);
+                    Ok(())
+                });
+            }
+        }
     }
+    #[cfg(not(any(windows, unix)))]
+    let _ = low;
     c.stdin(Stdio::null())
+}
+
+/// The user's Documents folder as Windows knows it (`SHGetKnownFolderPath` with `FOLDERID_Documents`), which
+/// differs from `%USERPROFILE%\Documents` when Documents has been moved, for example into OneDrive. None when the
+/// call fails, and on other systems.
+#[cfg(windows)]
+pub fn known_documents() -> Option<PathBuf> {
+    use std::ffi::{c_void, OsString};
+    use std::os::windows::ffi::OsStringExt;
+    #[repr(C)]
+    struct Guid {
+        data1: u32,
+        data2: u16,
+        data3: u16,
+        data4: [u8; 8],
+    }
+    // FOLDERID_Documents, {FDD39AD0-238F-46AF-ADB4-6C85480369C7}.
+    const FOLDERID_DOCUMENTS: Guid =
+        Guid { data1: 0xFDD3_9AD0, data2: 0x238F, data3: 0x46AF, data4: [0xAD, 0xB4, 0x6C, 0x85, 0x48, 0x03, 0x69, 0xC7] };
+    #[link(name = "shell32")]
+    extern "system" {
+        fn SHGetKnownFolderPath(rfid: *const Guid, flags: u32, token: *mut c_void, path: *mut *mut u16) -> i32;
+    }
+    #[link(name = "ole32")]
+    extern "system" {
+        fn CoTaskMemFree(pv: *mut c_void);
+    }
+    let mut p: *mut u16 = std::ptr::null_mut();
+    // SAFETY: the GUID and the out pointer are valid for the call; a null token means the current user. The
+    // string the call returns is NUL-terminated and is read before it is freed; it must be freed (also on failure,
+    // when it is null, which CoTaskMemFree takes).
+    let path = unsafe {
+        let hr = SHGetKnownFolderPath(&FOLDERID_DOCUMENTS, 0, std::ptr::null_mut(), &mut p);
+        let out = if hr >= 0 && !p.is_null() {
+            let mut len = 0;
+            while *p.add(len) != 0 {
+                len += 1;
+            }
+            Some(PathBuf::from(OsString::from_wide(std::slice::from_raw_parts(p, len))))
+        } else {
+            None
+        };
+        CoTaskMemFree(p as *mut c_void);
+        out
+    };
+    path.filter(|p| p.is_absolute())
+}
+
+#[cfg(not(windows))]
+pub fn known_documents() -> Option<PathBuf> {
+    None
 }
 
 /// The front end's settings folder: `KT_GUI_DIR` if set; else `%APPDATA%\kt` on Windows; else
@@ -117,10 +193,19 @@ pub fn gui_dir(env: &dyn Fn(&str) -> Option<String>, windows: bool) -> PathBuf {
     }
 }
 
-/// The default results folder of the window: `Documents\kt-results` in the user's folder on Windows (the user's
-/// folder itself when it has no Documents), `~/kt-results` elsewhere, `kt-results` in the working folder when
-/// neither is known.
-pub fn default_results_dir(env: &dyn Fn(&str) -> Option<String>, windows: bool, is_dir: &dyn Fn(&Path) -> bool) -> PathBuf {
+/// The default results folder of the window: on Windows `kt-results` in the Documents folder Windows names
+/// (`documents`, from [`known_documents`]; the installer uses the same folder), else in `%USERPROFILE%\Documents`,
+/// else in the user's folder itself; `~/kt-results` elsewhere; `kt-results` in the working folder when no folder
+/// is known.
+pub fn default_results_dir(
+    env: &dyn Fn(&str) -> Option<String>,
+    windows: bool,
+    documents: Option<&Path>,
+    is_dir: &dyn Fn(&Path) -> bool,
+) -> PathBuf {
+    if let Some(d) = documents.filter(|d| windows && is_dir(d)) {
+        return d.join("kt-results");
+    }
     let get = |v: &str| env(v).filter(|s| !s.is_empty());
     let home = if windows { get("USERPROFILE").or_else(|| get("HOME")) } else { get("HOME") };
     match home {
@@ -196,6 +281,25 @@ pub fn first_command(path: &Path) -> Option<Vec<String>> {
     Some(c.iter().skip(1).filter_map(|s| s.as_str().map(String::from)).collect())
 }
 
+/// The arguments (without the program's path) of the last `started` event of an events file: the command of the
+/// hunt's last session.
+pub fn last_command(path: &Path) -> Option<Vec<String>> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let v: Value = text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).rfind(|v| v["event"] == "started")?;
+    let c = v["command"].as_array()?;
+    Some(c.iter().skip(1).filter_map(|s| s.as_str().map(String::from)).collect())
+}
+
+/// Whether a start, continue or resume asks for low priority (`low_priority`; off when not given).
+fn low_priority(v: &Value) -> bool {
+    v["low_priority"].as_bool().unwrap_or(false)
+}
+
+/// The key of a find in `checks.json`: its hunt and its certificate.
+fn check_key(f: &Value) -> String {
+    format!("{}/{}", f["tag"].as_str().unwrap_or(""), f["certificate"].as_str().unwrap_or(""))
+}
+
 /// The last `n` lines of a text file (read from its last 32 KB).
 pub fn tail_lines(path: &Path, n: usize) -> Vec<String> {
     let Ok(mut f) = std::fs::File::open(path) else { return Vec::new() };
@@ -261,9 +365,15 @@ struct Gui {
     exe: PathBuf,
     dir: PathBuf,
     results: Mutex<PathBuf>,
+    /// The results folder of the program's own choice (Documents\kt-results, ~/kt-results).
+    default_results: PathBuf,
     hunts: Mutex<HashMap<String, Hunt>>,
     last_request: Mutex<Instant>,
     seen_page: AtomicBool,
+    /// Minutes after the last request before the server ends (0: never): `--idle-minutes`, else the setting.
+    idle_minutes: Mutex<f64>,
+    idle_from_option: bool,
+    results_from_option: bool,
 }
 
 impl Gui {
@@ -316,9 +426,28 @@ impl Gui {
             ("POST", "/api/hunt/start") => self.start(&body),
             ("POST", "/api/hunt/stop") => self.stop(&body),
             ("POST", "/api/hunt/continue") => self.resume(&body),
+            ("POST", "/api/hunt/resume") => self.resume_paused(&body),
             ("GET", "/api/hunt") => self.hunt_view(req),
             ("GET", "/api/hunts") => self.hunts(),
             ("GET", "/api/finds") => self.finds(req.query("tag").unwrap_or("")),
+            ("GET", "/api/finds/all") => {
+                let results = self.results();
+                let checks = self.checks();
+                let mut all = finds::all_finds(&results);
+                for f in &mut all {
+                    f["checked"] = checks[check_key(f)].clone();
+                }
+                Response::json(200, &json!({ "results": results.display().to_string(), "finds": all }))
+            }
+            ("GET", "/api/cert") => self.cert(req),
+            ("GET", "/api/find/report") => match self.find_of(req.query("tag").unwrap_or(""), req.query("n").unwrap_or("")) {
+                Ok(f) => Response::json(200, &json!({ "text": finds::report_text(&f) })),
+                Err(e) => error(e.0, e.1, e.2),
+            },
+            ("POST", "/api/find/check") => self.check_find(&body),
+            ("POST", "/api/tools/prove") => self.prove(&body),
+            ("GET", "/api/settings") => self.settings_view(),
+            ("POST", "/api/settings") => self.save_settings(&body),
             ("POST", "/api/results") => match body["path"].as_str().map(str::trim).filter(|p| !p.is_empty()) {
                 Some(p) => {
                     *self.results.lock().unwrap() = PathBuf::from(p);
@@ -340,9 +469,11 @@ impl Gui {
                 json!({ "tag": tag, "pid": h.child.id(), "running": running, "exit_code": code, "seconds": h.started.elapsed().as_secs() })
             })
             .collect();
+        let idle = *self.idle_minutes.lock().unwrap();
         Response::json(
             200,
-            &json!({ "app": "kt-gui", "version": env!("CARGO_PKG_VERSION"), "results": self.results().display().to_string(), "hunts": list }),
+            &json!({ "app": "kt-gui", "version": env!("CARGO_PKG_VERSION"), "results": self.results().display().to_string(), "hunts": list,
+                     "idle_minutes": idle, "idle_from_option": self.idle_from_option }),
         )
     }
 
@@ -464,11 +595,11 @@ impl Gui {
                 return error(if code == "name_used" { 409 } else { 400 }, code, e[0].message.clone());
             }
         };
-        self.launch(&f.tag, args)
+        self.launch(&f.tag, args, low_priority(v))
     }
 
     /// Starts a hunt after the checks: no other hunt of this window running, the tag not locked.
-    fn launch(&self, tag: &str, args: Vec<String>) -> Response {
+    fn launch(&self, tag: &str, args: Vec<String>, low: bool) -> Response {
         if let Some(t) = self.busy() {
             return error(409, "busy", format!("The hunt {t} is running. Stop it first; one hunt at a time uses the whole PC."));
         }
@@ -476,26 +607,181 @@ impl Gui {
         if let Some(r) = lock_refusal(&results, tag) {
             return r;
         }
-        match self.spawn_hunt(&results, tag, &args) {
+        match self.spawn_hunt(&results, tag, &args, low) {
             Ok(v) => Response::json(200, &v),
             Err(e) => error(500, kt_core::progress::error_code(&e), e),
         }
     }
 
-    fn spawn_hunt(&self, results: &Path, tag: &str, args: &[String]) -> Result<Value, String> {
+    fn spawn_hunt(&self, results: &Path, tag: &str, args: &[String], low: bool) -> Result<Value, String> {
         std::fs::create_dir_all(results).map_err(|e| format!("{}: {e}", results.display()))?;
         let ev = events_file(results, tag);
         let offset = std::fs::metadata(&ev).map(|m| m.len()).unwrap_or(0);
         let open = |p: &Path| std::fs::OpenOptions::new().create(true).append(true).open(p).map_err(|e| format!("{}: {e}", p.display()));
         let (out, err) = (open(&ev)?, open(&log_file(results, tag))?);
-        let child = detached(Command::new(&self.exe).args(args).args(["--progress", "json"]))
+        let child = detached(Command::new(&self.exe).args(args).args(["--progress", "json"]), low)
             .stdout(out)
             .stderr(err)
             .spawn()
             .map_err(|e| format!("could not start {} ({e})", self.exe.display()))?;
         let pid = child.id();
         self.hunts.lock().unwrap().insert(tag.to_string(), Hunt { child, started: Instant::now() });
-        Ok(json!({ "tag": tag, "pid": pid, "offset": offset, "args": args, "command": plan::display_command(args) }))
+        Ok(json!({ "tag": tag, "pid": pid, "offset": offset, "args": args, "command": plan::display_command(args), "low_priority": low }))
+    }
+
+    /// Resume after Pause: the hunt's last session run again with the same command (its device, threads and stop
+    /// rules), from its last saved point. Only for a hunt started from a window (it has an events file).
+    fn resume_paused(&self, v: &Value) -> Response {
+        let tag = match Self::tag_of(v) {
+            Ok(t) => t,
+            Err(r) => return r,
+        };
+        let results = self.results();
+        if !results.join(format!("{tag}.json")).exists() {
+            return error(404, "not_found", "There is no hunt of this name in the results folder.");
+        }
+        match last_command(&events_file(&results, &tag)) {
+            Some(started) => self.launch(&tag, plan::resume_args(&started, &results), low_priority(v)),
+            None => error(409, "not_from_window", "This hunt was not started from this window. Use Continue in Hunts and finds."),
+        }
+    }
+
+    /// A find of a hunt by its position `n` in the hunt's record.
+    fn find_of(&self, tag: &str, n: &str) -> Result<Value, finds::Refused> {
+        plan::check_tag(tag).map_err(|e| (400, "bad_request", e))?;
+        let n: usize = n.parse().map_err(|_| (400, "bad_request", "Give the number of the find.".to_string()))?;
+        let (_, list) = finds::finds_of(&self.results(), tag)?;
+        list.into_iter().nth(n).ok_or((404, "not_found", "This hunt has no find of that number.".to_string()))
+    }
+
+    /// A find's certificate as text: only a file in the folder certs of the results folder.
+    fn cert(&self, req: &Request) -> Response {
+        let tag = req.query("tag").unwrap_or("");
+        let got = self.find_of(tag, req.query("n").unwrap_or("")).and_then(|f| {
+            let rel = f["certificate"].as_str().unwrap_or("").to_string();
+            let path = finds::cert_file(&self.results(), &rel)?;
+            Ok((rel, finds::cert_text(&path)?))
+        });
+        match got {
+            Ok((rel, text)) => Response::json(200, &json!({ "tag": tag, "certificate": rel, "text": text })),
+            Err(e) => error(e.0, e.1, e.2),
+        }
+    }
+
+    /// The re-checks the window has made, by find (`<tag>/<certificate>`), from `checks.json`.
+    fn checks(&self) -> Value {
+        std::fs::read_to_string(self.dir.join("checks.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| json!({}))
+    }
+
+    /// "Check again": the certificate checked again by the program (`kt recheck --json`, its own GMP code), and by
+    /// the separate checker `recheck_cert.py` when Python 3 with gmpy2 is found. Both results are kept in
+    /// `checks.json` for the list of finds.
+    fn check_find(&self, v: &Value) -> Response {
+        let tag = v["tag"].as_str().unwrap_or("");
+        let n = v["n"].as_u64().map(|n| n.to_string()).unwrap_or_default();
+        let found = self.find_of(tag, &n).and_then(|f| {
+            let path = finds::cert_file(&self.results(), f["certificate"].as_str().unwrap_or(""))?;
+            Ok((f, path))
+        });
+        let (f, path) = match found {
+            Ok(x) => x,
+            Err(e) => return error(e.0, e.1, e.2),
+        };
+        let args = vec!["recheck".to_string(), path.display().to_string(), "--json".to_string()];
+        let t = Instant::now();
+        let own = match self.kt(&args) {
+            Ok((_, out, msg)) => match serde_json::from_slice::<Value>(&out) {
+                Ok(mut r) => {
+                    r["seconds"] = json!(t.elapsed().as_secs_f64());
+                    r
+                }
+                Err(_) => json!({ "ok": false, "reason": msg }),
+            },
+            Err(e) => json!({ "ok": false, "reason": e }),
+        };
+        let separate = finds::separate_check(&self.exe, &path);
+        let mut all = self.checks();
+        all[check_key(&f)] = json!({
+            "date": today(),
+            "kt": own["ok"] == true,
+            "separate": match separate["state"].as_str() { Some("ok") => json!(true), Some("fail") => json!(false), _ => Value::Null },
+        });
+        let _ = std::fs::create_dir_all(&self.dir).and_then(|_| std::fs::write(self.dir.join("checks.json"), all.to_string()));
+        Response::json(200, &json!({ "kt": own, "separate": separate }))
+    }
+
+    /// Tools: `kt prove` of one number or group, for every kind (K and m, or b and n), its certificate written to
+    /// the folder certs of the results folder when every member is prime.
+    fn prove(&self, v: &Value) -> Response {
+        let name = v["kind"].as_str().unwrap_or("");
+        let Ok(kind) = kt_core::kind::any_by_name(name) else { return error(400, "bad_request", "Pick a form of prime.") };
+        let whole = |key: &str, max: u64| v[key].as_u64().filter(|&x| x <= max);
+        let mut args = vec!["prove".to_string(), "--kind".to_string(), kind.name().to_string()];
+        if kind.power2().is_some() {
+            let k = v["k"].as_str().map(str::trim).unwrap_or("");
+            if k.is_empty() || k.len() > 10_000 || !k.bytes().all(|b| b.is_ascii_digit()) || k.bytes().all(|b| b == b'0') {
+                return error(400, "bad_request", "Give K as a whole number, 1 or more, in digits only.");
+            }
+            let Some(m) = whole("m", u32::MAX as u64) else { return error(400, "bad_request", "Give m as a whole number.") };
+            args.extend(["--k".into(), k.to_string(), "--m".into(), m.to_string()]);
+        } else {
+            let Some(b) = whole("b", u32::MAX as u64).filter(|&b| b >= 2) else {
+                return error(400, "bad_request", "Give b as a whole number from 2 to 4,294,967,295.");
+            };
+            let Some(n) = whole("n", 64) else { return error(400, "bad_request", "Give n as a whole number.") };
+            args.extend(["--b".into(), b.to_string(), "--n".into(), n.to_string()]);
+        }
+        let results = self.results();
+        args.extend(["--results".into(), results.display().to_string()]);
+        match self.kt(&args) {
+            Ok((code, out, msg)) => {
+                let lines: Vec<String> = String::from_utf8_lossy(&out).lines().map(String::from).collect();
+                if code != Some(0) {
+                    return error(400, kt_core::progress::error_code(&msg), msg);
+                }
+                let proved = lines.iter().any(|l| l.starts_with("certificate: ") || (l.starts_with("verdict: ") && l.contains("certificate ")));
+                Response::json(200, &json!({ "proved": proved, "lines": lines, "command": plan::display_command(&args) }))
+            }
+            Err(e) => error(500, "other", e),
+        }
+    }
+
+    fn settings_view(&self) -> Response {
+        let saved = settings::load(&self.dir);
+        let s = saved.clone().unwrap_or_default();
+        let idle = *self.idle_minutes.lock().unwrap();
+        Response::json(
+            200,
+            &json!({
+                "settings": s.to_json(), "first_run": saved.is_none(), "folder": self.dir.display().to_string(),
+                "default_results": self.default_results.display().to_string(), "results_now": self.results().display().to_string(),
+                "results_from_option": self.results_from_option,
+                "idle_minutes_now": idle, "idle_from_option": self.idle_from_option,
+            }),
+        )
+    }
+
+    /// Saves the settings. The idle time applies at once (unless `--idle-minutes` was given); a changed default
+    /// results folder becomes this window's folder too, when no hunt of this window runs and `--results` was not
+    /// given.
+    fn save_settings(&self, v: &Value) -> Response {
+        let s = match settings::Settings::from_json(v) {
+            Ok(s) => s,
+            Err(e) => {
+                return Response::json(400, &json!({ "error": { "code": "bad_request", "message": e[0].message, "field": e[0].field } }))
+            }
+        };
+        let before = settings::load(&self.dir).unwrap_or_default();
+        if let Err(e) = settings::save(&self.dir, &s) {
+            return error(500, "other", e);
+        }
+        if !self.idle_from_option {
+            *self.idle_minutes.lock().unwrap() = s.idle_minutes;
+        }
+        if s.results != before.results && !self.results_from_option && self.busy().is_none() {
+            *self.results.lock().unwrap() = s.results.clone().map(PathBuf::from).unwrap_or_else(|| self.default_results.clone());
+        }
+        self.settings_view()
     }
 
     fn tag_of(v: &Value) -> Result<String, Response> {
@@ -548,7 +834,7 @@ impl Gui {
                 }
             }
         };
-        self.launch(&tag, args)
+        self.launch(&tag, args, low_priority(v))
     }
 
     /// A hunt as the Running screen shows it: its status file, its events from byte `from` (default: the start of
@@ -626,62 +912,22 @@ impl Gui {
         }
     }
 
-    /// The finds of a hunt's record, each with its members (expression, digits, proof) and its certificate's path.
+    /// The finds of a hunt's record, each with its members (expression, digits, proof), its certificate's path, its
+    /// date and whether the window has checked it again.
     fn finds(&self, tag: &str) -> Response {
         if let Err(e) = plan::check_tag(tag) {
             return error(400, "bad_request", e);
         }
-        let results = self.results();
-        let rec = match kt_core::search::read_record(&results.join(format!("{tag}.json"))) {
-            Ok(r) => r,
-            Err(e) => return error(404, "not_found", e),
-        };
-        if let Some(kind) = kt_core::kind::base::base_by_name(rec.kind_name()) {
-            // A kind of a base b: k holds b and m holds n of a find.
-            let finds: Vec<Value> = rec
-                .twins
-                .iter()
-                .filter_map(|t| {
-                    let b: u64 = t.k.parse().ok()?;
-                    Some(json!({
-                        "kind": kind.name(),
-                        "b": b, "n": t.m, "digits": t.digits, "index": t.index, "status": t.status,
-                        "text": kind.find_text(b, t.m),
-                        "certificate": t.cert,
-                        "certificate_path": results.join(&t.cert).display().to_string(),
-                        "members": kind.members().iter().map(|mb| json!({
-                            "label": mb.label(),
-                            "text": mb.text(b, t.m),
-                            "digits": kt_core::kind::base::digits_of(&mb.value(b, t.m)),
-                            "proof": mb.proof_name(),
-                        })).collect::<Vec<_>>(),
-                    }))
-                })
-                .collect();
-            return Response::json(200, &json!({ "tag": tag, "kind": kind.name(), "finds": finds }));
+        match finds::finds_of(&self.results(), tag) {
+            Ok((kind, mut list)) => {
+                let checks = self.checks();
+                for f in &mut list {
+                    f["checked"] = checks[check_key(f)].clone();
+                }
+                Response::json(200, &json!({ "tag": tag, "kind": kind, "finds": list }))
+            }
+            Err(e) => error(e.0, e.1, e.2),
         }
-        let Ok(kind) = kt_core::kind::by_name(rec.kind_name()) else { return error(500, "other", "unknown kind in the record") };
-        let finds: Vec<Value> = rec
-            .twins
-            .iter()
-            .filter_map(|t| {
-                let form = kt_core::family::Form { k: t.k.parse().ok()?, m: t.m };
-                Some(json!({
-                    "kind": kind.name(),
-                    "k": t.k, "m": t.m, "digits": t.digits, "index": t.index, "status": t.status,
-                    "text": kind.find_text(&form),
-                    "certificate": t.cert,
-                    "certificate_path": results.join(&t.cert).display().to_string(),
-                    "members": kind.members().iter().map(|mb| json!({
-                        "label": mb.label(),
-                        "text": mb.text(&form),
-                        "digits": mb.value(&form).to_string_radix(10).len(),
-                        "proof": kt_core::kind::proof_name(*mb),
-                    })).collect::<Vec<_>>(),
-                }))
-            })
-            .collect();
-        Response::json(200, &json!({ "tag": tag, "kind": kind.name(), "finds": finds }))
     }
 
     /// Opens the results folder in the system's file manager (only that folder: the page cannot name another).
@@ -769,6 +1015,9 @@ fn say(line: &str) {
 /// running one instead. Ends `idle_minutes` after the last request of a page (counted from the start when it opened
 /// the window itself, else from the first request); hunts it started go on.
 pub fn run(o: GuiOptions) -> Result<(), String> {
+    if let Some(m) = o.idle_minutes.filter(|m| !(0.0..=settings::MAX_IDLE).contains(m)) {
+        return Err(format!("--idle-minutes {m}: give 0 (never) to {} minutes", settings::MAX_IDLE));
+    }
     let env = |v: &str| std::env::var(v).ok();
     let dir = gui_dir(&env, cfg!(windows));
     if let Some(url) = running_gui(&dir) {
@@ -783,16 +1032,22 @@ pub fn run(o: GuiOptions) -> Result<(), String> {
     let token = new_token()?;
     let url = format!("http://127.0.0.1:{port}/?t={token}");
     write_state(&dir, port, &token)?;
-    let results = o.results.unwrap_or_else(|| default_results_dir(&env, cfg!(windows), &|p| p.is_dir()));
+    let saved = settings::load(&dir).unwrap_or_default();
+    let default_results = default_results_dir(&env, cfg!(windows), known_documents().as_deref(), &|p| p.is_dir());
+    let results = o.results.clone().or_else(|| saved.results.clone().map(PathBuf::from)).unwrap_or_else(|| default_results.clone());
     let gui = Arc::new(Gui {
         port,
         token: token.clone(),
         exe: std::env::current_exe().map_err(|e| e.to_string())?,
         dir: dir.clone(),
         results: Mutex::new(results.clone()),
+        default_results,
         hunts: Mutex::new(HashMap::new()),
         last_request: Mutex::new(Instant::now()),
         seen_page: AtomicBool::new(o.open),
+        idle_minutes: Mutex::new(o.idle_minutes.unwrap_or(saved.idle_minutes)),
+        idle_from_option: o.idle_minutes.is_some(),
+        results_from_option: o.results.is_some(),
     });
     say(&format!("kt gui: {url}"));
     say(&format!("results folder: {}", results.display()));
@@ -804,11 +1059,16 @@ pub fn run(o: GuiOptions) -> Result<(), String> {
     } else {
         say("Open the address above in a browser on this computer. Nothing outside this computer can reach it.");
     }
-    if o.idle_minutes > 0.0 {
+    {
+        // The idle time is read on every round: Settings may change it while the server runs (0: never end).
         let g = gui.clone();
-        let idle = Duration::from_secs_f64(o.idle_minutes * 60.0);
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_millis(500));
+            let minutes = *g.idle_minutes.lock().unwrap();
+            if minutes <= 0.0 {
+                continue;
+            }
+            let idle = Duration::from_secs_f64(minutes * 60.0);
             if g.seen_page.load(Ordering::SeqCst) && g.last_request.lock().unwrap().elapsed() > idle {
                 // Only this server's own file is removed; a newer server may have written another.
                 let path = g.dir.join("gui.json");
@@ -849,10 +1109,25 @@ mod tests {
         assert_eq!(gui_dir(&env(&[("XDG_CONFIG_HOME", "X"), ("HOME", "H")]), false), PathBuf::from("X").join("kt"));
         let yes = |_: &Path| true;
         let no = |_: &Path| false;
-        assert_eq!(default_results_dir(&env(&[("USERPROFILE", "U")]), true, &yes), PathBuf::from("U").join("Documents").join("kt-results"));
-        assert_eq!(default_results_dir(&env(&[("USERPROFILE", "U")]), true, &no), PathBuf::from("U").join("kt-results"));
-        assert_eq!(default_results_dir(&env(&[("HOME", "H")]), false, &yes), PathBuf::from("H").join("kt-results"));
-        assert_eq!(default_results_dir(&env(&[]), false, &yes), PathBuf::from("kt-results"));
+        assert_eq!(default_results_dir(&env(&[("USERPROFILE", "U")]), true, None, &yes), PathBuf::from("U").join("Documents").join("kt-results"));
+        assert_eq!(default_results_dir(&env(&[("USERPROFILE", "U")]), true, None, &no), PathBuf::from("U").join("kt-results"));
+        assert_eq!(default_results_dir(&env(&[("HOME", "H")]), false, None, &yes), PathBuf::from("H").join("kt-results"));
+        assert_eq!(default_results_dir(&env(&[]), false, None, &yes), PathBuf::from("kt-results"));
+        // Documents moved (into OneDrive, say): the folder Windows names wins over %USERPROFILE%\Documents.
+        let moved = PathBuf::from("D").join("OneDrive").join("Documents");
+        assert_eq!(default_results_dir(&env(&[("USERPROFILE", "U")]), true, Some(&moved), &yes), moved.join("kt-results"));
+        // Named but not there: the fallback as before. Only Windows asks.
+        assert_eq!(default_results_dir(&env(&[("USERPROFILE", "U")]), true, Some(&moved), &|p| p != moved), PathBuf::from("U").join("Documents").join("kt-results"));
+        assert_eq!(default_results_dir(&env(&[("HOME", "H")]), false, Some(&moved), &yes), PathBuf::from("H").join("kt-results"));
+    }
+
+    /// The real call: Windows names a Documents folder that exists.
+    #[cfg(windows)]
+    #[test]
+    fn windows_names_the_documents_folder() {
+        let d = known_documents().expect("SHGetKnownFolderPath(FOLDERID_Documents)");
+        assert!(d.is_absolute() && d.is_dir(), "{}", d.display());
+        println!("Documents: {}", d.display());
     }
 
     #[test]

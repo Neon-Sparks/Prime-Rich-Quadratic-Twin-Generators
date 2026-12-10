@@ -1,18 +1,29 @@
 /* The window of kt: the look of the design's mock-up. Deep blue #1f4e79, copper #c0763b, grey-blue #7a8a99 and
-   calm neutrals; no gradients, no glow. Light and dark follow the system; high contrast and reduced motion are
-   respected. */
+   calm neutrals; no gradients, no glow. Light or dark as Settings says (or as the system says); high contrast and
+   reduced motion are respected. */
 :root{
   --blue:#1f4e79; --copper:#c0763b; --grey:#7a8a99;
   --copper-text:#8f5524; --muted:#56636f;
   --bg:#f5f7fa; --surface:#fff; --text:#1b2733; --line:#d5dbe1;
   --accent:#1f4e79; --accent-soft:#e8eef5; --copper-soft:#fbf3ec;
-  --focus:#1f4e79;
+  --focus:#1f4e79; --btn-line:#1f4e79; --stop-line:#8f5524;
   --mono:"Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;
+  color-scheme:light;
+}
+/* Dark: chosen in Settings, or the system's choice when Settings says "the system's". Secondary text and copper
+   text are lighter tints of the fixed grey-blue and copper, so that they keep 4.5:1 on the dark panels. */
+:root[data-theme="dark"]{
+  --bg:#121a22; --surface:#1a242e; --text:#e6ebf0; --muted:#8a99a7; --line:#2c3a47;
+  --accent:#8fb4d9; --accent-soft:#1d2f42; --copper-text:#d08a52; --copper-soft:#2a2119; --focus:#8fb4d9;
+  --btn-line:#5a85b0; --stop-line:#c0763b;
+  color-scheme:dark;
 }
 @media (prefers-color-scheme: dark){
-  :root{
-    --bg:#121a22; --surface:#1a242e; --text:#e6ebf0; --muted:#7a8a99; --line:#2c3a47;
-    --accent:#8fb4d9; --accent-soft:#1d2f42; --copper-text:#c0763b; --copper-soft:#2a2119; --focus:#8fb4d9;
+  :root:not([data-theme="light"]){
+    --bg:#121a22; --surface:#1a242e; --text:#e6ebf0; --muted:#8a99a7; --line:#2c3a47;
+    --accent:#8fb4d9; --accent-soft:#1d2f42; --copper-text:#d08a52; --copper-soft:#2a2119; --focus:#8fb4d9;
+    --btn-line:#5a85b0; --stop-line:#c0763b;
+    color-scheme:dark;
   }
 }
 *{box-sizing:border-box}
@@ -82,12 +93,11 @@ input.grow{flex:1;min-width:200px}
 .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .check{display:flex;gap:8px;align-items:center;margin:8px 0;min-height:40px;flex-wrap:wrap}
 .check input[type=checkbox]{width:18px;height:18px;accent-color:var(--blue)}
-.btn{font:inherit;font-weight:600;border-radius:6px;min-height:44px;padding:0 20px;cursor:pointer;border:2px solid var(--blue);
+.btn{font:inherit;font-weight:600;border-radius:6px;min-height:44px;padding:0 20px;cursor:pointer;border:2px solid var(--btn-line);
   background:var(--blue);color:#fff}
 .btn.out{background:transparent;color:var(--accent);border-color:var(--accent)}
-.btn.stop{background:var(--copper-text);border-color:var(--copper-text);color:#fff}
+.btn.stop{background:#8f5524;border-color:var(--stop-line);color:#fff}
 .btn:disabled{opacity:.55;cursor:default}
-@media (prefers-color-scheme: dark){ .btn{border-color:#5a85b0} .btn.stop{background:#8f5524;border-color:var(--copper)} }
 .btn.sm{min-height:40px;padding:0 12px;font-weight:600;font-size:14px}
 .actions{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:20px}
 :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
@@ -145,6 +155,26 @@ td .actions{margin-top:0;gap:8px}
 .opt .h{font-size:14px;color:var(--muted)}
 .grid > *, .row > *, .adv > *{min-width:0}
 select{width:auto;max-width:100%;text-overflow:ellipsis}
+.sub{display:flex;gap:8px;margin:0 0 16px;flex-wrap:wrap}
+.sub button{font:inherit;font-weight:600;background:var(--surface);color:var(--text);border:1px solid var(--grey);border-radius:6px;
+  min-height:44px;padding:0 18px;cursor:pointer}
+.sub button[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:#fff}
+textarea{font-family:var(--mono);font-size:14px;color:var(--text);background:var(--bg);border:1px solid var(--grey);border-radius:6px;
+  padding:10px;width:100%;min-height:200px;resize:vertical}
+.cert{font-family:var(--mono);font-size:14px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;
+  white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0}
+.result{margin-top:12px}
+.result dl{margin:0}
+.result dt{font-size:14px;color:var(--muted)}
+.result dd{margin:0 0 8px}
+.fail{color:var(--copper-text);font-weight:600}
+.filter{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.filter label{font-weight:600}
+.pair{display:flex;gap:12px;flex-wrap:wrap}
+.pair > div{min-width:0}
+.pair input{width:220px;max-width:100%}
+.welcome{max-width:720px}
+.welcome .kinds-pick{display:grid;gap:4px;margin:8px 0 0;padding-left:22px}
 @media (max-width:900px){
   .grid{grid-template-columns:minmax(0,1fr)}
   .side{position:static}
@@ -155,7 +185,7 @@ select{width:auto;max-width:100%;text-overflow:ellipsis}
   .top{min-height:48px}
   nav{position:fixed;bottom:0;left:0;right:0;background:var(--blue);justify-content:space-around;z-index:5;
     border-top:1px solid #163a5a;flex-wrap:nowrap}
-  nav button{min-height:56px;padding:0 6px;font-size:14px;flex:1;white-space:normal;line-height:1.2;min-width:0}
+  nav button{min-height:56px;padding:0 2px;font-size:13px;flex:1;white-space:normal;line-height:1.2;min-width:0}
   .seg{grid-template-columns:repeat(2,1fr)}
   .tiles{grid-template-columns:repeat(2,1fr)}
   .tile .n{font-size:22px}
@@ -167,9 +197,13 @@ select{width:auto;max-width:100%;text-overflow:ellipsis}
 }
 @media (prefers-reduced-motion: reduce){ *{transition:none!important;animation:none!important} }
 @media (forced-colors: active){
-  .panel,.kind,.tile,.seg button,.presets button,.btn,.note,.info,.cmd,.stages li{border:1px solid CanvasText}
-  .seg button[aria-pressed="true"],.presets button[aria-pressed="true"],.kind.sel{border:3px solid Highlight}
+  .panel,.kind,.tile,.seg button,.presets button,.sub button,.btn,.note,.info,.cmd,.cert,.stages li{border:1px solid CanvasText}
+  .seg button[aria-pressed="true"],.presets button[aria-pressed="true"],.sub button[aria-pressed="true"],.kind.sel{border:3px solid Highlight}
   .stages li.now{border-top:4px solid Highlight}
   .bar i{background:Highlight}
   nav .dot{background:CanvasText}
 }
+fieldset.plain{border:0;padding:0;margin:0;min-width:0}
+legend.f{font-weight:600;margin:16px 0 4px;padding:0}
+.o{font-family:var(--mono)}
+#welcome-results,#set-results{width:100%}
