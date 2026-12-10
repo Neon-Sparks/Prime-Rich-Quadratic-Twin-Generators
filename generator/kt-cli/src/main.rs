@@ -762,10 +762,15 @@ fn cmd_hunt(t: Target, o: &HuntOpts, default_tag: String) -> Result<(), String> 
     };
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
-    // Ctrl+C: finish the current batch, write the checkpoint, exit.
+    // Ctrl+C: finish the current batch (on the card from `PART_DIGITS` digits: save it at its next passed check),
+    // write the checkpoint, exit.
     let _ = ctrlc::set_handler(move || {
         if !flag.swap(true, Ordering::SeqCst) {
-            eprintln!("Ctrl+C: stopping after this batch (checkpoint follows)");
+            eprintln!(
+                "Ctrl+C: stopping after this batch, or on the graphics card from {} digits at its next passed check \
+                 with the batch saved (checkpoint follows)",
+                search::PART_DIGITS
+            );
         }
     });
     let rec = search::hunt_with(&cfg, &stop, card.as_ref().map(|c| c as &dyn FermatDevice))?;

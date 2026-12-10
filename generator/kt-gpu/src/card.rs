@@ -14,6 +14,7 @@ use crate::model::kdigits;
 use opencl3::command_queue::CommandQueue;
 use opencl3::context::Context;
 use opencl3::device::{get_all_devices, Device, CL_DEVICE_TYPE_GPU};
+use opencl3::event::Event;
 use opencl3::kernel::Kernel;
 use opencl3::memory::{Buffer, ClMem, CL_MEM_READ_WRITE};
 use opencl3::program::Program;
@@ -118,6 +119,16 @@ fn open_from(lib: Option<&OsStr>, index: usize) -> Result<Card, String> {
     let ctx = Context::from_device(&dev).map_err(cl_err("making a context"))?;
     let queue = CommandQueue::create_default_with_properties(&ctx, 0, 0).map_err(cl_err("making a queue"))?;
     Ok(Card { info, device: dev, set: None, queue, ctx, programs: HashMap::new(), compiles: 0, reads: Cell::new(Reads::default()), calls: Cell::new(0) })
+}
+
+/// A point in the card's queue ([`Card::mark`]).
+pub struct Mark(Event);
+
+impl Mark {
+    /// Returns once the card has done the work queued before the mark.
+    pub fn wait(&self) -> Result<(), String> {
+        self.0.wait().map_err(cl_err("waiting for the card"))
+    }
 }
 
 /// The digit buffers of a batch: the chain (X, which the squarings and products work on), the running product
@@ -611,6 +622,14 @@ impl Card {
     pub fn copy(&mut self, from: Slot, to: Slot) -> Result<(), String> {
         self.called();
         self.copy_index(from.index(), to.index())
+    }
+
+    /// A mark after the work queued so far, which the card goes on with ([`Mark::wait`] waits for it).
+    pub fn mark(&self) -> Result<Mark, String> {
+        self.called();
+        let e = unsafe { self.queue.enqueue_marker_with_wait_list(&[]) }.map_err(cl_err("marking the queue"))?;
+        self.queue.flush().map_err(cl_err("flushing"))?;
+        Ok(Mark(e))
     }
 
     /// Test hook: the blocking reads since the last [`Card::load`], and how many of them were followed by more

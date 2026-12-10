@@ -21,18 +21,25 @@
 //!    lanes take turns) is repeated with GMP from the residue read back. A difference is an error for the
 //!    whole batch: the card's arithmetic is not to be trusted.
 //!
+//! 7. **Saves in the middle** (a hunt from `kt_core::search::PART_DIGITS` digits, [`StagedDevice::run_saving`]):
+//!    at a point where the check, made there for the purpose, has just passed in every lane, x and d are read back
+//!    and saved; a stop asked for ends the batch there, and a resumed hunt goes on from the state saved
+//!    (`CardDevice::run_batch`). These are the only reads inside a batch.
+//!
 //! Every OpenCL error inside a batch is an error for the call, never a verdict.
 
 use crate::arith::{arith_for, digits_to_int, from_r_form, int_to_digits, r_bits, to_r_form, Arith, K_BITS};
-use crate::card::{memory_check, Card, Slot};
-use kt_core::device::{CpuDevice, FermatDevice, StagedDevice};
+use crate::card::{memory_check, Card, Mark, Slot};
+use kt_core::device::{CpuDevice, FermatDevice, MidBatch, Part, StagedDevice};
 use kt_core::family::{Form, Result};
 use kt_core::proof::{gerbicz_blocks_at, ArithStats, FermatResult};
 use rayon::prelude::*;
 use rug::Integer;
 use std::any::Any;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 /// The card's product of two residues costs about this many squarings (T45).
 pub const PRODUCT_COST: f64 = 1.45;
@@ -64,7 +71,22 @@ pub struct CardDevice {
     /// Card batches run so far: whose turn the block done again is.
     turns: AtomicUsize,
     fault: Mutex<Option<CardFault>>,
+    /// Blocks of L squarings run on the card since it was opened, and the test hook's stop request: raised when
+    /// that count reaches the number given.
+    blocks_run: AtomicU64,
+    stop_at: Mutex<Option<(u64, Arc<AtomicBool>)>>,
 }
+
+/// The saves in the middle of a card batch ([`StagedDevice::run_saving`]): the hunt's side, the head r of the
+/// chain, and the block and state (x and d in the card's digits) to go on from.
+struct Saving<'s, 'm> {
+    mid: &'s mut MidBatch<'m>,
+    r: u32,
+    from: Option<(u32, Lanes, Lanes)>,
+}
+
+/// The digits of one slot, lane by lane.
+type Lanes = Vec<Vec<u32>>;
 
 /// What the card says about one lane before the processor's follow-up.
 struct Lane {
@@ -138,6 +160,8 @@ impl CardDevice {
             batch: None,
             turns: AtomicUsize::new(0),
             fault: Mutex::new(None),
+            blocks_run: AtomicU64::new(0),
+            stop_at: Mutex::new(None),
         }
     }
 
@@ -170,9 +194,32 @@ impl CardDevice {
         let start = Self::start_values(&a, &ks, m, r);
         let rb = {
             let mut card = self.card.lock().map_err(|_| "graphics card: an earlier batch panicked".to_string())?;
-            self.run_batch(&mut card, &a, &ks, m, (t, l), &start, fault)?
+            self.run_batch(&mut card, &a, &ks, m, (t, l), &start, fault, None)?.expect("no saves, so the whole batch")
         };
         Ok(Self::judge_batch(&a, &ks, m, (t, l), &rb)?.into_iter().map(|lane| lane.check_ok).collect())
+    }
+
+    /// Test hook: with (n, stop), `stop` is raised once the card has run n more blocks of L squarings (as Ctrl+C
+    /// would in the middle of a batch); None takes the hook away.
+    #[doc(hidden)]
+    pub fn stop_after_blocks(&self, hook: Option<(u64, Arc<AtomicBool>)>) {
+        let now = self.blocks_run.load(Ordering::SeqCst);
+        *self.stop_at.lock().unwrap() = hook.map(|(n, stop)| (now + n, stop));
+    }
+
+    /// Test hook: the blocks of L squarings run on the card since it was opened.
+    #[doc(hidden)]
+    pub fn blocks_run(&self) -> u64 {
+        self.blocks_run.load(Ordering::SeqCst)
+    }
+
+    fn block_done(&self) {
+        let n = self.blocks_run.fetch_add(1, Ordering::SeqCst) + 1;
+        if let Some((at, stop)) = &*self.stop_at.lock().unwrap() {
+            if n >= *at {
+                stop.store(true, Ordering::SeqCst);
+            }
+        }
     }
 
     /// Test hook: the card's blocking reads in its last batch, all of them and those in the middle of its work
@@ -186,6 +233,25 @@ impl CardDevice {
     #[doc(hidden)]
     pub fn card_calls(&self) -> u64 {
         self.card.lock().unwrap().calls()
+    }
+
+    /// Test hook: the residues x_m at the end of a batch run on the card ([`StagedDevice::run`]), reduced modulo N
+    /// and out of the R-form, lane by lane over its card batches.
+    #[doc(hidden)]
+    pub fn end_residues(ran: &(dyn Any + Send)) -> Vec<Integer> {
+        let Ran { call, backs } = ran.downcast_ref::<Ran>().expect("a batch run on the card");
+        let Some(a) = &call.a else { return Vec::new() };
+        let rbits = r_bits(a, call.m);
+        backs
+            .iter()
+            .enumerate()
+            .flat_map(|(i, rb)| {
+                call.ks(i).into_iter().zip(&rb.end).map(|(k, z)| {
+                    let n = modulus(k, call.m);
+                    from_r_form(&(digits_to_int(z, a.d) % &n), &n, rbits)
+                })
+            })
+            .collect()
     }
 
     /// Step 1 for one card batch, on the processor's threads: x_r in R-form per number.
@@ -205,7 +271,16 @@ impl CardDevice {
     }
 
     /// Steps 2 to 4 of one card batch on the card, from its start values, in t blocks of L squarings: the
-    /// read-back, or an error for the whole batch.
+    /// read-back, or an error for the whole batch. With `saving`, from the state it gives, if any, and with saves
+    /// in the middle ([`StagedDevice::run_saving`]): None when the batch stopped after a save.
+    ///
+    /// A save after block j: d_(j−1) is kept before the block's product, and after it the check's right side
+    /// d_(j−1)^(2^L)·x_r is made beside the chain (L more squarings and a product); x_j, d_j, the right side and
+    /// d_(j−1) are read back and judged on the processor as at the end of the batch (the check, and the product
+    /// d_j = d_(j−1)·x_j done again modulo the true N). Only a state whose check passed in every lane is saved; after
+    /// a check that failed, the batch saves no more and runs to its end, where that lane is tested again. While
+    /// saves are on, the processor keeps at most two blocks queued ahead of the card, so that the time and a stop
+    /// are seen as the card goes.
     #[allow(clippy::too_many_arguments)]
     fn run_batch(
         &self,
@@ -216,7 +291,8 @@ impl CardDevice {
         (t, l): (u32, u32),
         start: &[Vec<u32>],
         fault: Option<CardFault>,
-    ) -> Result<ReadBack> {
+        mut saving: Option<Saving>,
+    ) -> Result<Option<ReadBack>> {
         let b = ks.len();
         let err = in_batch(b, m);
         let mut card_ks = ks.to_vec();
@@ -227,8 +303,12 @@ impl CardDevice {
         card.load(a, &card_ks, m).map_err(&err)?;
         let turn = self.turns.fetch_add(1, Ordering::Relaxed) % b;
         let mut c = || -> std::result::Result<_, String> {
-            card.write(Slot::X, start)?;
-            card.write(Slot::D, start)?;
+            let (first, x, d) = match saving.as_mut().and_then(|s| s.from.take()) {
+                Some((j, x, d)) => (j + 1, x, d),
+                None => (1, start.to_vec(), start.to_vec()),
+            };
+            card.write(Slot::X, &x)?;
+            card.write(Slot::D, &d)?;
             card.write(Slot::Start, start)?;
             let word = |card: &mut Card, blk: u32| -> std::result::Result<(), String> {
                 if let Some(CardFault::Word { lane, block }) = fault {
@@ -240,13 +320,51 @@ impl CardDevice {
                 }
                 Ok(())
             };
-            // 2. Blocks 1 to t − 1, d ← d·x after each.
-            for blk in 1..t {
+            // 2. Blocks 1 to t − 1, d ← d·x after each; with saves, the check and a save where one is due.
+            let mut marks: VecDeque<Mark> = VecDeque::new();
+            let mut last = Instant::now();
+            let mut checking = saving.is_some();
+            for blk in first..t {
+                let due = match &saving {
+                    Some(s) if checking => {
+                        while marks.len() >= 2 {
+                            marks.pop_front().expect("two marks").wait()?;
+                        }
+                        (s.mid.stop)() || last.elapsed() >= s.mid.interval
+                    }
+                    _ => false,
+                };
+                if due {
+                    card.copy(Slot::D, Slot::Prev)?;
+                }
                 card.square(Slot::X, l)?;
                 word(card, blk)?;
                 card.product(Slot::D, Slot::X)?;
                 if fault == Some(CardFault::Lost { block: blk }) {
                     card.provoke_error()?;
+                }
+                self.block_done();
+                if due {
+                    card.copy(Slot::Prev, Slot::Kept)?;
+                    card.square(Slot::Prev, l)?;
+                    card.product(Slot::Prev, Slot::Start)?;
+                    let (x, d) = (card.read(Slot::X)?, card.read(Slot::D)?);
+                    let (right, dprev) = (card.read(Slot::Prev)?, card.read(Slot::Kept)?);
+                    marks.clear();
+                    let s = saving.as_mut().expect("saves are on");
+                    match Self::judge_mid(a, ks, m, &x, &d, &right, &dprev) {
+                        Some(lanes) => {
+                            let squarings = u64::from(s.r) + u64::from(blk) * u64::from(l);
+                            (s.mid.save)(&Part { squarings, block: l, lanes })?;
+                            last = Instant::now();
+                            if (s.mid.stop)() {
+                                return Ok(None);
+                            }
+                        }
+                        None => checking = false,
+                    }
+                } else if checking {
+                    marks.push_back(card.mark()?);
                 }
             }
             // 3. The check's right side d_{t−1}^(2^L)·x_r (in Start), then the last block from the residue kept
@@ -262,10 +380,47 @@ impl CardDevice {
             word(card, t)?;
             card.product(Slot::D, Slot::X)?;
             // 4. The read-back.
-            Ok((card.read(Slot::X)?, card.read(Slot::D)?, card.read(Slot::Start)?, card.read(Slot::Kept)?, card.read(Slot::Prev)?))
+            Ok(Some((card.read(Slot::X)?, card.read(Slot::D)?, card.read(Slot::Start)?, card.read(Slot::Kept)?, card.read(Slot::Prev)?)))
         };
-        let (end, dt, right, before, dprev) = c().map_err(&err)?;
-        Ok(ReadBack { turn, end, dt, right, before, dprev })
+        Ok(c().map_err(&err)?.map(|(end, dt, right, before, dprev)| ReadBack { turn, end, dt, right, before, dprev }))
+    }
+
+    /// The check at a save in the middle of a card batch, on the processor (see [`CardDevice::run_batch`]): x_j and
+    /// d_j of every lane as numbers below N when the check and the product done again passed in every lane.
+    fn judge_mid(
+        a: &Arith,
+        ks: &[u64],
+        m: u32,
+        x: &[Vec<u32>],
+        d: &[Vec<u32>],
+        right: &[Vec<u32>],
+        dprev: &[Vec<u32>],
+    ) -> Option<Vec<(Integer, Integer)>> {
+        let rbits = r_bits(a, m);
+        (0..ks.len())
+            .into_par_iter()
+            .map(|i| {
+                let n = modulus(ks[i], m);
+                let red = |z: &[u32]| digits_to_int(z, a.d) % &n;
+                let (xi, di) = (red(&x[i]), red(&d[i]));
+                let gerbicz = di != 0 && red(&right[i]) == di;
+                let product = Integer::from(&di << rbits) % &n == (red(&dprev[i]) * &xi) % &n;
+                (gerbicz && product).then(|| (from_r_form(&xi, &n, rbits), from_r_form(&di, &n, rbits)))
+            })
+            .collect()
+    }
+
+    /// The state of a part batch in the card's digits: x and d of every lane in R-form.
+    fn part_digits(a: &Arith, ks: &[u64], m: u32, part: &Part) -> (Lanes, Lanes) {
+        let rbits = r_bits(a, m);
+        let digits = |z: &Integer, n: &Integer| int_to_digits(&to_r_form(z, n, rbits), a.d, a.len);
+        ks.iter()
+            .zip(&part.lanes)
+            .map(|(&k, (x, d))| {
+                let n = modulus(k, m);
+                (digits(x, &n), digits(d, &n))
+            })
+            .unzip()
     }
 
     /// Steps 4 and 6 of one card batch of t blocks of L squarings on the processor: the card's word on each lane,
@@ -400,10 +555,64 @@ impl StagedDevice for CardDevice {
             for (i, start) in starts.iter().enumerate() {
                 let fault = self.fault.lock().unwrap().take();
                 let (_, t, l) = blocks(call.m);
-                backs.push(self.run_batch(&mut card, a, &call.ks(i), call.m, (t, l), start, fault)?);
+                let rb = self.run_batch(&mut card, a, &call.ks(i), call.m, (t, l), start, fault, None)?;
+                backs.push(rb.expect("no saves, so the whole batch"));
             }
         }
         Ok(Box::new(Ran { call, backs }))
+    }
+
+    /// [`StagedDevice::run`] with saves in the middle where the call is one card batch (a call of several runs whole).
+    fn run_saving(&self, prepared: Box<dyn Any + Send>, mid: &mut MidBatch) -> Result<Option<Box<dyn Any + Send>>> {
+        let Prepared { call, starts } =
+            *prepared.downcast::<Prepared>().map_err(|_| "graphics card: run was given no prepared batch".to_string())?;
+        let (Some(a), 1) = (&call.a, starts.len()) else {
+            return self.run(Box::new(Prepared { call, starts })).map(Some);
+        };
+        let (r, t, l) = blocks(call.m);
+        let ks = call.ks(0);
+        let from = mid.resume.take().map(|p| {
+            let (x, d) = Self::part_digits(a, &ks, call.m, &p);
+            ((p.squarings - u64::from(r)) as u32 / l, x, d)
+        });
+        let mut card = self.card.lock().map_err(|_| "graphics card: an earlier batch panicked".to_string())?;
+        let fault = self.fault.lock().unwrap().take();
+        let saving = Saving { mid, r, from };
+        let rb = self.run_batch(&mut card, a, &ks, call.m, (t, l), &starts[0], fault, Some(saving))?;
+        drop(card);
+        Ok(rb.map(|rb| Box::new(Ran { call, backs: vec![rb] }) as Box<dyn Any + Send>))
+    }
+
+    /// A state fits when the batch is one card batch of these forms, the state has one lane per number on the
+    /// card, each x below N and d between 0 and N, and its squarings are those after a block of this chain other
+    /// than the last (blocks of the same length).
+    fn part_fits(&self, forms: &[Form], part: &Part) -> std::result::Result<(), String> {
+        let m = forms.first().map_or(0, |f| f.m);
+        let (on_card, _) = route(forms);
+        let Some(a) = on_card.first().map(|&(i, _)| arith_for(&forms[i]).expect("accepted")) else {
+            return Err("no number of the batch runs on the card".into());
+        };
+        if forms.iter().any(|f| f.m != m) || on_card.len() > self.batch.unwrap_or(a.batch) {
+            return Err("the batch is not one card batch of one m".into());
+        }
+        let (r, t, l) = blocks(m);
+        if part.block != l {
+            return Err(format!("its blocks are {} squarings, the card's here {l}", part.block));
+        }
+        let j = part.squarings.checked_sub(u64::from(r)).filter(|s| s % u64::from(l) == 0).map(|s| s / u64::from(l));
+        if !j.is_some_and(|j| j >= 1 && j < u64::from(t)) {
+            return Err(format!("squaring {} is not a point the card saves at", part.squarings));
+        }
+        if part.lanes.len() != on_card.len() {
+            return Err(format!("it holds {} numbers, the card runs {} of this batch", part.lanes.len(), on_card.len()));
+        }
+        for (&(_, k), (x, d)) in on_card.iter().zip(&part.lanes) {
+            let n = modulus(k, m);
+            if *x >= n || *d <= 0 || *d >= n || *x < 0 {
+                return Err(format!("its numbers for K = {k} are not residues modulo N"));
+            }
+        }
+        Ok(())
     }
 
     /// Steps 4 to 6 on the processor: the checks and verdicts of every card batch, the block done again, and the

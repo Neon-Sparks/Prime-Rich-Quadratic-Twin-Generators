@@ -3,7 +3,7 @@
 //! resumes on the other with the record of the uninterrupted hunt. Every test skips itself with a printed line when
 //! no graphics card is found. The tests run one at a time (one card, and every hunt uses all the threads).
 
-use kt_core::device::{CpuDevice, FermatDevice, StagedDevice};
+use kt_core::device::{CpuDevice, FermatDevice, PartFile, StagedDevice};
 use kt_core::family::{Form, Result};
 use kt_core::fftsq::simd_in_use;
 use kt_core::proof::{ArithStats, FermatResult, Reduce};
@@ -14,7 +14,7 @@ use std::any::Any;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// One hunt at a time.
 static ONE: Mutex<()> = Mutex::new(());
@@ -219,4 +219,169 @@ fn stop_on_card_resume_on_cpu() {
 #[test]
 fn stop_on_cpu_resume_on_card() {
     stop_and_resume(false);
+}
+
+// The save in the middle of a batch (Task 4 of card path part 3), at 5,000 digits with the limit lowered to it.
+
+/// The record without what depends on the time, the session or the device: seconds, the processor's test times,
+/// the sessions, and the largest error of the processor's transform (the card reports none).
+fn without_times(r: &HuntRecord) -> HuntRecord {
+    let mut r = r.clone();
+    (r.sieve_seconds, r.t_test, r.test_seconds, r.total_seconds, r.max_fft_error) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    r.t_test_samples.clear();
+    r.sessions.clear();
+    for s in &mut r.sieve_stages {
+        (s.seconds, s.thread_seconds_per_removed) = (0.0, None);
+    }
+    for t in &mut r.twins {
+        t.seconds = 0.0;
+    }
+    r
+}
+
+/// The hunt of the save tests: 64 tests in batches of 16; with `saves`, the batches are saved in their middle from
+/// 5,000 digits at every passed check.
+fn part_config(results: &Path, saves: bool) -> HuntConfig {
+    let mut c = config(5000, 13, results, 64);
+    c.batch = Some(16);
+    if saves {
+        (c.part_digits, c.part_secs) = (5000, 0.0);
+    }
+    c
+}
+
+/// Blocks of L squarings per card batch at the save tests' size (blocks 1 to t − 1; the last is not counted).
+fn blocks_per_batch(results: &Path) -> u64 {
+    let plan = kt_core::search::plan(&part_config(results, true).target).unwrap();
+    u64::from(kt_gpu::batch::blocks(plan.form_of(plan.candidate(0)).unwrap().m).1 - 1)
+}
+
+/// The hunt run whole on the card (no saves), and the same hunt in `dir` stopped in the third batch after a save at
+/// its block 40: the record holds two whole batches and `h.batch` the part of the third.
+fn stopped_hunt(dev: &CardDevice, name: &str) -> (HuntRecord, PathBuf) {
+    let (ra, rb) = (results(&format!("{name}_whole")), results(&format!("{name}_part")));
+    let whole = hunt_with(&part_config(&ra, false), &AtomicBool::new(false), Some(dev)).unwrap();
+    assert_eq!(whole.tests_minus, 64);
+    let stop = Arc::new(AtomicBool::new(false));
+    dev.stop_after_blocks(Some((2 * blocks_per_batch(&rb) + 40, Arc::clone(&stop))));
+    let half = hunt_with(&part_config(&rb, true), &stop, Some(dev)).unwrap();
+    dev.stop_after_blocks(None);
+    assert_eq!((half.next_index, half.tests_minus, half.status.as_str()), (32, 32, "interrupted"));
+    let file = PartFile::from_bytes(&std::fs::read(rb.join("h.batch")).unwrap()).unwrap();
+    assert_eq!((file.tag.as_str(), file.start, file.forms.len()), ("h", 32, 16));
+    std::fs::remove_dir_all(&ra).ok();
+    (whole, rb)
+}
+
+/// A copy of a results folder.
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        if e.file_type().unwrap().is_dir() {
+            copy_dir(&e.path(), &to.join(e.file_name()));
+        } else {
+            std::fs::copy(e.path(), to.join(e.file_name())).unwrap();
+        }
+    }
+}
+
+/// Resumes the stopped hunt in `dir` on `dev` to its end: the record of the hunt run whole (times apart), the save
+/// file and its temporary name gone; the blocks the card ran. Its lines are printed (with `--nocapture`).
+fn resume_to_end(dev: &dyn FermatDevice, card: &CardDevice, dir: &Path, whole: &HuntRecord) -> u64 {
+    let b0 = card.blocks_run();
+    let mut c = part_config(dir, true);
+    c.verbose = true;
+    let end = hunt_with(&c, &AtomicBool::new(false), Some(dev)).unwrap();
+    assert_eq!(without_times(&end), without_times(whole));
+    assert_eq!(read_record(&dir.join("h.json")).unwrap(), end);
+    assert!(!dir.join("h.batch").exists() && !dir.join("h.batch.tmp").exists(), "the save file is removed");
+    card.blocks_run() - b0
+}
+
+/// (b): a hunt stopped in the middle of a batch after a save keeps whole batches in its record and the part in
+/// `h.batch`; resumed on the card, it goes on from the saved point (the card runs only the rest of that batch) and
+/// ends with the record of the hunt never stopped; the file is gone at the end.
+#[test]
+fn part_batch_saved_and_continued_in_a_hunt() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(dev) = card() else { return };
+    let dev = dev.with_batch(16);
+    let (whole, dir) = stopped_hunt(&dev, "part_b");
+    let per = blocks_per_batch(&dir);
+    let ran = resume_to_end(&dev, &dev, &dir, &whole);
+    assert_eq!(ran, (per - 40) + per, "the rest of the third batch and the whole fourth");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// (c): a damaged save file, one of another tag and one for another position are each refused, removed, and the
+/// batch starts from its beginning, with the record of the hunt never stopped.
+#[test]
+fn bad_part_files_are_refused() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(dev) = card() else { return };
+    let dev = dev.with_batch(16);
+    let (whole, dir) = stopped_hunt(&dev, "part_c");
+    let per = blocks_per_batch(&dir);
+    let good = std::fs::read(dir.join("h.batch")).unwrap();
+    let file = PartFile::from_bytes(&good).unwrap();
+    let mut damaged = good.clone();
+    damaged[good.len() / 2] ^= 1;
+    let other_tag = PartFile { tag: "g".into(), ..file.clone() }.bytes();
+    let other_place = PartFile { start: 16, ..file.clone() }.bytes();
+    for (what, bytes) in [("damaged", damaged), ("other tag", other_tag), ("other position", other_place)] {
+        let d = results(&format!("part_c_{}", what.replace(' ', "_")));
+        copy_dir(&dir, &d);
+        std::fs::write(d.join("h.batch"), bytes).unwrap();
+        let ran = resume_to_end(&dev, &dev, &d, &whole);
+        assert_eq!(ran, 2 * per, "{what}: the third batch from its beginning, then the fourth");
+        std::fs::remove_dir_all(&d).ok();
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// (d): a crash while a save was written (the temporary name left behind, half written; the earlier save whole):
+/// the hunt goes on from the earlier save.
+#[test]
+fn crash_during_a_save_keeps_the_earlier_one() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(dev) = card() else { return };
+    let dev = dev.with_batch(16);
+    let (whole, dir) = stopped_hunt(&dev, "part_d");
+    let per = blocks_per_batch(&dir);
+    let good = std::fs::read(dir.join("h.batch")).unwrap();
+    std::fs::write(dir.join("h.batch.tmp"), &good[..good.len() / 2]).unwrap();
+    let ran = resume_to_end(&dev, &dev, &dir, &whole);
+    assert_eq!(ran, (per - 40) + per, "from the earlier save");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// (e): below the size limit (the default, 200,000 digits) a stop in the middle of a batch lets the batch finish, as
+/// before, and writes no save file.
+#[test]
+fn below_the_limit_a_stop_finishes_the_batch() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(dev) = card() else { return };
+    let dev = dev.with_batch(16);
+    let dir = results("part_e");
+    let stop = Arc::new(AtomicBool::new(false));
+    dev.stop_after_blocks(Some((2 * blocks_per_batch(&dir) + 40, Arc::clone(&stop))));
+    let r = hunt_with(&part_config(&dir, false), &stop, Some(&dev)).unwrap();
+    dev.stop_after_blocks(None);
+    assert_eq!((r.next_index, r.status.as_str()), (48, "interrupted"), "the third batch was finished");
+    assert!(!dir.join("h.batch").exists() && !dir.join("h.batch.tmp").exists());
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// (g): a hunt resumed on the processor does not go on from the save file: it starts that batch again, gives the
+/// record of the hunt never stopped and removes the file.
+#[test]
+fn resume_on_the_processor_ignores_the_part() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(dev) = card() else { return };
+    let dev = dev.with_batch(16);
+    let (whole, dir) = stopped_hunt(&dev, "part_g");
+    let cpu = cpu();
+    assert_eq!(resume_to_end(&cpu, &dev, &dir, &whole), 0, "nothing ran on the card");
+    std::fs::remove_dir_all(&dir).ok();
 }

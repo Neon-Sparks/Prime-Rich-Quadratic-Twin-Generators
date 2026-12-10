@@ -85,7 +85,7 @@
 //! record also sums `fft_fallbacks` (FFT squares redone with GMP) and keeps `max_fft_error` (largest accepted
 //! round-off error).
 
-use crate::device::{CpuDevice, DeviceReport, FailureRule, FermatDevice, StagedDevice};
+use crate::device::{CpuDevice, DeviceReport, FailureRule, FermatDevice, MidBatch, Part, PartFile, StagedDevice};
 use crate::family::{family_sizing, record_sizing, record_sizing_exact, Form, Result};
 use crate::proof::{
     fermat_batch, llr_batch, llr_with, llr_with_stats, proth_batch, proth_with, proth_with_stats, resolve_auto, utc_now,
@@ -98,7 +98,7 @@ use serde::{Deserialize, Serialize};
 use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Barrier};
+use std::sync::{Arc, Barrier, Mutex};
 use std::time::{Duration, Instant};
 
 pub const EULER_GAMMA: f64 = 0.577_215_664_901_532_9;
@@ -1304,6 +1304,12 @@ fn settings_diff(a: &Settings, b: &Settings) -> String {
 // ---------------------------------------------------------------------------------------------------------
 // The hunt.
 
+/// The size from which a batch on the card is saved in its middle ([`HuntConfig::part_digits`]): there a batch takes
+/// minutes (about 125 s for 32 numbers at 200,700 digits, 380 s for 8 at 500,000).
+pub const PART_DIGITS: u64 = 200_000;
+/// The least time between two saves in the middle of a batch, seconds ([`HuntConfig::part_secs`]).
+pub const PART_SECS: f64 = 60.0;
+
 pub struct HuntConfig {
     pub target: Target,
     pub depth: DepthRule,
@@ -1341,6 +1347,12 @@ pub struct HuntConfig {
     /// device handed in, the checked order needs no processor vector chain for the size (a new tag, and its resume).
     /// Not a setting: a resume may run on another device.
     pub device_report: Option<DeviceReport>,
+    /// From this many digits ([`PART_DIGITS`]) a batch on a staged device (a card) is saved in its middle to
+    /// `<results>/<tag>.batch`, at points where its check has just passed and at least `part_secs` seconds apart
+    /// ([`PART_SECS`]; zero: at every passed check), and a stop asked for (Ctrl+C, the time cap) ends that batch at
+    /// its next passed check. Tests lower both.
+    pub part_digits: u64,
+    pub part_secs: f64,
     /// Test-only fault injected at one test position (`spot_check_disagreement_stops`,
     /// `plus_side_checked_with_special`, `test_error_records_session`).
     #[cfg(test)]
@@ -1382,6 +1394,8 @@ impl HuntConfig {
             lane_trial: false,
             trial_secs: 1.0,
             device_report: None,
+            part_digits: PART_DIGITS,
+            part_secs: PART_SECS,
             #[cfg(test)]
             fault: None,
         }
@@ -1548,6 +1562,34 @@ struct StagedRun<'a> {
     batch: usize,
     fault: Option<(u64, Fault)>,
     requested: &'a (dyn Fn() -> bool + Sync),
+    part: &'a PartPlan,
+}
+
+/// The saves in the middle of a batch on a staged device ([`HuntConfig::part_digits`]): the file and the tag, the
+/// digits from which a batch is saved and the least time between saves; the part batch to go on from (its file
+/// checked against the hunt's next batch); the start of the batch whose state the file holds; and, once the device
+/// stopped after a save, that batch's positions and squarings done of m.
+struct PartPlan {
+    path: PathBuf,
+    tag: String,
+    digits: u64,
+    interval: Duration,
+    resume: Mutex<Option<PartFile>>,
+    saved: Mutex<Option<usize>>,
+    stopped: Mutex<Option<(usize, usize, u64, u32)>>,
+}
+
+impl PartPlan {
+    /// Removes the file and a temporary name left by a save cut short.
+    fn remove(&self) -> Result<()> {
+        for p in [self.path.clone(), tmp_of(&self.path)] {
+            match std::fs::remove_file(&p) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("remove {}: {e}", p.display())),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The reasons to stop that come from outside the tests (the user's interrupt, the time cap): the batches the
@@ -1622,7 +1664,48 @@ fn staged_loop(
                     break;
                 }
                 let t = Instant::now();
-                let r = p.and_then(|(fs, p)| Ok((fs, run.st.run(p)?)));
+                // A part batch goes on from its saved state; its seconds so far count with the batch's.
+                let resume = run.part.resume.lock().unwrap().take().filter(|f| f.start as usize == start);
+                let secs = secs + resume.as_ref().map_or(0.0, |f| f.seconds);
+                let r = p.and_then(|(fs, p)| {
+                    let big = fs.first().is_some_and(|f| f.digits() >= run.part.digits);
+                    if !big && resume.is_none() {
+                        return Ok(Some((fs, run.st.run(p)?)));
+                    }
+                    let mut squarings = 0;
+                    let mut save = |part: &Part| -> Result<()> {
+                        // Held while the file is written, so that the batch before cannot remove it meanwhile.
+                        let mut saved = run.part.saved.lock().unwrap();
+                        let file = PartFile {
+                            tag: run.part.tag.clone(),
+                            start: start as u64,
+                            seconds: secs + t.elapsed().as_secs_f64(),
+                            forms: fs.clone(),
+                            part: part.clone(),
+                        };
+                        write_atomic(&run.part.path, &file.bytes())?;
+                        *saved = Some(start);
+                        squarings = part.squarings;
+                        Ok(())
+                    };
+                    let never = || false;
+                    let mut mid = MidBatch {
+                        interval: if big { run.part.interval } else { Duration::MAX },
+                        stop: if big { run.requested } else { &never },
+                        save: &mut save,
+                        resume: resume.map(|f| f.part),
+                    };
+                    let ran = run.st.run_saving(p, &mut mid)?;
+                    if ran.is_none() {
+                        *run.part.stopped.lock().unwrap() = Some((start, end, squarings, fs[0].m));
+                    }
+                    Ok(ran.map(|r| (fs, r)))
+                });
+                // Stopped after a save: the batch is not judged, and the stages end.
+                let r = match r {
+                    Ok(None) => break,
+                    r => r.map(|x| x.expect("a whole batch")),
+                };
                 let failed = r.is_err();
                 if tx_r.send((start, end, r, secs + t.elapsed().as_secs_f64())).is_err() || failed {
                     break;
@@ -1673,6 +1756,13 @@ fn staged_loop(
                 if let Err(e) = apply(rec, start, outs, &mut rule)? {
                     return Ok(Err(e));
                 }
+                // The batch whose part the file holds has ended: the file goes.
+                let mut saved = run.part.saved.lock().unwrap();
+                if *saved == Some(start) {
+                    run.part.remove()?;
+                    *saved = None;
+                }
+                drop(saved);
                 after_batch(rec)?;
                 // A target reached while draining (a twin in the batch the device had begun) ends the hunt there.
                 if draining.is_some() {
@@ -2259,6 +2349,75 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             None
         }
     };
+    let to = match cfg.max_tests {
+        Some(mx) => (rec.next_index + mx.saturating_sub(rec.tests_minus)).min(order.len() as u64) as usize,
+        None => order.len(),
+    };
+    // A part batch saved by an earlier session on a staged device: gone on with when it is the batch this hunt
+    // begins next on a staged device; else refused and removed (staged), or left until that batch is applied (the
+    // processor, which starts it again).
+    let part = PartPlan {
+        path: cfg.results.join(format!("{}.batch", cfg.tag)),
+        tag: cfg.tag.clone(),
+        digits: cfg.part_digits,
+        interval: Duration::from_secs_f64(cfg.part_secs.max(0.0)),
+        resume: Mutex::new(None),
+        saved: Mutex::new(None),
+        stopped: Mutex::new(None),
+    };
+    let file_name = format!("{}.batch", cfg.tag);
+    let mut stale_part = false;
+    if part.path.exists() {
+        let from = rec.next_index as usize;
+        match staged {
+            None => {
+                say(&format!(
+                    "[{}] {file_name} holds a part batch from the graphics card, which the device here ({device_name}) \
+                     does not go on from: that batch starts again, and the file is removed once it is applied",
+                    cfg.tag
+                ));
+                stale_part = true;
+            }
+            Some(st) => {
+                let checked = (|| -> std::result::Result<PartFile, String> {
+                    let bytes = std::fs::read(&part.path).map_err(|e| format!("it cannot be read ({e})"))?;
+                    let f = PartFile::from_bytes(&bytes)?;
+                    if f.tag != cfg.tag {
+                        return Err(format!("it belongs to tag {:?}", f.tag));
+                    }
+                    if f.start != from as u64 {
+                        return Err(format!("it is for the batch at position {}, the hunt goes on at {from}", f.start));
+                    }
+                    let end = (from + batch).min(to);
+                    let forms = order.get(from..end).unwrap_or(&[]).iter().map(|&c| plan.form_of(c)).collect::<Result<Vec<Form>>>()?;
+                    if f.forms != forms {
+                        return Err(format!("its numbers are not those of the batch at position {from}"));
+                    }
+                    st.part_fits(&forms, &f.part)?;
+                    Ok(f)
+                })();
+                match checked {
+                    Ok(f) => {
+                        let m = f.forms[0].m;
+                        say(&format!(
+                            "[{}] going on with the part batch in {file_name}: positions {from} to {}, squaring {} of {m} \
+                             ({:.1}%)",
+                            cfg.tag,
+                            from + f.forms.len() - 1,
+                            f.part.squarings,
+                            100.0 * f.part.squarings as f64 / f64::from(m)
+                        ));
+                        *part.saved.lock().unwrap() = Some(from);
+                        *part.resume.lock().unwrap() = Some(f);
+                    }
+                    Err(why) => {
+                        say(&format!("[{}] {file_name} refused: {why}; removed, the batch starts from its beginning", cfg.tag));
+                        part.remove()?;
+                    }
+                }
+            }
+        }
+    }
     let reason = if let Some(st) = staged {
         match staged_loop(&StagedRun {
             st,
@@ -2266,13 +2425,11 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             plan: &plan,
             order: &order,
             from: rec.next_index as usize,
-            to: match cfg.max_tests {
-                Some(mx) => (rec.next_index + mx.saturating_sub(rec.tests_minus)).min(order.len() as u64) as usize,
-                None => order.len(),
-            },
+            to,
             batch,
             fault,
             requested: &requested,
+            part: &part,
         }, &mut rec, &stop_now, &mut |rec, start, outs, rule| apply(rec, start, outs, Some(rule)), &mut after_batch)? {
             Ok(reason) => reason,
             Err(e) => return Err(fail(&mut rec, e)),
@@ -2309,6 +2466,9 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             if let Err(e) = apply(&mut rec, start, outs, None)? {
                 return Err(fail(&mut rec, e));
             }
+            if std::mem::take(&mut stale_part) {
+                part.remove()?;
+            }
             after_batch(&mut rec)?;
         }
     };
@@ -2325,6 +2485,16 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
     });
     save(&mut rec, reason)?;
     say(&progress_line(&rec, rec.tests_minus - tests0, tl0.elapsed().as_secs_f64()));
+    if let Some((start, end, squarings, m)) = *part.stopped.lock().unwrap() {
+        say(&format!(
+            "[{}] part batch saved in {}: positions {start} to {}, squaring {squarings} of {m} ({:.1}%); the record holds \
+             whole batches only, and a resume on the graphics card goes on from there",
+            cfg.tag,
+            part.path.display(),
+            end - 1,
+            100.0 * squarings as f64 / f64::from(m)
+        ));
+    }
     say(&format!("[{}] stopped: {reason}; total {:.2} s; record {}", cfg.tag, rec.total_seconds, json_path.display()));
     Ok(rec)
 }

@@ -3,13 +3,15 @@
 //! are caught, and every way a batch can go wrong is an error, never a verdict. Every test skips itself with a
 //! printed line when no graphics card is found.
 
-use kt_core::device::{CpuDevice, FermatDevice};
+use kt_core::device::{CpuDevice, FermatDevice, MidBatch, Part, PartFile};
 use kt_core::family::Form;
 use kt_core::fftsq::simd_detected;
 use kt_core::proof::{ArithStats, FermatResult};
 use kt_gpu::batch::{blocks, CardDevice, CardFault};
 use kt_gpu::card::{devices, Card};
 use rug::Integer;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 /// 5,000, 10,000, 50,000 and 100,448 digits for 40-bit K (the last three are the trial program's sizes).
 const M5K: u32 = 16568;
@@ -426,4 +428,89 @@ fn whole_test_speed() {
         assert!(r.iter().all(|(_, st)| st.gerbicz_checks == 1));
         println!("m = {m}: {b} tests in {s:.2} s: {:.3} tests/s whole-test", b as f64 / s);
     }
+}
+
+/// The batch of the save tests: eight numbers at 10,000 digits, lane 3 the known probable prime.
+fn part_forms() -> Vec<Form> {
+    let mut ks = card_ks(71, 7, M10K);
+    ks.insert(3, P10K);
+    forms(&ks, M10K)
+}
+
+/// The batch run whole: its verdicts and the residues at its end.
+fn run_whole(dev: &CardDevice, fs: &[Form]) -> (Vec<(FermatResult, ArithStats)>, Vec<Integer>) {
+    let st = dev.staged().unwrap();
+    let ran = st.run(st.prepare(fs).unwrap()).unwrap();
+    let res = CardDevice::end_residues(&*ran);
+    (st.judge(ran).unwrap(), res)
+}
+
+/// The batch stopped after its `saves`-th save in the middle (a save at every passed check): the last state saved,
+/// passed through the file's bytes.
+fn run_to_save(dev: &CardDevice, fs: &[Form], saves: usize) -> Part {
+    let st = dev.staged().unwrap();
+    let done = AtomicUsize::new(0);
+    let mut last: Option<Part> = None;
+    let mut save = |p: &Part| {
+        last = Some(p.clone());
+        done.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    };
+    let stop = || done.load(Ordering::SeqCst) >= saves;
+    let mut mid = MidBatch { interval: Duration::ZERO, stop: &stop, save: &mut save, resume: None };
+    let out = st.run_saving(st.prepare(fs).unwrap(), &mut mid).unwrap();
+    assert!(out.is_none(), "the batch stopped after a save");
+    assert_eq!(done.load(Ordering::SeqCst), saves);
+    let file = PartFile { tag: "t".into(), start: 0, seconds: 1.0, forms: fs.to_vec(), part: last.unwrap() };
+    PartFile::from_bytes(&file.bytes()).unwrap().part
+}
+
+/// The batch continued from a saved state, with no further save: its verdicts and the residues at its end.
+fn run_from(dev: &CardDevice, fs: &[Form], part: Part) -> (Vec<(FermatResult, ArithStats)>, Vec<Integer>) {
+    let st = dev.staged().unwrap();
+    st.part_fits(fs, &part).unwrap();
+    let mut save = |_: &Part| -> kt_core::family::Result<()> { panic!("no save was due") };
+    let mut mid = MidBatch { interval: Duration::MAX, stop: &|| false, save: &mut save, resume: Some(part) };
+    let ran = st.run_saving(st.prepare(fs).unwrap(), &mut mid).unwrap().expect("the whole batch");
+    let res = CardDevice::end_residues(&*ran);
+    (st.judge(ran).unwrap(), res)
+}
+
+/// The save in the middle of a batch (Task 4 of card path part 3, (a)): a batch stopped after a save and continued
+/// from it gives the verdicts and the residues at the end of the batch run whole, the known probable prime among
+/// them; the state saved is that of the third passed check.
+#[test]
+fn part_batch_continues_exactly() {
+    let Some(dev) = device() else { return };
+    let dev = dev.with_batch(8);
+    let fs = part_forms();
+    let (whole, res) = run_whole(&dev, &fs);
+    assert!(whole[3].0.probable_prime && failures(&whole) == 0);
+    let part = run_to_save(&dev, &fs, 3);
+    let (r, _, l) = blocks(M10K);
+    assert_eq!((part.squarings, part.block, part.lanes.len()), (u64::from(r + 3 * l), l, 8));
+    let (cont, cres) = run_from(&dev, &fs, part);
+    assert_eq!(verdicts(&cont), verdicts(&whole));
+    assert_eq!(cres, res, "the residues at the end");
+    assert_eq!(failures(&cont), 0);
+    println!("stopped after squaring {} of {M10K}, continued: the same verdicts and residues", r + 3 * l);
+}
+
+/// (f): a word changed on the card after the saved point is caught by the check in the batch continued from it (the
+/// check goes on across the saved point); the lane is tested again on the processor and the verdict is right.
+#[test]
+fn changed_word_after_the_saved_point_is_caught() {
+    let Some(dev) = device() else { return };
+    let dev = dev.with_batch(8);
+    let fs = part_forms();
+    let want = verdicts(&cpu().fermat(&fs).unwrap());
+    let part = run_to_save(&dev, &fs, 2);
+    for lane in [3, 6] {
+        dev.set_fault(Some(CardFault::Word { lane, block: 5 }));
+        let (r, _) = run_from(&dev, &fs, part.clone());
+        assert_eq!(verdicts(&r), want, "fault in lane {lane}: verdicts as the processor's");
+        assert_eq!(failures(&r), 1, "fault in lane {lane}: one failed check");
+        assert_eq!(r[lane].1.gerbicz_failures, 1, "the faulted lane's check failed");
+    }
+    assert!(want[3].probable_prime);
 }

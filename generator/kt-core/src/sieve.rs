@@ -499,13 +499,14 @@ const MAGIC: &[u8; 8] = b"KTSIEVE1";
 const KIND_RECORD: u8 = 1;
 const KIND_FAMILY: u8 = 2;
 
-struct Fnv(u64);
+/// FNV-1a 64 (also the checksum of the batch save, `device::PartFile`).
+pub(crate) struct Fnv(pub(crate) u64);
 
 impl Fnv {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Fnv(0xcbf29ce484222325)
     }
-    fn feed(&mut self, data: &[u8]) {
+    pub(crate) fn feed(&mut self, data: &[u8]) {
         for &b in data {
             self.0 ^= b as u64;
             self.0 = self.0.wrapping_mul(0x100000001b3);

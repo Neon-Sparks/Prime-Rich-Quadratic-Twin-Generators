@@ -7,9 +7,12 @@ use crate::family::{Form, Result};
 use crate::fftsq::Simd;
 use crate::proof::{fermat_batch, ArithStats, FermatResult};
 use rayon::prelude::*;
+use rug::integer::Order;
+use rug::Integer;
 use serde::{Deserialize, Serialize};
 use std::any::Any;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// A device that runs checked Fermat tests to base 3 of the −1 sides of a list of forms.
 pub trait FermatDevice: Send + Sync {
@@ -39,6 +42,134 @@ pub trait StagedDevice: FermatDevice {
     fn judge(&self, ran: Box<dyn Any + Send>) -> Result<Vec<(FermatResult, ArithStats)>>;
     /// The batch the device wants for this form (the hunt's batch on this device).
     fn batch(&self, form: &Form) -> usize;
+    /// [`StagedDevice::run`] with saves in its middle (`mid`): at points where the batch's check has just passed for
+    /// every number, when `mid.interval` has gone by since the batch began or was last saved, or when `mid.stop`
+    /// says so, the state goes to `mid.save`; after a save asked for by `mid.stop` the device stops there and gives
+    /// None. With `mid.resume` (a state [`StagedDevice::part_fits`] took for these forms) the batch goes on from
+    /// that state. The default: no saves, the whole batch.
+    fn run_saving(&self, prepared: Box<dyn Any + Send>, mid: &mut MidBatch) -> Result<Option<Box<dyn Any + Send>>> {
+        let _ = mid;
+        self.run(prepared).map(Some)
+    }
+    /// Whether a saved state can go on in this device's batch of these forms; why not, if it cannot.
+    fn part_fits(&self, forms: &[Form], part: &Part) -> std::result::Result<(), String> {
+        let _ = (forms, part);
+        Err(format!("{} does not go on from a part batch", self.name()))
+    }
+}
+
+/// The state of a batch stopped in its middle at a point where its check had just passed: the squarings done from
+/// x_0 = 3^K (the same in every lane), the length of the check's blocks, and per number the device runs (in its
+/// order) the residue x and the check's running product d, both reduced modulo N = K·2^m − 1.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Part {
+    pub squarings: u64,
+    pub block: u32,
+    pub lanes: Vec<(Integer, Integer)>,
+}
+
+/// What [`StagedDevice::run_saving`] is given: the least time between saves (zero: at every passed check), the
+/// stop request, where a state goes, and the state to go on from.
+pub struct MidBatch<'a> {
+    pub interval: Duration,
+    pub stop: &'a (dyn Fn() -> bool + Sync),
+    pub save: &'a mut dyn FnMut(&Part) -> Result<()>,
+    pub resume: Option<Part>,
+}
+
+/// The file of a part batch, `<results>/<tag>.batch`: the hunt's tag, the batch's start position in the test order,
+/// the wall seconds spent on the batch so far, its forms and the state ([`Part`]).
+///
+/// Binary, little-endian whatever the machine: magic "KTBATCH1" | tag (u32 length + bytes) | start u64 | seconds
+/// (f64 bits, u64) | forms u32, each K (u32 length + bytes, least significant first) and m u32 | squarings u64 |
+/// block u32 | lanes u32, each x and d (u32 length + bytes, least significant first) | FNV-1a 64 checksum of every
+/// byte before it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PartFile {
+    pub tag: String,
+    pub start: u64,
+    pub seconds: f64,
+    pub forms: Vec<Form>,
+    pub part: Part,
+}
+
+const PART_MAGIC: &[u8; 8] = b"KTBATCH1";
+
+impl PartFile {
+    pub fn bytes(&self) -> Vec<u8> {
+        let mut b: Vec<u8> = PART_MAGIC.to_vec();
+        let int = |b: &mut Vec<u8>, x: &Integer| {
+            let d = x.to_digits::<u8>(Order::Lsf);
+            b.extend((d.len() as u32).to_le_bytes());
+            b.extend(d);
+        };
+        b.extend((self.tag.len() as u32).to_le_bytes());
+        b.extend(self.tag.as_bytes());
+        b.extend(self.start.to_le_bytes());
+        b.extend(self.seconds.to_bits().to_le_bytes());
+        b.extend((self.forms.len() as u32).to_le_bytes());
+        for f in &self.forms {
+            int(&mut b, &f.k);
+            b.extend(f.m.to_le_bytes());
+        }
+        b.extend(self.part.squarings.to_le_bytes());
+        b.extend(self.part.block.to_le_bytes());
+        b.extend((self.part.lanes.len() as u32).to_le_bytes());
+        for (x, d) in &self.part.lanes {
+            int(&mut b, x);
+            int(&mut b, d);
+        }
+        let mut h = crate::sieve::Fnv::new();
+        h.feed(&b);
+        b.extend(h.0.to_le_bytes());
+        b
+    }
+
+    /// The file's contents, or why they are not a whole part batch of this format.
+    pub fn from_bytes(b: &[u8]) -> std::result::Result<PartFile, String> {
+        if b.len() < PART_MAGIC.len() + 8 || &b[..PART_MAGIC.len()] != PART_MAGIC {
+            return Err("it is not a part batch of this format".into());
+        }
+        let (body, sum) = b.split_at(b.len() - 8);
+        let mut h = crate::sieve::Fnv::new();
+        h.feed(body);
+        if h.0.to_le_bytes() != sum {
+            return Err("its checksum does not match (damaged or cut short)".into());
+        }
+        Self::parse(&mut Reader(&body[PART_MAGIC.len()..])).ok_or_else(|| "its contents do not parse".to_string())
+    }
+
+    fn parse(r: &mut Reader) -> Option<PartFile> {
+        let n = r.u32()? as usize;
+        let tag = String::from_utf8(r.take(n)?.to_vec()).ok()?;
+        let start = r.u64()?;
+        let seconds = f64::from_bits(r.u64()?);
+        let forms = (0..r.u32()?).map(|_| Some(Form { k: r.int()?, m: r.u32()? })).collect::<Option<Vec<Form>>>()?;
+        let (squarings, block) = (r.u64()?, r.u32()?);
+        let lanes = (0..r.u32()?).map(|_| Some((r.int()?, r.int()?))).collect::<Option<Vec<_>>>()?;
+        r.0.is_empty().then_some(PartFile { tag, start, seconds, forms, part: Part { squarings, block, lanes } })
+    }
+}
+
+/// The bytes of a [`PartFile`] still to read.
+struct Reader<'a>(&'a [u8]);
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        let (a, b) = (self.0.get(..n)?, self.0.get(n..)?);
+        self.0 = b;
+        Some(a)
+    }
+    fn u32(&mut self) -> Option<u32> {
+        Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
+    }
+    fn u64(&mut self) -> Option<u64> {
+        Some(u64::from_le_bytes(self.take(8)?.try_into().ok()?))
+    }
+    fn int(&mut self) -> Option<Integer> {
+        let n = self.u32()? as usize;
+        Some(Integer::from_digits(self.take(n)?, Order::Lsf))
+    }
 }
 
 /// What a hunt knows of the device its tests run on (a card): its name, its batch, its arithmetic, its batch trial
@@ -217,6 +348,58 @@ mod tests {
     #[test]
     fn staged_default_is_none() {
         assert!(CpuDevice::new(1, level()).unwrap().staged().is_none());
+    }
+
+    fn part_file() -> PartFile {
+        let forms: Vec<Form> = forms().into_iter().take(3).collect();
+        let lanes = forms.iter().map(|f| (Integer::from(&f.k) * 7u32, Integer::from(&f.k) << 200)).collect();
+        PartFile { tag: "h".into(), start: 4096, seconds: 12.5, forms, part: Part { squarings: 3 + 2 * 50, block: 50, lanes } }
+    }
+
+    /// The file of a part batch reads back as written; its numbers are little-endian whatever the machine (the
+    /// start position 4096 is the bytes 00 10 00 00 00 00 00 00 after the magic and the tag).
+    #[test]
+    fn part_file_round_trip() {
+        let f = part_file();
+        let b = f.bytes();
+        assert_eq!(&b[..8], b"KTBATCH1");
+        assert_eq!(&b[8..13], &[1, 0, 0, 0, b'h']);
+        assert_eq!(&b[13..21], &[0, 0x10, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(PartFile::from_bytes(&b).unwrap(), f);
+    }
+
+    /// A file with any one byte changed, cut short, or of another format is refused with the reason.
+    #[test]
+    fn part_file_refuses_damage() {
+        let b = part_file().bytes();
+        for i in 0..b.len() {
+            let mut c = b.clone();
+            c[i] ^= 0x20;
+            let e = PartFile::from_bytes(&c).unwrap_err();
+            assert!(e.contains("checksum") || e.contains("format"), "byte {i}: {e}");
+        }
+        assert!(PartFile::from_bytes(&b[..b.len() - 1]).unwrap_err().contains("checksum"));
+        assert!(PartFile::from_bytes(&b[..10]).unwrap_err().contains("format"));
+        let mut other = b.clone();
+        other[7] = b'2';
+        assert!(PartFile::from_bytes(&other).unwrap_err().contains("format"));
+    }
+
+    /// A staged device without saves in its middle (the default) runs the whole batch and continues no part.
+    #[test]
+    fn run_saving_default_runs_whole_batch() {
+        let dev = slow::Slow::new(CpuDevice::new(1, level()).unwrap(), 4);
+        let fs: Vec<Form> = forms().into_iter().take(4).collect();
+        let mut saves = 0;
+        let mut save = |_: &Part| {
+            saves += 1;
+            Ok(())
+        };
+        let mut mid = MidBatch { interval: Duration::ZERO, stop: &|| true, save: &mut save, resume: None };
+        let ran = dev.run_saving(dev.prepare(&fs).unwrap(), &mut mid).unwrap().expect("the whole batch");
+        assert_eq!(dev.judge(ran).unwrap().len(), 4);
+        assert_eq!(saves, 0);
+        assert!(dev.part_fits(&fs, &part_file().part).is_err());
     }
 }
 
