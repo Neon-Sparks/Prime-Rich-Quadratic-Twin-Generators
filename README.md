@@ -1,16 +1,18 @@
-# kt: find and prove twin primes K·2^m ± 1
+# kt: find and prove primes K·2^m ± 1: twins, single primes, pairs, triples, chains
 
-`kt` searches for twin prime pairs of the form K·2^m − 1, K·2^m + 1, the form of the three largest known twin primes. It
-sieves a range of K, tests the survivors with its own fast arithmetic on the processor or a graphics card, proves every pair it finds (Lucas–Lehmer–
-Riesel test for the −1 side, Proth's test for the +1 side), and writes a certificate for each pair that a separate
-small Python program re-checks.
+`kt` searches for primes of the form K·2^m − 1 and K·2^m + 1, alone or in groups: twin primes K·2^m ± 1 (the
+form of the three largest known twin primes), single primes, Sophie Germain and Cunningham pairs, triples,
+Cunningham chains of three and bi-twin chains. It sieves a range of K, tests what is left with its own fast,
+checked arithmetic on the processor or a graphics card, proves every find (the Lucas–Lehmer–Riesel test for a
+number K·2^m − 1, Proth's test for a number K·2^m + 1), and writes a certificate for each find that a separate
+small Python program re-checks. It can be used through a window (`kt gui`) or from the command line.
 
 **Status (10 Dec 2026): work in progress.** The first release (7 Dec 2026) reached 5,000 digits; version 2, in
-this repository, has proven twins of 10,000 digits and is not finished. Version 0.2.0, a pre-release, has
-ready-made downloads for Windows and Linux (see [Install](#install)), and runs its tests on a graphics card
-through OpenCL where one is found. It is written and measured on one desktop PC (Intel i5-11400F, 6 cores,
-65 W, with an NVIDIA GeForce RTX 4070); it is built and tested automatically on Windows and Linux, and its
-fastest arithmetic on the processor needs AVX-512, or AVX2 with FMA.
+this repository, has proven twins of 10,000 digits and is not finished. Version 0.3.0, a pre-release, has
+ready-made downloads for Windows and Linux (see [Install](#install)), nine kinds of prime, and a first window
+front end, and runs its tests on a graphics card through OpenCL where one is found. It is written and measured
+on one desktop PC (Intel i5-11400F, 6 cores, 65 W, with an NVIDIA GeForce RTX 4070); it is built and tested
+automatically on Windows and Linux, and its fastest arithmetic on the processor needs AVX-512, or AVX2 with FMA.
 
 - **Paper:** [`paper/paper.md`](paper/paper.md), the methods, the checks and every measurement; a short
   plain-language version is [`paper/summary.md`](paper/summary.md).
@@ -23,13 +25,40 @@ fastest arithmetic on the processor needs AVX-512, or AVX2 with FMA.
 
 ## Install
 
-Ready-made downloads, from version 0.2.0 (a pre-release), are on the
+Ready-made downloads, from version 0.2.0 (pre-releases; the newest is 0.3.0), are on the
 [Releases page](https://github.com/Neon-Sparks/kt-twin-prime-search/releases): an installer and a zip for
-Windows, a tar.gz for Linux, and a file with the SHA-256 of each. The
-[user guide](docs/USER_GUIDE.md) explains installing, the first run, every command and option, and how to check
-a result. An installed program writes a hunt's files to a folder `kt-results` in the folder the hunt is started
-from, unless `--results` or the environment variable `KT_RESULTS` names another. To build from source instead,
-see [Building](#building).
+Windows, a tar.gz for Linux, and a file with the SHA-256 of each. The Windows installer adds a Start-menu entry
+**kt** that opens the window, and **kt command line** for typed commands. The
+[user guide](docs/USER_GUIDE.md) explains installing, the window, the kinds of prime, every command and option,
+and how to check a result. On the command line, an installed program writes a hunt's files to a folder
+`kt-results` in the folder the hunt is started from, unless `--results` or the environment variable
+`KT_RESULTS` names another; the window uses `Documents\kt-results` on Windows and `~/kt-results` on Linux. To
+build from source instead, see [Building](#building).
+
+## What it searches for
+
+`kt kinds` lists the nine kinds; `--kind NAME` chooses one (twin is the default).
+
+| kind | numbers | proved by |
+|---|---|---|
+| `twin` | K·2^m − 1, K·2^m + 1 (twin primes) | LLR and Proth's test |
+| `riesel`, `proth` | K·2^m − 1, or K·2^m + 1 (single primes) | LLR, or Proth's test |
+| `sophie`, `cunningham2` | K·2^m − 1 and K·2^(m+1) − 1, or K·2^m + 1 and K·2^(m+1) + 1 (Sophie Germain pairs, and Cunningham pairs of the second kind) | LLR, or Proth's test |
+| `twin-sophie` | K·2^m ± 1 and K·2^(m+1) − 1 (a twin whose lower prime is a Sophie Germain prime) | LLR and Proth's test |
+| `chain3`, `chain3-2` | K·2^m ∓ 1, K·2^(m+1) ∓ 1, K·2^(m+2) ∓ 1 (Cunningham chains of three, first and second kind) | LLR, or Proth's test |
+| `bitwin` | K·2^m ± 1 and K·2^(m+1) ± 1 (bi-twin chains) | LLR and Proth's test |
+
+Every kind runs on the processor, and on a graphics card from 5,000 digits up (the card tests the first number
+of each candidate; the other numbers are tested and every find is proved on the processor). Family hunts
+(twins kn² ± 1, below) search twins only.
+
+## The window
+
+`kt gui` opens a window: a page served on this computer only, with a random key in its address that is new for
+each run. In it you choose the kind and size, see the expected time per find measured on your PC, start, watch,
+stop and continue hunts, and see each find with its certificate. Hunts run as programs of their own and go on
+when the window is closed. It is a first stage: it has no settings screen, pause, low-priority running or
+report text, button to check a certificate again or first-run welcome yet, and on Windows a console window shows beside it.
 
 ## What has been measured
 
@@ -79,27 +108,42 @@ see [Building](#building).
   tried. The card's lead shrinks with size. From 200,000 digits a batch on the card is saved while it runs,
   so a hunt stopped in the middle of a batch continues from there.
 - **Three primes on the card** (T55): in some size bands (about 51,800 to 73,900, 103,600 to 147,900, 207,100
-  to 295,900 and 414,300 to 591,800 digits, and above about 828,600) the card's arithmetic uses three primes
-  at half the transform length, by itself. There a squaring took 63% to 75% of the two-prime time (timed
+  to 295,900, 414,300 to 591,800, 828,600 to 1,183,700 and 1,657,200 to 2,367,400 digits, and above about 3.3
+  million) the card's arithmetic uses three primes at half the transform length, by itself. In the four bands below 600,000 digits a squaring took 63% to 75% of the two-prime time (timed
   with `kt bench` at 60,000, 125,000, 250,000 and 500,000 digits); no hunt with three primes has been timed
-  yet. Three primes take the card to about 1,183,600 digits.
+  yet.
+- **Every kind checked, in short runs** (T56, 10 Dec 2026): all nine kinds were run to finds on the processor
+  (120 to 5,000 digits by kind) and five of them on the card at 5,000 digits. All 54 finds were proven, their
+  certificates passed the separate checker, and PFGW proved all 102 of their numbers again; no check failed.
+  For the triples, chains and bi-twins at 5,000 digits, where no find was expected in minutes, the card's and
+  the processor's records of the same 4,096 tests (677 for bi-twins) were equal in every count. `kt` also
+  called 14 known primes prime (up to 34,547 digits) and proved three known twins of 18,075 to 24,099 digits.
+  The card was shared with other work during T56, so its rates are rough and are not quoted here; no whole
+  hunt of a kind other than twin was run above 5,000 digits.
 - **What is not shown:** only one card was measured, and `kt` has not been compared with another program that
   runs on a graphics card. No whole hunt was timed above 500,000 digits: the card's squarings at 1,000,000
-  digits were timed with `kt bench` and checked against GMP (T55), and larger sizes were checked for
-  correctness, not timed. Before a hunt uses the card, it checks the card's arithmetic at the hunt's own
-  size. Expected times per size are in the [user guide](docs/USER_GUIDE.md#choosing-a-size-and-what-to-expect).
+  digits were timed with `kt bench` and checked against GMP (T55). The card's table reaches sizes up to about
+  75.7 million digits; whole tests at the largest sizes take very long on the test PC and were not run. Its
+  settings above about 1.2 million digits are not tuned, and those sizes were checked for correctness only,
+  with short runs against the model and GMP at the smallest size of each setting. Before a hunt uses the card, it checks the card's arithmetic at
+  the hunt's own size. Expected times per size are in the
+  [user guide](docs/USER_GUIDE.md#choosing-a-size-and-what-to-expect).
 
 ## Quick start
 
 ```
 cd generator
 cargo build --release
-target/release/kt hunt record --digits 3000 --twins 1     # find and prove a 3,000-digit twin pair (about a minute)
+target/release/kt gui                                      # the window
+target/release/kt hunt record --digits 3000 --twins 1     # find and prove a 3,000-digit twin pair (a few minutes; by chance)
+target/release/kt hunt record --kind riesel --digits 1000 --primes 2   # two single primes K*2^m-1 (seconds)
 target/release/kt test --k 800339819235 --m 33178          # prove one known pair again
+target/release/kt prove --kind riesel --k 3 --m 12676      # prove a known prime 3*2^12676-1, with a certificate
 python ../software/recheck_cert.py ../results/stage2/certs/v2_10000_800339819235_33178.cert   # needs gmpy2
 ```
 
-`kt --help` and `kt <command> --help` list every command and option.
+`kt --help` and `kt <command> --help` list every command and option. Run from inside the repository, a hunt
+writes to `results/stage2/`; add `--results FOLDER` to keep trials elsewhere.
 
 ## Building
 
@@ -137,14 +181,18 @@ kt hunt record --digits 5000 --exact-digits --twins 3 --tag my_5000
 ```
 
 sieves 40-bit odd K at the m that gives 5,000 digits, tests the survivors (on the graphics card if it is
-faster, otherwise on the processor), and stops when three pairs are proven. Built in this repository, it writes
+faster, otherwise on the processor), and stops when three pairs are proven. Add `--kind NAME` for another kind
+(`kt kinds`). Built in this repository, it writes
 `results/stage2/my_5000.json` (the record), a sieve file, and one certificate per pair in
 `results/stage2/certs/`; an installed program writes to `kt-results` (see [Install](#install)). Useful options:
 
 | option | meaning |
 |---|---|
 | `--digits D`, `--exact-digits` | the size; with `--exact-digits` every K of the range gives exactly D digits on both sides |
-| `--twins N`, `--minutes M`, `--max-tests T` | when to stop |
+| `--kind NAME` | what is searched for: `twin` (the default) or another kind of `kt kinds` |
+| `--finds N` or `none`, `--minutes M`, `--max-tests T` | when to stop; `--twins` (twins) and `--primes` (single primes) are other names for `--finds`; `none` runs until stopped |
+| `--next-window auto`, `on` or `off` | when every K left in the range is tested, go on in the next range ("window") of K under the same tag (auto: on unless `--k-count` is given) |
+| `--progress json` | one JSON object per line for every event of the hunt, for other programs (`docs/PROGRESS_JSON.md`) |
 | `--tag NAME` | the name of the record; running the same tag again continues a stopped hunt (with other settings it is refused) |
 | `--seed S` | fixes the window of K and the order of the tests |
 | `--threads T` | worker threads (default: all) |
@@ -161,9 +209,15 @@ the expected time is 3.3 hours. Single runs scatter widely: the wait for one pai
 expected time or several times it. The times on the graphics card, from 9,999 to 500,000 digits, are in the
 [user guide](docs/USER_GUIDE.md#choosing-a-size-and-what-to-expect).
 
-**One pair, and timings.** `kt test --k K --m M` proves or disproves one pair (`--cert FILE` writes the
-certificate). `kt time --digits D` times one test of each kind on one thread. `kt bench` times the tests of a list
-of pairs. `kt sieve` runs the sieve alone.
+**Stopping.** Ctrl+C, the window's Stop button, or the word `stop` written into `<results>/<tag>.control`: the
+hunt finishes its batch, saves and exits. The same command with the same `--tag` resumes it. `kt hunts` lists
+the hunts of a results folder and their state.
+
+**One find, estimates and timings.** `kt prove --kind NAME --k K --m M` proves or disproves every number of a
+kind for one K and m and writes a certificate; `kt test --k K --m M` does the same for a twin pair.
+`kt estimate --kind NAME --digits D` gives the expected tests and time per find and the chance of a find in a
+day, a week and 30 days, from a short trial on this PC. `kt time --digits D` times LLR and Proth tests on one
+thread. `kt bench` times the tests of a list of numbers. `kt sieve` runs the sieve alone.
 
 **Re-checking a certificate.** `python software/recheck_cert.py FILE...` needs only Python and gmpy2 and shares no
 code with `kt`. It prints `OK` or `FAIL` with the reason for each file.
@@ -189,14 +243,15 @@ good k gives many more twins in a range of c, but not more twins per hour (test 
 | `TESTS.md`, `LOG.md`, `report/PAPER_TRACKER.md` | the tests with predictions and results; the dated log; where each result's evidence lives |
 | `research/` | notes on prior work and on ideas, with how far each source was read |
 | `docs/USER_GUIDE.md` | the user guide |
+| `docs/PROGRESS_JSON.md` | the machine-readable output (`--progress json`, `--json`, the status, control and lock files) that the window and other programs read |
 | `installer/` | the files that make the Windows installer and the Linux download |
 | `paper/` | the paper and its plain-language summary |
 
 ## What comes next
 
-Version 2 is not finished. Since this section was first written, the tests on the graphics card (from 5,000 to
-about 1,183,600 digits) and ready-made downloads for Windows and Linux have been built, in version 0.2.0.
-Planned: more kinds of prime, and a front end with a window. The ideas considered, with their expected gains,
+Version 2 is not finished. Since this section was first written, the tests on the graphics card, ready-made
+downloads for Windows and Linux (0.2.0), nine kinds of prime and a first window (0.3.0) have been built.
+Planned: more kinds of prime; more of the window; speed work. The ideas considered, with their expected gains,
 are in `research/stage2_novel_ideas.md`, and the paper's Section 7 says what the work does not cover.
 
 ## Licence

@@ -2,6 +2,80 @@
 
 Each version's section is also the text of its release on GitHub.
 
+## 0.3.0
+
+10 December 2026. A pre-release: it works and is checked, but it is still being developed. The user guide
+(`USER_GUIDE.md`) describes everything below.
+
+Kinds of prime:
+
+- Nine kinds, chosen with `--kind` on `kt hunt record`, `kt sieve record` and `kt estimate`; `kt kinds` lists
+  them. `twin` (the default, as before), single primes `riesel` (K·2^m − 1) and `proth` (K·2^m + 1),
+  `sophie` and `cunningham2` (pairs p, 2p ± 1), `twin-sophie` (a twin whose lower prime is a Sophie Germain
+  prime), `chain3` and `chain3-2` (Cunningham chains of three) and `bitwin` (bi-twin chains).
+- Every find of every kind is proved (LLR for each number K·2^m − 1, Proth's test for each K·2^m + 1) and gets
+  a certificate. The kinds other than twin write the new format `kt-cert-2`, one line per number;
+  `recheck_cert.py` reads it. Twins keep `kt-cert-1`.
+- `--finds N` sets the target for any kind; `--primes N` is the same for single primes, `--twins N` for
+  twins. `--finds none` runs until the hunt is stopped.
+- The lines and summaries of each kind name its own finds (prime, pair, triple, chain, bi-twin) and count the
+  tests of the first number and of the other numbers apart. `--max-tests` counts tests of the first number.
+- Checked in test T56 (10 December 2026, on the development code of that day, before `kt prove` and the
+  window; short runs at 120 to 5,000 digits): 54 finds of all nine kinds, on the
+  processor and, for five kinds, on the card; all proven, all certificates passed the separate checker, and
+  PFGW proved all 102 numbers again.
+
+The window:
+
+- `kt gui` opens a window: a page served on this computer only (127.0.0.1, with a random token for each run),
+  in Microsoft Edge's app mode on Windows where Edge is found, else in the default browser. Screens: New hunt
+  (kind, size, device, when to stop, the expected time per find measured on this PC, and the same command for a
+  terminal), Running, Hunts and finds (with Continue), a find, and Help.
+- Hunts started from the window are programs of their own and go on when the window closes. The server ends
+  10 minutes after the last page closed (`--idle-minutes`). Options `--results`, `--port`, `--no-open`.
+- This is a first stage: no settings screen, pause, low-priority running, report text, re-check button or
+  first-run welcome yet. On Windows a console window shows beside the window.
+- The Windows installer's Start-menu entry **kt** now opens the window; the command window is **kt command
+  line**. The installer offers to open the window when it ends.
+
+Hunts:
+
+- A record hunt goes on to the next window of K by itself when every K left after the sieve is tested
+  (`--next-window auto|on|off`; auto is on unless `--k-count` is given). Its sieve files are
+  `sieve/<tag>.w<N>.sieve`. It ends with `no next window` when every odd K of the chosen bits has been
+  searched; with `--k-count` or `--next-window off` it ends with `survivors exhausted` as before.
+- A hunt can be stopped by writing `stop` into `<results>/<tag>.control`, and keeps its state in
+  `<results>/<tag>.status.json`.
+- The lock file names the process and computer that hold the tag. A lock left by a run that no longer runs is
+  taken over, with one line of notice; a lock from another computer is not touched.
+- `--progress json` writes one JSON object per line for every event of a hunt; errors carry codes. The format is
+  in `PROGRESS_JSON.md`, now shipped beside the guide.
+
+The graphics card:
+
+- Numbers K·2^m + 1 as well as K·2^m − 1, so every kind can use the card for its first number.
+- The card's table reaches sizes up to about 75.7 million digits (lengths up to 2^24). The settings above
+  2^18 (about 1.2 million digits) are not tuned; those sizes were checked for correctness only, with short runs
+  against the model and GMP at the smallest size of each setting. Whole tests at the largest sizes take very long on the test PC and were not run.
+- The summary line of a card session now describes the card (batch, its trial's rate, the arithmetic) instead
+  of the processor's arithmetic, which did not run.
+
+Commands:
+
+- `kt prove --kind NAME --k K --m M`: prove or disprove every number of a kind for one K and m, with a
+  certificate.
+- `kt estimate`: the expected tests and time per find, and the chance of finds in a time.
+- `kt hunts`: the hunts of a results folder and their state.
+- `--json` on `kt kinds`, `kt devices`, `kt selftest`, `kt estimate` and `kt hunts`.
+
+Fixes:
+
+- A lock file left behind by a crashed or killed run no longer has to be deleted by hand: the next run of the
+  tag takes it over (see Hunts).
+- When the disk is full while a certificate is being written, the record saved with the error now takes the
+  whole position back, so a resume tests it again and counts it once. A full disk is reported with its own
+  error code.
+
 ## 0.2.0
 
 The first version with ready-made downloads: an installer and a zip for Windows, and a tar.gz for Linux. It is

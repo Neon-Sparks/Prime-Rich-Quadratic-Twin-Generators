@@ -1,7 +1,8 @@
 ; Inno Setup script for the Windows installer of kt. Built by .github/workflows/build.yml:
-;   ISCC.exe /DAppVersion=0.2.0 /DNumVersion=0.2.0 /DSourceDir=<folder with kt.exe and the other files> /DOutputDir=<folder> kt.iss
+;   ISCC.exe /DAppVersion=0.3.0 /DNumVersion=0.3.0 /DSourceDir=<folder with kt.exe and the other files> /DOutputDir=<folder> kt.iss
 ; Per-user: no administrator rights. Installs to %LOCALAPPDATA%\Programs\kt, offers to add that folder to the
-; user's PATH, makes a results folder in Documents and a Start-menu entry that opens a command window there.
+; user's PATH, makes a results folder in Documents, a Start-menu entry "kt" that opens the window (kt.exe gui)
+; and an entry "kt command line" that opens a command window in the results folder.
 ; No OpenCL library is installed: kt finds the graphics driver's own one when it runs.
 
 #ifndef AppVersion
@@ -13,7 +14,7 @@
 #ifndef OutputDir
   #define OutputDir "."
 #endif
-; The file version must be numbers only: 0.2.0-beta.1 gives 0.2.0.
+; The file version must be numbers only: 0.3.0-beta.1 gives 0.3.0.
 #ifndef NumVersion
   #define NumVersion AppVersion
 #endif
@@ -29,7 +30,7 @@ AppPublisherURL=https://github.com/Neon-Sparks/kt-twin-prime-search
 AppSupportURL=https://github.com/Neon-Sparks/kt-twin-prime-search/issues
 AppUpdatesURL=https://github.com/Neon-Sparks/kt-twin-prime-search/releases
 VersionInfoVersion={#NumVersion}
-VersionInfoDescription=kt twin prime search setup
+VersionInfoDescription=kt prime search setup
 PrivilegesRequired=lowest
 DefaultDirName={autopf}\kt
 DefaultGroupName=kt
@@ -55,11 +56,15 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 Name: "{userdocs}\kt-results"; Flags: uninsneveruninstall
 
 [Icons]
-Name: "{group}\kt"; Filename: "{cmd}"; Parameters: "/k ""{app}\welcome.cmd"""; WorkingDir: "{userdocs}\kt-results"; Comment: "A command window in the kt results folder"
+; kt.exe is a console program: until a separate launcher exists, "kt" starts the window's server in a console
+; window of its own, minimised. Closing that console ends the server; hunts started from the window go on.
+Name: "{group}\kt"; Filename: "{app}\kt.exe"; Parameters: "gui"; WorkingDir: "{userdocs}\kt-results"; Comment: "The kt window: start and watch prime searches"; Flags: runminimized
+Name: "{group}\kt command line"; Filename: "{cmd}"; Parameters: "/k ""{app}\welcome.cmd"""; WorkingDir: "{userdocs}\kt-results"; Comment: "A command window in the kt results folder"
 Name: "{group}\kt user guide"; Filename: "{win}\notepad.exe"; Parameters: """{app}\USER_GUIDE.md"""
 Name: "{group}\Uninstall kt"; Filename: "{uninstallexe}"
 
 [Run]
+Filename: "{app}\kt.exe"; Parameters: "gui"; WorkingDir: "{userdocs}\kt-results"; Description: "Open the kt window now"; Flags: postinstall nowait skipifsilent runminimized
 Filename: "{cmd}"; Parameters: "/k ""{app}\welcome.cmd"""; WorkingDir: "{userdocs}\kt-results"; Description: "Open a kt command window now"; Flags: postinstall nowait skipifsilent unchecked
 
 [Code]

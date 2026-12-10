@@ -1,5 +1,24 @@
 Install: copy the program to a folder on your PATH, for example  install -D -m 755 kt ~/.local/bin/kt
 (-D makes the folder if needed; the folder must be on your PATH, or run kt by its full path.)
 Then run  kt --version  and read USER_GUIDE.md; the certificate checker needs Python 3 and gmpy2 (pip install gmpy2).
-A hunt writes its files to a folder kt-results in the folder it is started from (made on first use);
---results FOLDER or the environment variable KT_RESULTS choose another folder.
+
+The window: run  kt gui  in a terminal. It serves a page on this computer only (127.0.0.1) and opens it in your
+default web browser through xdg-open, so a browser and xdg-open must be installed. With  kt gui --no-open  it only
+prints the address; open that in a browser on this computer. Hunts started from the window are programs of their
+own and keep running when the browser tab is closed. The window keeps its results in ~/kt-results.
+
+A menu entry for the window (optional): save the text between the lines as
+~/.local/share/applications/kt.desktop, with Exec= naming where you installed kt.
+----
+[Desktop Entry]
+Type=Application
+Name=kt
+Comment=Search for and prove primes K*2^m -/+ 1
+Exec=/home/YOUR_NAME/.local/bin/kt gui
+Terminal=false
+Categories=Science;Math;
+----
+
+On the command line, a hunt writes its files to a folder kt-results in the folder it is started from (made on
+first use); --results FOLDER or the environment variable KT_RESULTS choose another folder. kt kinds lists the
+kinds of prime that --kind takes.
