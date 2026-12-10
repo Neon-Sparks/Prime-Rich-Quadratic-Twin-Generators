@@ -14,7 +14,9 @@ use kt_core::proof::{
     verify_certificate, vfft_lanes, ArithStats, Certificate, LlrResult, ProthResult, Reduce,
 };
 use kt_core::device::FermatDevice;
-use kt_core::kind::Kind;
+use kt_core::kind::{AnyKind, Kind};
+use kt_core::basehunt::BaseSpec;
+use kt_core::kind::base::BaseKind;
 use kt_core::search::{self, Chain, DepthRule, HuntConfig, HuntRecord, ModeSpec, Need, Target};
 use kt_gpu::batch::CardDevice;
 use rug::Integer;
@@ -131,13 +133,19 @@ enum Cmd {
     /// (2^19937 - 1 is kind riesel, K 1, m 19937). An even K is written K'*2^e with K' odd and e added to m.
     Prove {
         #[arg(long, value_parser = parse_kind, help = prove_kind_help())]
-        kind: &'static dyn Kind,
-        /// The multiplier K of the first member K*2^m -/+ 1 (a whole number, 1 or more).
+        kind: AnyKind,
+        /// The multiplier K of the first member K*2^m -/+ 1 (a whole number, 1 or more); the kinds of K*2^m.
+        #[arg(long, conflicts_with_all = ["b", "n"])]
+        k: Option<String>,
+        /// The exponent m of the first member; a member at m + j has exponent m + j. The kinds of K*2^m.
         #[arg(long)]
-        k: String,
-        /// The exponent m of the first member; a member at m + j has exponent m + j.
-        #[arg(long)]
-        m: u32,
+        m: Option<u32>,
+        /// The base b of the kinds gfermat, cyclo-plus, cyclo-minus and cyclo (2 <= b < 2^32).
+        #[arg(long, requires = "n")]
+        b: Option<u64>,
+        /// The level n of those kinds: b^(2^n)+1, b^(2^n)-b^(2^(n-1))+1, b^(2^n)-b^(2^(n-1))-1 (n <= 24).
+        #[arg(long, requires = "b")]
+        n: Option<u32>,
         /// Where the certificate is written (default: certs/prove_<kind>_<K>_<m>.cert in the results folder).
         #[arg(long)]
         cert: Option<PathBuf>,
@@ -223,7 +231,7 @@ enum Cmd {
     /// Writes no file.
     Estimate {
         #[arg(long, value_parser = parse_kind, default_value = "twin", help = kind_help())]
-        kind: &'static dyn Kind,
+        kind: AnyKind,
         #[command(flatten)]
         a: RecordArgs,
         /// Where the rate is measured: cpu (the processor's load trial, or threads / its test time), gpu (the
@@ -346,8 +354,10 @@ impl CardSettings {
 
 #[derive(Args, Clone)]
 struct RecordArgs {
+    /// Decimal digits of the numbers searched (of the largest member). Needed, except for the kinds of a base b
+    /// given --n, --b-lo and --b-hi.
     #[arg(long)]
-    digits: u64,
+    digits: Option<u64>,
     /// Bits of the odd K.
     #[arg(long, default_value_t = 40)]
     k_bits: u32,
@@ -357,9 +367,20 @@ struct RecordArgs {
     #[arg(long, default_value_t = 0)]
     seed: u64,
     /// Size m so that every K of the range gives exactly --digits digits on both sides (without it, m is sized
-    /// for the largest K and smaller K can give one digit less).
+    /// for the largest K and smaller K can give one digit less). The kinds of a base b always give exactly --digits.
     #[arg(long)]
     exact_digits: bool,
+    /// Kinds of a base b (gfermat, cyclo-plus, cyclo-minus, cyclo): the level n (default: the smallest n at which
+    /// some b below 2^31 reaches --digits).
+    #[arg(long)]
+    n: Option<u32>,
+    /// Kinds of a base b: the first b of the range (with --b-hi and --n; default: a window of about 20 expected
+    /// finds in the band of b with exactly --digits digits, placed by --seed).
+    #[arg(long, value_parser = parse_u64, requires_all = ["b_hi", "n"])]
+    b_lo: Option<u64>,
+    /// Kinds of a base b: the end of the range, not included (at most 2^31).
+    #[arg(long, value_parser = parse_u64, requires_all = ["b_lo", "n"])]
+    b_hi: Option<u64>,
 }
 
 #[derive(Args, Clone)]
@@ -389,7 +410,7 @@ struct SieveOpts {
     #[arg(long)]
     threads: Option<usize>,
     #[arg(long, value_parser = parse_kind, default_value = "twin", help = kind_help())]
-    kind: &'static dyn Kind,
+    kind: AnyKind,
     /// Under auto, for kind twin: the twins the hunt will want (a removed candidate is worth a test only if it would
     /// be tested).
     #[arg(long, value_parser = parse_twins)]
@@ -435,7 +456,7 @@ struct HuntOpts {
     #[arg(long)]
     threads: Option<usize>,
     #[arg(long, value_parser = parse_kind, default_value = "twin", help = kind_help())]
-    kind: &'static dyn Kind,
+    kind: AnyKind,
     /// For kind twin: stop when this many proven twins are recorded (all sessions of the tag). Default 1, or no
     /// target when --minutes or --max-tests is given. Must be at least 1.
     #[arg(long, value_parser = parse_twins)]
@@ -602,13 +623,24 @@ fn parse_finds(s: &str) -> Result<Finds, String> {
 }
 
 /// --kind: a name from the registry ([`kt_core::kind::KINDS`]).
-fn parse_kind(s: &str) -> Result<&'static dyn Kind, String> {
-    kt_core::kind::by_name(s.trim())
+fn parse_kind(s: &str) -> Result<AnyKind, String> {
+    kt_core::kind::any_by_name(s.trim())
+}
+
+/// The kind of K*2^m of a command, or a plain refusal for a kind of the base family.
+fn power2(kind: AnyKind, what: &str) -> Result<&'static dyn Kind, String> {
+    kind.power2().ok_or_else(|| {
+        format!(
+            "kind {} is built on powers of a base b: {what} takes the kinds of K*2^m only (use `kt hunt record`, \
+             `kt estimate` or `kt prove --b B --n N` for it)",
+            kind.name()
+        )
+    })
 }
 
 /// The help of --kind, built from the registry so that it names every kind.
 fn kind_help() -> String {
-    let names: Vec<&str> = kt_core::kind::KINDS.iter().map(|k| k.name()).collect();
+    let names: Vec<&str> = kt_core::kind::all_kinds().iter().map(|k| k.name()).collect();
     format!(
         "What is searched for: {} (default twin). twin: twin primes K*2^m -/+ 1; the others: see `kt kinds`. A tag \
          is resumed only with its own kind",
@@ -618,16 +650,14 @@ fn kind_help() -> String {
 
 /// The help of `kt prove --kind`: every kind's name and its members.
 fn prove_kind_help() -> String {
-    let kinds: Vec<String> = kt_core::kind::KINDS
-        .iter()
-        .map(|k| format!("{} ({})", k.name(), k.members().iter().map(|mb| mb.label()).collect::<Vec<_>>().join(", ")))
-        .collect();
+    let kinds: Vec<String> =
+        kt_core::kind::all_kinds().iter().map(|k| format!("{} ({})", k.name(), k.labels().join(", "))).collect();
     format!("The kind whose members are proved: {}", kinds.join("; "))
 }
 
 /// The target of finds from --twins, --primes and --finds: --twins for a kind whose finds are twins, --primes for
 /// one whose finds are primes, --finds for any kind; --twins and --primes are refused for the other kinds.
-fn finds_target(kind: &dyn Kind, twins: Option<u64>, primes: Option<u64>, finds: Option<u64>) -> Result<Option<u64>, String> {
+fn finds_target(kind: AnyKind, twins: Option<u64>, primes: Option<u64>, finds: Option<u64>) -> Result<Option<u64>, String> {
     let many = kind.words().1;
     let own = match many {
         "twins" => "--twins or --finds",
@@ -644,15 +674,18 @@ fn finds_target(kind: &dyn Kind, twins: Option<u64>, primes: Option<u64>, finds:
 /// The lines of `kt kinds`: name, members as a size word and as forms, and the description, in columns as wide
 /// as their longest entry.
 fn kinds_text() -> String {
-    let kinds = kt_core::kind::KINDS;
-    let forms = |k: &dyn Kind| k.members().iter().map(|mb| mb.label()).collect::<Vec<_>>().join(", ");
-    let size = |k: &dyn Kind| kt_core::kind::size_word(k.members().len());
-    let wide = |f: &dyn Fn(&dyn Kind) -> usize| kinds.iter().map(|&k| f(k)).max().unwrap_or(0);
+    let kinds = kt_core::kind::all_kinds();
+    let forms = |k: &AnyKind| k.labels().join(", ");
+    let size = |k: &AnyKind| kt_core::kind::size_word(k.member_count());
+    let wide = |f: &dyn Fn(&AnyKind) -> usize| kinds.iter().map(f).max().unwrap_or(0);
     let (w0, w1, w2) = (wide(&|k| k.name().len()), wide(&|k| size(k).len()), wide(&|k| forms(k).len()));
-    kinds
-        .iter()
-        .map(|&k| format!("{:<w0$} {:<w1$} {:<w2$} {}\n", k.name(), size(k), forms(k), k.description()))
-        .collect()
+    let mut s: String =
+        kinds.iter().map(|k| format!("{:<w0$} {:<w1$} {:<w2$} {}\n", k.name(), size(k), forms(k), k.description())).collect();
+    s.push_str(
+        "gfermat, cyclo-plus, cyclo-minus and cyclo run on the processor only, with GMP (no graphics card and no fast \
+         arithmetic yet)\n",
+    );
+    s
 }
 
 fn parse_depth(s: &str) -> Result<DepthRule, String> {
@@ -695,8 +728,28 @@ fn threads_or_all(t: Option<usize>) -> usize {
     t.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1))
 }
 
-fn record_target(a: &RecordArgs) -> Target {
-    Target { mode: ModeSpec::Record { k_bits: a.k_bits, k_count: a.k_count, exact: a.exact_digits }, digits: a.digits, seed: a.seed }
+fn record_target(a: &RecordArgs) -> Result<Target, String> {
+    if a.n.is_some() || a.b_lo.is_some() || a.b_hi.is_some() {
+        return Err("--n, --b-lo and --b-hi are for the kinds of a base b (gfermat, cyclo-plus, cyclo-minus, cyclo)".into());
+    }
+    let digits = a.digits.ok_or("--digits is needed")?;
+    Ok(Target { mode: ModeSpec::Record { k_bits: a.k_bits, k_count: a.k_count, exact: a.exact_digits }, digits, seed: a.seed })
+}
+
+/// The target and the request of a hunt of the base family from the record options.
+fn base_request(kind: &'static BaseKind, a: &RecordArgs) -> Result<(Target, BaseSpec), String> {
+    if a.k_bits != 40 || a.k_count.is_some() {
+        return Err(format!("kind {}: --k-bits and --k-count are for the kinds of K*2^m; use --n, --b-lo, --b-hi", kind.name()));
+    }
+    match (a.digits, a.b_lo) {
+        (None, None) => return Err(format!("kind {}: give --digits, or --n with --b-lo and --b-hi", kind.name())),
+        (Some(_), Some(_)) => {
+            return Err(format!("kind {}: give --digits or --b-lo/--b-hi, not both (a range of b sets the size)", kind.name()))
+        }
+        _ => {}
+    }
+    let t = Target { mode: ModeSpec::Record { k_bits: 40, k_count: None, exact: true }, digits: a.digits.unwrap_or(0), seed: a.seed };
+    Ok((t, BaseSpec { kind, n: a.n, b_lo: a.b_lo, b_hi: a.b_hi }))
 }
 
 fn family_target(a: &FamilyArgs) -> Result<Target, String> {
@@ -1042,8 +1095,9 @@ fn cmd_prove(kind: &'static dyn Kind, k: &str, m: u32, reduce: Reduce, cert: Opt
 }
 
 fn cmd_sieve(t: Target, o: &SieveOpts) -> Result<(), String> {
+    let kind = power2(o.kind, "kt sieve")?;
     let threads = threads_or_all(o.threads);
-    let plan = search::plan_for(&t, o.kind)?;
+    let plan = search::plan_for(&t, kind)?;
     println!("{}", plan.describe());
     let need = match (finds_target(o.kind, o.twins, o.primes, o.finds.and_then(Finds::count))?, o.minutes) {
         (Some(n), _) => Need::Twins(n),
@@ -1051,7 +1105,7 @@ fn cmd_sieve(t: Target, o: &SieveOpts) -> Result<(), String> {
         (None, Some(x)) => Need::Seconds(x * 60.0),
         (None, None) => Need::All,
     };
-    let rep = search::sieve_only_for(&t, o.kind, o.to, threads, need, o.reduce, &mut |s| println!("{}", s.line_for(o.kind)))?;
+    let rep = search::sieve_only_for(&t, kind, o.to, threads, need, o.reduce, &mut |s| println!("{}", s.line_for(kind)))?;
     if let Some(r) = rep.reduce {
         let how = if o.reduce == Reduce::Auto { format!("{} (auto)", r.name()) } else { r.name().to_string() };
         println!("t_test = {:.6} s with {how} reduction (median of {:?})", rep.t_test, rep.t_samples);
@@ -1063,7 +1117,7 @@ fn cmd_sieve(t: Target, o: &SieveOpts) -> Result<(), String> {
         plan.candidates,
         threads,
         rep.expected_tests_per_twin,
-        o.kind.words().0
+        kind.words().0
     );
     Ok(())
 }
@@ -1316,6 +1370,7 @@ fn hunt_tag(o: &HuntOpts, default_tag: String) -> String {
 }
 
 fn cmd_hunt(t: Target, o: &HuntOpts, tag: String) -> Result<(), String> {
+    let kind = power2(o.kind, "kt hunt family")?;
     let results = o.results.clone().unwrap_or_else(default_results);
     let threads = threads_or_all(o.threads);
     emit(
@@ -1333,7 +1388,7 @@ fn cmd_hunt(t: Target, o: &HuntOpts, tag: String) -> Result<(), String> {
     );
     human(&format!("[{tag}] results folder: {}", results.display()));
     let mut cfg = HuntConfig::new(t, &tag, &results);
-    cfg.kind = o.kind;
+    cfg.kind = kind;
     cfg.depth = o.depth;
     cfg.threads = threads;
     let unlimited = o.finds == Some(Finds::Unlimited);
@@ -1399,7 +1454,7 @@ fn cmd_hunt(t: Target, o: &HuntOpts, tag: String) -> Result<(), String> {
     });
     cfg.progress = PROGRESS.get().cloned();
     let rec = search::hunt_with(&cfg, &stop, card.as_ref().map(|c| c as &dyn FermatDevice))?;
-    human(&summary_line(o.kind, &rec));
+    human(&summary_line(kind, &rec));
     if let Some(w) = rec.windows.last() {
         human(&format!(
             "{}: in window {} of K (odd K in [{}, {}), {} survivors), the first window [{}, {})",
@@ -1413,7 +1468,7 @@ fn cmd_hunt(t: Target, o: &HuntOpts, tag: String) -> Result<(), String> {
             r.name, r.batch, r.tests_per_second, r.arith
         )),
         _ if [Reduce::Fft.name(), Reduce::Vfft.name()].contains(&rec.settings.reduce_resolved.as_str()) => {
-            if o.kind.record_kind().is_none() {
+            if kind.record_kind().is_none() {
                 human(&format!(
                     "{}: {} fallbacks, largest error {:.4}, {} spot checks, {} disagreements, {} +1 checks, {} disagreements",
                     rec.settings.reduce_resolved,
@@ -1435,7 +1490,7 @@ fn cmd_hunt(t: Target, o: &HuntOpts, tag: String) -> Result<(), String> {
         _ => {}
     }
     if rec.settings.chain == Chain::Checked.name() {
-        if o.kind.record_kind().is_none() {
+        if kind.record_kind().is_none() {
             human(&format!(
                 "checked: {} Gerbicz checks, {} failed, {} probable primes on the -1 side, {} of them pseudoprimes",
                 rec.gerbicz_checks, rec.gerbicz_failures, rec.fermat_prp, rec.fermat_pseudoprimes
@@ -1446,14 +1501,150 @@ fn cmd_hunt(t: Target, o: &HuntOpts, tag: String) -> Result<(), String> {
                 rec.gerbicz_checks,
                 rec.gerbicz_failures,
                 rec.fermat_prp,
-                o.kind.members()[0].label(),
+                kind.members()[0].label(),
                 rec.fermat_pseudoprimes
             ));
         }
     }
     for tw in &rec.twins {
         let form = Form { k: parse_int(&tw.k)?, m: tw.m };
-        human(&format!("  {}  ({} digits, {}): {}", o.kind.find_text(&form), tw.digits, tw.status, tw.cert));
+        human(&format!("  {}  ({} digits, {}): {}", kind.find_text(&form), tw.digits, tw.status, tw.cert));
+    }
+    Ok(())
+}
+
+/// `kt prove` for a kind of the base family: each member proved (Fermat test first, then N - 1 or N + 1), and with
+/// every member prime the certificate written, read back and re-checked.
+fn cmd_prove_base(kind: &'static BaseKind, b: u64, n: u32, cert: Option<PathBuf>, results: Option<PathBuf>) -> Result<(), String> {
+    for l in prove_base(kind, b, n, cert.as_deref(), &results.unwrap_or_else(default_results))? {
+        println!("{l}");
+    }
+    Ok(())
+}
+
+/// The lines of `kt prove` for a kind of the base family (see [`cmd_prove_base`]).
+fn prove_base(kind: &'static BaseKind, b: u64, n: u32, cert: Option<&Path>, default_dir: &Path) -> Result<Vec<String>, String> {
+    kind.check_n(n)?;
+    if !(2..1 << 32).contains(&b) {
+        return Err(format!("--b {b}: give 2 <= b < 2^32"));
+    }
+    let mut lines = vec![kt_core::basehunt::path_line(kind)];
+    let t0 = std::time::Instant::now();
+    let out = kt_core::basehunt::test_candidate(kind, b, n)?;
+    for &(m, prime) in &out.tested {
+        let digits = kt_core::kind::base::digits_of(&m.value(b, n));
+        lines.push(format!(
+            "{} ({digits} digits): {}",
+            m.text(b, n),
+            if prime { format!("prime ({})", m.proof_name()) } else { "composite".into() }
+        ));
+    }
+    for m in &kind.members()[out.tested.len()..] {
+        lines.push(format!("{}: not tested (an earlier member is composite)", m.text(b, n)));
+    }
+    if out.proofs.len() < kind.members().len() {
+        lines.push(format!("not a {}: {}", kind.words().0, kind.find_text(b, n)));
+        return Ok(lines);
+    }
+    let path = match cert {
+        Some(p) => p.to_path_buf(),
+        None => default_dir.join("certs").join(format!("prove_{}_{b}_{n}.cert", kind.name())),
+    };
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    kt_core::kind::base_proof::prove_find(kind, b, n, &out.proofs, t0.elapsed().as_secs_f64(), &path)?;
+    lines.push(format!("{} proven: {} ({} digits)", kind.words().0, kind.find_text(b, n), kind.digits(b, n)));
+    lines.push(format!("certificate: {} (re-checked)", path.display()));
+    Ok(lines)
+}
+
+/// `kt hunt record` for a kind of the base family: on the processor with GMP; --device gpu is refused.
+fn cmd_hunt_base(t: Target, spec: BaseSpec, o: &HuntOpts, tag: String) -> Result<(), String> {
+    let kind = spec.kind;
+    let any = AnyKind::Base(kind);
+    if o.device == "gpu" {
+        return Err(format!(
+            "kind {} runs on the processor only, with GMP: the graphics card does not take it yet (use --device cpu or auto)",
+            kind.name()
+        ));
+    }
+    let results = o.results.clone().unwrap_or_else(default_results);
+    let threads = threads_or_all(o.threads);
+    let mut settings = started_settings(&t, o, threads);
+    settings["n"] = json!(spec.n);
+    settings["b_lo"] = json!(spec.b_lo);
+    settings["b_hi"] = json!(spec.b_hi);
+    emit(
+        "started",
+        json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "pid": std::process::id(),
+            "kind": kind.name(),
+            "results": results.display().to_string(),
+            "record": results.join(format!("{tag}.json")).display().to_string(),
+            "resume": results.join(format!("{tag}.json")).exists(),
+            "settings": settings,
+            "command": std::env::args().collect::<Vec<_>>(),
+        }),
+    );
+    human(&format!("[{tag}] results folder: {}", results.display()));
+    let mut cfg = HuntConfig::new(t, &tag, &results);
+    cfg.base = Some(spec);
+    cfg.depth = o.depth;
+    cfg.threads = threads;
+    let unlimited = o.finds == Some(Finds::Unlimited);
+    cfg.twins = match finds_target(any, o.twins, o.primes, o.finds.and_then(Finds::count))? {
+        Some(n) => Some(n),
+        None if unlimited || o.minutes.is_some() || o.max_tests.is_some() => None,
+        None => Some(1),
+    };
+    cfg.max_seconds = o.minutes.map(|m| m * 60.0);
+    cfg.max_tests = o.max_tests;
+    cfg.batch = o.batch;
+    cfg.next_window = match o.next_window.as_str() {
+        "on" => Some(true),
+        "off" => Some(false),
+        _ => None,
+    };
+    let why = if o.device == "auto" { "the processor: this kind runs there only (GMP)" } else { "asked for (--device cpu)" };
+    emit(
+        "device",
+        json!({ "device": "cpu", "asked": o.device, "name": null, "card": null, "threads": threads, "why": why }),
+    );
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = stop.clone();
+    let progress = PROGRESS.get().cloned();
+    let _ = ctrlc::set_handler(move || {
+        if !flag.swap(true, Ordering::SeqCst) {
+            eprintln!("Ctrl+C: stopping after this batch (checkpoint follows)");
+            if let Some(p) = &progress {
+                p.emit("stopping", json!({ "by": "signal" }));
+            }
+        }
+    });
+    cfg.progress = PROGRESS.get().cloned();
+    let rec = search::hunt_with(&cfg, &stop, None)?;
+    human(&format!(
+        "{}: {}, {} tests of the first member {} ({} prime), {} tests of later members, depth {}, {:.2} s",
+        rec.tag,
+        any.count_text(rec.twins.len() as u64),
+        rec.first_tests(),
+        kind.members()[0].label(),
+        rec.first_primes(),
+        rec.later_tests(),
+        rec.depth,
+        rec.total_seconds
+    ));
+    if let Some(w) = rec.windows.last() {
+        human(&format!(
+            "{}: in window {} of b ([{}, {}), {} survivors), the first window [{}, {})",
+            rec.tag, w.window, w.range_lo, w.range_hi, w.survivors, rec.settings.range_lo, rec.settings.range_hi
+        ));
+    }
+    for tw in &rec.twins {
+        let b: u64 = tw.k.parse().map_err(|_| format!("bad b {} in the record", tw.k))?;
+        human(&format!("  {}  ({} digits, {}): {}", kind.find_text(b, tw.m), tw.digits, tw.status, tw.cert));
     }
     Ok(())
 }
@@ -1465,7 +1656,12 @@ fn run() -> Result<(), String> {
     match cli.cmd {
         Cmd::Time { digits, k, reduce } => cmd_time(digits, k, reduce),
         Cmd::Test { k, m, cert, reduce } => cmd_test(&k, m, cert, reduce),
-        Cmd::Prove { kind, k, m, cert, results, reduce } => cmd_prove(kind, &k, m, reduce, cert, results),
+        Cmd::Prove { kind, k, m, b, n, cert, results, reduce } => match (kind, k, m, b, n) {
+            (AnyKind::Power2(pk), Some(k), Some(m), None, None) => cmd_prove(pk, &k, m, reduce, cert, results),
+            (AnyKind::Base(bk), None, None, Some(b), Some(n)) => cmd_prove_base(bk, b, n, cert, results),
+            (AnyKind::Power2(pk), ..) => Err(format!("kind {}: give --k and --m (--b and --n are for the kinds of a base b)", pk.name())),
+            (AnyKind::Base(bk), ..) => Err(format!("kind {}: give --b and --n (--k and --m are for the kinds of K*2^m)", bk.name())),
+        },
         Cmd::Bench { device, digits: Some(d), card, card_index, side, .. } if device == "gpu" => {
             cmd_bench_gpu(d, &card, card_index, matches!(side, Some(Side::Plus)))
         }
@@ -1483,10 +1679,31 @@ fn run() -> Result<(), String> {
         }
         Cmd::Kinds { json: true } => print_json(&front::kinds_json()),
         Cmd::Selftest { card, json, .. } => cmd_selftest(card, json),
+        Cmd::Estimate { kind: AnyKind::Base(bk), a, device, threads, depth, rate, no_trial, hours, finds, json, .. } => {
+            let (target, spec) = base_request(bk, &a)?;
+            let ask = front::BaseEstimateAsk {
+                target,
+                spec,
+                device,
+                threads,
+                depth,
+                rate,
+                trial: !no_trial,
+                hours,
+                finds: finds.and_then(Finds::count),
+            };
+            let v = front::estimate_base(&ask, &mut |line| eprintln!("{line}"))?;
+            if json {
+                print_json(&v)
+            } else {
+                print!("{}", front::estimate_text(&v));
+                Ok(())
+            }
+        }
         Cmd::Estimate { kind, a, device, card, threads, depth, rate, no_trial, hours, finds, json } => {
             let ask = front::EstimateAsk {
-                kind,
-                target: record_target(&a),
+                kind: power2(kind, "kt estimate")?,
+                target: record_target(&a)?,
                 device,
                 card,
                 threads,
@@ -1518,18 +1735,35 @@ fn run() -> Result<(), String> {
         Cmd::Gui { port, no_open, results, idle_minutes } => {
             gui::run(gui::GuiOptions { port, open: !no_open, results, idle_minutes })
         }
-        Cmd::Sieve { mode: SieveMode::Record { a, o } } => cmd_sieve(record_target(&a), &o),
-        Cmd::Sieve { mode: SieveMode::Family { a, o } } => cmd_sieve(family_target(&a)?, &o),
-        Cmd::Hunt { mode: HuntMode::Record { a, o } } => {
-            // Another kind than twin has its own default tag, so that it does not meet a twin tag.
-            let tag = match o.kind.record_kind() {
-                Some(kind) => format!("{kind}_{}d_s{}", a.digits, a.seed),
-                None => format!("record_{}d_s{}", a.digits, a.seed),
-            };
-            let tag = hunt_tag(&o, tag);
-            cmd_hunt(record_target(&a), &o, tag)
+        Cmd::Sieve { mode: SieveMode::Record { a, o } } => {
+            power2(o.kind, "kt sieve")?;
+            cmd_sieve(record_target(&a)?, &o)
         }
+        Cmd::Sieve { mode: SieveMode::Family { a, o } } => cmd_sieve(family_target(&a)?, &o),
+        Cmd::Hunt { mode: HuntMode::Record { a, o } } => match o.kind {
+            AnyKind::Base(bk) => {
+                let (t, spec) = base_request(bk, &a)?;
+                let tag = match (spec.n, spec.b_lo, spec.b_hi) {
+                    (Some(n), Some(lo), Some(hi)) => format!("{}_n{n}_b{lo}-{hi}_s{}", bk.name(), a.seed),
+                    (Some(n), ..) => format!("{}_{}d_n{n}_s{}", bk.name(), t.digits, a.seed),
+                    _ => format!("{}_{}d_s{}", bk.name(), t.digits, a.seed),
+                };
+                let tag = hunt_tag(&o, tag);
+                cmd_hunt_base(t, spec, &o, tag)
+            }
+            AnyKind::Power2(pk) => {
+                let t = record_target(&a)?;
+                // Another kind than twin has its own default tag, so that it does not meet a twin tag.
+                let tag = match pk.record_kind() {
+                    Some(kind) => format!("{kind}_{}d_s{}", t.digits, a.seed),
+                    None => format!("record_{}d_s{}", t.digits, a.seed),
+                };
+                let tag = hunt_tag(&o, tag);
+                cmd_hunt(t, &o, tag)
+            }
+        },
         Cmd::Hunt { mode: HuntMode::Family { a, o } } => {
+            power2(o.kind, "kt hunt family")?;
             let label = a.k.replace(':', "");
             let tag = hunt_tag(&o, format!("family_{label}_{}d_s{}", a.digits, a.seed));
             cmd_hunt(family_target(&a)?, &o, tag)
@@ -1785,7 +2019,7 @@ mod tests {
         // The command line: --kind is required.
         assert!(Cli::try_parse_from(["kt", "prove", "--k", "3", "--m", "4"]).is_err());
         let c = Cli::try_parse_from(["kt", "prove", "--kind", "chain3", "--k", "3", "--m", "2", "--cert", "c.cert"]).unwrap();
-        assert!(matches!(c.cmd, Cmd::Prove { m: 2, reduce: Reduce::Auto, .. }));
+        assert!(matches!(c.cmd, Cmd::Prove { m: Some(2), reduce: Reduce::Auto, .. }));
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -1808,6 +2042,10 @@ mod tests {
             ("chain3", 3),
             ("chain3-2", 3),
             ("bitwin", 4),
+            ("gfermat", 1),
+            ("cyclo-plus", 1),
+            ("cyclo-minus", 1),
+            ("cyclo", 2),
         ];
         let v = front::kinds_json();
         let kinds = v["kinds"].as_array().unwrap();
@@ -1943,7 +2181,8 @@ mod tests {
             assert!(help.contains(k.name()), "the help names {}: {help}", k.name());
         }
         let list = kinds_text();
-        assert_eq!(list.lines().count(), 9, "{list}");
+        // Thirteen kinds and the line on where the kinds of a base b run.
+        assert_eq!(list.lines().count(), 14, "{list}");
         assert!(list.lines().next().unwrap().starts_with("twin        double    K*2^m-1, K*2^m+1  "), "{list}");
         assert!(list.contains("riesel      single    K*2^m-1  "), "{list}");
         assert!(list.contains("proth       single    K*2^m+1  "), "{list}");
@@ -2001,5 +2240,91 @@ mod tests {
             a.extend(["--reduce", "fft"]);
             assert!(Cli::try_parse_from(a).is_ok());
         }
+    }
+
+    /// The kinds of a base b on the command line: listed by `kt kinds` (and --json, processor only), their options
+    /// parsed and checked, the other commands refusing them plainly.
+    #[test]
+    fn base_kinds_on_the_command_line() {
+        let text = kinds_text();
+        for k in ["gfermat", "cyclo-plus", "cyclo-minus", "cyclo"] {
+            assert!(text.lines().any(|l| l.split(' ').next() == Some(k)), "{k}: {text}");
+        }
+        assert!(text.contains("run on the processor only, with GMP"));
+        let j = front::kinds_json();
+        let cyclo = j["kinds"].as_array().unwrap().iter().find(|k| k["name"] == "cyclo").unwrap().clone();
+        assert_eq!((cyclo["count"].as_u64(), cyclo["devices"].clone()), (Some(2), json!(["cpu"])));
+        let gf = j["kinds"].as_array().unwrap().iter().find(|k| k["name"] == "gfermat").unwrap().clone();
+        assert_eq!((gf["count"].as_u64(), gf["base"].as_bool()), (Some(1), Some(true)));
+        let parse = |a: &[&str]| Cli::try_parse_from(a.iter().copied());
+        let record = |a: &[&str]| match parse(a).unwrap().cmd {
+            Cmd::Hunt { mode: HuntMode::Record { a, o } } => (a, o),
+            _ => panic!("not a record hunt"),
+        };
+        let (a, o) = record(&["kt", "hunt", "record", "--kind", "gfermat", "--n", "3", "--b-lo", "2", "--b-hi", "100"]);
+        let (t, spec) = base_request(o.kind.base().unwrap(), &a).unwrap();
+        assert_eq!((spec.n, spec.b_lo, spec.b_hi, t.digits), (Some(3), Some(2), Some(100), 0));
+        let (a, o) = record(&["kt", "hunt", "record", "--kind", "cyclo", "--digits", "500", "--seed", "4"]);
+        let (t, spec) = base_request(o.kind.base().unwrap(), &a).unwrap();
+        assert_eq!((spec.n, spec.b_lo, t.digits, t.seed), (None, None, 500, 4));
+        assert!(record_target(&a).is_ok(), "--digits alone is also a size of K*2^m");
+        // A range of b needs --n and both ends; a kind of K*2^m takes none of them; --k-bits is not for b.
+        assert!(parse(&["kt", "hunt", "record", "--kind", "gfermat", "--b-lo", "2", "--b-hi", "100"]).is_err());
+        assert!(parse(&["kt", "hunt", "record", "--kind", "gfermat", "--n", "3", "--b-lo", "2"]).is_err());
+        let (a, _) = record(&["kt", "hunt", "record", "--kind", "twin", "--digits", "500", "--n", "3"]);
+        assert!(record_target(&a).unwrap_err().contains("--n"));
+        let (a, o) = record(&["kt", "hunt", "record", "--kind", "gfermat", "--digits", "500", "--k-bits", "30"]);
+        assert!(base_request(o.kind.base().unwrap(), &a).unwrap_err().contains("--k-bits"));
+        let (a, o) = record(&["kt", "hunt", "record", "--kind", "gfermat"]);
+        assert!(base_request(o.kind.base().unwrap(), &a).unwrap_err().contains("--digits"));
+        assert!(record_target(&a).unwrap_err().contains("--digits"));
+        // The commands of K*2^m only refuse a kind of a base b in plain words.
+        let e = power2(kt_core::kind::any_by_name("cyclo").unwrap(), "kt sieve").unwrap_err();
+        assert!(e.contains("kind cyclo is built on powers of a base b") && e.contains("kt sieve"), "{e}");
+        // kt prove: --b and --n for those kinds, --k and --m for the others; not both.
+        assert!(matches!(parse(&["kt", "prove", "--kind", "cyclo", "--b", "28", "--n", "5"]).unwrap().cmd,
+            Cmd::Prove { b: Some(28), n: Some(5), k: None, m: None, .. }));
+        assert!(parse(&["kt", "prove", "--kind", "cyclo", "--b", "28", "--n", "5", "--k", "3"]).is_err());
+        assert!(parse(&["kt", "prove", "--kind", "cyclo", "--b", "28"]).is_err());
+    }
+
+    /// `kt prove` of a kind of a base b proves and writes a certificate the re-check accepts, says "not a twin" for a
+    /// composite; `--device gpu` is refused for such a hunt and estimate before any work.
+    #[test]
+    fn base_kinds_prove_and_refuse_the_card() {
+        use kt_core::kind::base::{CYCLO, GFERMAT};
+        let dir = std::env::temp_dir().join(format!("kt_prove_base_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let lines = prove_base(&CYCLO, 28, 5, None, &dir).unwrap();
+        assert!(lines[0].contains("processor only, with GMP"), "{lines:?}");
+        assert!(lines.iter().any(|l| l.starts_with("twin proven: ")), "{lines:?}");
+        let cert = dir.join("certs").join("prove_cyclo_28_5.cert");
+        let c = kt_core::kind::base_proof::BaseCertificate::from_text(&std::fs::read_to_string(&cert).unwrap()).unwrap();
+        assert!(kt_core::kind::base_proof::verify_base_certificate(&c));
+        let lines = prove_base(&GFERMAT, 6, 3, None, &dir).unwrap();
+        assert!(lines.iter().any(|l| l == "not a prime: 6^8+1"), "{lines:?}");
+        assert!(prove_base(&CYCLO, 28, 1, None, &dir).is_err(), "n = 1 is below the cyclotomic forms' least");
+        std::fs::remove_dir_all(&dir).ok();
+        let cli = Cli::try_parse_from(["kt", "hunt", "record", "--kind", "gfermat", "--digits", "50", "--device", "gpu"]).unwrap();
+        let Cmd::Hunt { mode: HuntMode::Record { a, o } } = cli.cmd else { panic!() };
+        let (t, spec) = base_request(&GFERMAT, &a).unwrap();
+        let e = cmd_hunt_base(t.clone(), spec, &o, "never_made".into()).unwrap_err();
+        assert!(e.contains("processor only") && e.contains("graphics card"), "{e}");
+        let ask = |device: &str, rate: Option<f64>| front::BaseEstimateAsk {
+            target: t.clone(),
+            spec,
+            device: device.into(),
+            threads: Some(4),
+            depth: None,
+            rate,
+            trial: true,
+            hours: None,
+            finds: None,
+        };
+        assert!(front::estimate_base(&ask("gpu", Some(1.0)), &mut |_| {}).unwrap_err().contains("processor only"));
+        let v = front::estimate_base(&ask("auto", Some(10.0)), &mut |_| {}).unwrap();
+        assert_eq!((v["device"].as_str(), v["digits"].as_u64(), v["depth_source"].as_str()), (Some("cpu"), Some(50), Some("fixed rule")));
+        assert!(v["tests_per_find"].as_f64().unwrap() > 1.0);
+        assert!(front::estimate_text(&v).contains("a find is one prime"));
     }
 }

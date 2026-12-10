@@ -164,7 +164,7 @@ fn ln_of(form: &Form) -> f64 {
     mant.ln() + (exp as f64 + form.m as f64) * std::f64::consts::LN_2
 }
 
-fn median(v: &[f64]) -> f64 {
+pub(crate) fn median(v: &[f64]) -> f64 {
     let mut s = v.to_vec();
     s.sort_by(|a, b| a.total_cmp(b));
     if s.is_empty() {
@@ -175,10 +175,10 @@ fn median(v: &[f64]) -> f64 {
 }
 
 /// SplitMix64 (Steele, Lea, Flood 2014): a small seeded generator, fixed forever so orders can be reproduced.
-struct SplitMix64(u64);
+pub(crate) struct SplitMix64(pub(crate) u64);
 
 impl SplitMix64 {
-    fn next(&mut self) -> u64 {
+    pub(crate) fn next(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -186,12 +186,12 @@ impl SplitMix64 {
         z ^ (z >> 31)
     }
     /// A number in [0, n) (n >= 1), by the high half of a 128-bit product.
-    fn below(&mut self, n: u64) -> u64 {
+    pub(crate) fn below(&mut self, n: u64) -> u64 {
         ((self.next() as u128 * n as u128) >> 64) as u64
     }
 }
 
-const SEED_OFFSET: u64 = 0xE703_7ED1_A0B4_28DB;
+pub(crate) const SEED_OFFSET: u64 = 0xE703_7ED1_A0B4_28DB;
 const SEED_ORDER: u64 = 0xA076_1D64_78BD_642F;
 const SEED_WINDOW: u64 = 0xD6E8_FEB8_6659_FD93;
 
@@ -231,7 +231,7 @@ pub enum DepthRule {
 }
 
 impl DepthRule {
-    fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         match self {
             DepthRule::Auto => "auto".into(),
             DepthRule::Fixed(b) => b.to_string(),
@@ -419,6 +419,7 @@ impl Plan {
             exact_digits: self.exact_digits,
             chain: Chain::Plain.name().into(),
             kind: self.kind.record_kind().map(String::from),
+            n: None,
         }
     }
 
@@ -534,7 +535,7 @@ impl Plan {
 
 /// The seed of the test order of window `w`: the hunt's seed for the first window, so that its order is as before
 /// windows existed; for a later window the seed mixed with the window's number.
-fn window_seed(seed: u64, w: u64) -> u64 {
+pub(crate) fn window_seed(seed: u64, w: u64) -> u64 {
     if w == 0 {
         seed
     } else {
@@ -543,7 +544,7 @@ fn window_seed(seed: u64, w: u64) -> u64 {
 }
 
 /// The sieve file of window `w` of a tag, relative to the results folder.
-fn window_sieve_file(tag: &str, w: u64) -> String {
+pub(crate) fn window_sieve_file(tag: &str, w: u64) -> String {
     if w == 0 {
         format!("sieve/{tag}.sieve")
     } else {
@@ -567,7 +568,7 @@ fn window_plan(plan: &Plan, rec: &HuntRecord) -> Result<Plan> {
 }
 
 /// Removes a file; a file already gone is no error.
-fn remove_if_there(path: &Path) -> Result<()> {
+pub(crate) fn remove_if_there(path: &Path) -> Result<()> {
     match std::fs::remove_file(path) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("remove {}: {e}", path.display())),
         _ => Ok(()),
@@ -933,7 +934,7 @@ pub struct StageRec {
 }
 
 impl StageRec {
-    fn of(s: &StageStats, threads: usize, survivors: u64) -> StageRec {
+    pub(crate) fn of(s: &StageStats, threads: usize, survivors: u64) -> StageRec {
         StageRec {
             survivors,
             value_factor: None,
@@ -956,7 +957,7 @@ impl StageRec {
         self.line_of(if kind.record_kind().is_none() { "pair" } else { "candidate" })
     }
 
-    fn line_of(&self, removed: &str) -> String {
+    pub(crate) fn line_of(&self, removed: &str) -> String {
         let cost = match self.thread_seconds_per_removed {
             Some(c) => format!("{c:.3e} thread-s per removed {removed}"),
             None => "nothing removed".into(),
@@ -1414,6 +1415,10 @@ pub struct Settings {
     /// existed, and a record without it is a twin record.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
+    /// The level n of a hunt of the base family ([`crate::basehunt`]), whose range is one of b; absent (None) in the
+    /// records of K·2^m ± 1, so that they are as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub n: Option<u32>,
 }
 
 fn reduce_before_option() -> String {
@@ -1716,12 +1721,12 @@ pub fn read_record(path: &Path) -> Result<HuntRecord> {
     serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn write_record(path: &Path, rec: &HuntRecord) -> Result<()> {
+pub(crate) fn write_record(path: &Path, rec: &HuntRecord) -> Result<()> {
     let text = serde_json::to_string_pretty(rec).map_err(|e| e.to_string())?;
     write_atomic(path, text.as_bytes())
 }
 
-fn settings_diff(a: &Settings, b: &Settings) -> String {
+pub(crate) fn settings_diff(a: &Settings, b: &Settings) -> String {
     let (va, vb) = (serde_json::to_value(a).unwrap(), serde_json::to_value(b).unwrap());
     let (oa, ob) = (va.as_object().unwrap(), vb.as_object().unwrap());
     // A key on one side only (the kind) shows as null on the other.
@@ -1798,6 +1803,11 @@ pub struct HuntConfig {
     /// events are JSON) and its status file. None (the default): the human lines on standard output as `println!`,
     /// no events and no status file.
     pub progress: Option<Arc<crate::progress::Progress>>,
+    /// A hunt of the base family (b at a fixed level n; [`crate::basehunt`]) instead of K·2^m ± 1: its kind and the
+    /// level and range of b asked for. None (the default): a hunt of `kind`. Then `kind`, `reduce`, `chain`,
+    /// `spot_check`, `lane_trial`, `device_report` and the part-batch settings do not apply; `target` gives the
+    /// digits and the seed.
+    pub base: Option<crate::basehunt::BaseSpec>,
     /// Test-only fault injected at one test position (`spot_check_disagreement_stops`,
     /// `plus_side_checked_with_special`, `test_error_records_session`); for [`Fault::StopInSieve`] the number is
     /// a window.
@@ -1847,6 +1857,7 @@ impl HuntConfig {
             part_secs: PART_SECS,
             next_window: None,
             progress: None,
+            base: None,
             #[cfg(test)]
             fault: None,
         }
@@ -2496,7 +2507,7 @@ pub fn auto_batch(threads: usize, t_test: f64) -> usize {
 /// first-member tests (`session_tests` in `secs`), the expected seconds to the next find and to the target, the
 /// window, and the checks (passed and failed, fallbacks, spot checks and disagreements). `total_secs`: the hunt's
 /// seconds over all sessions so far.
-fn progress_fields(rec: &HuntRecord, session_tests: u64, secs: f64, total_secs: f64) -> serde_json::Value {
+pub(crate) fn progress_fields(rec: &HuntRecord, session_tests: u64, secs: f64, total_secs: f64) -> serde_json::Value {
     let rate = if secs > 0.0 { session_tests as f64 / secs } else { 0.0 };
     let eta = |finds: f64| (rate > 0.0).then(|| finds * rec.expected_tests_per_twin / rate);
     let left = rec.twins_target.map(|t| t.saturating_sub(rec.twins.len() as u64));
@@ -2541,7 +2552,7 @@ fn progress_fields(rec: &HuntRecord, session_tests: u64, secs: f64, total_secs: 
 /// The fields of a `sieve` event for one stage (`stage` counted from 1) under `rule`: the stage's bounds, what it
 /// removed, the survivors, and for a fixed depth the share of the sieve done, ln(bound) / ln(depth) (None under
 /// automatic depth, whose end is known only when it is reached).
-fn sieve_fields(s: &StageRec, stage: usize, rule: &DepthRule, window: u64) -> serde_json::Value {
+pub(crate) fn sieve_fields(s: &StageRec, stage: usize, rule: &DepthRule, window: u64) -> serde_json::Value {
     let share = match *rule {
         DepthRule::Fixed(b) if b > 3 => Some(((s.to_p.max(2) as f64).ln() / (b as f64).ln()).min(1.0)),
         _ => None,
@@ -2647,7 +2658,7 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
 
 /// A line for people, when the hunt is `verbose`: through its progress output ([`crate::progress::Progress::human`])
 /// when it has one, else on standard output.
-fn say_in(cfg: &HuntConfig, s: &str) {
+pub(crate) fn say_in(cfg: &HuntConfig, s: &str) {
     if cfg.verbose {
         match &cfg.progress {
             Some(p) => p.human(s),
@@ -2657,7 +2668,7 @@ fn say_in(cfg: &HuntConfig, s: &str) {
 }
 
 /// An event of the hunt's progress output, if it has one.
-fn emit_in(cfg: &HuntConfig, event: &str, fields: serde_json::Value) {
+pub(crate) fn emit_in(cfg: &HuntConfig, event: &str, fields: serde_json::Value) {
     if let Some(p) = &cfg.progress {
         p.emit(event, fields);
     }
@@ -2735,6 +2746,13 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
     if matches!(cfg.target.mode, ModeSpec::Family { .. }) && cfg.next_window == Some(true) {
         return Err("a family hunt has one range of c; only record hunts go on in a next window".into());
     }
+    if let (Some(spec), Some(d)) = (&cfg.base, device) {
+        return Err(format!(
+            "kind {} runs on the processor only, with GMP; the device {} does not take it",
+            spec.kind.name(),
+            d.name()
+        ));
+    }
     let (_lock, notice) = TagLock::take(&cfg.results, &cfg.tag)?;
     if let Some(n) = notice {
         say_in(cfg, &format!("[{}] {n}", cfg.tag));
@@ -2752,7 +2770,10 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
     let done = AtomicBool::new(false);
     let r = std::thread::scope(|s| {
         s.spawn(|| watch_control(cfg, &control, stop, &by_control, &done));
-        let r = hunt_locked(cfg, stop, device, &by_control);
+        let r = match &cfg.base {
+            Some(spec) => crate::basehunt::hunt_base_locked(cfg, spec, stop, &by_control),
+            None => hunt_locked(cfg, stop, device, &by_control),
+        };
         done.store(true, Ordering::SeqCst);
         r
     });

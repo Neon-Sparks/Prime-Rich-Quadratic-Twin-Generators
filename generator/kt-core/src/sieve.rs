@@ -176,7 +176,7 @@ impl Mont {
 // Shared machinery.
 
 /// Bitset with `n` candidates, all set; the bits past n stay zero.
-fn full_bits(n: u64) -> Vec<u64> {
+pub(crate) fn full_bits(n: u64) -> Vec<u64> {
     let mut bits = vec![u64::MAX; n.div_ceil(64) as usize];
     if !n.is_multiple_of(64) {
         *bits.last_mut().unwrap() = (1u64 << (n % 64)) - 1;
@@ -184,11 +184,11 @@ fn full_bits(n: u64) -> Vec<u64> {
     bits
 }
 
-fn count_ones(bits: &[u64]) -> u64 {
+pub(crate) fn count_ones(bits: &[u64]) -> u64 {
     bits.iter().map(|w| w.count_ones() as u64).sum()
 }
 
-fn set_indices(bits: &[u64]) -> impl Iterator<Item = u64> + '_ {
+pub(crate) fn set_indices(bits: &[u64]) -> impl Iterator<Item = u64> + '_ {
     bits.iter().enumerate().flat_map(|(wi, &w)| {
         let mut w = w;
         std::iter::from_fn(move || {
@@ -204,7 +204,7 @@ fn set_indices(bits: &[u64]) -> impl Iterator<Item = u64> + '_ {
 
 /// Clear i0, i0 + p, i0 + 2p, ... below n.
 #[inline]
-fn clear_progression(bits: &[AtomicU64], n: u64, i0: u64, p: u64) {
+pub(crate) fn clear_progression(bits: &[AtomicU64], n: u64, i0: u64, p: u64) {
     let mut i = i0;
     while i < n {
         bits[(i / 64) as usize].fetch_and(!(1u64 << (i % 64)), Ordering::Relaxed);
@@ -228,7 +228,7 @@ pub fn stage_workers(lo: u64, hi: u64, threads: usize) -> f64 {
 
 /// Run `f(p)` for every prime p in [lo, hi) (lo >= 3) on a local pool of `threads` workers, the range cut
 /// into pieces that each worker sieves for itself.
-fn for_each_prime<F: Fn(u64) + Sync>(lo: u64, hi: u64, threads: usize, f: F) -> Result<()> {
+pub(crate) fn for_each_prime<F: Fn(u64) + Sync>(lo: u64, hi: u64, threads: usize, f: F) -> Result<()> {
     if lo >= hi {
         return Ok(());
     }

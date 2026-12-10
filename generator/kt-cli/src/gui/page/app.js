@@ -236,7 +236,7 @@
         el('div', { class: 'tags' },
           el('span', { class: 'tag', text: 'Proved by ' + k.proof }),
           gpu ? el('span', { class: 'tag', text: 'Runs on the processor and the graphics card' })
-              : el('span', { class: 'tag cpu', title: 'Why only the processor? The graphics card part of kt tests numbers of the form K·2^m − 1; this form starts with K·2^m + 1.', text: 'Runs on the processor only' })));
+              : el('span', { class: 'tag cpu', title: k.base ? 'Why only the processor? This form is built on powers of a base b; kt tests it with GMP on the processor, and the graphics card does not take it yet.' : 'Why only the processor? The graphics card part of kt tests numbers of the form K·2^m − 1; this form starts with K·2^m + 1.', text: 'Runs on the processor only' })));
       box.appendChild(label);
     });
   }
@@ -273,7 +273,7 @@
   // Why a card cannot run this hunt, or null.
   function cardRefusal() {
     var k = kindOf(S.kind), g = cardLimits(k);
-    if (!g) return 'this form starts with K·2^m + 1, which the graphics card does not test';
+    if (!g) return k && k.base ? 'this form is built on powers of a base b, which the graphics card does not test yet' : 'this form starts with K·2^m + 1, which the graphics card does not test';
     if (S.digits < g.digits_min) return 'the graphics card takes ' + num(g.digits_min) + ' digits and more';
     if (S.digits > g.digits_max) return 'the graphics card takes up to about ' + num(g.digits_max) + ' digits';
     return null;

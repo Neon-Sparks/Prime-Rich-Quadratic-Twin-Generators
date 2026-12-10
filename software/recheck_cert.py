@@ -1,6 +1,7 @@
-"""Independent re-check of kt twin-prime certificates (format kt-cert-1) and of the certificates of the other
-kinds of search (format kt-cert-2: kinds riesel, proth, sophie, cunningham2, twin-sophie, chain3, chain3-2 and
-bitwin).
+"""Independent re-check of kt twin-prime certificates (format kt-cert-1), of the certificates of the other
+kinds of K*2^m -/+ 1 (format kt-cert-2: kinds riesel, proth, sophie, cunningham2, twin-sophie, chain3, chain3-2 and
+bitwin) and of the kinds built on powers of a base b (format kt-base-cert-1: gfermat, cyclo-plus, cyclo-minus,
+cyclo).
 
     python software/recheck_cert.py FILE...
 
@@ -19,6 +20,15 @@ A kt-cert-2 certificate names its kind and has one `member` line per member, K*2
 (Proth, a), or K*2^(m+j)-1 or K*2^(m+j)+1 for a member at m + j; the members must be the kind's, in its order,
 each is checked as above on its own number K*2^(m+j) -/+ 1 (with m + j in place of m), and `digits` is the digit
 count of the largest member.
+
+A kt-base-cert-1 certificate (kinds gfermat, cyclo-plus, cyclo-minus, cyclo) gives b and n; with x = b^(2^(n-1))
+the members are b^(2^n)+1, N+ = x^2 - x + 1 and N- = x^2 - x - 1. Everything is derived here from b and n:
+  * b^(2^n)+1 and N+ by N - 1 (Pocklington): F = b^(2^n) and F = x, F divides N - 1 and F^2 > N; the q listed
+    must be exactly the primes of b (found here by trial division); for each q with its base a:
+    a^(N-1) = 1 (mod N) and gcd(a^((N-1)/q) - 1, N) = 1;
+  * N- by N + 1 (Morrison): F = x(b^2 - 1), F divides N + 1 and (F - 1)^2 > N; with the certificate's P and Q,
+    D = P^2 - 4Q: Jacobi(D/N) = -1, gcd(QD, N) = 1, U_(N+1) = 0 (mod N) and gcd(U_((N+1)/q), N) = 1 for every
+    prime q of b, b - 1 and b + 1. U_k is computed by powers of the 2x2 matrix [[P, -Q], [1, 0]].
 """
 import sys
 
@@ -183,9 +193,135 @@ def check2(text):
         raise Bad(f"digits = {digits} but the largest member has {len(str(largest))}")
 
 
+# The base family: the members of each kind, and each member's label and proof line head.
+BASE_LABEL = {
+    "G": "b^(2^n)+1",
+    "P": "b^(2^n)-b^(2^(n-1))+1",
+    "M": "b^(2^n)-b^(2^(n-1))-1",
+}
+BASE_KINDS = {"gfermat": ["G"], "cyclo-plus": ["P"], "cyclo-minus": ["M"], "cyclo": ["P", "M"]}
+BASE_KEYS = ("format", "kind", "b", "n", "digits", "found", "seconds", "program")
+POCKLINGTON = {"G": " prime by N-1 (Pocklington), F = b^(2^n), a = ", "P": " prime by N-1 (Pocklington), F = b^(2^(n-1)), a = "}
+MORRISON = " prime by N+1 (Morrison), F = b^(2^(n-1))*(b^2-1), P = "
+
+
+def small_primes_of(v):
+    """The distinct primes of v >= 1 by trial division."""
+    out, d = [], 2
+    while d * d <= v:
+        if v % d == 0:
+            out.append(d)
+            while v % d == 0:
+                v //= d
+        d += 1 if d == 2 else 2
+    if v > 1:
+        out.append(v)
+    return out
+
+
+def lucas_u(k, P, Q, n):
+    """U_k(P, Q) mod n: (U_(k+1), U_k) = M^k (1, 0) with M = [[P, -Q], [1, 0]]."""
+    result = ((mpz(1), mpz(0)), (mpz(0), mpz(1)))
+    base = ((P % n, (-Q) % n), (mpz(1) % n, mpz(0)))
+    e = mpz(k)
+    while e > 0:
+        if e & 1:
+            result = mat_mul(result, base, n)
+        base = mat_mul(base, base, n)
+        e >>= 1
+    return result[1][0] % n
+
+
+def check_base(text):
+    def integer(s, what):
+        if not (s.isascii() and s.isdigit()):
+            raise Bad(f"{what} is not a non-negative integer: {ascii(s)}")
+        return mpz(s)
+
+    vals, members = {}, []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if " = " not in line:
+            raise Bad(f"bad line {line!r}")
+        key, val = line.split(" = ", 1)
+        if key == "member":
+            members.append(val)
+            continue
+        if key not in BASE_KEYS:
+            raise Bad(f"unknown key {key!r}")
+        if key in vals:
+            raise Bad(f"repeated key {key!r}")
+        vals[key] = val
+    for key in BASE_KEYS:
+        if key not in vals:
+            raise Bad(f"missing key {key!r}")
+    if vals["kind"] not in BASE_KINDS:
+        raise Bad(f"unknown kind {vals['kind']!r}")
+    want = BASE_KINDS[vals["kind"]]
+    if len(members) != len(want):
+        raise Bad(f"kind {vals['kind']} has {len(want)} members, the certificate {len(members)}")
+    b, n = int(integer(vals["b"], "b")), int(integer(vals["n"], "n"))
+    least = 1 if want == ["G"] else 2
+    if not (2 <= b < 2**32) or not (least <= n <= 24):
+        raise Bad(f"b = {b}, n = {n} out of range")
+    x = mpz(b) ** (2 ** (n - 1))
+    value = {"G": x * x + 1, "P": x * x - x + 1, "M": x * x - x - 1}
+    largest = 0
+    for line, m in zip(members, want):
+        N = value[m]
+        largest = max(largest, N)
+        if N % 2 == 0:
+            raise Bad("the member is even")
+        if not line.startswith(BASE_LABEL[m]):
+            raise Bad(f"member line {line!r} is not {BASE_LABEL[m]}")
+        rest = line[len(BASE_LABEL[m]):]
+        if m in POCKLINGTON:
+            if not rest.startswith(POCKLINGTON[m]):
+                raise Bad(f"member line {line!r} does not read {POCKLINGTON[m]!r}")
+            F = x * x if m == "G" else x
+            if (N - 1) % F != 0 or F * F <= N:
+                raise Bad("F does not divide N - 1 or F^2 <= N")
+            pairs = []
+            for item in rest[len(POCKLINGTON[m]):].split(" "):
+                if ":" not in item:
+                    raise Bad(f"bad witness {item!r}")
+                q, a = item.split(":", 1)
+                pairs.append((integer(q, "q"), integer(a, "a")))
+            if [q for q, _ in pairs] != small_primes_of(b):
+                raise Bad("the q listed are not the primes of F")
+            for q, a in pairs:
+                if gmpy2.powmod(a, N - 1, N) != 1:
+                    raise Bad(f"a^(N-1) is not 1 for a = {a}")
+                if gmpy2.gcd(gmpy2.powmod(a, (N - 1) // q, N) - 1, N) != 1:
+                    raise Bad(f"gcd(a^((N-1)/q) - 1, N) is not 1 for q = {q}, a = {a}")
+        else:
+            if not rest.startswith(MORRISON) or ", Q = " not in rest:
+                raise Bad(f"member line {line!r} does not read {MORRISON!r}")
+            p_text, q_text = rest[len(MORRISON):].split(", Q = ", 1)
+            P, Q = integer(p_text, "P"), integer(q_text, "Q")
+            F = x * (mpz(b) * b - 1)
+            if (N + 1) % F != 0 or (F - 1) * (F - 1) <= N:
+                raise Bad("F does not divide N + 1 or (F - 1)^2 <= N")
+            D = P * P - 4 * Q
+            if gmpy2.jacobi(D, N) != -1 or gmpy2.gcd(Q * D, N) != 1:
+                raise Bad("Jacobi(D/N) is not -1 or gcd(QD, N) is not 1")
+            if lucas_u(N + 1, P, Q, N) != 0:
+                raise Bad("U_(N+1) is not 0 mod N")
+            primes = sorted(set(small_primes_of(b) + small_primes_of(b - 1) + small_primes_of(b + 1)))
+            for q in primes:
+                if gmpy2.gcd(lucas_u((N + 1) // q, P, Q, N), N) != 1:
+                    raise Bad(f"gcd(U_((N+1)/q), N) is not 1 for q = {q}")
+    if len(str(largest)) != int(integer(vals["digits"], "digits")):
+        raise Bad(f"digits = {vals['digits']} but the largest member has {len(str(largest))}")
+
+
 def check(text):
     if any(line.strip() == "format = kt-cert-2" for line in text.splitlines()):
         return check2(text)
+    if any(line.strip() == "format = kt-base-cert-1" for line in text.splitlines()):
+        return check_base(text)
     c = parse(text)
     K, m, a, x = c["K"], c["m"], c["a"], c["x"]
     if m < 2:
@@ -213,7 +349,7 @@ def check(text):
 
 def main(argv):
     if not argv:
-        print(__doc__.strip().splitlines()[3].strip(), file=sys.stderr)
+        print(next(line.strip() for line in __doc__.splitlines() if "FILE..." in line), file=sys.stderr)
         return 2
     failed = False
     for name in argv:

@@ -354,7 +354,7 @@ impl Gui {
     /// The estimate panel: `kt estimate --json` with the rate of the rate file (measured at this size, or scaled
     /// from another), or measured now (`measure`: the rate is then kept in the rate file), or given (`rate`).
     fn estimate(&self, v: &Value) -> Response {
-        let Ok(kind) = kt_core::kind::by_name(v["kind"].as_str().unwrap_or("")) else { return error(400, "bad_request", "Pick a form of prime.") };
+        let Ok(kind) = kt_core::kind::any_by_name(v["kind"].as_str().unwrap_or("")) else { return error(400, "bad_request", "Pick a form of prime.") };
         let Some(digits) = v["digits"].as_u64().filter(|&d| d >= 2) else { return error(400, "bad_request", "Give a size in digits.") };
         let mut bad = Vec::new();
         let stop = plan::stop_rules(v, &mut bad);
@@ -363,12 +363,14 @@ impl Gui {
         }
         let device = v["device"].as_str().unwrap_or("auto");
         let card = v["card"].as_u64().unwrap_or(0);
-        let sign = if kind.members()[0].is_minus() { "-1" } else { "+1" };
+        // The rate file holds rates of K*2^m -/+ 1 by sign; a kind of a base b is measured each time (three GMP
+        // tests on the processor) and not kept there.
+        let sign = kind.power2().map(|k| if k.members()[0].is_minus() { "-1" } else { "+1" });
         let mut args: Vec<String> = vec!["estimate".into(), "--kind".into(), kind.name().into(), "--digits".into(), digits.to_string()];
         if v["exact_digits"].as_bool().unwrap_or(true) {
             args.push("--exact-digits".into());
         }
-        if let Some(b) = v["k_bits"].as_u64().filter(|&b| b != 40) {
+        if let Some(b) = v["k_bits"].as_u64().filter(|&b| b != 40 && sign.is_some()) {
             args.extend(["--k-bits".into(), b.to_string()]);
         }
         match (stop.finds, stop.minutes) {
@@ -382,12 +384,15 @@ impl Gui {
         if let Some(d) = v["depth"].as_str() {
             args.extend(["--depth".into(), d.into()]);
         }
-        let measure = v["measure"].as_bool().unwrap_or(false);
+        let measure = v["measure"].as_bool().unwrap_or(false) || sign.is_none();
         let rates_path = self.dir.join("rates.json");
         let (basis, basis_digits, basis_date) = if let Some(r) = v["rate"].as_f64() {
             let dev = if device == "gpu" { "gpu" } else { "cpu" };
             args.extend(["--rate".into(), r.to_string(), "--device".into(), dev.into()]);
             ("given", Value::Null, Value::Null)
+        } else if let (true, None) = (measure, sign) {
+            args.extend(["--device".into(), "cpu".into()]);
+            ("measured", Value::from(digits), Value::from(today()))
         } else if measure {
             args.extend(["--device".into(), device.into()]);
             if device != "cpu" && card > 0 {
@@ -398,7 +403,7 @@ impl Gui {
             // The card's table, as `kt kinds --json` gives it: 5,000 digits up, for K of 40 bits.
             let (lo, hi) = crate::front::card_digits(40);
             let card_takes = (lo..=hi).contains(&digits);
-            match rates::pick(&rates::load(&rates_path), device, sign, digits, card_takes) {
+            match rates::pick(&rates::load(&rates_path), device, sign.unwrap_or("-1"), digits, card_takes) {
                 Some(b) => {
                     args.extend(["--rate".into(), b.rate.to_string(), "--device".into(), b.device.clone()]);
                     (if b.exact { "measured" } else { "scaled" }, Value::from(b.measured_digits), Value::from(b.date))
@@ -415,7 +420,7 @@ impl Gui {
             Ok(e) if code == Some(0) => e,
             _ => return error(500, kt_core::progress::error_code(&msg), msg),
         };
-        if measure {
+        if let (true, Some(sign)) = (measure, sign) {
             if let (Some(dev), Some(r)) = (est["device"].as_str(), est["rate"].as_f64()) {
                 let mut all = rates::load(&rates_path);
                 rates::put(&mut all, rates::Rate { device: dev.into(), sign: sign.into(), digits, rate: r, date: today() });
@@ -631,6 +636,30 @@ impl Gui {
             Ok(r) => r,
             Err(e) => return error(404, "not_found", e),
         };
+        if let Some(kind) = kt_core::kind::base::base_by_name(rec.kind_name()) {
+            // A kind of a base b: k holds b and m holds n of a find.
+            let finds: Vec<Value> = rec
+                .twins
+                .iter()
+                .filter_map(|t| {
+                    let b: u64 = t.k.parse().ok()?;
+                    Some(json!({
+                        "kind": kind.name(),
+                        "b": b, "n": t.m, "digits": t.digits, "index": t.index, "status": t.status,
+                        "text": kind.find_text(b, t.m),
+                        "certificate": t.cert,
+                        "certificate_path": results.join(&t.cert).display().to_string(),
+                        "members": kind.members().iter().map(|mb| json!({
+                            "label": mb.label(),
+                            "text": mb.text(b, t.m),
+                            "digits": kt_core::kind::base::digits_of(&mb.value(b, t.m)),
+                            "proof": mb.proof_name(),
+                        })).collect::<Vec<_>>(),
+                    }))
+                })
+                .collect();
+            return Response::json(200, &json!({ "tag": tag, "kind": kind.name(), "finds": finds }));
+        }
         let Ok(kind) = kt_core::kind::by_name(rec.kind_name()) else { return error(500, "other", "unknown kind in the record") };
         let finds: Vec<Value> = rec
             .twins

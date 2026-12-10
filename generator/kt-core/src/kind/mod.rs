@@ -25,6 +25,8 @@
 //! here and in the hunt, in terms of members. The first member of every kind has j = 0 (checked in the tests), so
 //! the devices are given the candidates' forms as they are.
 
+pub mod base;
+pub mod base_proof;
 mod proth;
 mod riesel;
 mod tuple;
@@ -43,6 +45,154 @@ pub use twin::Twin;
 
 /// Every kind, in the order `kt kinds` lists them. A new kind is added here (and as its own file).
 pub static KINDS: &[&dyn Kind] = &[&Twin, &Proth, &Riesel, &SOPHIE, &CUNNINGHAM2, &TWIN_SOPHIE, &CHAIN3, &CHAIN3_2, &BITWIN];
+
+/// Any kind of search, of either family: the kinds of K·2^m ± 1 ([`Kind`], [`KINDS`]) or the kinds built on powers of
+/// a base b ([`base::BaseKind`], [`base::BASE_KINDS`]).
+///
+/// **Why a second family and not a wider [`Kind`].** The [`Kind`] trait is written in terms of the candidate's form
+/// K·2^m: each member is K·2^(m+j) ± 1, a linear form in K (one sieve root per prime), tested by the vector chain, the
+/// card or LLR/Proth, with the base-2 special reduction. A number b^(2^n) + 1 or Φ_(3·2^n)(b) is none of that: the
+/// candidate is b at a fixed level n; a member is a polynomial of degree 2^n in b (up to 2^n sieve roots per prime,
+/// and only primes of the factor law have any); the proofs are by N − 1 and N + 1 with F a power of b. Widening
+/// [`Kind`] to cover both would put a branch in every method and change the arguments of every call the hunt, the
+/// devices and the certificates of K·2^m make; the records, certificates and speed of those kinds would no longer be
+/// unchanged by construction. So the base family is its own small type, with its own sieve over b, its own proofs and
+/// certificate (`kt-base-cert-1`), and a driver ([`crate::basehunt`]) that shares with the hunt of K everything
+/// that is not about the numbers: the tag's lock, the control file, the progress output, the record (`kt-hunt-2`,
+/// with `k` holding b and `m` holding n of a find, and the level in `settings.n`), resume and windows. This enum is
+/// the smallest join: what the command line and the window ask of a kind (its names, words, members' labels and
+/// proofs, the devices that take it) for both families, and which family it is, so a command branches once.
+///
+/// **Later forms.** A family over the Gaussian or Eisenstein integers, with candidates (a, b) and members that are
+/// norms of a + bω, is a third variant here with its own candidate index and sieve; nothing above it changes. The
+/// fast arithmetic and the graphics card for the base family would take batches of (b, n) and return Fermat verdicts
+/// with a Gerbicz–Li check, behind the same test step of [`crate::basehunt`], as the devices of K·2^m take forms.
+#[derive(Clone, Copy, Debug)]
+pub enum AnyKind {
+    Power2(&'static dyn Kind),
+    Base(&'static base::BaseKind),
+}
+
+impl AnyKind {
+    pub fn name(&self) -> &'static str {
+        match self {
+            AnyKind::Power2(k) => k.name(),
+            AnyKind::Base(k) => k.name(),
+        }
+    }
+
+    pub fn plain_name(&self) -> &'static str {
+        match self {
+            AnyKind::Power2(k) => k.plain_name(),
+            AnyKind::Base(k) => k.plain_name(),
+        }
+    }
+
+    pub fn description(&self) -> &'static str {
+        match self {
+            AnyKind::Power2(k) => k.description(),
+            AnyKind::Base(k) => k.description(),
+        }
+    }
+
+    pub fn plain_line(&self) -> &'static str {
+        match self {
+            AnyKind::Power2(k) => k.plain_line(),
+            AnyKind::Base(k) => k.plain_line(),
+        }
+    }
+
+    /// The word for one find and for several.
+    pub fn words(&self) -> (&'static str, &'static str) {
+        match self {
+            AnyKind::Power2(k) => k.words(),
+            AnyKind::Base(k) => k.words(),
+        }
+    }
+
+    /// The members' labels in test order: "K*2^m-1", "b^(2^n)+1".
+    pub fn labels(&self) -> Vec<String> {
+        match self {
+            AnyKind::Power2(k) => k.members().iter().map(|m| m.label()).collect(),
+            AnyKind::Base(k) => k.members().iter().map(|m| m.label().to_string()).collect(),
+        }
+    }
+
+    /// The members in plain text for people: "K·2^m − 1", "b^(2^n) + 1".
+    pub fn equations(&self) -> Vec<String> {
+        match self {
+            AnyKind::Power2(k) => k.members().iter().map(|m| m.equation()).collect(),
+            AnyKind::Base(k) => k.members().iter().map(|m| m.equation().to_string()).collect(),
+        }
+    }
+
+    /// The name of each member's proof, in test order.
+    pub fn proof_names(&self) -> Vec<&'static str> {
+        match self {
+            AnyKind::Power2(k) => k.members().iter().map(|&m| proof_name(m)).collect(),
+            AnyKind::Base(k) => k.members().iter().map(|m| m.proof_name()).collect(),
+        }
+    }
+
+    pub fn member_count(&self) -> usize {
+        match self {
+            AnyKind::Power2(k) => k.members().len(),
+            AnyKind::Base(k) => k.members().len(),
+        }
+    }
+
+    /// How a find is proved, in one line.
+    pub fn proofs_text(&self) -> String {
+        match self {
+            AnyKind::Power2(k) => proofs_text(*k),
+            AnyKind::Base(k) => k.proofs_text(),
+        }
+    }
+
+    /// The devices that take the kind's tests.
+    pub fn devices(&self) -> &'static [&'static str] {
+        match self {
+            AnyKind::Power2(_) => &["cpu", "gpu"],
+            AnyKind::Base(_) => &["cpu"],
+        }
+    }
+
+    /// "1 twin", "2 primes".
+    pub fn count_text(&self, n: u64) -> String {
+        match self {
+            AnyKind::Power2(k) => count_text(*k, n),
+            AnyKind::Base(k) => crate::basehunt::count_text(k, n),
+        }
+    }
+
+    /// The kind of K·2^m ± 1, if it is one.
+    pub fn power2(&self) -> Option<&'static dyn Kind> {
+        match self {
+            AnyKind::Power2(k) => Some(*k),
+            AnyKind::Base(_) => None,
+        }
+    }
+
+    /// The kind of the base family, if it is one.
+    pub fn base(&self) -> Option<&'static base::BaseKind> {
+        match self {
+            AnyKind::Power2(_) => None,
+            AnyKind::Base(k) => Some(*k),
+        }
+    }
+}
+
+/// Every kind of both families, in the order `kt kinds` lists them: those of K·2^m ± 1, then the base family.
+pub fn all_kinds() -> Vec<AnyKind> {
+    KINDS.iter().map(|&k| AnyKind::Power2(k)).chain(base::BASE_KINDS.iter().map(|&k| AnyKind::Base(k))).collect()
+}
+
+/// The kind of either family with this name, or an error listing every name.
+pub fn any_by_name(name: &str) -> Result<AnyKind> {
+    all_kinds().into_iter().find(|k| k.name() == name).ok_or_else(|| {
+        format!("unknown kind {name:?} ({})", all_kinds().iter().map(|k| k.name()).collect::<Vec<_>>().join(", "))
+    })
+}
 
 /// The kind of a hunt when none is named, and of every record without a kind field.
 pub fn twin() -> &'static dyn Kind {

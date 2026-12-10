@@ -135,7 +135,7 @@ fn device_fields(v: &Value, errors: &mut Vec<FieldError>) -> (String, usize, Opt
 pub fn form_from_json(v: &Value) -> Result<HuntForm, Vec<FieldError>> {
     let mut errors = Vec::new();
     let kind = v["kind"].as_str().unwrap_or("").to_string();
-    if kt_core::kind::by_name(&kind).is_err() {
+    if kt_core::kind::any_by_name(&kind).is_err() {
         errors.push(FieldError::new("kind", "Pick a form of prime."));
     }
     let digits = match v["digits"].as_u64() {
@@ -268,6 +268,23 @@ pub fn args_from_record(rec: &Value, c: &ContinueForm, results: &Path) -> Result
     let tag = rec["tag"].as_str().ok_or("the record has no tag")?;
     let kind = s["kind"].as_str().unwrap_or("twin");
     let digits = s["digits"].as_u64().ok_or("the record has no size")?;
+    if let (Some(n), Some(_)) = (s["n"].as_u64(), kt_core::kind::base::base_by_name(kind)) {
+        // A kind of a base b: its level, and its size by digits or by the range of b given (digits 0).
+        let mut a: Vec<String> = ["hunt", "record", "--kind", kind, "--n", &n.to_string()].iter().map(|x| x.to_string()).collect();
+        if digits == 0 {
+            for (key, opt) in [("range_lo", "--b-lo"), ("range_hi", "--b-hi")] {
+                a.extend([opt.to_string(), s[key].as_u64().ok_or("the record has no range")?.to_string()]);
+            }
+        } else {
+            a.extend(["--digits".to_string(), digits.to_string()]);
+        }
+        a.extend(["--seed".to_string(), s["seed"].as_u64().unwrap_or(0).to_string()]);
+        if let Some(d) = s["depth"].as_str().filter(|d| *d != "auto") {
+            a.extend(["--depth".to_string(), d.to_string()]);
+        }
+        a.extend(["--tag".to_string(), tag.to_string()]);
+        return Ok(continue_args(&a, c, results));
+    }
     let mut a: Vec<String> = ["hunt", "record", "--kind", kind, "--digits", &digits.to_string()].iter().map(|x| x.to_string()).collect();
     if s["exact_digits"].as_bool() == Some(true) {
         a.push("--exact-digits".into());

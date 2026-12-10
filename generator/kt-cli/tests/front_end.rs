@@ -210,7 +210,7 @@ fn progress_json_of_every_kind() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// `kt kinds --json`: the nine kinds with their members' equations, the proof, the devices and a plain name.
+/// `kt kinds --json`: the thirteen kinds with their members' equations, the proof, the devices and a plain name.
 #[test]
 fn kinds_json() {
     let o = kt(&["kinds", "--json"]);
@@ -221,7 +221,8 @@ fn kinds_json() {
     let got: Vec<(&str, u64)> = kinds.iter().map(|k| (k["name"].as_str().unwrap(), k["count"].as_u64().unwrap())).collect();
     assert_eq!(
         got,
-        [("twin", 2), ("proth", 1), ("riesel", 1), ("sophie", 2), ("cunningham2", 2), ("twin-sophie", 3), ("chain3", 3), ("chain3-2", 3), ("bitwin", 4)]
+        [("twin", 2), ("proth", 1), ("riesel", 1), ("sophie", 2), ("cunningham2", 2), ("twin-sophie", 3), ("chain3", 3), ("chain3-2", 3), ("bitwin", 4),
+         ("gfermat", 1), ("cyclo-plus", 1), ("cyclo-minus", 1), ("cyclo", 2)]
     );
     for k in kinds {
         let members = k["members"].as_array().unwrap();
@@ -230,7 +231,9 @@ fn kinds_json() {
         for key in ["plain_name", "description", "line", "proof", "size_word"] {
             assert!(!k[key].as_str().unwrap_or("").is_empty(), "{key}: {k}");
         }
-        assert_eq!(k["devices"], serde_json::json!(["cpu", "gpu"]), "{k}");
+        // The kinds of a base b run on the processor only.
+        let devices = if k["base"] == true { serde_json::json!(["cpu"]) } else { serde_json::json!(["cpu", "gpu"]) };
+        assert_eq!(k["devices"], devices, "{k}");
     }
     assert_eq!(kinds[0]["plain_name"], "Twin primes");
     assert_eq!(kinds[0]["members"][0]["label"], "K*2^m-1");

@@ -113,14 +113,17 @@ fn record(dir: &std::path::Path, tag: &str) -> serde_json::Value {
     serde_json::from_str(&std::fs::read_to_string(dir.join(format!("{tag}.json"))).unwrap()).unwrap()
 }
 
-/// `kt kinds` lists the nine kinds, one line each, with the number of members of each.
+/// `kt kinds` lists the thirteen kinds, one line each, with the number of members of each, and a last line that says
+/// the kinds of a base b run on the processor only.
 #[test]
 fn kinds_lists_the_kinds() {
     let o = kt(&["kinds"], true);
     let out = text(&o);
     assert_eq!(o.status.code(), Some(0), "{out}");
+    assert!(out.lines().last().unwrap().contains("run on the processor only, with GMP"), "{out}");
     let rows: Vec<(&str, &str)> = out
         .lines()
+        .filter(|l| !l.contains("processor only"))
         .map(|l| {
             let mut w = l.split_whitespace();
             (w.next().unwrap(), w.next().unwrap())
@@ -137,7 +140,11 @@ fn kinds_lists_the_kinds() {
             ("twin-sophie", "triple"),
             ("chain3", "triple"),
             ("chain3-2", "triple"),
-            ("bitwin", "quadruple")
+            ("bitwin", "quadruple"),
+            ("gfermat", "single"),
+            ("cyclo-plus", "single"),
+            ("cyclo-minus", "single"),
+            ("cyclo", "double")
         ],
         "{out}"
     );

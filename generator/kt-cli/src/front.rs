@@ -2,7 +2,7 @@
 //! `kt hunts` and `kt estimate`. Every JSON document here has `"v": 1` ([`kt_core::progress::FORMAT`]); the fields
 //! are listed in docs/PROGRESS_JSON.md.
 
-use kt_core::kind::{proof_name, proofs_text, size_word, Kind, KINDS};
+use kt_core::kind::{proof_name, proofs_text, size_word, AnyKind, Kind, KINDS};
 use kt_core::lockfile::{lock_state, LockState};
 use kt_core::progress::{chance_of_finds, FORMAT};
 use kt_core::search::{self, HuntRecord, Need, Target};
@@ -50,6 +50,34 @@ pub fn kinds_json() -> Value {
             })
         })
         .collect();
+    // The kinds of a base b: the processor only, no size limit of a card.
+    let base = kt_core::kind::base::BASE_KINDS.iter().map(|&k| {
+        let any = AnyKind::Base(k);
+        json!({
+            "name": k.name(),
+            "plain_name": k.plain_name(),
+            "count": k.members().len(),
+            "size_word": size_word(k.members().len()),
+            "members": k.members().iter().map(|&mb| json!({
+                "label": mb.label(),
+                "equation": mb.equation(),
+                "proof": mb.proof_name(),
+            })).collect::<Vec<_>>(),
+            "equation": any.equations().join(", "),
+            "description": k.description(),
+            "line": k.plain_line(),
+            "proof": k.proofs_text(),
+            "find_word": k.words().0,
+            "find_words": k.words().1,
+            "devices": any.devices(),
+            "family": false,
+            "base": true,
+            "limits": {
+                "cpu": { "digits_min": 2, "digits_max": null },
+            },
+        })
+    });
+    let kinds: Vec<Value> = kinds.into_iter().chain(base).collect();
     json!({ "v": FORMAT, "kinds": kinds })
 }
 
@@ -208,13 +236,13 @@ pub fn hunts_text(dir: &Path, list: &[Value]) -> String {
             let target = h["target"].as_u64().map_or(String::new(), |t| format!(" of {t}"));
             // The finds in the kind's own word; the tests of the first member (one per candidate), and those of the
             // later members apart.
-            let kind = kt_core::kind::by_name(h["kind"].as_str().unwrap_or("")).ok();
+            let kind = kt_core::kind::any_by_name(h["kind"].as_str().unwrap_or("")).ok();
             let finds = h["finds"].as_u64().unwrap_or(0);
             let finds = match kind {
-                Some(k) => kt_core::kind::count_text(k, finds),
+                Some(k) => k.count_text(finds),
                 None => format!("{finds} finds"),
             };
-            let tests = match h["tests_later"].as_u64().filter(|_| kind.is_some_and(|k| k.members().len() > 1)) {
+            let tests = match h["tests_later"].as_u64().filter(|_| kind.is_some_and(|k| k.member_count() > 1)) {
                 Some(later) => format!("{} tests, {later} of later members", h["tests"]),
                 None => format!("{} tests", h["tests"]),
             };
@@ -439,6 +467,83 @@ pub fn estimate(ask: &EstimateAsk, say: &mut dyn FnMut(String)) -> Result<Value,
     }))
 }
 
+/// What `kt estimate` was asked for a kind of the base family.
+pub struct BaseEstimateAsk {
+    pub target: Target,
+    pub spec: kt_core::basehunt::BaseSpec,
+    pub device: String,
+    pub threads: Option<usize>,
+    pub depth: Option<u64>,
+    pub rate: Option<f64>,
+    /// Measure the rate when none is given (`--no-trial` off).
+    pub trial: bool,
+    pub hours: Option<f64>,
+    pub finds: Option<u64>,
+}
+
+/// `kt estimate` for a kind of the base family: the tests per find of the heuristic
+/// ([`kt_core::kind::base::BaseKind::constant`]) at the depth given or of the fixed rule, and with a rate (given, or
+/// threads / the GMP test time of the first member on one thread) the time per find and the chances. The processor
+/// only: --device gpu is refused.
+pub fn estimate_base(ask: &BaseEstimateAsk, say: &mut dyn FnMut(String)) -> Result<Value, String> {
+    let kind = ask.spec.kind;
+    if ask.device == "gpu" {
+        return Err(format!("kind {} runs on the processor only, with GMP: the graphics card does not take it yet", kind.name()));
+    }
+    let plan = kt_core::basehunt::plan_base(&ask.target, &ask.spec)?;
+    let threads = ask.threads.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1));
+    let (rate, rate_source, t_test) = match ask.rate {
+        Some(r) if !(r > 0.0 && r.is_finite()) => return Err(format!("--rate {r}: give tests per second, above 0")),
+        Some(r) => (Some(r), Some("given"), Some(threads as f64 / r)),
+        None if !ask.trial => (None, None, None),
+        None => {
+            let mut v = kt_core::basehunt::time_tests(&plan);
+            v.sort_by(f64::total_cmp);
+            let t = v[v.len() / 2].max(1e-9);
+            say(format!("processor: {t:.6} s per Fermat test of {} on one thread (GMP, median of {v:?})", kind.members()[0].label()));
+            (Some(threads as f64 / t), Some("measured"), Some(t))
+        }
+    };
+    let (depth, depth_source) = match ask.depth {
+        Some(b) => (b, "given"),
+        None => (kt_core::basehunt::auto_depth(plan.digit_range.0), "fixed rule"),
+    };
+    let tpf = kind.tests_per_find(plan.n, plan.ln_n, depth);
+    let n = ask.finds.unwrap_or(1);
+    let chance_at = |r: f64, hours: f64| json!({ "hours": hours, "finds": n, "probability": chance_of_finds(hours * 3600.0 * r / tpf, n) });
+    let chance = match (rate, ask.hours) {
+        (None, _) => Value::Null,
+        (Some(r), Some(h)) => chance_at(r, h),
+        (Some(r), None) => Value::from(vec![chance_at(r, 24.0), chance_at(r, 24.0 * 7.0), chance_at(r, 24.0 * 30.0)]),
+    };
+    Ok(json!({
+        "v": FORMAT,
+        "kind": kind.name(),
+        "digits": plan.digit_range.0,
+        "m": null,
+        "n": plan.n,
+        "b_lo": plan.lo,
+        "b_hi": plan.hi,
+        "candidates": plan.candidates,
+        "constant": kind.constant(plan.n),
+        "device": "cpu",
+        "device_name": null,
+        "why": "this kind runs on the processor only (GMP)",
+        "threads": threads,
+        "rate": rate,
+        "rate_source": rate_source,
+        "t_test": t_test,
+        "depth": depth,
+        "depth_source": depth_source,
+        "survivors_expected": null,
+        "tests_per_find": tpf,
+        "seconds_per_find": rate.map(|r| tpf / r),
+        "chance": chance,
+        "formula": FORMULA,
+        "note": "the time to start, to measure and to sieve is not included",
+    }))
+}
+
 /// "3 h 20 min", "2.5 days", "4.1 years": a time in words for the human form.
 pub fn time_words(secs: f64) -> String {
     let (m, h, d, y) = (60.0, 3600.0, 86_400.0, 365.25 * 86_400.0);
@@ -457,14 +562,14 @@ pub fn time_words(secs: f64) -> String {
 
 /// The human form of `kt estimate`.
 pub fn estimate_text(v: &Value) -> String {
-    let kind = kt_core::kind::by_name(v["kind"].as_str().unwrap_or("")).ok();
+    let kind = kt_core::kind::any_by_name(v["kind"].as_str().unwrap_or("")).ok();
     // A find in the kind's own words: "a find is one pair", and the tests counted are those of the first member.
     let what = match kind {
-        Some(k) => format!(" (tests of the first member {}; a find is one {})", k.members()[0].label(), k.words().0),
+        Some(k) => format!(" (tests of the first member {}; a find is one {})", k.labels()[0], k.words().0),
         None => String::new(),
     };
     let finds = |n: u64| match kind {
-        Some(k) => kt_core::kind::count_text(k, n),
+        Some(k) => k.count_text(n),
         None => format!("{n} find(s)"),
     };
     let mut s = format!(
