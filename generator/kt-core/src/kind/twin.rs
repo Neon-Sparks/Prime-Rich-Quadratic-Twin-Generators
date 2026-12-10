@@ -21,6 +21,14 @@ impl Kind for Twin {
         "twin primes K*2^m-1 and K*2^m+1, proved by LLR and Proth"
     }
 
+    fn plain_name(&self) -> &'static str {
+        "Twin primes"
+    }
+
+    fn plain_line(&self) -> &'static str {
+        "Two primes that differ by 2."
+    }
+
     fn members(&self) -> &'static [Member] {
         MEMBERS
     }

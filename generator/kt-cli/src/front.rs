@@ -1,0 +1,482 @@
+//! What the window front end reads from `kt` besides a hunt's progress: `kt kinds --json`, `kt devices --json`,
+//! `kt hunts` and `kt estimate`. Every JSON document here has `"v": 1` ([`kt_core::progress::FORMAT`]); the fields
+//! are listed in docs/PROGRESS_JSON.md.
+
+use kt_core::kind::{proof_name, proofs_text, size_word, Kind, KINDS};
+use kt_core::lockfile::{lock_state, LockState};
+use kt_core::progress::{chance_of_finds, FORMAT};
+use kt_core::search::{self, HuntRecord, Need, Target};
+use serde_json::{json, Value};
+use std::path::Path;
+
+/// The digits of the card's table for K of `k_bits` bits: 5,000 to the digits of K·2^m at the longest length built
+/// (the card's limits of the first member of a candidate).
+fn card_digits(k_bits: u32) -> (u64, u64) {
+    let k = (rug::Integer::from(1) << k_bits) - 1u32;
+    (5000, kt_core::family::Form { k, m: kt_gpu::arith::largest_m() }.digits())
+}
+
+/// `kt kinds --json`: every kind with its plain name, the number of its members and each member's equation and
+/// proof, its description, one plain line, how a find is proved, the devices that take it and the card's size limits.
+pub fn kinds_json() -> Value {
+    let (lo, hi) = card_digits(40);
+    let kinds: Vec<Value> = KINDS
+        .iter()
+        .map(|&k| {
+            json!({
+                "name": k.name(),
+                "plain_name": k.plain_name(),
+                "count": k.members().len(),
+                "size_word": size_word(k.members().len()),
+                "members": k.members().iter().map(|&mb| json!({
+                    "label": mb.label(),
+                    "equation": mb.equation(),
+                    "sign": if mb.is_minus() { "-1" } else { "+1" },
+                    "shift": mb.shift,
+                    "proof": proof_name(mb),
+                })).collect::<Vec<_>>(),
+                "equation": k.members().iter().map(|mb| mb.equation()).collect::<Vec<_>>().join(", "),
+                "description": k.description(),
+                "line": k.plain_line(),
+                "proof": proofs_text(k),
+                "find_word": k.words().0,
+                "find_words": k.words().1,
+                "devices": ["cpu", "gpu"],
+                "family": k.family(),
+                "limits": {
+                    "cpu": { "digits_min": 2, "digits_max": null },
+                    "gpu": { "digits_min": lo, "digits_max": hi, "k_bits": 40, "applies_to": "the first member" },
+                },
+            })
+        })
+        .collect();
+    json!({ "v": FORMAT, "kinds": kinds })
+}
+
+/// `kt devices --json`: the cards found, a note when there is none, and the processor's threads and vector level.
+pub fn devices_json() -> Value {
+    let cards = kt_gpu::devices();
+    let simd = kt_core::fftsq::simd_detected();
+    json!({
+        "v": FORMAT,
+        "cards": cards.iter().enumerate().map(|(i, c)| json!({
+            "index": i,
+            "name": c.name,
+            "vendor": c.vendor,
+            "memory_bytes": c.memory_bytes,
+            "memory_mb": c.memory_bytes >> 20,
+        })).collect::<Vec<_>>(),
+        "note": if cards.is_empty() { Value::from(kt_gpu::card::NO_CARD) } else { Value::Null },
+        "processor": {
+            "threads": std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1),
+            "vector": kt_core::fftsq::simd_name(simd),
+            "vfft_lanes": kt_core::proof::vfft_lanes(),
+        },
+    })
+}
+
+/// The state of one hunt record in a results folder, for `kt hunts` (see docs/PROGRESS_JSON.md).
+fn hunt_entry(dir: &Path, rec: &HuntRecord, modified: u64) -> Value {
+    let tag = &rec.tag;
+    let status_path = search::status_file(dir, tag);
+    let status: Value =
+        std::fs::read_to_string(&status_path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+    let status_time = std::fs::metadata(&status_path).and_then(|m| m.modified()).ok().and_then(secs_of);
+    let last = modified.max(status_time.unwrap_or(0));
+    let mut e = json!({
+        "tag": tag,
+        "kind": rec.kind_name(),
+        "mode": rec.settings.mode,
+        "digits": rec.settings.digits,
+        "tests": rec.first_tests(),
+        "finds": rec.twins.len(),
+        "target": rec.twins_target,
+        "record_status": rec.status,
+        "seconds": rec.total_seconds,
+        "device": rec.sessions.last().map(|s| s.device.clone()),
+        "sessions": rec.sessions.len(),
+        "last_activity": kt_core::proof::iso_utc(last),
+        "last_activity_unix": last,
+        "record": dir.join(format!("{tag}.json")).display().to_string(),
+        "status": status,
+        "stale_lock": false,
+    });
+    let from_record = |e: &mut Value| {
+        let s = rec.status.as_str();
+        let (state, reason) = if s == "running" {
+            ("ended_unexpectedly", Value::Null)
+        } else if let Some(r) = s.strip_prefix("error: ") {
+            ("error", Value::from(r))
+        } else {
+            match kt_core::progress::stop_code(s) {
+                "target_reached" => ("finished", Value::from(s)),
+                "range_used_up" | "no_next_window" => ("range_used_up", Value::from(s)),
+                _ => ("stopped", Value::from(s)),
+            }
+        };
+        e["state"] = Value::from(state);
+        e["reason"] = reason;
+    };
+    match lock_state(&dir.join(format!("{tag}.lock"))) {
+        LockState::Live(h) => {
+            e["state"] = Value::from("running");
+            // The counts of the running hunt from its status file (the record has them as of its last checkpoint).
+            e["tests_live"] = e["status"]["progress"]["tests_first"].clone();
+            e["finds_live"] = e["status"]["progress"]["finds"].clone();
+            e["pid"] = Value::from(h.pid);
+            e["host"] = Value::from(h.host);
+            e["started"] = Value::from(h.started_utc);
+        }
+        LockState::Elsewhere(h) => {
+            e["state"] = Value::from("locked_elsewhere");
+            e["pid"] = Value::from(h.pid);
+            e["host"] = Value::from(h.host);
+            e["started"] = Value::from(h.started_utc);
+        }
+        LockState::Unknown(text) => {
+            e["state"] = Value::from("locked");
+            e["lock_text"] = Value::from(text);
+        }
+        LockState::Stale(h) => {
+            from_record(&mut e);
+            e["stale_lock"] = Value::from(true);
+            e["pid"] = Value::from(h.pid);
+            e["host"] = Value::from(h.host);
+        }
+        LockState::Free => from_record(&mut e),
+    }
+    e
+}
+
+fn secs_of(t: std::time::SystemTime) -> Option<u64> {
+    t.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs())
+}
+
+/// `kt hunts`: every hunt record in `dir` (files `<tag>.json` that read as a record; other JSON files are passed
+/// over), newest activity first, each with its state: running (its lock held by a running process on this
+/// computer), locked_elsewhere (by kt on another computer), locked (a lock file whose holder cannot be read),
+/// ended_unexpectedly (the record says running but no process holds it: a crash or power cut), finished (target
+/// reached), range_used_up, stopped (with the reason: interrupted, time cap, test cap) or error (with the message).
+pub fn list_hunts(dir: &Path) -> Result<Vec<Value>, String> {
+    let mut out = Vec::new();
+    let entries = match std::fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(out),
+        Err(e) => return Err(format!("{}: {e}", dir.display())),
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.ends_with(".json") || name.ends_with(".status.json") || !path.is_file() {
+            continue;
+        }
+        let Ok(rec) = search::read_record(&path) else { continue };
+        if format!("{}.json", rec.tag) != name {
+            continue;
+        }
+        let modified = entry.metadata().and_then(|m| m.modified()).ok().and_then(secs_of).unwrap_or(0);
+        out.push(hunt_entry(dir, &rec, modified));
+    }
+    out.sort_by(|a, b| {
+        b["last_activity_unix"].as_u64().cmp(&a["last_activity_unix"].as_u64()).then(a["tag"].as_str().cmp(&b["tag"].as_str()))
+    });
+    Ok(out)
+}
+
+/// The lines of `kt hunts`: one per hunt, in columns.
+pub fn hunts_text(dir: &Path, list: &[Value]) -> String {
+    if list.is_empty() {
+        return format!("no hunts in {}\n", dir.display());
+    }
+    let state = |h: &Value| -> String {
+        let reason = h["reason"].as_str().unwrap_or("");
+        match h["state"].as_str().unwrap_or("") {
+            "running" => format!("running (process {})", h["pid"]),
+            "locked_elsewhere" => format!("locked by kt on another computer ({})", h["host"].as_str().unwrap_or("")),
+            "locked" => "locked (holder unknown)".into(),
+            "ended_unexpectedly" => "ended unexpectedly".into(),
+            "finished" => "finished".into(),
+            "range_used_up" => "range used up".into(),
+            "error" => format!("stopped by an error: {reason}"),
+            s => format!("{s}: {reason}"),
+        }
+    };
+    let rows: Vec<[String; 6]> = list
+        .iter()
+        .map(|h| {
+            let target = h["target"].as_u64().map_or(String::new(), |t| format!(" of {t}"));
+            [
+                h["tag"].as_str().unwrap_or("").to_string(),
+                format!("{} {} digits", h["kind"].as_str().unwrap_or(""), h["digits"]),
+                state(h),
+                format!("{} tests", h["tests"]),
+                format!("{} finds{target}", h["finds"]),
+                h["last_activity"].as_str().unwrap_or("").to_string(),
+            ]
+        })
+        .collect();
+    let mut wide = [0usize; 6];
+    for r in &rows {
+        for (w, c) in wide.iter_mut().zip(r) {
+            *w = (*w).max(c.chars().count());
+        }
+    }
+    let mut s = format!("hunts in {}:\n", dir.display());
+    for r in rows {
+        let cells: Vec<String> = r.iter().zip(wide).map(|(c, w)| format!("{c:<w$}")).collect();
+        s.push_str(cells.join("  ").trim_end());
+        s.push('\n');
+    }
+    s
+}
+
+/// What `kt estimate` was asked.
+pub struct EstimateAsk {
+    pub kind: &'static dyn Kind,
+    pub target: Target,
+    pub device: String,
+    pub card: usize,
+    pub threads: Option<usize>,
+    pub depth: Option<u64>,
+    pub rate: Option<f64>,
+    pub trial: bool,
+    pub hours: Option<f64>,
+    /// The target of finds (`--finds N`): the chance is of at least this many, and the depth rule works for them.
+    pub finds: Option<u64>,
+    /// `--finds none`: a hunt that runs until stopped (the depth rule as for every survivor tested).
+    pub until_stopped: bool,
+}
+
+/// The formula of the chance, as `kt estimate` states it.
+pub const FORMULA: &str = "P(at least 1 find in t) = 1 - exp(-t * rate / tests_per_find); for at least n finds, \
+                           1 - sum over i < n of exp(-L) L^i / i!, L = t * rate / tests_per_find (finds come at random, \
+                           a Poisson process)";
+
+/// The processor's rate for the plan: (single-thread seconds per test, tests per second of the whole processor,
+/// what the rate came from). The test is the one a new hunt runs first (the checked test where the hunt would use
+/// it); the rate is from the load trial where a hunt would run one, else threads / the test time.
+fn processor_measure(plan: &search::Plan, threads: usize, trial_allowed: bool, say: &mut dyn FnMut(String)) -> Result<(f64, f64), String> {
+    let resolved = search::resolve_for_hunt(plan)?;
+    let first = plan.form_of(plan.candidate(0))?;
+    let vfft = resolved == kt_core::proof::Reduce::Vfft && kt_core::proof::vfft_available(&first);
+    let checked = !plan.kind.plain_order() || vfft;
+    let mut samples = search::measure_test(plan, 3, resolved, checked)?;
+    samples.sort_by(f64::total_cmp);
+    let t = samples[samples.len() / 2];
+    say(format!("processor: {t:.6} s per test on one thread ({} reduction, median of {samples:?})", resolved.name()));
+    let rate = if vfft && trial_allowed {
+        let tr = search::load_trial(plan, threads, 1.0)?;
+        for line in tr.lines() {
+            say(line);
+        }
+        tr.rows.get(tr.chosen).map(|r| r.rate / f64::from(first.m)).ok_or("the load trial took no setting")?
+    } else {
+        threads as f64 / t
+    };
+    say(format!("processor: {rate:.3} tests per second on {threads} threads"));
+    Ok((t, rate))
+}
+
+/// The card's rate for the plan from its batch trial, after its kernels are checked at the size.
+fn card_measure(plan: &search::Plan, index: usize, say: &mut dyn FnMut(String)) -> Result<(f64, String), String> {
+    let first = plan.form_of(plan.candidate(0))?;
+    let last = plan.form_of(plan.candidate(plan.candidates - 1))?;
+    if kt_gpu::arith_for(&first).is_none() || kt_gpu::arith_for(&last).is_none() {
+        return Err(format!("{} digits is outside the card's table", plan.digits));
+    }
+    let plus = !plan.first().is_minus();
+    let mut card = kt_gpu::Card::open(index)?;
+    let name = card.info().name.clone();
+    kt_gpu::selftest::kernels_for_size_signed(&mut card, first.m, plus, &mut |l| say(l))
+        .map_err(|e| format!("the graphics card {name} failed its check at this size ({e})"))?;
+    let r = kt_gpu::trial::batch_trial_signed(&mut card, &first, plus, 1.0)
+        .map_err(|e| format!("the graphics card {name} failed its batch trial ({e})"))?;
+    say(format!("graphics card {name}: {:.3} tests per second (batch {})", r.tests_per_second, r.batch));
+    Ok((r.tests_per_second, name))
+}
+
+/// `kt estimate`: the expected tests per find at the depth given or predicted, and with a rate (given, or measured
+/// by a short trial on the device) the expected time per find and the chance of finds in a run time. Writes no
+/// file. `say`: the lines of the measurements.
+pub fn estimate(ask: &EstimateAsk, say: &mut dyn FnMut(String)) -> Result<Value, String> {
+    let plan = search::plan_for(&ask.target, ask.kind)?;
+    let threads = ask.threads.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1));
+    // The rate and the test time of the depth rule (single-thread seconds per test on the processor; 1 / the rate
+    // on the card).
+    let mut device = ask.device.clone();
+    let mut device_name = Value::Null;
+    let mut why = Value::Null;
+    let (rate, rate_source, mut t_test): (Option<f64>, Option<&str>, Option<f64>) = if let Some(r) = ask.rate {
+        if !(r > 0.0 && r.is_finite()) {
+            return Err(format!("--rate {r}: give tests per second, above 0"));
+        }
+        if device == "auto" {
+            device = "cpu".into();
+        }
+        let t = if device == "gpu" { 1.0 / r } else { threads as f64 / r };
+        (Some(r), Some("given"), Some(t))
+    } else if !ask.trial {
+        if device == "auto" {
+            device = "cpu".into();
+        }
+        (None, None, None)
+    } else {
+        let card = match device.as_str() {
+            "gpu" => Some(card_measure(&plan, ask.card, say)?),
+            "auto" if kt_gpu::devices().is_empty() => {
+                why = Value::from(kt_gpu::card::NO_CARD);
+                None
+            }
+            "auto" => match card_measure(&plan, ask.card, say) {
+                Ok(c) => Some(c),
+                Err(e) => {
+                    why = Value::from(e);
+                    None
+                }
+            },
+            _ => None,
+        };
+        let cpu = if device == "gpu" { None } else { Some(processor_measure(&plan, threads, ask.threads.is_none(), say)?) };
+        match (card, cpu) {
+            (Some((r, name)), Some((_, c))) if r > c => {
+                device = "gpu".into();
+                device_name = Value::from(name);
+                why = Value::from(format!("the card makes {r:.3} tests/s, the processor {c:.3}"));
+                (Some(r), Some("measured"), Some(1.0 / r))
+            }
+            (Some((r, name)), None) => {
+                device = "gpu".into();
+                device_name = Value::from(name);
+                (Some(r), Some("measured"), Some(1.0 / r))
+            }
+            (card, Some((t, c))) => {
+                if let Some((r, _)) = card {
+                    why = Value::from(format!("the processor makes {c:.3} tests/s, the card {r:.3}"));
+                }
+                device = "cpu".into();
+                (Some(c), Some("measured"), Some(t))
+            }
+            (None, None) => unreachable!("one device is measured"),
+        }
+    };
+    // The depth rule's need, as a hunt with the same stop rules would have it: a target of finds; else until
+    // stopped, every survivor; else a time; else the hunt's default target of 1 find.
+    let need = match (ask.finds, ask.until_stopped, ask.hours) {
+        (Some(n), _, _) => Need::Twins(n),
+        (None, true, _) => Need::All,
+        (None, false, Some(h)) => Need::Seconds(h * 3600.0),
+        (None, false, None) => Need::Twins(1),
+    };
+    // The depth: given, or the rule's at the test time (measured on one thread where no rate tells it).
+    let (depth, depth_source, survivors) = match ask.depth {
+        Some(b) => (b, "given", None),
+        None => {
+            let t = match t_test {
+                Some(t) => t,
+                None => {
+                    let t = processor_measure(&plan, threads, false, say)?.0;
+                    t_test = Some(t);
+                    t
+                }
+            };
+            let p = search::predict_depth(&ask.target, ask.kind, threads, t, need)?;
+            say(format!(
+                "predicted depth {} ({} survivors expected; sieve samples took {:.1} s)",
+                p.depth, p.survivors as u64, p.seconds
+            ));
+            (p.depth, "predicted", Some(p.survivors))
+        }
+    };
+    let tpf = ask.kind.tests_per_find(plan.ln_n, depth);
+    let per_find = rate.map(|r| tpf / r);
+    let n = ask.finds.unwrap_or(1);
+    let chance_at = |hours: f64| -> Value {
+        match rate {
+            Some(r) => json!({ "hours": hours, "finds": n, "probability": chance_of_finds(hours * 3600.0 * r / tpf, n) }),
+            None => Value::Null,
+        }
+    };
+    let chance = match ask.hours {
+        Some(h) => chance_at(h),
+        None if rate.is_some() => Value::from(vec![chance_at(24.0), chance_at(24.0 * 7.0), chance_at(24.0 * 30.0)]),
+        None => Value::Null,
+    };
+    let first = plan.form_of(plan.candidate(0))?;
+    Ok(json!({
+        "v": FORMAT,
+        "kind": ask.kind.name(),
+        "digits": plan.digits,
+        "m": first.m,
+        "candidates": plan.candidates,
+        "device": device,
+        "device_name": device_name,
+        "why": why,
+        "threads": threads,
+        "rate": rate,
+        "rate_source": rate_source,
+        "t_test": t_test,
+        "depth": depth,
+        "depth_source": depth_source,
+        "survivors_expected": survivors,
+        "tests_per_find": tpf,
+        "seconds_per_find": per_find,
+        "chance": chance,
+        "formula": FORMULA,
+        "note": "the time to start, to measure and to sieve is not included",
+    }))
+}
+
+/// "3 h 20 min", "2.5 days", "4.1 years": a time in words for the human form.
+pub fn time_words(secs: f64) -> String {
+    let (m, h, d, y) = (60.0, 3600.0, 86_400.0, 365.25 * 86_400.0);
+    if secs < m {
+        format!("{secs:.1} s")
+    } else if secs < h {
+        format!("{:.1} min", secs / m)
+    } else if secs < d {
+        format!("{:.1} h", secs / h)
+    } else if secs < y {
+        format!("{:.1} days", secs / d)
+    } else {
+        format!("{:.1} years", secs / y)
+    }
+}
+
+/// The human form of `kt estimate`.
+pub fn estimate_text(v: &Value) -> String {
+    let mut s = format!(
+        "{} at {} digits on the {}: depth {} ({}), {:.1} tests per find\n",
+        v["kind"].as_str().unwrap_or(""),
+        v["digits"],
+        if v["device"] == "gpu" { "graphics card" } else { "processor" },
+        v["depth"],
+        v["depth_source"].as_str().unwrap_or(""),
+        v["tests_per_find"].as_f64().unwrap_or(0.0)
+    );
+    match (v["rate"].as_f64(), v["seconds_per_find"].as_f64()) {
+        (Some(r), Some(t)) => {
+            s.push_str(&format!(
+                "rate {r:.3} tests per second ({}): expected time per find {} ({t:.0} s)\n",
+                v["rate_source"].as_str().unwrap_or(""),
+                time_words(t)
+            ));
+            let one = |c: &Value| {
+                format!(
+                    "chance of at least {} find(s) in {}: {:.1}%\n",
+                    c["finds"],
+                    time_words(c["hours"].as_f64().unwrap_or(0.0) * 3600.0),
+                    100.0 * c["probability"].as_f64().unwrap_or(0.0)
+                )
+            };
+            match &v["chance"] {
+                Value::Array(a) => a.iter().for_each(|c| s.push_str(&one(c))),
+                c @ Value::Object(_) => s.push_str(&one(c)),
+                _ => {}
+            }
+        }
+        _ => s.push_str("no rate: give --rate, or leave out --no-trial to measure one\n"),
+    }
+    s.push_str("formula: P(at least 1 find in t) = 1 - exp(-t * rate / tests_per_find)\n");
+    s.push_str("the time to start, to measure and to sieve is not included\n");
+    s
+}

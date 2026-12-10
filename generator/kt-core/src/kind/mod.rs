@@ -117,6 +117,12 @@ impl Member {
         }
     }
 
+    /// The member in plain text for people: "K·2^m − 1", "K·2^(m+1) + 1".
+    pub fn equation(&self) -> String {
+        let e = if self.shift == 0 { "m".to_string() } else { format!("(m+{})", self.shift) };
+        format!("K·2^{e} {} 1", if self.is_minus() { "−" } else { "+" })
+    }
+
     /// How the member is proved, as the certificate states it, before its start value or base.
     fn proof_text(&self) -> &'static str {
         match self.sign {
@@ -134,6 +140,15 @@ pub trait Kind: Send + Sync + Debug {
     fn name(&self) -> &'static str;
     /// One line for `kt kinds`, the help text and the front end.
     fn description(&self) -> &'static str;
+    /// The kind's name for people, as the window front end shows it ("Twin primes"). Default: [`Kind::name`].
+    fn plain_name(&self) -> &'static str {
+        self.name()
+    }
+    /// One plain line on what a find is, for people ("Two primes that differ by 2."). Default:
+    /// [`Kind::description`].
+    fn plain_line(&self) -> &'static str {
+        self.description()
+    }
     /// The members in test order. The first has shift 0 and is tested on the fast checked path; the others
     /// follow in this order, each only while those before it are prime.
     fn members(&self) -> &'static [Member];
@@ -186,6 +201,29 @@ pub trait Kind: Send + Sync + Debug {
     fn prove(&self, form: &Form, tags: &[u32], seconds: f64, path: &Path) -> Result<()> {
         prove_members(self.name(), self.members(), form, tags, seconds, path)
     }
+}
+
+/// The test that proves a member prime, in words: the Lucas–Lehmer–Riesel test for K·2^(m+j) − 1, Proth's test for
+/// K·2^(m+j) + 1.
+pub fn proof_name(mb: Member) -> &'static str {
+    if mb.is_minus() {
+        "the Lucas–Lehmer–Riesel test"
+    } else {
+        "Proth's test"
+    }
+}
+
+/// The proofs of a kind's members in words, each named once in member order: "the Lucas–Lehmer–Riesel test and
+/// Proth's test".
+pub fn proofs_text(kind: &dyn Kind) -> String {
+    let mut names: Vec<&str> = Vec::new();
+    for &mb in kind.members() {
+        let n = proof_name(mb);
+        if !names.contains(&n) {
+            names.push(n);
+        }
+    }
+    names.join(" and ")
 }
 
 /// "single", "double", "triple", "quadruple" for a kind of 1, 2, 3, 4 members.

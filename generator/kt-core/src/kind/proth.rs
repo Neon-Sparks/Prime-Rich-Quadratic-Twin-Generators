@@ -19,6 +19,14 @@ impl Kind for Proth {
         "single primes K*2^m+1, proved by Proth's test"
     }
 
+    fn plain_name(&self) -> &'static str {
+        "Proth prime"
+    }
+
+    fn plain_line(&self) -> &'static str {
+        "A prime just above K times a power of two."
+    }
+
     fn members(&self) -> &'static [Member] {
         MEMBERS
     }

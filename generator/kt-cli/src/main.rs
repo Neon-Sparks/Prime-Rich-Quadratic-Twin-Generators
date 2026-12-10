@@ -1,5 +1,9 @@
 //! `kt`: twin primes K·2^m ± 1, and the other kinds of search of `kt kinds`. Subcommands `time`, `test`, `bench`,
-//! `sieve`, `hunt` and `kinds` (see `kt --help`).
+//! `sieve`, `hunt`, `kinds`, `devices`, `selftest`, `estimate` and `hunts` (see `kt --help`). What a window front
+//! end reads (`kt hunt --progress json`, the `--json` forms, `kt estimate`, `kt hunts`) is described in
+//! docs/PROGRESS_JSON.md.
+
+mod front;
 
 use clap::{Args, Parser, Subcommand};
 use kt_core::family::Form;
@@ -14,7 +18,28 @@ use kt_gpu::batch::CardDevice;
 use rug::Integer;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use kt_core::progress::Progress;
+use serde_json::json;
+
+/// The progress output of the hunt this process runs (set once, at the start of `kt hunt`).
+static PROGRESS: OnceLock<Arc<Progress>> = OnceLock::new();
+
+/// A line for people: through the hunt's progress output when there is one (on standard error under
+/// `--progress json`), else on standard output.
+fn human(line: &str) {
+    match PROGRESS.get() {
+        Some(p) => p.human(line),
+        None => println!("{line}"),
+    }
+}
+
+/// An event of the hunt's progress output, if it has one.
+fn emit(event: &str, fields: serde_json::Value) {
+    if let Some(p) = PROGRESS.get() {
+        p.emit(event, fields);
+    }
+}
 
 /// Repo root, from where this crate was built (generator/kt-cli/../..).
 fn repo_root() -> PathBuf {
@@ -132,9 +157,19 @@ enum Cmd {
         mode: HuntMode,
     },
     /// List the graphics cards found (index, name, maker, memory).
-    Devices,
+    Devices {
+        /// One JSON document instead of the lines: the cards, a note when there is none, the processor's threads
+        /// and vector level.
+        #[arg(long)]
+        json: bool,
+    },
     /// List the kinds of search that --kind takes: name, members (single, double, triple) and what is searched for.
-    Kinds,
+    Kinds {
+        /// One JSON document instead of the lines: each kind's plain name, members and their equations, proofs,
+        /// devices and size limits.
+        #[arg(long)]
+        json: bool,
+    },
     /// Check that a device computes right: with --device gpu the card's kernels against their model and GMP,
     /// and a short run of whole checked tests with one changed word. Exit code 1 on any failure or no card.
     Selftest {
@@ -143,6 +178,61 @@ enum Cmd {
         /// The card's number in `kt devices`.
         #[arg(long, default_value_t = 0)]
         card: usize,
+        /// One JSON document on standard output at the end (passed or not, the error's code and message, the
+        /// lines); the lines go to standard error as they come.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Expected tests per find of a hunt, and with a rate (measured by a short trial, or given with --rate) the
+    /// expected time per find and the chance of finds in a time, by P = 1 - exp(-t * rate / tests_per_find).
+    /// Writes no file.
+    Estimate {
+        #[arg(long, value_parser = parse_kind, default_value = "twin", help = kind_help())]
+        kind: &'static dyn Kind,
+        #[command(flatten)]
+        a: RecordArgs,
+        /// Where the rate is measured: cpu (the processor's load trial, or threads / its test time), gpu (the
+        /// card's batch trial after its check at the size) or auto (default: the faster of the two; the processor
+        /// where no card is found).
+        #[arg(long, value_parser = ["cpu", "gpu", "auto"], default_value = "auto")]
+        device: String,
+        /// The graphics card's number in `kt devices`.
+        #[arg(long, default_value_t = 0)]
+        card: usize,
+        /// Processor threads (default: all logical CPUs).
+        #[arg(long)]
+        threads: Option<usize>,
+        /// Sieve depth B the tests per find are worked out at (default: the depth the hunt's automatic rule
+        /// would reach, predicted from two small sieve samples and the test time).
+        #[arg(long, value_parser = parse_u64)]
+        depth: Option<u64>,
+        /// Tests per second to use instead of a trial (of the whole processor, or of the card with --device gpu).
+        #[arg(long)]
+        rate: Option<f64>,
+        /// Measure no rate (the time per find and the chances are then not given). The test time of one test on
+        /// one thread is still measured for the predicted depth unless --depth is given.
+        #[arg(long)]
+        no_trial: bool,
+        /// The run time the chance of finds is given for (default: 1 day, 1 week and 30 days).
+        #[arg(long)]
+        hours: Option<f64>,
+        /// The finds the chance is of (at least this many; default 1), and the target the depth rule works for;
+        /// none: a hunt that runs until stopped.
+        #[arg(long, value_parser = parse_finds)]
+        finds: Option<Finds>,
+        /// One JSON document instead of the lines (the measurements' lines go to standard error).
+        #[arg(long)]
+        json: bool,
+    },
+    /// List the hunts in a results folder: tag, kind, size, state (running, ended unexpectedly, stopped with its
+    /// reason, finished, range used up, locked on another computer), tests done, finds and last activity.
+    Hunts {
+        /// Results folder (default as for `kt hunt`).
+        #[arg(long)]
+        results: Option<PathBuf>,
+        /// One JSON document instead of the lines.
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -256,7 +346,7 @@ struct SieveOpts {
     /// Under auto, for any kind (the only target of the pair, triple, chain and bi-twin kinds): the finds the hunt
     /// will want (as --twins for twins).
     #[arg(long, value_parser = parse_finds, conflicts_with_all = ["twins", "primes"])]
-    finds: Option<u64>,
+    finds: Option<Finds>,
     /// Under auto, with no --twins: the hunt's time budget in minutes.
     #[arg(long)]
     minutes: Option<f64>,
@@ -302,9 +392,10 @@ struct HuntOpts {
     primes: Option<u64>,
     /// For any kind (the only target of the pair, triple, chain and bi-twin kinds of `kt kinds`): stop when this
     /// many proven finds are recorded, as --twins does for twins. Default 1, or no target when --minutes or
-    /// --max-tests is given.
+    /// --max-tests is given. none: no target at all, so the hunt runs until it is stopped (Ctrl+C, the control
+    /// file, --minutes or --max-tests), going on in the next window of K as --next-window says.
     #[arg(long, value_parser = parse_finds, conflicts_with_all = ["twins", "primes"])]
-    finds: Option<u64>,
+    finds: Option<Finds>,
     /// Stop after this many minutes of this session, counted from its start: the timing and sieve time of a new
     /// tag are included.
     #[arg(long)]
@@ -368,6 +459,12 @@ struct HuntOpts {
     /// change when a tag is resumed. Family hunts have one range of c.
     #[arg(long, value_parser = ["auto", "on", "off"], default_value = "auto")]
     next_window: String,
+    /// text (default): the lines for people on standard output. json: one JSON object per line on standard output
+    /// for every event of the hunt (see docs/PROGRESS_JSON.md), and the lines for people on standard error. Either
+    /// way the hunt keeps <results>/<tag>.status.json up to date and stops when `stop` is written into
+    /// <results>/<tag>.control.
+    #[arg(long, value_parser = ["text", "json"], default_value = "text")]
+    progress: String,
 }
 
 #[derive(Subcommand)]
@@ -420,11 +517,31 @@ fn parse_primes(s: &str) -> Result<u64, String> {
     }
 }
 
-/// --finds: a target of at least 1, as --twins.
-fn parse_finds(s: &str) -> Result<u64, String> {
+/// The value of --finds: a target of finds, or none (no target: the hunt runs until stopped).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Finds {
+    Count(u64),
+    Unlimited,
+}
+
+impl Finds {
+    /// The target, if one is set.
+    fn count(self) -> Option<u64> {
+        match self {
+            Finds::Count(n) => Some(n),
+            Finds::Unlimited => None,
+        }
+    }
+}
+
+/// --finds: a target of at least 1, as --twins, or none for no target.
+fn parse_finds(s: &str) -> Result<Finds, String> {
+    if s.trim().eq_ignore_ascii_case("none") {
+        return Ok(Finds::Unlimited);
+    }
     match parse_u64(s)? {
-        0 => Err("--finds must be at least 1; for a run with no target use --max-tests or --minutes".into()),
-        n => Ok(n),
+        0 => Err("--finds must be at least 1; for a run with no target use --finds none, --max-tests or --minutes".into()),
+        n => Ok(Finds::Count(n)),
     }
 }
 
@@ -669,11 +786,36 @@ fn cmd_devices() -> Result<(), String> {
     Ok(())
 }
 
-fn cmd_selftest(card: usize) -> Result<(), String> {
+/// `kt selftest --device gpu`; with `json` the lines go to standard error as they come and one JSON document ends
+/// standard output: passed or not, the seconds, the lines, and on a failure the error's code and message.
+fn cmd_selftest(card: usize, json_out: bool) -> Result<(), String> {
     let t = std::time::Instant::now();
-    kt_gpu::selftest::selftest(card, threads_or_all(None), &mut |line| println!("{line}"))
-        .map_err(|e| format!("self-test of the graphics card failed: {e}"))?;
-    println!("self-test passed ({:.1} s)", t.elapsed().as_secs_f64());
+    let mut lines = Vec::new();
+    let r = kt_gpu::selftest::selftest(card, threads_or_all(None), &mut |line| {
+        if json_out {
+            eprintln!("{line}");
+            lines.push(line);
+        } else {
+            println!("{line}");
+        }
+    })
+    .map_err(|e| format!("self-test of the graphics card failed: {e}"));
+    let secs = t.elapsed().as_secs_f64();
+    if json_out {
+        print_json(&json!({
+            "v": kt_core::progress::FORMAT,
+            "device": "gpu",
+            "card": card,
+            "passed": r.is_ok(),
+            "seconds": secs,
+            "lines": lines,
+            "error": r.as_ref().err().map(|e| json!({ "code": kt_core::progress::error_code(e), "message": e })),
+        }))?;
+    }
+    r?;
+    if !json_out {
+        println!("self-test passed ({secs:.1} s)");
+    }
     Ok(())
 }
 
@@ -751,8 +893,9 @@ fn cmd_sieve(t: Target, o: &SieveOpts) -> Result<(), String> {
     let threads = threads_or_all(o.threads);
     let plan = search::plan_for(&t, o.kind)?;
     println!("{}", plan.describe());
-    let need = match (finds_target(o.kind, o.twins, o.primes, o.finds)?, o.minutes) {
+    let need = match (finds_target(o.kind, o.twins, o.primes, o.finds.and_then(Finds::count))?, o.minutes) {
         (Some(n), _) => Need::Twins(n),
+        (None, _) if o.finds == Some(Finds::Unlimited) => Need::All,
         (None, Some(x)) => Need::Seconds(x * 60.0),
         (None, None) => Need::All,
     };
@@ -810,12 +953,24 @@ fn processor_rate(cfg: &HuntConfig, plan: &search::Plan, existing: Option<&HuntR
         None if cfg.lane_trial => {
             let t = search::load_trial(plan, cfg.threads, cfg.trial_secs).ok()?;
             for line in t.lines() {
-                println!("[{}] {line}", cfg.tag);
+                human(&format!("[{}] {line}", cfg.tag));
             }
             t
         }
         None => return None,
     };
+    emit(
+        "trial",
+        json!({
+            "device": "cpu",
+            "rows": trial.rows.iter().map(|r| json!({
+                "simd": r.simd, "lanes": r.lanes, "threads": r.threads, "squarings_per_second": r.rate,
+            })).collect::<Vec<_>>(),
+            "chosen": trial.chosen,
+            "kept": existing.is_some(),
+            "tests_per_second": trial.rows.get(trial.chosen).map(|r| r.rate / m),
+        }),
+    );
     Some(trial.rows.get(trial.chosen)?.rate / m)
 }
 
@@ -823,18 +978,19 @@ fn processor_rate(cfg: &HuntConfig, plan: &search::Plan, existing: Option<&HuntR
 /// [`card_refusal`], card number `index` found and opened, its kernels checked at the hunt's size, the batch trial
 /// (or the tag's stored one for a card of this name) and the device with the trial's batch; `cfg` gets the report
 /// and the checked order. With `required` every reason not to use the card is an error; without, the hunt says why
-/// and runs on the processor (None), as it does when the processor is faster in its load trial.
-fn card_for_hunt(cfg: &mut HuntConfig, required: bool, index: usize) -> Result<Option<CardDevice>, String> {
+/// and runs on the processor (None), as it does when the processor is faster in its load trial. The second value
+/// says why the device was chosen (the `device` event's `why`).
+fn card_for_hunt(cfg: &mut HuntConfig, required: bool, index: usize) -> Result<(Option<CardDevice>, String), String> {
     let tag = cfg.tag.clone();
     let plan = search::plan_for(&cfg.target, cfg.kind)?;
     let path = cfg.results.join(format!("{tag}.json"));
     let existing = if path.exists() { Some(search::read_record(&path)?) } else { None };
-    let not_used = |why: String| -> Result<Option<CardDevice>, String> {
+    let not_used = |why: String| -> Result<(Option<CardDevice>, String), String> {
         if required {
             Err(format!("--device gpu: {why}; use --device cpu"))
         } else {
-            println!("[{tag}] --device auto: {why}; the hunt runs on the processor");
-            Ok(None)
+            human(&format!("[{tag}] --device auto: {why}; the hunt runs on the processor"));
+            Ok((None, why))
         }
     };
     if !required && kt_gpu::devices().is_empty() {
@@ -851,26 +1007,27 @@ fn card_for_hunt(cfg: &mut HuntConfig, required: bool, index: usize) -> Result<O
         Err(e) => return not_used(e),
     };
     let name = card.info().name.clone();
-    if let Err(e) = kt_gpu::selftest::kernels_for_size_signed(&mut card, form.m, plus, &mut |line| println!("[{tag}] {line}")) {
+    if let Err(e) = kt_gpu::selftest::kernels_for_size_signed(&mut card, form.m, plus, &mut |line| human(&format!("[{tag}] {line}"))) {
         return not_used(format!("the graphics card {name} failed its check at the hunt's size ({e})"));
     }
     // The arithmetic the table gives the size; a trial stored in another (a tag made before the table changed) is
     // run again. Verdicts do not depend on the arithmetic, and a part batch holds its residues as numbers.
     let arith = kt_gpu::trial::describe(&kt_gpu::arith_for(&form).ok_or("the size is outside the card's table")?);
-    println!("[{tag}] the card's arithmetic at this size: {arith}");
+    human(&format!("[{tag}] the card's arithmetic at this size: {arith}"));
     let stored = match existing.as_ref().and_then(|r| r.device.clone()).filter(|d| d.name == name) {
         Some(r) if r.arith != arith => {
-            println!(
+            human(&format!(
                 "[{tag}] the card's arithmetic has changed since this tag's batch trial ({}); the batch trial is run again",
                 r.arith
-            );
+            ));
             None
         }
         stored => stored,
     };
+    let kept = stored.is_some();
     let report = match stored {
         Some(r) => {
-            println!("[{tag}] the batch trial of this tag on {name} is kept: batch {}, {:.3} tests/s", r.batch, r.tests_per_second);
+            human(&format!("[{tag}] the batch trial of this tag on {name} is kept: batch {}, {:.3} tests/s", r.batch, r.tests_per_second));
             r
         }
         None => {
@@ -881,42 +1038,124 @@ fn card_for_hunt(cfg: &mut HuntConfig, required: bool, index: usize) -> Result<O
             };
             for &(b, rate) in &r.trial {
                 let taken = if b == r.batch { "  <- taken" } else { "" };
-                println!("[{tag}] batch trial on {name}: batch {b}: {rate:.3} tests/s{taken}");
+                human(&format!("[{tag}] batch trial on {name}: batch {b}: {rate:.3} tests/s{taken}"));
             }
             r
         }
     };
-    if !required {
-        if let Some(cpu) = processor_rate(cfg, &plan, existing.as_ref()) {
-            if cpu >= report.tests_per_second {
+    emit(
+        "trial",
+        json!({
+            "device": "gpu",
+            "name": name,
+            "card": index,
+            "arith": arith,
+            "rows": report.trial.iter().map(|&(b, r)| json!({ "batch": b, "tests_per_second": r })).collect::<Vec<_>>(),
+            "batch": report.batch,
+            "tests_per_second": report.tests_per_second,
+            "kept": kept,
+        }),
+    );
+    let why = if required {
+        "asked for (--device gpu)".to_string()
+    } else {
+        let why = match processor_rate(cfg, &plan, existing.as_ref()) {
+            Some(cpu) if cpu >= report.tests_per_second => {
                 return not_used(format!(
                     "the processor makes {cpu:.3} tests/s in its load trial, the card {:.3} in its batch trial",
                     report.tests_per_second
                 ));
             }
-        }
-        println!("[{tag}] --device auto: the hunt runs on the graphics card {name}");
-    }
+            Some(cpu) => format!(
+                "the card makes {:.3} tests/s in its batch trial, the processor {cpu:.3} in its load trial",
+                report.tests_per_second
+            ),
+            None => "the card passed its check; the processor's load trial does not run for this hunt".to_string(),
+        };
+        human(&format!("[{tag}] --device auto: the hunt runs on the graphics card {name}"));
+        why
+    };
     let fallback = kt_core::device::CpuDevice::new(cfg.threads, kt_core::fftsq::simd_in_use())?;
     let dev = CardDevice::new(card, fallback).with_batch(report.batch);
     if cfg.chain == Chain::Auto {
         cfg.chain = Chain::Checked;
     }
     cfg.device_report = Some(report);
-    Ok(Some(dev))
+    Ok((Some(dev), why))
 }
 
-fn cmd_hunt(t: Target, o: &HuntOpts, default_tag: String) -> Result<(), String> {
-    let results = o.results.clone().unwrap_or_else(default_results);
+/// The settings of a hunt as the `started` event gives them.
+fn started_settings(t: &Target, o: &HuntOpts, threads: usize) -> serde_json::Value {
+    let mut v = json!({
+        "digits": t.digits,
+        "seed": t.seed,
+        "depth": match o.depth { DepthRule::Auto => json!("auto"), DepthRule::Fixed(b) => json!(b) },
+        "threads": threads,
+        "threads_given": o.threads.is_some(),
+        "twins": o.twins,
+        "primes": o.primes,
+        "finds": match o.finds { Some(Finds::Count(n)) => json!(n), Some(Finds::Unlimited) => json!("none"), None => json!(null) },
+        "minutes": o.minutes,
+        "max_tests": o.max_tests,
+        "batch": o.batch,
+        "reduce": o.reduce.name(),
+        "chain": o.chain.name(),
+        "spot_check": o.spot_check,
+        "load_trial": o.load_trial,
+        "device": o.device,
+        "card": o.card,
+        "next_window": o.next_window,
+    });
+    match &t.mode {
+        ModeSpec::Record { k_bits, k_count, exact } => {
+            v["mode"] = json!("record");
+            v["k_bits"] = json!(k_bits);
+            v["k_count"] = json!(k_count);
+            v["exact_digits"] = json!(exact);
+        }
+        ModeSpec::Family { label, c_lo, c_hi, .. } => {
+            v["mode"] = json!("family");
+            v["k"] = json!(label);
+            v["c_lo"] = json!(c_lo);
+            v["c_hi"] = json!(c_hi);
+        }
+    }
+    v
+}
+
+/// The tag of a hunt: --tag, or `default_tag`. The hunt's progress output is made here, before anything else of the
+/// hunt, so that an error from then on is given as an `error` event under `--progress json`.
+fn hunt_tag(o: &HuntOpts, default_tag: String) -> String {
     let tag = o.tag.clone().unwrap_or(default_tag);
-    println!("[{tag}] results folder: {}", results.display());
+    let _ = PROGRESS.set(Arc::new(Progress::new(&tag, o.progress == "json")));
+    tag
+}
+
+fn cmd_hunt(t: Target, o: &HuntOpts, tag: String) -> Result<(), String> {
+    let results = o.results.clone().unwrap_or_else(default_results);
+    let threads = threads_or_all(o.threads);
+    emit(
+        "started",
+        json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "pid": std::process::id(),
+            "kind": o.kind.name(),
+            "results": results.display().to_string(),
+            "record": results.join(format!("{tag}.json")).display().to_string(),
+            "resume": results.join(format!("{tag}.json")).exists(),
+            "settings": started_settings(&t, o, threads),
+            "command": std::env::args().collect::<Vec<_>>(),
+        }),
+    );
+    human(&format!("[{tag}] results folder: {}", results.display()));
     let mut cfg = HuntConfig::new(t, &tag, &results);
     cfg.kind = o.kind;
     cfg.depth = o.depth;
-    cfg.threads = threads_or_all(o.threads);
-    cfg.twins = match finds_target(o.kind, o.twins, o.primes, o.finds)? {
+    cfg.threads = threads;
+    let unlimited = o.finds == Some(Finds::Unlimited);
+    cfg.twins = match finds_target(o.kind, o.twins, o.primes, o.finds.and_then(Finds::count))? {
         Some(n) => Some(n),
-        None if o.minutes.is_some() || o.max_tests.is_some() => None,
+        None if unlimited || o.minutes.is_some() || o.max_tests.is_some() => None,
         None => Some(1),
     };
     cfg.max_seconds = o.minutes.map(|m| m * 60.0);
@@ -938,13 +1177,28 @@ fn cmd_hunt(t: Target, o: &HuntOpts, default_tag: String) -> Result<(), String> 
             return Err(kt_gpu::card::no_such_card(o.card, found));
         }
     }
-    let card = match o.device.as_str() {
-        "gpu" => Some(card_for_hunt(&mut cfg, true, o.card)?.expect("gpu gives a card or an error")),
+    let (card, why) = match o.device.as_str() {
+        "gpu" => {
+            let (c, why) = card_for_hunt(&mut cfg, true, o.card)?;
+            (Some(c.expect("gpu gives a card or an error")), why)
+        }
         "auto" => card_for_hunt(&mut cfg, false, o.card)?,
-        _ => None,
+        _ => (None, "asked for (--device cpu)".to_string()),
     };
+    emit(
+        "device",
+        json!({
+            "device": if card.is_some() { "gpu" } else { "cpu" },
+            "asked": o.device,
+            "name": cfg.device_report.as_ref().map(|r| r.name.clone()),
+            "card": card.is_some().then_some(o.card),
+            "threads": cfg.threads,
+            "why": why,
+        }),
+    );
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
+    let progress = PROGRESS.get().cloned();
     // Ctrl+C: finish the current batch (on the card from `PART_DIGITS` digits: save it at its next passed check),
     // write the checkpoint, exit.
     let _ = ctrlc::set_handler(move || {
@@ -954,10 +1208,14 @@ fn cmd_hunt(t: Target, o: &HuntOpts, default_tag: String) -> Result<(), String> 
                  with the batch saved (checkpoint follows)",
                 search::PART_DIGITS
             );
+            if let Some(p) = &progress {
+                p.emit("stopping", json!({ "by": "signal" }));
+            }
         }
     });
+    cfg.progress = PROGRESS.get().cloned();
     let rec = search::hunt_with(&cfg, &stop, card.as_ref().map(|c| c as &dyn FermatDevice))?;
-    println!(
+    human(&format!(
         "{}: {} {}, {} -1 tests, {} +1 tests, {} -1 primes, depth {}, {:.2} s",
         rec.tag,
         rec.twins.len(),
@@ -967,15 +1225,15 @@ fn cmd_hunt(t: Target, o: &HuntOpts, default_tag: String) -> Result<(), String> 
         rec.minus_primes,
         rec.depth,
         rec.total_seconds
-    );
+    ));
     if let Some(w) = rec.windows.last() {
-        println!(
+        human(&format!(
             "{}: in window {} of K (odd K in [{}, {}), {} survivors), the first window [{}, {})",
             rec.tag, w.window, w.range_lo, w.range_hi, w.survivors, rec.settings.range_lo, rec.settings.range_hi
-        );
+        ));
     }
     if [Reduce::Fft.name(), Reduce::Vfft.name()].contains(&rec.settings.reduce_resolved.as_str()) {
-        println!(
+        human(&format!(
             "{}: {} fallbacks, largest error {:.4}, {} spot checks, {} disagreements, {} +1 checks, {} disagreements",
             rec.settings.reduce_resolved,
             rec.fft_fallbacks,
@@ -984,21 +1242,21 @@ fn cmd_hunt(t: Target, o: &HuntOpts, default_tag: String) -> Result<(), String> 
             rec.spot_disagreements,
             rec.plus_checks,
             rec.plus_disagreements
-        );
+        ));
     }
     if rec.settings.chain == Chain::Checked.name() {
-        println!(
+        human(&format!(
             "checked: {} Gerbicz checks, {} failed, {} probable primes on the {} side, {} of them pseudoprimes",
             rec.gerbicz_checks,
             rec.gerbicz_failures,
             rec.fermat_prp,
             if o.kind.members()[0].is_minus() { "-1" } else { "+1" },
             rec.fermat_pseudoprimes
-        );
+        ));
     }
     for tw in &rec.twins {
         let form = Form { k: parse_int(&tw.k)?, m: tw.m };
-        println!("  {}  ({} digits, {}): {}", o.kind.find_text(&form), tw.digits, tw.status, tw.cert);
+        human(&format!("  {}  ({} digits, {}): {}", o.kind.find_text(&form), tw.digits, tw.status, tw.cert));
     }
     Ok(())
 }
@@ -1019,12 +1277,46 @@ fn run() -> Result<(), String> {
             (Some(file), Some(side)) => cmd_bench(&file, side, reduce),
             _ => Err("kt bench needs --file and --side".into()),
         },
-        Cmd::Devices => cmd_devices(),
-        Cmd::Kinds => {
+        Cmd::Devices { json: false } => cmd_devices(),
+        Cmd::Devices { json: true } => print_json(&front::devices_json()),
+        Cmd::Kinds { json: false } => {
             print!("{}", kinds_text());
             Ok(())
         }
-        Cmd::Selftest { card, .. } => cmd_selftest(card),
+        Cmd::Kinds { json: true } => print_json(&front::kinds_json()),
+        Cmd::Selftest { card, json, .. } => cmd_selftest(card, json),
+        Cmd::Estimate { kind, a, device, card, threads, depth, rate, no_trial, hours, finds, json } => {
+            let ask = front::EstimateAsk {
+                kind,
+                target: record_target(&a),
+                device,
+                card,
+                threads,
+                depth,
+                rate,
+                trial: !no_trial,
+                hours,
+                finds: finds.and_then(Finds::count),
+                until_stopped: finds == Some(Finds::Unlimited),
+            };
+            let v = front::estimate(&ask, &mut |line| eprintln!("{line}"))?;
+            if json {
+                print_json(&v)
+            } else {
+                print!("{}", front::estimate_text(&v));
+                Ok(())
+            }
+        }
+        Cmd::Hunts { results, json } => {
+            let dir = results.unwrap_or_else(default_results);
+            let list = front::list_hunts(&dir)?;
+            if json {
+                print_json(&json!({ "v": kt_core::progress::FORMAT, "results": dir.display().to_string(), "hunts": list }))
+            } else {
+                print!("{}", front::hunts_text(&dir, &list));
+                Ok(())
+            }
+        }
         Cmd::Sieve { mode: SieveMode::Record { a, o } } => cmd_sieve(record_target(&a), &o),
         Cmd::Sieve { mode: SieveMode::Family { a, o } } => cmd_sieve(family_target(&a)?, &o),
         Cmd::Hunt { mode: HuntMode::Record { a, o } } => {
@@ -1033,18 +1325,27 @@ fn run() -> Result<(), String> {
                 Some(kind) => format!("{kind}_{}d_s{}", a.digits, a.seed),
                 None => format!("record_{}d_s{}", a.digits, a.seed),
             };
+            let tag = hunt_tag(&o, tag);
             cmd_hunt(record_target(&a), &o, tag)
         }
         Cmd::Hunt { mode: HuntMode::Family { a, o } } => {
             let label = a.k.replace(':', "");
-            let tag = format!("family_{label}_{}d_s{}", a.digits, a.seed);
+            let tag = hunt_tag(&o, format!("family_{label}_{}d_s{}", a.digits, a.seed));
             cmd_hunt(family_target(&a)?, &o, tag)
         }
     }
 }
 
+/// One JSON document on standard output.
+fn print_json(v: &serde_json::Value) -> Result<(), String> {
+    println!("{}", serde_json::to_string_pretty(v).map_err(|e| e.to_string())?);
+    Ok(())
+}
+
 fn main() {
     if let Err(e) = run() {
+        // Under `kt hunt --progress json` the error is also the last event, with its stable code.
+        emit("error", json!({ "code": kt_core::progress::error_code(&e), "message": e }));
         eprintln!("kt: error: {e}");
         std::process::exit(1);
     }
@@ -1257,7 +1558,7 @@ mod tests {
             args.extend_from_slice(extra);
             match Cli::try_parse_from(args).map_err(|e| e.to_string())?.cmd {
                 Cmd::Hunt { mode: HuntMode::Record { o, .. } } => {
-                    let finds = finds_target(o.kind, o.twins, o.primes, o.finds)?;
+                    let finds = finds_target(o.kind, o.twins, o.primes, o.finds.and_then(Finds::count))?;
                     Ok((o.kind.name(), finds))
                 }
                 _ => unreachable!(),
@@ -1291,7 +1592,7 @@ mod tests {
             Cmd::Sieve { mode: SieveMode::Record { o, .. } } => assert_eq!(o.kind.name(), "proth"),
             _ => unreachable!(),
         }
-        assert!(matches!(Cli::try_parse_from(["kt", "kinds"]).unwrap().cmd, Cmd::Kinds));
+        assert!(matches!(Cli::try_parse_from(["kt", "kinds"]).unwrap().cmd, Cmd::Kinds { json: false }));
         let help = Cli::try_parse_from(["kt", "hunt", "record", "--help"]).err().unwrap().to_string();
         for k in kt_core::kind::KINDS {
             assert!(help.contains(k.name()), "the help names {}: {help}", k.name());

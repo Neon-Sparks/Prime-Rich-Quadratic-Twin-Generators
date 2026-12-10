@@ -597,33 +597,41 @@ fn tmp_of(path: &Path) -> PathBuf {
 
 fn write_checkpoint(path: &Path, kind: u8, head: &[u8], depth: u64, words: &[u64]) -> Result<()> {
     let tmp = tmp_of(path);
-    let io = |e: std::io::Error| format!("checkpoint {}: {e}", tmp.display());
-    {
-        let file = std::fs::File::create(&tmp).map_err(io)?;
+    // A failed write leaves the file at `path` as it was and removes the part written; a full disk gives an error
+    // that begins with `progress::DISK_FULL` (the test hook KT_TEST_DISK_FULL makes the write of one file fail so).
+    let written = (|| -> std::io::Result<()> {
+        if let Some(e) = crate::progress::disk_full_hook(path) {
+            return Err(e);
+        }
+        let file = std::fs::File::create(&tmp)?;
         let mut w = std::io::BufWriter::with_capacity(1 << 20, file);
         let mut h = Fnv::new();
         let mut put = |data: &[u8]| -> std::io::Result<()> {
             h.feed(data);
             w.write_all(data)
         };
-        put(MAGIC).map_err(io)?;
-        put(&[kind]).map_err(io)?;
-        put(&(head.len() as u32).to_le_bytes()).map_err(io)?;
-        put(head).map_err(io)?;
-        put(&depth.to_le_bytes()).map_err(io)?;
-        put(&(words.len() as u64).to_le_bytes()).map_err(io)?;
+        put(MAGIC)?;
+        put(&[kind])?;
+        put(&(head.len() as u32).to_le_bytes())?;
+        put(head)?;
+        put(&depth.to_le_bytes())?;
+        put(&(words.len() as u64).to_le_bytes())?;
         let mut buf = Vec::with_capacity(8 * 8192);
         for block in words.chunks(8192) {
             buf.clear();
             for x in block {
                 buf.extend_from_slice(&x.to_le_bytes());
             }
-            put(&buf).map_err(io)?;
+            put(&buf)?;
         }
         let sum = h.0;
-        w.write_all(&sum.to_le_bytes()).map_err(io)?;
-        let file = w.into_inner().map_err(|e| io(e.into_error()))?;
-        file.sync_all().map_err(io)?;
+        w.write_all(&sum.to_le_bytes())?;
+        let file = w.into_inner().map_err(|e| e.into_error())?;
+        file.sync_all()
+    })();
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(crate::progress::io_message(&format!("checkpoint {}", tmp.display()), &e));
     }
     // Windows can refuse a rename for a moment (virus scanner, indexer): retry for about 10 s.
     let mut tries = 0;

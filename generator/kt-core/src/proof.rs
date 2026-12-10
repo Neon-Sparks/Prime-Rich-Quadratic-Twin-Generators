@@ -1447,13 +1447,15 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
-fn iso_utc(secs: u64) -> String {
+/// Seconds since 1970-01-01 UTC as "2026-12-11T10:42:00Z".
+pub fn iso_utc(secs: u64) -> String {
     let (y, mo, d) = civil_from_days((secs / 86_400) as i64);
     let r = secs % 86_400;
     format!("{y:04}-{mo:02}-{d:02}T{:02}:{:02}:{:02}Z", r / 3600, r % 3600 / 60, r % 60)
 }
 
-pub(crate) fn utc_now() -> String {
+/// The time now as [`iso_utc`] gives it.
+pub fn utc_now() -> String {
     iso_utc(SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0))
 }
 

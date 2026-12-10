@@ -1,0 +1,160 @@
+# What a front end reads from `kt`
+
+This page describes the machine-readable output of `kt`. A window front end, or any other program, can use it to run and watch hunts. Every JSON document and every event has `"v": 1`. A later format that changes or removes a field will raise this number. A new field may be added without changing it, so readers should pass over fields they do not know.
+
+## `kt hunt ... --progress json`
+
+When this option is given, standard output carries one JSON object per line for each event of the hunt. The lines for people go to standard error, with the same text as without the option. Without the option the output is the same as before, byte for byte.
+
+Every event has these fields:
+
+| field | meaning |
+|---|---|
+| `v` | 1 |
+| `event` | the name of the event, listed below |
+| `tag` | the hunt's tag |
+| `time` | the time in UTC, such as `2026-12-11T10:42:00Z` |
+
+### Events, in the order they come
+
+| event | when | fields besides the four above |
+|---|---|---|
+| `started` | first | `version`, `pid`, `kind`, `results` (folder), `record` (path of `<tag>.json`), `resume` (true when the record exists), `settings` (`mode`, `digits`, `seed`, `k_bits`, `k_count`, `exact_digits` or `k`/`c_lo`/`c_hi`, `depth` as a number or `"auto"`, `threads`, `twins`, `primes`, `finds` as a number, `"none"` or null, `minutes`, `max_tests`, `batch`, `reduce`, `chain`, `spot_check`, `load_trial`, `device`, `card`, `next_window`), `command` (the arguments) |
+| `trial` | a load trial on the processor, or a batch trial on the card | `device` (`cpu` or `gpu`), `rows`; for cpu also `chosen`, and `seconds` or `kept` and `tests_per_second`; for gpu also `name`, `card`, `arith`, `batch`, `tests_per_second`, `kept` (true when the tag's stored trial is used) |
+| `device` | the device is chosen | `device` (`cpu` or `gpu`), `asked` (`cpu`, `gpu` or `auto`), `name` (the card's name, or null), `card`, `threads`, `why` |
+| `resumed` | a record is read again | `next_index`, `tests_first`, `finds`, `window`, `depth`, `survivors`, `expected_tests_per_find` |
+| `sieve` | during the sieve, at each stage | `stage` (counted from 1), `from_p`, `bound`, `removed`, `survivors`, `seconds`, `value_factor`, `share_done` (0 to 1 for a fixed depth; null under the automatic rule), `window` |
+| `sieve_done` | the sieve is finished (or read back) | `window`, `depth`, `survivors`, `candidates`, `expected_tests_per_find`, `t_test`, `seconds` |
+| `progress` | about every 2 s while testing, and once at the end | `tests_first` (tests of the first member), `tests_minus`, `tests_plus`, `session_tests`, `rate` (tests per second in this session), `finds`, `target` (null when there is none), `expected_tests_per_find`, `expected_seconds_to_next_find`, `expected_seconds_to_target`, `next_index`, `window`, `window_survivor`, `window_survivors`, `session_seconds`, `total_seconds`, `checks` (`passed`, `failed` and the separate counts) |
+| `proving` | a member of a candidate is being proved | `k`, `m`, `index`, `member`, `member_index`, `members`, `digits` |
+| `find` | a find is proved and its certificate written | `kind`, `k`, `m`, `c`, `digits`, `index`, `text`, `members` (each with `label`, `text`, `digits`, `proof`), `certificate` (file name), `certificate_path`, `rechecked`, `seconds`, `finds` |
+| `check_failed` | a checked test failed its check and the number was tested again | `what` (`gerbicz`), `count`, `k`, `m`, `index`, `device`, `action`, `failed_total` |
+| `checkpoint` | the record is saved | `record`, `next_index` |
+| `window` | the hunt moves on to the next window of K | `window`, `range_lo`, `range_hi`, `candidates`, `depth` |
+| `warning` | something to report that does not stop the hunt | `code`, `message` |
+| `stopping` | a stop was asked for; the hunt finishes its batch | `by`: `control file` or `signal` (Ctrl+C) |
+| `stopped` | last, after a normal end | `code`, `reason`, `by` (for `interrupted`), `finds`, `tests_first`, `total_seconds`, `record`, `part_batch` |
+| `error` | last, when the hunt ends with an error (the exit code is 1) | `code`, `message` |
+
+### Stop codes (`stopped.code`)
+
+| code | meaning |
+|---|---|
+| `target_reached` | the target of finds was reached |
+| `range_used_up` | every candidate of the window was tested |
+| `no_next_window` | the window is used up and no next window is taken |
+| `test_cap` | `--max-tests` was reached |
+| `time_cap` | `--minutes` was reached |
+| `interrupted` | stopped by the control file or by Ctrl+C (`by` says which) |
+
+### Error codes (`error.code`, and `kt selftest --json`)
+
+| code | meaning |
+|---|---|
+| `no_card` | no graphics card was found, or the card number given does not exist |
+| `card_check_failed` | the card failed its self-test, its check at the size, or its batch trial |
+| `locked` | another run holds the tag's lock |
+| `disk_full` | the record, sieve or part file could not be written because the disk is full; the file as it was before the write is kept |
+| `settings_differ` | the record of the tag was made with other settings |
+| `needs_card` | the hunt's record needs the card (`--device gpu`) |
+| `needs_vector_width` | the record needs a vector width this processor does not have |
+| `other` | any other error; read `message` |
+
+Warning codes: `stale_lock_taken_over`, `control_not_understood`, `find_not_proven`.
+
+## The status file `<results>/<tag>.status.json`
+
+The hunt writes this file when it starts. It writes it again with the first progress, then at most every 2 s, and once more at the end. Each write goes to a temporary file that is then renamed, so a reader never sees a half-written file. Its fields are `v`, `tag`, `pid`, `state` (`running` or `stopped`), `stage` (`starting`, `measuring`, `sieving`, `testing`), `updated`, and `progress` (the last `progress` event's fields). When the hunt has ended it also has `reason`, `code` and `error` (true when an error ended it).
+
+## The control file `<results>/<tag>.control`
+
+Write `stop` into this file to stop a hunt. The hunt reads it about once a second and stops as Ctrl+C does: it finishes the current batch, saves the record and removes the file. Any other word gives one warning, `control_not_understood`. A control file left over from an earlier run is removed when a hunt starts.
+
+## The lock file `<results>/<tag>.lock`
+
+This file holds one JSON object: `program`, `host` (the computer's name), `pid`, `started_utc` and `started_unix`. When a run starts and finds a lock file:
+
+- If the holder is a running process on this computer, the run is refused with the error `locked`, and the message names that process.
+- If the holder's process no longer runs, or its process id now belongs to a program started later, the lock is stale. It is taken over with one line of notice and the warning `stale_lock_taken_over`.
+- If the lock was made on another computer, the run is refused with `locked`, and the lock file is not touched.
+- If the lock file is from an older version and cannot be read, the run is refused as before.
+
+## `kt kinds --json`
+
+The document has `v` and `kinds`. Each kind gives:
+
+- `name`, `plain_name` and `count` (the number of members);
+- `size_word` (single, double or triple);
+- `members`, each with `label`, `equation`, `sign`, `shift` and `proof`;
+- `equation`, `description`, `line` (one plain sentence) and `proof` (how a find is proved);
+- `find_word` and `find_words`;
+- `devices` (`["cpu", "gpu"]`) and `family`;
+- `limits`: the processor from 2 digits up with no upper limit, and for the card the digits of the first member from 5,000 up to the largest length the card's table holds, for K of 40 bits.
+
+## `kt devices --json`
+
+The document gives:
+
+- `v`;
+- `cards`, each with `index`, `name`, `vendor`, `memory_bytes` and `memory_mb`;
+- `note`, which explains why there is no card when none is found;
+- `processor`, with `threads`, `vector` and `vfft_lanes`.
+
+## `kt selftest --device gpu --json`
+
+The lines go to standard error as they come. Standard output ends with one document that gives:
+
+- `v`, `device`, `card`, `passed`, `seconds` and `lines`;
+- `error`, with `code` and `message`, or null when the test passed.
+
+The exit code is 1 when the self-test fails.
+
+## `kt estimate --kind K --digits N [--json]`
+
+This command writes no file. It works out the expected tests per find, `tests_per_find`, at the depth given with `--depth`. Without `--depth` it uses the depth that the automatic rule of a hunt is predicted to reach, from two small sieve samples and the test time.
+
+It then needs a rate, in tests per second. The rate is given with `--rate`, or measured by a short trial on the processor or the card unless `--no-trial` is given. With a rate, `seconds_per_find = tests_per_find / rate`, and the chance of at least one find in a time t is
+
+    P = 1 - exp(-t * rate / tests_per_find)
+
+For at least n finds (`--finds n`) it is 1 − Σ_{i<n} e^{−L} L^i / i!, with L = t · rate / tests_per_find.
+
+The fields are:
+
+- `kind`, `digits`, `m`, `candidates`;
+- `device`, `device_name`, `why`, `threads`;
+- `rate`, `rate_source` (`given` or `measured`), `t_test`;
+- `depth`, `depth_source` (`given` or `predicted`), `survivors_expected`;
+- `tests_per_find`, `seconds_per_find`;
+- `chance`: one object (`hours`, `finds`, `probability`) when `--hours` is given, or a list of three for 1 day, 1 week and 30 days;
+- `formula`, `note`.
+
+The time taken to start, to measure and to sieve is not included.
+
+## `kt hunts [--results DIR] [--json]`
+
+This command lists every hunt record in the folder, the one with the newest activity first. Each hunt gives:
+
+- `tag`, `kind`, `mode`, `digits`;
+- `tests` (tests of the first member at the last checkpoint), `finds`, `target`;
+- `record_status`, `seconds`, `device`, `sessions`;
+- `last_activity` (UTC) and `last_activity_unix`;
+- `record`, `status` (the contents of the status file, or null), `stale_lock`;
+- `state`, and with it `reason`, `pid`, `host`, `started`, or `tests_live` and `finds_live` for a running hunt.
+
+The value of `state` is one of these:
+
+| state | meaning |
+|---|---|
+| `running` | its lock is held by a running process on this computer |
+| `locked_elsewhere` | the lock was made by kt on another computer |
+| `locked` | there is a lock file whose holder cannot be read |
+| `ended_unexpectedly` | no process holds it, but the record says it was running (a crash or a power cut); `stale_lock` is true when the lock file is still there |
+| `finished` | the target was reached |
+| `range_used_up` | the range of K was used up |
+| `stopped` | it was stopped; `reason` gives the reason |
+| `error` | an error ended it; `reason` gives the error |
+
+## A hook for tests
+
+When the environment variable `KT_TEST_DISK_FULL` is set to a file name, such as `d.json` or `d.sieve`, every write of a file with that name fails as a full disk would. A temporary `.tmp` name counts as the same file. This hook lets the tests provoke the `disk_full` error. It has no other use.

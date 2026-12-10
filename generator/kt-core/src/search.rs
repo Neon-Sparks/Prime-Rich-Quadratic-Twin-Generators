@@ -1109,6 +1109,107 @@ pub fn sieve_only_for(
     })
 }
 
+/// The depth the automatic rule would reach, worked out without sieving the hunt's range ([`predict_depth`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DepthPrediction {
+    /// The bound B of the last stage the rule would run.
+    pub depth: u64,
+    /// The survivors expected after it.
+    pub survivors: f64,
+    /// Thread-seconds per candidate and per 1/p of the stage's primes (the marking), and per prime and member (the
+    /// roots), as measured on two small samples of the range.
+    pub mark_cost: f64,
+    pub root_cost: f64,
+    /// Wall seconds the two samples took.
+    pub seconds: f64,
+}
+
+/// Candidates of the first sample of [`predict_depth`] (the marking cost), at most.
+pub const PREDICT_SAMPLE: u64 = 1 << 22;
+
+/// The automatic depth rule (see the module notes) as a function of the test time `t` (single-thread seconds per
+/// test, or 1 / the device's tests per second) without sieving the hunt's range: two small samples of the range
+/// are sieved and timed, and the stages of the rule are then worked out from them.
+///
+/// The model: a stage from B/2 to B on n candidates takes c_mark · n · k · Σ 1/p + c_root · k · π(stage)
+/// thread-seconds (k members; Σ 1/p ≈ ln(ln B / ln(B/2)) over the stage's primes, π(stage) ≈ B / (2 ln(0.75 B)) of
+/// them), and leaves S(B) = S(2^16) · (ln 2^16 / ln B)^k survivors (Mertens's theorem for k classes per prime). The
+/// first sample (at most [`PREDICT_SAMPLE`] candidates of the range, sieved to 2^16) gives S(2^16) per candidate and,
+/// with c_root, c_mark; the second (4,096 candidates sieved from 2^16 to 2^20, where the roots dominate) gives
+/// c_root. The rule then stops after the first stage whose thread-seconds per removed candidate exceed t·f, as the
+/// hunt does, f from `need`. The real sieve's depth may differ by a stage or so; a hunt's own figure is the one
+/// its record keeps.
+pub fn predict_depth(t: &Target, kind: &'static dyn Kind, threads: usize, t_test: f64, need: Need) -> Result<DepthPrediction> {
+    let started = Instant::now();
+    let plan = plan_for(t, kind)?;
+    let k = kind.members().len() as f64;
+    let threads = threads.max(1);
+    let sample = |count: u64| -> Result<Plan> {
+        let mode = match &t.mode {
+            ModeSpec::Record { k_bits, exact, .. } => ModeSpec::Record { k_bits: *k_bits, k_count: Some(count), exact: *exact },
+            ModeSpec::Family { k, label, c_lo, .. } => {
+                let lo = c_lo.unwrap_or(1);
+                ModeSpec::Family { k: k.clone(), label: label.clone(), c_lo: Some(lo), c_hi: Some(lo + count) }
+            }
+        };
+        plan_for(&Target { mode, digits: t.digits, seed: t.seed }, kind)
+    };
+    let first = AUTO_START;
+    if plan.n_min_minus_1 <= first {
+        return Ok(DepthPrediction { depth: 0, survivors: plan.candidates as f64, mark_cost: 0.0, root_cost: 0.0, seconds: 0.0 });
+    }
+    // The roots: 4,096 candidates from 2^16 to 2^20.
+    let small = sample(4096.min(plan.candidates))?;
+    let mut s = small.new_sieve()?;
+    s.sieve_to(first, threads)?;
+    let to = (first << 4).min(AUTO_CAP);
+    let root_cost = if small.n_min_minus_1 > to {
+        let st = s.sieve_to(to, threads)?;
+        let primes = (crate::primes_in(3, to).len() - crate::primes_in(3, first).len()) as f64;
+        st.seconds * threads as f64 / (k * primes)
+    } else {
+        0.0
+    };
+    // The marking: up to PREDICT_SAMPLE candidates to 2^16.
+    let n_a = PREDICT_SAMPLE.min(plan.candidates);
+    let big = sample(n_a)?;
+    let mut s = big.new_sieve()?;
+    let st = s.sieve_to(first, threads)?;
+    let surv_a = n_a.saturating_sub(st.removed).max(1) as f64;
+    let first_primes = crate::primes_in(3, first);
+    let inv: f64 = first_primes.iter().map(|&p| 1.0 / p as f64).sum();
+    let mark_cost =
+        ((st.seconds * threads as f64 - root_cost * k * first_primes.len() as f64) / (n_a as f64 * k * inv)).max(0.0);
+    // The stages of the rule on the whole range.
+    let n = plan.candidates as f64;
+    let s16 = n * surv_a / n_a as f64;
+    let ln16 = (first as f64).ln();
+    let survivors_at = |b: u64| s16 * (ln16 / (b as f64).ln()).powf(k);
+    let (mut b, mut prev) = (first, n);
+    let mut depth = 0;
+    let mut left = n;
+    while b <= AUTO_CAP && plan.n_min_minus_1 > b {
+        let (lo, hi) = if b == first { (3.0f64, b as f64) } else { (b as f64 / 2.0, b as f64) };
+        let (sum_inv, count) = if b == first {
+            (inv, first_primes.len() as f64)
+        } else {
+            ((hi.ln() / lo.ln()).ln(), hi / (2.0 * (0.75 * hi).ln()))
+        };
+        let cost_thread_s = mark_cost * n * k * sum_inv + root_cost * k * count;
+        left = if b == first { s16 } else { survivors_at(b) };
+        let removed = prev - left;
+        depth = b;
+        let f = need.factor(kind, plan.ln_n, b, left as u64, threads, t_test);
+        let cost = if removed > 0.0 { cost_thread_s / removed } else { f64::INFINITY };
+        if cost > t_test * f {
+            break;
+        }
+        prev = left;
+        b *= 2;
+    }
+    Ok(DepthPrediction { depth, survivors: left, mark_cost, root_cost, seconds: started.elapsed().as_secs_f64() })
+}
+
 /// `kt time`: the forms used and the single-thread seconds of 3 LLR and 3 Proth tests at a size. With Vfft the
 /// tests run in 3 full groups and each figure is the seconds per number of a group.
 pub struct TimeReport {
@@ -1202,15 +1303,25 @@ pub(crate) fn rename_retry(from: &Path, to: &Path) -> Result<()> {
     }
 }
 
-/// Write `path.tmp`, flush it to disk, then rename it over `path`.
+/// Write `path.tmp`, flush it to disk, then rename it over `path`. On a failed write the file at `path` is as it
+/// was and the part written is removed; a full disk gives an error that begins with
+/// [`crate::progress::DISK_FULL`] (its code is `disk_full`). The test hook KT_TEST_DISK_FULL
+/// ([`crate::progress::disk_full_hook`]) makes the write of one file fail so.
 pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     use std::io::Write;
     let tmp = tmp_of(path);
-    let io = |e: std::io::Error| format!("write {}: {e}", tmp.display());
-    {
-        let mut f = std::fs::File::create(&tmp).map_err(io)?;
-        f.write_all(data).map_err(io)?;
-        f.sync_all().map_err(io)?;
+    let io = |e: std::io::Error| crate::progress::io_message(&format!("write {}", tmp.display()), &e);
+    let written = (|| -> std::io::Result<()> {
+        if let Some(e) = crate::progress::disk_full_hook(path) {
+            return Err(e);
+        }
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(data)?;
+        f.sync_all()
+    })();
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(io(e));
     }
     rename_retry(&tmp, path)
 }
@@ -1625,6 +1736,10 @@ pub struct HuntConfig {
     /// window (no `k_count`), no when the user gave `k_count`. Not a setting: it may change on resume. Family
     /// hunts have one range: Some(true) is refused for them.
     pub next_window: Option<bool>,
+    /// The hunt's progress output ([`crate::progress`]): its JSON events, its human lines (on standard error when the
+    /// events are JSON) and its status file. None (the default): the human lines on standard output as `println!`,
+    /// no events and no status file.
+    pub progress: Option<Arc<crate::progress::Progress>>,
     /// Test-only fault injected at one test position (`spot_check_disagreement_stops`,
     /// `plus_side_checked_with_special`, `test_error_records_session`); for [`Fault::StopInSieve`] the number is
     /// a window.
@@ -1673,6 +1788,7 @@ impl HuntConfig {
             part_digits: PART_DIGITS,
             part_secs: PART_SECS,
             next_window: None,
+            progress: None,
             #[cfg(test)]
             fault: None,
         }
@@ -1772,6 +1888,7 @@ fn test_batch_checked(
     cands: &[u64],
     idx0: u64,
     fault: Option<(u64, Fault)>,
+    progress: Option<&crate::progress::Progress>,
 ) -> Vec<Result<Outcome>> {
     let t = Instant::now();
     let forms: Result<Vec<Form>> = cands.iter().map(|&c| plan.form_of(c)).collect();
@@ -1779,7 +1896,7 @@ fn test_batch_checked(
         let r = if plan.first().is_minus() { device.fermat(&fs)? } else { device.fermat_plus(&fs)? };
         Ok((fs, r))
     });
-    follow_up(&device.name(), pool, plan.kind, cands.len(), answer, idx0, t.elapsed().as_secs_f64(), fault)
+    follow_up(&device.name(), pool, plan.kind, cands.len(), answer, idx0, t.elapsed().as_secs_f64(), fault, progress)
 }
 
 /// The test of one member of a candidate's form with Special: (prime, x) by LLR for a −1 member, (prime, a) by
@@ -1806,7 +1923,8 @@ type Answer = (Vec<Form>, Vec<(crate::proof::FermatResult, ArithStats)>);
 /// verdicts, or its error) for `count` candidates at positions `idx0`, …: on `pool`, for a probable prime the tests
 /// of `kind`'s members in order with Special, the next only while the earlier ones are prime (for a twin the LLR
 /// test, and if that is prime the Proth test). One result per candidate, in order; an error of the device is the
-/// result of each of them. `secs`: the device's wall time, shared equally.
+/// result of each of them. `secs`: the device's wall time, shared equally. A `proving` event goes to `progress`
+/// before each member's test of a probable prime.
 #[allow(clippy::too_many_arguments)]
 fn follow_up(
     device: &str,
@@ -1817,6 +1935,7 @@ fn follow_up(
     idx0: u64,
     secs: f64,
     fault: Option<(u64, Fault)>,
+    progress: Option<&crate::progress::Progress>,
 ) -> Vec<Result<Outcome>> {
     let answer = answer.and_then(|(fs, r)| {
         if r.len() != fs.len() {
@@ -1849,7 +1968,21 @@ fn follow_up(
                     prp: f.probable_prime || (cfg!(test) && fault == Some((idx, Fault::Prp))),
                 };
                 if o.prp {
-                    for &mb in kind.members() {
+                    for (i, &mb) in kind.members().iter().enumerate() {
+                        if let Some(p) = progress {
+                            p.emit(
+                                "proving",
+                                serde_json::json!({
+                                    "k": form.k.to_string(),
+                                    "m": form.m,
+                                    "index": idx,
+                                    "member": mb.text(form),
+                                    "member_index": i,
+                                    "members": kind.members().len(),
+                                    "digits": mb.form(form).digits(),
+                                }),
+                            );
+                        }
                         let (prime, tag) = test_member(form, mb)?;
                         o.members.push(prime, tag);
                         if !prime {
@@ -1882,6 +2015,7 @@ struct StagedRun<'a> {
     fault: Option<(u64, Fault)>,
     requested: &'a (dyn Fn() -> bool + Sync),
     part: &'a PartPlan,
+    progress: Option<&'a crate::progress::Progress>,
 }
 
 /// The saves in the middle of a batch on a staged device ([`HuntConfig::part_digits`]): the file and the tag, the
@@ -2037,7 +2171,7 @@ fn staged_loop(
                 let t = Instant::now();
                 let answer = r.and_then(|(fs, r)| Ok((fs, run.pool.install(|| run.st.judge(r))?)));
                 let secs = secs + t.elapsed().as_secs_f64();
-                let outs = follow_up(name, run.pool, run.plan.kind, end - start, answer, start as u64, secs, run.fault);
+                let outs = follow_up(name, run.pool, run.plan.kind, end - start, answer, start as u64, secs, run.fault, run.progress);
                 if tx_j.send((start, outs)).is_err() {
                     break;
                 }
@@ -2180,18 +2314,81 @@ fn check_tag(tag: &str) -> Result<()> {
 }
 
 /// Exclusive lock on one tag: `<results>/<tag>.lock`, made with `create_new` so a second run of the same tag is
-/// refused, and removed when the hunt returns (normal stop, Ctrl+C stop or error). A killed process leaves it behind.
+/// refused, and removed when the hunt returns (normal stop, Ctrl+C stop, stop by the control file, or error). The
+/// file records its holder ([`crate::lockfile::Holder`]: computer, process id, start time). A killed process leaves
+/// the file behind; the next run of the tag on the same computer finds that its holder no longer runs, says so in
+/// one line and takes the lock over. A lock of a running process, a lock from another computer and a lock file
+/// whose holder cannot be read are refused, and left as they are.
 struct TagLock(PathBuf);
 
 impl TagLock {
-    fn take(results: &Path, tag: &str) -> Result<TagLock> {
+    /// The lock, and the line of notice when a stale lock was taken over.
+    fn take(results: &Path, tag: &str) -> Result<(TagLock, Option<String>)> {
+        use crate::lockfile::{lock_state, LockState};
         std::fs::create_dir_all(results).map_err(|e| format!("{}: {e}", results.display()))?;
         let path = results.join(format!("{tag}.lock"));
+        let mut notice = None;
+        // At most two rounds: a stale lock is moved aside and the lock is made again.
+        for _ in 0..2 {
+            match Self::create(&path)? {
+                Some(lock) => return Ok((lock, notice)),
+                None => match lock_state(&path) {
+                    // Gone between the two calls (its run ended): try again.
+                    LockState::Free => {}
+                    LockState::Live(h) => {
+                        return Err(format!(
+                            "tag {tag} is locked by {}: another run of this tag is going (lock file {})",
+                            h.describe(),
+                            path.display()
+                        ))
+                    }
+                    LockState::Elsewhere(h) => {
+                        return Err(format!(
+                            "tag {tag} is locked by kt on another computer ({}, process {}, started {}); it is not \
+                             touched from here. If no run of it is going there, delete the lock file {} and start again",
+                            h.host,
+                            h.pid,
+                            h.started_utc,
+                            path.display()
+                        ))
+                    }
+                    LockState::Unknown(_) => {
+                        return Err(format!(
+                            "lock file {} exists: another run of tag {tag} may be going. If no other run is going, delete \
+                             that file and start again",
+                            path.display()
+                        ))
+                    }
+                    LockState::Stale(h) => {
+                        // Moved aside by rename, which only one process can do: two runs that both found the stale
+                        // lock cannot both take it.
+                        let mut aside = path.as_os_str().to_owned();
+                        aside.push(format!(".stale-{}", std::process::id()));
+                        let aside = PathBuf::from(aside);
+                        if std::fs::rename(&path, &aside).is_ok() {
+                            let _ = std::fs::remove_file(&aside);
+                            notice = Some(format!(
+                                "the lock file {} was left by process {} (started {}), which no longer runs on this \
+                                 computer: taken over",
+                                path.display(),
+                                h.pid,
+                                h.started_utc
+                            ));
+                        }
+                    }
+                },
+            }
+        }
+        Err(format!("lock file {} exists: another run of tag {tag} may be going; start again", path.display()))
+    }
+
+    /// Makes the lock file with this process as its holder; None if it exists.
+    fn create(path: &Path) -> Result<Option<TagLock>> {
         // Windows: a lock just removed by the previous run of this tag can stay "delete pending" for a moment
         // (virus scanner, indexer), which gives PermissionDenied: retry for about 2 s.
         let mut tries = 0;
         let opened = loop {
-            match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(path) {
                 Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && tries < 40 => {
                     tries += 1;
                     std::thread::sleep(std::time::Duration::from_millis(50));
@@ -2202,14 +2399,13 @@ impl TagLock {
         match opened {
             Ok(mut f) => {
                 use std::io::Write;
-                let _ = writeln!(f, "kt hunt, process {}, started {}", std::process::id(), utc_now());
-                Ok(TagLock(path))
+                let holder = crate::lockfile::Holder::this_process();
+                let _ = writeln!(f, "{}", serde_json::to_string(&holder).unwrap_or_default());
+                let _ = f.sync_all();
+                Ok(Some(TagLock(path.to_path_buf())))
             }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(format!(
-                "lock file {} exists: another run of tag {tag} may be going. If no other run is going, delete that file and start again",
-                path.display()
-            )),
-            Err(e) => Err(format!("{}: {e}", path.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(None),
+            Err(e) => Err(crate::progress::io_message(&path.display().to_string(), &e)),
         }
     }
 }
@@ -2236,6 +2432,86 @@ impl Drop for TagLock {
 pub fn auto_batch(threads: usize, t_test: f64) -> usize {
     let b = if t_test > 0.0 { threads as f64 * 10.0 / t_test } else { 4096.0 };
     (b.min(4096.0) as usize).max(threads).max(1)
+}
+
+/// The fields of a `progress` event ([`crate::progress`]): the counts of the record, the session's rate of
+/// first-member tests (`session_tests` in `secs`), the expected seconds to the next find and to the target, the
+/// window, and the checks (passed and failed, fallbacks, spot checks and disagreements). `total_secs`: the hunt's
+/// seconds over all sessions so far.
+fn progress_fields(rec: &HuntRecord, session_tests: u64, secs: f64, total_secs: f64) -> serde_json::Value {
+    let rate = if secs > 0.0 { session_tests as f64 / secs } else { 0.0 };
+    let eta = |finds: f64| (rate > 0.0).then(|| finds * rec.expected_tests_per_twin / rate);
+    let left = rec.twins_target.map(|t| t.saturating_sub(rec.twins.len() as u64));
+    // Checks passed: the Gerbicz checks of the checked order and the spot and +1 checks of the plain order.
+    let failed = rec.gerbicz_failures + rec.spot_disagreements + rec.plus_disagreements;
+    let made = rec.gerbicz_checks + rec.spot_checks + rec.plus_checks;
+    serde_json::json!({
+        "tests_first": rec.first_tests(),
+        "tests_minus": rec.tests_minus,
+        "tests_plus": rec.tests_plus,
+        "session_tests": session_tests,
+        "rate": rate,
+        "finds": rec.twins.len(),
+        "target": rec.twins_target,
+        "expected_tests_per_find": rec.expected_tests_per_twin,
+        "expected_seconds_to_next_find": eta(1.0),
+        "expected_seconds_to_target": left.and_then(|l| eta(l as f64)),
+        "next_index": rec.next_index,
+        "window": rec.window(),
+        "window_survivor": rec.next_index - rec.window_start(),
+        "window_survivors": rec.window_survivors(),
+        "session_seconds": secs,
+        "total_seconds": total_secs,
+        "checks": {
+            "passed": made.saturating_sub(failed),
+            "failed": failed,
+            "gerbicz_checks": rec.gerbicz_checks,
+            "gerbicz_failures": rec.gerbicz_failures,
+            "fallbacks": rec.fft_fallbacks,
+            "spot_checks": rec.spot_checks,
+            "spot_disagreements": rec.spot_disagreements,
+            "plus_checks": rec.plus_checks,
+            "plus_disagreements": rec.plus_disagreements,
+            "probable_primes": rec.fermat_prp,
+            "pseudoprimes": rec.fermat_pseudoprimes,
+        },
+    })
+}
+
+/// The fields of a `sieve` event for one stage (`stage` counted from 1) under `rule`: the stage's bounds, what it
+/// removed, the survivors, and for a fixed depth the share of the sieve done, ln(bound) / ln(depth) (None under
+/// automatic depth, whose end is known only when it is reached).
+fn sieve_fields(s: &StageRec, stage: usize, rule: &DepthRule, window: u64) -> serde_json::Value {
+    let share = match *rule {
+        DepthRule::Fixed(b) if b > 3 => Some(((s.to_p.max(2) as f64).ln() / (b as f64).ln()).min(1.0)),
+        _ => None,
+    };
+    serde_json::json!({
+        "stage": stage,
+        "from_p": s.from_p,
+        "bound": s.to_p,
+        "removed": s.removed,
+        "survivors": s.survivors,
+        "seconds": s.seconds,
+        "value_factor": s.value_factor,
+        "share_done": share,
+        "window": window,
+    })
+}
+
+/// The members of a find as the `find` event gives them: each as text, its digits and how it is proved.
+fn find_members(kind: &dyn Kind, form: &Form) -> serde_json::Value {
+    kind.members()
+        .iter()
+        .map(|mb| {
+            serde_json::json!({
+                "label": mb.label(),
+                "text": mb.text(form),
+                "digits": mb.value(form).to_string_radix(10).len(),
+                "proof": crate::kind::proof_name(*mb),
+            })
+        })
+        .collect()
 }
 
 /// The progress line: counts, the session's rate of first-member tests, and the expected time to the next find of
@@ -2280,16 +2556,133 @@ pub fn hunt(cfg: &HuntConfig, stop: &AtomicBool) -> Result<HuntRecord> {
     hunt_with(cfg, stop, None)
 }
 
+/// A line for people, when the hunt is `verbose`: through its progress output ([`crate::progress::Progress::human`])
+/// when it has one, else on standard output.
+fn say_in(cfg: &HuntConfig, s: &str) {
+    if cfg.verbose {
+        match &cfg.progress {
+            Some(p) => p.human(s),
+            None => println!("{s}"),
+        }
+    }
+}
+
+/// An event of the hunt's progress output, if it has one.
+fn emit_in(cfg: &HuntConfig, event: &str, fields: serde_json::Value) {
+    if let Some(p) = &cfg.progress {
+        p.emit(event, fields);
+    }
+}
+
+/// The control file of a hunt: `<results>/<tag>.control`. A front end (or a person) writes `stop` into it to stop
+/// the hunt as Ctrl+C does; see [`hunt_with`].
+pub fn control_file(results: &Path, tag: &str) -> PathBuf {
+    results.join(format!("{tag}.control"))
+}
+
+/// The status file of a hunt: `<results>/<tag>.status.json` ([`crate::progress`]).
+pub fn status_file(results: &Path, tag: &str) -> PathBuf {
+    results.join(format!("{tag}.status.json"))
+}
+
+/// How often the control file is read, seconds.
+pub const CONTROL_SECS: f64 = 1.0;
+
+/// Reads the control file about every [`CONTROL_SECS`] until `done`: `stop` (the first word of the file, any case)
+/// raises the stop request as Ctrl+C does and marks `by_control`; other words are named in one warning and
+/// otherwise ignored (`pause` and `continue` are for later).
+fn watch_control(cfg: &HuntConfig, path: &Path, stop: &AtomicBool, by_control: &AtomicBool, done: &AtomicBool) {
+    let mut warned = String::new();
+    let mut last = Instant::now() - Duration::from_secs_f64(CONTROL_SECS);
+    while !done.load(Ordering::SeqCst) {
+        if last.elapsed().as_secs_f64() >= CONTROL_SECS {
+            last = Instant::now();
+            if let Ok(text) = std::fs::read_to_string(path) {
+                let word = text.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+                if word == "stop" {
+                    if !stop.swap(true, Ordering::SeqCst) {
+                        by_control.store(true, Ordering::SeqCst);
+                        say_in(
+                            cfg,
+                            &format!(
+                                "[{}] control file {}: stopping after this batch, or on the graphics card from {} digits \
+                                 at its next passed check with the batch saved (checkpoint follows)",
+                                cfg.tag,
+                                path.display(),
+                                PART_DIGITS
+                            ),
+                        );
+                        emit_in(cfg, "stopping", serde_json::json!({ "by": "control file" }));
+                    }
+                } else if !word.is_empty() && word != warned {
+                    say_in(cfg, &format!("[{}] control file {}: {word:?} is not understood (only stop); ignored", cfg.tag, path.display()));
+                    emit_in(
+                        cfg,
+                        "warning",
+                        serde_json::json!({ "code": "control_not_understood", "message": format!("control file word {word:?} is not understood; only stop is") }),
+                    );
+                    warned = word;
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// [`hunt`], with the checked Fermat tests of the checked order run by `device`; None: the processor, on the
 /// hunt's own threads ([`CpuDevice`]). The device is asked once per batch; the rest of each test (LLR and Proth
 /// of a probable prime) runs on the hunt's threads, and the results are applied in test order.
+///
+/// While the hunt holds its lock it reads its control file ([`control_file`]) about once a second: `stop` there
+/// stops it at the next safe point exactly as Ctrl+C does (the record's reason is "interrupted"). A control file
+/// left from before the hunt began is removed when the lock is taken, and the file is removed when the hunt ends.
+/// With a progress output ([`HuntConfig::progress`]) the hunt writes its events and its status file
+/// ([`status_file`]).
 pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn FermatDevice>) -> Result<HuntRecord> {
-    let t0 = Instant::now();
-    let started_utc = utc_now();
     check_tag(&cfg.tag)?;
     if cfg.threads == 0 || cfg.batch == Some(0) {
         return Err("threads and batch must be at least 1".into());
     }
+    if matches!(cfg.target.mode, ModeSpec::Family { .. }) && cfg.next_window == Some(true) {
+        return Err("a family hunt has one range of c; only record hunts go on in a next window".into());
+    }
+    let (_lock, notice) = TagLock::take(&cfg.results, &cfg.tag)?;
+    if let Some(n) = notice {
+        say_in(cfg, &format!("[{}] {n}", cfg.tag));
+        emit_in(cfg, "warning", serde_json::json!({ "code": "stale_lock_taken_over", "message": n }));
+    }
+    if let Some(p) = &cfg.progress {
+        p.status_file(status_file(&cfg.results, &cfg.tag));
+    }
+    let control = control_file(&cfg.results, &cfg.tag);
+    if control.exists() {
+        let _ = std::fs::remove_file(&control);
+        say_in(cfg, &format!("[{}] control file {} was left from before this run: removed", cfg.tag, control.display()));
+    }
+    let by_control = AtomicBool::new(false);
+    let done = AtomicBool::new(false);
+    let r = std::thread::scope(|s| {
+        s.spawn(|| watch_control(cfg, &control, stop, &by_control, &done));
+        let r = hunt_locked(cfg, stop, device, &by_control);
+        done.store(true, Ordering::SeqCst);
+        r
+    });
+    let _ = std::fs::remove_file(&control);
+    if let (Err(e), Some(p)) = (&r, &cfg.progress) {
+        p.stopped(e, true);
+    }
+    r
+}
+
+/// The hunt itself, once [`hunt_with`] holds the lock. `by_control`: the stop request came from the control file.
+fn hunt_locked(
+    cfg: &HuntConfig,
+    stop: &AtomicBool,
+    device: Option<&dyn FermatDevice>,
+    by_control: &AtomicBool,
+) -> Result<HuntRecord> {
+    let t0 = Instant::now();
+    let started_utc = utc_now();
     // Whether the hunt goes on in the next window of K when its window's survivors are all tested.
     let next_window = match (&cfg.target.mode, cfg.next_window) {
         (ModeSpec::Family { .. }, Some(true)) => {
@@ -2299,12 +2692,8 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
         (ModeSpec::Record { .. }, Some(on)) => on,
         (ModeSpec::Record { k_count, .. }, None) => k_count.is_none(),
     };
-    let _lock = TagLock::take(&cfg.results, &cfg.tag)?;
-    let say = |s: &str| {
-        if cfg.verbose {
-            println!("{s}");
-        }
-    };
+    let say = |s: &str| say_in(cfg, s);
+    let emit = |event: &str, fields: serde_json::Value| emit_in(cfg, event, fields);
     let plan = plan_for(&cfg.target, cfg.kind)?;
     let (one, many) = plan.kind.words();
     // The checked test of a +1 first member (kind proth) runs where the device takes that sign.
@@ -2391,6 +2780,18 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
                 rec.twins.len()
             ));
         }
+        emit(
+            "resumed",
+            serde_json::json!({
+                "next_index": rec.next_index,
+                "tests_first": rec.first_tests(),
+                "finds": rec.twins.len(),
+                "window": w,
+                "depth": rec.window_depth(),
+                "survivors": rec.window_survivors(),
+                "expected_tests_per_find": rec.expected_tests_per_twin,
+            }),
+        );
         if plan.kind.record_kind().is_some() {
             say(&format!("[{}] {}", cfg.tag, path_line(&plan, device)?));
         }
@@ -2444,10 +2845,24 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             }
         }
         let trial = if cfg.lane_trial && cfg.reduce == Reduce::Auto && taken && cfg.device_report.is_none() {
+            if let Some(p) = &cfg.progress {
+                p.stage("measuring");
+            }
             let t = load_trial(&plan, cfg.threads, cfg.trial_secs)?;
             for line in t.lines() {
                 say(&format!("[{}] {line}", cfg.tag));
             }
+            emit(
+                "trial",
+                serde_json::json!({
+                    "device": "cpu",
+                    "rows": t.rows.iter().map(|r| serde_json::json!({
+                        "simd": r.simd, "lanes": r.lanes, "threads": r.threads, "squarings_per_second": r.rate,
+                    })).collect::<Vec<_>>(),
+                    "chosen": t.chosen,
+                    "seconds": t.seconds,
+                }),
+            );
             Some(t)
         } else {
             None
@@ -2478,11 +2893,14 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             (None, Some(x)) => Need::Seconds(x),
             (None, None) => Need::All,
         };
-        let tag = cfg.tag.clone();
+        if let Some(p) = &cfg.progress {
+            p.stage("sieving");
+        }
+        let mut stage = 0;
         let stages = run_sieve(&plan, &mut sieve, &cfg.depth, cfg.threads, t_test, need, &mut |s| {
-            if cfg.verbose {
-                println!("[{tag}] {}", s.line_for(plan.kind));
-            }
+            stage += 1;
+            say(&format!("[{}] {}", cfg.tag, s.line_for(plan.kind)));
+            emit("sieve", sieve_fields(s, stage, &cfg.depth, 0));
         })?;
         let sieve_file = format!("sieve/{}.sieve", cfg.tag);
         sieve.save(&cfg.results.join(&sieve_file))?;
@@ -2538,6 +2956,18 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             "[{}] depth {depth}: {survivors} survivors of {}, expected {:.0} tests per {one}",
             cfg.tag, plan.candidates, rec.expected_tests_per_twin
         ));
+        emit(
+            "sieve_done",
+            serde_json::json!({
+                "window": 0,
+                "depth": depth,
+                "survivors": survivors,
+                "candidates": plan.candidates,
+                "expected_tests_per_find": rec.expected_tests_per_twin,
+                "t_test": rec.t_test,
+                "seconds": rec.sieve_seconds,
+            }),
+        );
         write_record(&json_path, &rec)?;
         (rec, sieve, 0.0)
     };
@@ -2605,6 +3035,9 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
         say(&format!("[{}] tests on {} in batches of {batch}: prepared, run and judged at once", cfg.tag, st.name()));
     }
     let tl0 = Instant::now();
+    if let Some(p) = &cfg.progress {
+        p.stage("testing");
+    }
     let prior_test = rec.test_seconds;
     let tests0 = rec.first_tests();
     let (mut last_ckpt, mut last_prog) = (Instant::now(), Instant::now());
@@ -2744,6 +3177,22 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
                 rec.fermat_prp += u64::from(out.prp);
                 rec.fermat_pseudoprimes += u64::from(out.prp && !first_prime);
                 let failures = out.stats.gerbicz_failures;
+                if failures > 0 {
+                    let form = plan.form_of(at(idx))?;
+                    emit(
+                        "check_failed",
+                        serde_json::json!({
+                            "what": "gerbicz",
+                            "count": failures,
+                            "k": form.k.to_string(),
+                            "m": form.m,
+                            "index": idx,
+                            "device": device.name(),
+                            "action": "the number was tested again with exact arithmetic (GMP); its result stands",
+                            "failed_total": rec.gerbicz_failures,
+                        }),
+                    );
+                }
                 if found {
                     let form = plan.form_of(at(idx))?;
                     let name = format!("{}_{}_{}.cert", cfg.tag, form.k, form.m);
@@ -2756,6 +3205,27 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
                             // The digits of the largest member: of K·2^m + 1 for twin, riesel and proth, as before.
                             let digits = plan.kind.digits(&form);
                             say(&format!("[{}] {one} proven: {} ({digits} digits)", cfg.tag, plan.kind.find_text(&form)));
+                            // The members' digits are worked out only when the events are read.
+                            if cfg.progress.as_ref().is_some_and(|p| p.json()) {
+                                emit(
+                                    "find",
+                                    serde_json::json!({
+                                        "kind": plan.kind.name(),
+                                        "k": form.k.to_string(),
+                                        "m": form.m,
+                                        "c": plan.is_family().then_some(at(idx)),
+                                        "digits": digits,
+                                        "index": idx,
+                                        "text": plan.kind.find_text(&form),
+                                        "members": find_members(plan.kind, &form),
+                                        "certificate": format!("certs/{name}"),
+                                        "certificate_path": certs.join(&name).display().to_string(),
+                                        "rechecked": true,
+                                        "seconds": out.seconds,
+                                        "finds": rec.twins.len() + 1,
+                                    }),
+                                );
+                            }
                             rec.twins.push(Twin {
                                 k: form.k.to_string(),
                                 m: form.m,
@@ -2767,8 +3237,21 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
                                 status: "proven".into(),
                             });
                         }
+                        Err(e) if e.contains(crate::progress::DISK_FULL) => {
+                            // Not a failed proof: the certificate could not be written. The position is tested again
+                            // on resume.
+                            rec.next_index = idx as u64;
+                            return Ok(Err(e));
+                        }
                         Err(e) => {
                             eprintln!("[{}] WARNING: {one} {}*2^{} not recorded as proven: {e}", cfg.tag, form.k, form.m);
+                            emit(
+                                "warning",
+                                serde_json::json!({
+                                    "code": "find_not_proven",
+                                    "message": format!("{one} {}*2^{} not recorded as proven: {e}", form.k, form.m),
+                                }),
+                            );
                             rec.rejected.push(Rejected { k: form.k.to_string(), m: form.m, index: idx as u64, reason: e });
                         }
                     }
@@ -2793,9 +3276,14 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
                 say(&progress_line(plan.kind, rec, rec.first_tests() - tests0, tl0.elapsed().as_secs_f64()));
                 last_prog = Instant::now();
             }
+            if let Some(p) = cfg.progress.as_deref().filter(|p| p.progress_due()) {
+                let secs = tl0.elapsed().as_secs_f64();
+                p.progress(progress_fields(rec, rec.first_tests() - tests0, secs, prior_total + t0.elapsed().as_secs_f64()));
+            }
             if last_ckpt.elapsed().as_secs_f64() >= cfg.checkpoint_secs {
                 save(rec, "running")?;
                 last_ckpt = Instant::now();
+                emit("checkpoint", serde_json::json!({ "record": json_path.display().to_string(), "next_index": rec.next_index }));
             }
             Ok(())
         };
@@ -2883,6 +3371,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
                 fault,
                 requested: &requested,
                 part: &part,
+                progress: cfg.progress.as_deref(),
             }, &mut rec, &stop_now, &mut |rec, start, outs, rule| apply(rec, start, outs, Some(rule)), &mut after_batch)? {
                 Ok(reason) => reason,
                 Err(e) => return Err(fail(&mut rec, e)),
@@ -2899,7 +3388,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
                 }
                 let cands = &order[start - base..end - base];
                 let outs: Vec<Result<Outcome>> = if checked {
-                    test_batch_checked(device, &pool, &plan, cands, start as u64, fault)
+                    test_batch_checked(device, &pool, &plan, cands, start as u64, fault, cfg.progress.as_deref())
                 } else {
                     pool.install(|| {
                         if reduce == Reduce::Vfft {
@@ -2966,15 +3455,23 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             "[{}] window {next}: K odd in [{}, {}) ({} odd K); sieved to the depth of the first window, {}",
             cfg.tag, np.lo, np.hi, np.candidates, rec.depth
         ));
+        emit(
+            "window",
+            serde_json::json!({ "window": next, "range_lo": np.lo, "range_hi": np.hi, "candidates": np.candidates, "depth": rec.depth }),
+        );
+        if let Some(p) = &cfg.progress {
+            p.stage("sieving");
+        }
         if cfg!(test) && fault == Some((next, Fault::StopInSieve)) {
             stop.store(true, Ordering::SeqCst);
         }
         let ts = Instant::now();
         let mut sieve = np.new_sieve()?;
+        let mut stage = 0;
         let stages = run_sieve(&np, &mut sieve, &DepthRule::Fixed(rec.depth), cfg.threads, rec.t_test, Need::All, &mut |s| {
-            if cfg.verbose {
-                println!("[{}] {}", cfg.tag, s.line_for(plan.kind));
-            }
+            stage += 1;
+            say(&format!("[{}] {}", cfg.tag, s.line_for(plan.kind)));
+            emit("sieve", sieve_fields(s, stage, &DepthRule::Fixed(rec.depth), next));
         })?;
         // The new window's file is written and named in the record before the old one goes, so that a stop at any
         // point leaves the record with its sieve file.
@@ -3005,6 +3502,21 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             np.candidates,
             rec.expected_tests_per_twin
         ));
+        emit(
+            "sieve_done",
+            serde_json::json!({
+                "window": next,
+                "depth": rec.window_depth(),
+                "survivors": survivors.len(),
+                "candidates": np.candidates,
+                "expected_tests_per_find": rec.expected_tests_per_twin,
+                "t_test": rec.t_test,
+                "seconds": rec.windows.last().map_or(0.0, |w| w.sieve_seconds),
+            }),
+        );
+        if let Some(p) = &cfg.progress {
+            p.stage("testing");
+        }
     };
     rec.sessions.push(Session {
         started_utc,
@@ -3019,6 +3531,10 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
     });
     save(&mut rec, reason)?;
     say(&progress_line(plan.kind, &rec, rec.first_tests() - tests0, tl0.elapsed().as_secs_f64()));
+    if let Some(p) = &cfg.progress {
+        // The last progress event holds the counts as saved.
+        p.progress(progress_fields(&rec, rec.first_tests() - tests0, tl0.elapsed().as_secs_f64(), rec.total_seconds));
+    }
     if let Some((start, end, squarings, m)) = *part.stopped.lock().unwrap() {
         say(&format!(
             "[{}] part batch saved in {}: positions {start} to {}, squaring {squarings} of {m} ({:.1}%); the record holds \
@@ -3030,6 +3546,23 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
         ));
     }
     say(&format!("[{}] stopped: {reason}; total {:.2} s; record {}", cfg.tag, rec.total_seconds, json_path.display()));
+    if let Some(p) = &cfg.progress {
+        let by = (reason == "interrupted").then(|| if by_control.load(Ordering::SeqCst) { "control file" } else { "signal" });
+        p.emit(
+            "stopped",
+            serde_json::json!({
+                "reason": reason,
+                "code": crate::progress::stop_code(reason),
+                "by": by,
+                "finds": rec.twins.len(),
+                "tests_first": rec.first_tests(),
+                "total_seconds": rec.total_seconds,
+                "record": json_path.display().to_string(),
+                "part_batch": part.stopped.lock().unwrap().is_some(),
+            }),
+        );
+        p.stopped(reason, false);
+    }
     Ok(rec)
 }
 

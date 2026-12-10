@@ -10,3 +10,7 @@ rayon = "1.12.0"
 rug = { version = "1", default-features = false, features = ["integer", "std"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.156", features = ["float_roundtrip"] }
+
+# Whether the process that holds a hunt's lock still runs (lockfile.rs). Already in the build through ctrlc.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }

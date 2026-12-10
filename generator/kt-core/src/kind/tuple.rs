@@ -25,6 +25,8 @@ use super::{tuple_range_len, tuple_tests_per_find, Kind, Member};
 pub struct Tuple {
     name: &'static str,
     description: &'static str,
+    plain_name: &'static str,
+    plain_line: &'static str,
     members: &'static [Member],
     words: (&'static str, &'static str),
     /// C = ∏_{p odd prime} (1 − ω(p)/p)/(1 − 1/p)^k for the k members.
@@ -38,6 +40,14 @@ impl Kind for Tuple {
 
     fn description(&self) -> &'static str {
         self.description
+    }
+
+    fn plain_name(&self) -> &'static str {
+        self.plain_name
+    }
+
+    fn plain_line(&self) -> &'static str {
+        self.plain_line
     }
 
     fn members(&self) -> &'static [Member] {
@@ -72,6 +82,8 @@ const QUADRUPLE: f64 = 0.518_897_607_89;
 pub static SOPHIE: Tuple = Tuple {
     name: "sophie",
     description: "Sophie Germain pairs p = K*2^m-1 and 2p+1 = K*2^(m+1)-1, both proved by LLR",
+    plain_name: "Sophie Germain pair",
+    plain_line: "A prime p for which 2p + 1 is prime too.",
     members: &[Member::minus(0), Member::minus(1)],
     words: ("pair", "pairs"),
     constant: PAIR,
@@ -81,6 +93,8 @@ pub static SOPHIE: Tuple = Tuple {
 pub static CUNNINGHAM2: Tuple = Tuple {
     name: "cunningham2",
     description: "pairs of the second kind p = K*2^m+1 and 2p-1 = K*2^(m+1)+1, both proved by Proth's test",
+    plain_name: "Cunningham pair, second kind",
+    plain_line: "A prime p for which 2p − 1 is prime too.",
     members: &[Member::plus(0), Member::plus(1)],
     words: ("pair", "pairs"),
     constant: PAIR,
@@ -90,6 +104,8 @@ pub static CUNNINGHAM2: Tuple = Tuple {
 pub static TWIN_SOPHIE: Tuple = Tuple {
     name: "twin-sophie",
     description: "triples K*2^m-1, K*2^m+1, K*2^(m+1)-1: a twin whose lower member is a Sophie Germain prime",
+    plain_name: "Twin with a Sophie Germain prime",
+    plain_line: "A twin pair whose lower prime p also has 2p + 1 prime.",
     members: &[Member::minus(0), Member::plus(0), Member::minus(1)],
     words: ("triple", "triples"),
     constant: TRIPLE,
@@ -99,6 +115,8 @@ pub static TWIN_SOPHIE: Tuple = Tuple {
 pub static CHAIN3: Tuple = Tuple {
     name: "chain3",
     description: "Cunningham chains of the first kind K*2^m-1, K*2^(m+1)-1, K*2^(m+2)-1, proved by LLR",
+    plain_name: "Cunningham chain, first kind",
+    plain_line: "Three primes, each twice the one before plus 1.",
     members: &[Member::minus(0), Member::minus(1), Member::minus(2)],
     words: ("chain", "chains"),
     constant: TRIPLE,
@@ -108,6 +126,8 @@ pub static CHAIN3: Tuple = Tuple {
 pub static CHAIN3_2: Tuple = Tuple {
     name: "chain3-2",
     description: "Cunningham chains of the second kind K*2^m+1, K*2^(m+1)+1, K*2^(m+2)+1, proved by Proth's test",
+    plain_name: "Cunningham chain, second kind",
+    plain_line: "Three primes, each twice the one before minus 1.",
     members: &[Member::plus(0), Member::plus(1), Member::plus(2)],
     words: ("chain", "chains"),
     constant: TRIPLE,
@@ -117,6 +137,8 @@ pub static CHAIN3_2: Tuple = Tuple {
 pub static BITWIN: Tuple = Tuple {
     name: "bitwin",
     description: "bi-twin chains K*2^m-1, K*2^m+1, K*2^(m+1)-1, K*2^(m+1)+1: two twins, the second at twice the first",
+    plain_name: "Bi-twin chain",
+    plain_line: "Two twin pairs, the second at twice the size of the first.",
     members: &[Member::minus(0), Member::plus(0), Member::minus(1), Member::plus(1)],
     words: ("bi-twin", "bi-twins"),
     constant: QUADRUPLE,

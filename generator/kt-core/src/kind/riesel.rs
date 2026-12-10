@@ -19,6 +19,14 @@ impl Kind for Riesel {
         "single primes K*2^m-1, proved by LLR"
     }
 
+    fn plain_name(&self) -> &'static str {
+        "Riesel prime"
+    }
+
+    fn plain_line(&self) -> &'static str {
+        "A prime just below K times a power of two."
+    }
+
     fn members(&self) -> &'static [Member] {
         MEMBERS
     }
