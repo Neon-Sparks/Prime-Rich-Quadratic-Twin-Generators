@@ -523,9 +523,11 @@ fn low_priority_pause_and_resume() {
     let pid2 = r["pid"].as_u64().unwrap();
     let ev = g.follow("p300", r["offset"].as_u64().unwrap(), 120, &|ev| has(ev, "started"));
     assert_eq!(ev[0]["resume"], true, "{}", ev[0]);
-    let normal = if cfg!(windows) { "Normal" } else { "0" };
+    // Not lowered: the priority this test itself runs at (a build machine may run everything below normal, and a
+    // child process inherits that).
+    let normal = priority_of(u64::from(std::process::id()));
     let p = priority_of(pid2);
-    assert!(p == normal || p.is_empty(), "{p}");
+    assert!(p == normal || p.is_empty(), "{p} against {normal}");
     assert_eq!(g.post("/api/hunt/stop", json!({ "tag": "p300" })).0, 200);
     assert_eq!(g.wait_ended("p300", 120), Some(0));
     // A hunt with no events file (made in a terminal) has no last command to resume.
