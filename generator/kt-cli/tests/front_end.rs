@@ -325,8 +325,16 @@ fn stop_by_control_file_and_resume() {
     let status: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("c.status.json")).unwrap()).unwrap();
     assert_eq!(status["state"], "running");
     assert_eq!(status["pid"].as_u64(), Some(u64::from(run.child.id())));
-    let o = kt(&["hunts", "--results", r, "--json"]);
-    let list: Value = serde_json::from_slice(&o.stdout).unwrap();
+    // The live count comes from the status file, which the hunt rewrites as it goes: wait for it to carry one.
+    let wait = Instant::now();
+    let list: Value = loop {
+        let o = kt(&["hunts", "--results", r, "--json"]);
+        let list: Value = serde_json::from_slice(&o.stdout).unwrap();
+        if list["hunts"][0]["tests_live"].is_u64() || wait.elapsed().as_secs() > 30 {
+            break list;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    };
     let h = &list["hunts"][0];
     assert_eq!((h["tag"].as_str(), h["state"].as_str()), (Some("c"), Some("running")), "{list}");
     assert_eq!(h["pid"].as_u64(), Some(u64::from(run.child.id())));
