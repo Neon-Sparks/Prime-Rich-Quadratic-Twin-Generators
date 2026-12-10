@@ -1,10 +1,11 @@
 //! The batch trial at the start of a hunt on the card (the spec's "The hunt with a card", "Batch size"): the
-//! table's batch for the hunt's size, its half and its double (those the card has memory for), each squaring for
+//! table's batch for the hunt's size, its half and its double (those the card's memory and its largest single
+//! buffer hold), each squaring for
 //! about `secs` after a warm-up, as T47's load trial does for the processor's lanes. The fastest is taken; its
 //! rate, turned into whole tests per second, is the test time of the sieve's depth rule and goes into the record.
 
 use crate::arith::{arith_for, digits_to_int, from_r_form, int_to_digits, r_bits, to_r_form, Arith, K_BITS};
-use crate::card::{memory_check, Card, Slot};
+use crate::card::{largest_buffer, memory_check, Card, Slot};
 use kt_core::device::DeviceReport;
 use kt_core::family::{Form, Result};
 use rayon::prelude::*;
@@ -58,9 +59,11 @@ pub fn batch_trial_signed(card: &mut Card, form: &Form, plus: bool, secs: f64) -
         )
     })?;
     let (k0, m) = (form.k.to_u64().expect("below 2^47"), form.m);
-    let memory = card.info().memory_bytes;
-    let sizes: Vec<usize> =
-        [a.batch / 2, a.batch, 2 * a.batch].into_iter().filter(|&b| b >= 1 && memory_check(&a, b, memory).is_ok()).collect();
+    let (memory, max_alloc) = (card.info().memory_bytes, Some(card.max_alloc()).filter(|&x| x > 0).unwrap_or(u64::MAX));
+    let sizes: Vec<usize> = [a.batch / 2, a.batch, 2 * a.batch]
+        .into_iter()
+        .filter(|&b| b >= 1 && memory_check(&a, b, memory).is_ok() && largest_buffer(&a, b) <= max_alloc)
+        .collect();
     let rbits = r_bits(&a, m);
     let mut rows = Vec::new();
     let mut checks = Vec::new();

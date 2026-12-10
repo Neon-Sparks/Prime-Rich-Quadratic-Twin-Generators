@@ -525,8 +525,8 @@ fn three_primes_whole_tests_equal_processor() {
     let Some(two) = device() else { return };
     let two = two.with_primes(2);
     let dev = CardDevice::new(Card::open(0).expect("a card was found, so it opens"), cpu()).with_three_primes();
-    let big = Form { k: Integer::from(P100K), m: 3_000_000 };
-    assert!(dev.accepts(&big) && !two.accepts(&big), "903,000 digits: only three primes hold it");
+    let big = Form { k: Integer::from(P100K), m: 12_000_000 };
+    assert!(dev.accepts(&big) && !two.accepts(&big), "3,612,370 digits: only three primes hold it");
     drop(two);
     let mut ks = card_ks(81, 16, M10K);
     ks[5] = P10K;

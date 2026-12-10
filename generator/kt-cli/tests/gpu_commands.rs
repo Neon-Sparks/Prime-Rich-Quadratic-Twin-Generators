@@ -254,7 +254,7 @@ fn hunt_gpu_family_mode_refused() {
 
 /// T53's and T55's rows: 200,700-digit and 1,000,000-digit hunts are not refused for their size (without a card
 /// they fail for want of one, before the sieve); a size above the longest row is refused with the plain message,
-/// which names the largest size the table has (about 1,183,600 digits, three primes at 2^18). On any PC: no hunt
+/// which names the largest size the table has (about 75.7 million digits, three primes at 2^24). On any PC: no hunt
 /// runs.
 #[test]
 fn hunt_gpu_takes_the_large_rows() {
@@ -267,13 +267,13 @@ fn hunt_gpu_takes_the_large_rows() {
         assert!(out.contains("no graphics card") && !out.contains("outside the card's table"), "{out}");
     }
     for no_card in [true, false] {
-        let o = kt(&["hunt", "record", "--digits", "1300000", "--max-tests", "4", "--tag", "h", "--results", r, "--device", "gpu"], no_card);
+        let o = kt(&["hunt", "record", "--digits", "80000000", "--max-tests", "4", "--tag", "h", "--results", r, "--device", "gpu"], no_card);
         let out = text(&o);
         assert_eq!(o.status.code(), Some(1), "{out}");
         assert!(out.contains("outside the card's table, which covers 5000 digits to "), "{out}");
         assert!(!out.contains("no graphics card"), "{out}");
         let top: u64 = out.split("5000 digits to ").nth(1).and_then(|s| s.split(' ').next()).and_then(|s| s.parse().ok()).unwrap();
-        assert!((1_183_000..1_184_500).contains(&top), "{out}");
+        assert!((75_700_000..75_800_000).contains(&top), "{out}");
     }
     assert!(!dir.join("sieve").exists() || std::fs::read_dir(dir.join("sieve")).unwrap().next().is_none(), "no sieve");
     std::fs::remove_dir_all(&dir).ok();

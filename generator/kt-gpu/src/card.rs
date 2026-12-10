@@ -255,6 +255,13 @@ pub fn memory_check(a: &Arith, b: usize, memory_bytes: u64) -> Result<u64, Strin
     Ok(need)
 }
 
+/// The largest single buffer a batch of `b` numbers in the arithmetic `a` makes, in bytes: a transform buffer, one
+/// array of the length per prime and number. OpenCL caps one buffer at the card's largest allocation
+/// (CL_DEVICE_MAX_MEM_ALLOC_SIZE, often a quarter of its memory), which can refuse a batch that its memory holds.
+pub fn largest_buffer(a: &Arith, b: usize) -> u64 {
+    4 * (a.primes as u64) * (b as u64) * (a.len as u64)
+}
+
 /// Programs kept at most (a few sizes' worth); more, and those kept are dropped before the next are built.
 const PROGRAMS_KEPT: usize = 12;
 
@@ -281,6 +288,11 @@ impl Card {
     /// The card's name, maker and memory.
     pub fn info(&self) -> &CardInfo {
         &self.info
+    }
+
+    /// The card's largest single buffer, in bytes (CL_DEVICE_MAX_MEM_ALLOC_SIZE; 0 when the driver does not say).
+    pub fn max_alloc(&self) -> u64 {
+        self.device.max_mem_alloc_size().unwrap_or(0)
     }
 
     /// The card's local memory per work group, in bytes (0 when the driver does not say).
@@ -331,6 +343,15 @@ impl Card {
         let j = a.join();
         let half = len / 2;
         let need = memory_check(a, b, self.info.memory_bytes)?;
+        let max_alloc = self.device.max_mem_alloc_size().map_err(cl_err("asking the largest allocation"))?;
+        if largest_buffer(a, b) > max_alloc {
+            return Err(format!(
+                "graphics card: a batch of {b} numbers at length {len} needs one buffer of {} MB; the card's largest \
+                 allocation is {} MB (a smaller batch fits)",
+                largest_buffer(a, b) >> 20,
+                max_alloc >> 20
+            ));
+        }
         let max_wg = self.device.max_work_group_size().map_err(cl_err("asking the work-group size"))?;
         let lmem = self.device.local_mem_size().map_err(cl_err("asking the local memory"))?;
         let lneed = local_memory_need(a);
@@ -773,7 +794,9 @@ mod tests {
             let w = powmod(GEN[pr], (p - 1) >> MAX_LEN_LOG, p);
             assert_eq!(powmod(w, 1 << (MAX_LEN_LOG - 1), p), p - 1, "{p}: a root of order 2^{MAX_LEN_LOG}");
         }
-        // The tables of three primes: the third's root of order 2^18 among them, the first two as with two primes.
+        // The tables of three primes: the third's root of order 2^24 among them, the first two as with two primes.
+        // The first prime has no root of order 2^25: the table can go no longer with these primes.
+        assert_eq!((PRIMES[0] - 1).trailing_zeros(), MAX_LEN_LOG);
         let len = 1 << MAX_LEN_LOG;
         let (f3, i3) = twiddles(len, 3);
         let (f2, i2) = twiddles(len, 2);

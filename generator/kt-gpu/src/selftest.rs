@@ -84,10 +84,16 @@ pub fn kernels_for_size_signed(card: &mut Card, m: u32, plus: bool, say: &mut dy
     kernels_at(card, m, plus, &mut Rng(21 ^ u64::from(m)), say)
 }
 
+/// Above the rows of 2^18 (about 1.18 million digits) the model and GMP take seconds a step: there the kernel check
+/// runs two numbers in place of eight (two of the edges: N − 1 and every digit at its largest), and its chain
+/// against GMP is 2,000 squarings halved for each doubling of the length, at least 100.
 fn kernels_at(card: &mut Card, m: u32, plus: bool, rng: &mut Rng, say: &mut dyn FnMut(String)) -> Result<(), String> {
     let kmax = (1u64 << K_BITS) - 1;
+    let len_log = arith(kmax, m)?.len.trailing_zeros();
+    let long = len_log > 18;
+    let (lanes_n, steps) = if long { (2, (2000u32 >> (len_log - 18)).max(100)) } else { (LANES, 2000) };
     {
-        let ks: Vec<u64> = (0..LANES).map(|_| rng.k()).collect();
+        let ks: Vec<u64> = (0..lanes_n).map(|_| rng.k()).collect();
         let a = arith(ks[0], m)?;
         card.load_signed(&a, &ks, m, plus)?;
         let lanes = |rng: &mut Rng| -> Vec<Vec<u32>> {
@@ -116,31 +122,33 @@ fn kernels_at(card: &mut Card, m: u32, plus: bool, rng: &mut Rng, say: &mut dyn 
         same(format!("m = {m}: a product against the model"), card.read(Slot::X)? == mp(&want, &y))?;
         card.product(Slot::D, Slot::Start)?;
         same(format!("m = {m}: a product of another slot against the model"), card.read(Slot::D)? == mp(&y, &u))?;
-        // 2,000 squarings against GMP.
+        // 2,000 squarings against GMP (fewer above 2^18).
         let rbits = r_bits(&a, m);
         let starts: Vec<Integer> = ks.iter().map(|&k| rng.below(&modulus(k, m, plus))).collect();
         let r: Vec<Vec<u32>> =
             starts.iter().zip(&ks).map(|(x, &k)| int_to_digits(&to_r_form(x, &modulus(k, m, plus), rbits), a.d, a.len)).collect();
         card.write(Slot::X, &r)?;
-        card.square(Slot::X, 2000)?;
+        card.square(Slot::X, steps)?;
         let got = card.read(Slot::X)?;
-        let e = Integer::from(1) << 2000;
-        (0..LANES).into_par_iter().try_for_each(|i| {
+        let e = Integer::from(1) << steps;
+        (0..lanes_n).into_par_iter().try_for_each(|i| {
             let n = modulus(ks[i], m, plus);
             let v = from_r_form(&(digits_to_int(&got[i], a.d) % &n), &n, rbits);
             let k = ks[i];
-            same(format!("m = {m}, K = {k}: 2,000 squarings against GMP"), v == starts[i].clone().pow_mod(&e, &n).unwrap())
+            same(format!("m = {m}, K = {k}: {steps} squarings against GMP"), v == starts[i].clone().pow_mod(&e, &n).unwrap())
         })?;
         // Edges: K near 2^47, residues 0, 1, N − 1, every digit at its largest allowed value.
-        let eks = [kmax, kmax - 2, 3, kmax, kmax - 2, 3, kmax, rng.k()];
+        let all = [kmax, kmax - 2, 3, kmax, kmax - 2, 3, kmax, rng.k()];
+        let kinds: Vec<usize> = if long { vec![2, 5] } else { (0..all.len()).collect() };
+        let eks: Vec<u64> = kinds.iter().map(|&i| all[i]).collect();
         let ea = arith(kmax, m)?;
         let l = layout(ea.d, m);
         let mut big = vec![0u32; ea.len];
         big[..l.n].fill(((1u64 << ea.d) + DIGIT_SLACK) as u32);
-        let edges: Vec<Vec<u32>> = eks
+        let edges: Vec<Vec<u32>> = kinds
             .iter()
-            .enumerate()
-            .map(|(i, &k)| match i {
+            .zip(&eks)
+            .map(|(&i, &k)| match i {
                 0 => int_to_digits(&Integer::new(), ea.d, ea.len),
                 1 => int_to_digits(&Integer::from(1), ea.d, ea.len),
                 2 => int_to_digits(&(modulus(k, m, plus) - 1u32), ea.d, ea.len),
@@ -157,7 +165,11 @@ fn kernels_at(card: &mut Card, m: u32, plus: bool, rng: &mut Rng, say: &mut dyn 
         }
         same(format!("m = {m}: squarings from the edges against the model"), card.read(Slot::X)? == want)?;
         let form = if plus { "K*2^m+1" } else { "K*2^m-1" };
-        say(format!("passed: kernels at m = {m} ({} digits, {form}): squarings, products and edges as the model, 2,000 squarings as GMP", Form { k: Integer::from(ks[0]), m }.digits()));
+        say(format!(
+            "passed: kernels at m = {m} ({} digits, {form}): squarings, products and edges as the model, {} squarings as GMP",
+            Form { k: Integer::from(ks[0]), m }.digits(),
+            if steps == 2000 { "2,000".to_string() } else { steps.to_string() }
+        ));
     }
     Ok(())
 }
@@ -307,7 +319,7 @@ mod tests {
     #[test]
     fn bench_above_the_table_fails_at_once() {
         let t = Instant::now();
-        let e = bench(0, 10_000_000).err().expect("10,000,000 digits is above the card's table");
+        let e = bench(0, 100_000_000).err().expect("100,000,000 digits is above the card's table");
         assert!(t.elapsed().as_secs_f64() < 0.1, "refused at once, not after {:.2} s", t.elapsed().as_secs_f64());
         assert!(e.contains("largest size") && e.contains("digits"), "{e}");
         println!("{e}");

@@ -835,7 +835,7 @@ mod tests {
         let (card, cpu) = route(&fs);
         assert_eq!(card, vec![(1, k40)]);
         assert_eq!(cpu, vec![0, 2]);
-        // Above the longest length built (about 1.18 million digits): every form to the processor.
+        // Above the longest length built (about 75.7 million digits): every form to the processor.
         let top = crate::arith::largest_m();
         let fs = [form(k40, top + 1), form(k40 + 2, top + 1)];
         assert_eq!(route(&fs), (vec![], vec![0, 1]));
