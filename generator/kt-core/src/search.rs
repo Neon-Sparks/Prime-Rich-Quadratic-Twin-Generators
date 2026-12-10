@@ -1039,10 +1039,13 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
 /// `table:D`: the run 1 best k of D digits, `json["sizes"][str(D)]["k"]` in `results/kt_record.json`.
 pub fn table_k(path: &Path, digits: u64) -> Result<Integer> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-    let k = v["sizes"][digits.to_string()]["k"]
-        .as_str()
-        .ok_or_else(|| format!("{}: no table k for {digits} digits", path.display()))?;
+    table_k_text(&text, &path.display().to_string(), digits)
+}
+
+/// [`table_k`] from the text of the table; `source` names it in errors.
+pub fn table_k_text(text: &str, source: &str, digits: u64) -> Result<Integer> {
+    let v: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("{source}: {e}"))?;
+    let k = v["sizes"][digits.to_string()]["k"].as_str().ok_or_else(|| format!("{source}: no table k for {digits} digits"))?;
     k.parse().map_err(|e| format!("table k {k}: {e}"))
 }
 

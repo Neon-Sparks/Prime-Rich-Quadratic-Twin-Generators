@@ -68,8 +68,8 @@ pub struct CardDevice {
     memory_bytes: u64,
     fallback: CpuDevice,
     batch: Option<usize>,
-    /// The primes of the card's transform: 2, the table's; 3 only through [`CardDevice::with_three_primes`].
-    primes: u32,
+    /// The primes of the card's transform: None, the table's choice; 2 or 3 only through [`CardDevice::with_primes`].
+    primes: Option<u32>,
     /// Card batches run so far: whose turn the block done again is.
     turns: AtomicUsize,
     fault: Mutex<Option<CardFault>>,
@@ -160,7 +160,7 @@ impl CardDevice {
             memory_bytes,
             fallback,
             batch: None,
-            primes: 2,
+            primes: None,
             turns: AtomicUsize::new(0),
             fault: Mutex::new(None),
             blocks_run: AtomicU64::new(0),
@@ -174,28 +174,34 @@ impl CardDevice {
         self
     }
 
-    /// Test hook: every batch in the arithmetic of three primes ([`crate::arith::rows`]`(3)`: the two-prime row's
-    /// settings at the length three primes need, 30 bits per digit) in place of the table's, through every step of
-    /// the whole test. The forms the card takes are those three primes hold.
+    /// Test hook: every batch in the arithmetic of `primes` primes (2 or 3; the rows of [`crate::arith::rows`], as
+    /// `kt bench --primes`) in place of the table's choice, through every step of the whole test. The forms the card
+    /// takes are those that many primes hold.
     #[doc(hidden)]
-    pub fn with_three_primes(mut self) -> Self {
-        self.primes = 3;
+    pub fn with_primes(mut self, primes: u32) -> Self {
+        self.primes = Some(primes);
         self
     }
 
-    /// The card's arithmetic for a form: the table's row, or with three primes the row of [`crate::arith::rows`].
+    /// Test hook: [`CardDevice::with_primes`]`(3)`.
+    #[doc(hidden)]
+    pub fn with_three_primes(self) -> Self {
+        self.with_primes(3)
+    }
+
+    /// The card's arithmetic for a form: the table's row, or with primes set the row of [`crate::arith::rows`].
     fn arith_of(&self, form: &Form) -> Option<Arith> {
         match self.primes {
-            3 => arith_tuned(form, &Tuning { primes: Some(3), ..Tuning::default() }).ok(),
-            _ => arith_for(form),
+            Some(p) => arith_tuned(form, &Tuning { primes: Some(p), ..Tuning::default() }).ok(),
+            None => arith_for(form),
         }
     }
 
-    /// Whether the card takes a form in this device's arithmetic (with two primes, [`card_takes`]).
+    /// Whether the card takes a form in this device's arithmetic (with the table's, [`card_takes`]).
     fn takes(&self, form: &Form) -> bool {
         match self.primes {
-            3 => form.check_proth_range().is_ok() && self.arith_of(form).is_some(),
-            _ => card_takes(form),
+            Some(_) => form.check_proth_range().is_ok() && self.arith_of(form).is_some(),
+            None => card_takes(form),
         }
     }
 
@@ -722,7 +728,7 @@ mod tests {
         let (card, cpu) = route(&fs);
         assert_eq!(card, vec![(1, k40)]);
         assert_eq!(cpu, vec![0, 2]);
-        // Above the longest length built (about 828,500 digits): every form to the processor.
+        // Above the longest length built (about 1.18 million digits): every form to the processor.
         let top = crate::arith::largest_m();
         let fs = [form(k40, top + 1), form(k40 + 2, top + 1)];
         assert_eq!(route(&fs), (vec![], vec![0, 1]));

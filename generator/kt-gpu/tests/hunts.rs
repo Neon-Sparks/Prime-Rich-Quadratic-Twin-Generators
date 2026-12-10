@@ -385,3 +385,24 @@ fn resume_on_the_processor_ignores_the_part() {
     assert_eq!(resume_to_end(&cpu, &dev, &dir, &whole), 0, "nothing ran on the card");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// A part batch saved in one arithmetic and gone on with in the other (as when a tag saved before T55's rows is
+/// resumed at a size that now takes three primes, or the reverse): the file holds residues as numbers, so the
+/// batch goes on from the saved point (the card runs only the rest of it) and the record is that of the hunt run
+/// whole. Here two primes and three at 5,000 digits through the hidden setting, both ways.
+#[test]
+fn part_batch_continues_in_the_other_arithmetic() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(dev) = card() else { return };
+    for (saved, resumed) in [(2, 3), (3, 2)] {
+        let first = CardDevice::new(Card::open(0).expect("a card was found, so it opens"), cpu()).with_primes(saved).with_batch(16);
+        let (whole, dir) = stopped_hunt(&first, &format!("part_arith_{saved}{resumed}"));
+        drop(first);
+        let second = CardDevice::new(Card::open(0).expect("a card was found, so it opens"), cpu()).with_primes(resumed).with_batch(16);
+        let per = blocks_per_batch(&dir);
+        let ran = resume_to_end(&second, &second, &dir, &whole);
+        assert_eq!(ran, (per - 40) + per, "saved with {saved} primes, resumed with {resumed}: from the saved point");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+    drop(dev);
+}

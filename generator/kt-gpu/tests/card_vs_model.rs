@@ -209,7 +209,7 @@ fn card_edges() {
 
 /// T53's rows of the table: 30 squarings and one product as the model at 200,700 digits (`[4]+12`), 388,342
 /// digits (`[4]+13`: 33,792 bytes of local memory, one prime per work group) and 500,000 digits (`[4,2]+12`), with
-/// the table's arithmetic and two numbers per batch.
+/// the two-prime rows (`--primes 2`; at 500,000 digits the table now takes three primes) and two numbers per batch.
 #[test]
 fn card_large_rows_equal_model() {
     let Some(mut card) = card() else { return };
@@ -221,9 +221,11 @@ fn card_large_rows_equal_model() {
     for (m, len_log) in [(666_674u32, 16u32), (1_290_007, 17), (1_660_927, 18)] {
         let ks: Vec<u64> = (0..2).map(|_| rng.k()).collect();
         let f = Form { k: Integer::from(ks[0]), m };
-        let a = arith_tuned(&f, &Tuning { batch: Some(2), ..Tuning::default() }).unwrap();
-        assert_eq!(a, Arith { batch: 2, ..arith_for(&f).expect("inside the table") }, "m = {m}: the table's row");
-        assert_eq!(a.len, 1 << len_log, "m = {m}");
+        let a = arith_tuned(&f, &Tuning { primes: Some(2), batch: Some(2), ..Tuning::default() }).unwrap();
+        assert_eq!((a.primes, a.d, a.len), (2, 21, 1 << len_log), "m = {m}: the two-prime row");
+        if len_log < 18 {
+            assert_eq!(a, Arith { batch: 2, ..arith_for(&f).expect("inside the table") }, "m = {m}: the table's row");
+        }
         card.load(&a, &ks, m).unwrap();
         let x = random_lanes(&mut rng, &a, &ks, m);
         card.write(Slot::X, &x).unwrap();
@@ -244,7 +246,7 @@ fn card_large_rows_equal_model() {
 
 /// Two outer passes (the outermost in the joined kernels, a middle pass between them and the local kernel): 30
 /// squarings and one product as the model at 500,000 digits with `[3,3]+12` (length 2^18), at 388,342 digits
-/// with `[3,2]+12` (2^17) and at 200,700 digits with `[2,2]+12` (2^16), two numbers per batch.
+/// with `[3,2]+12` (2^17) and at 200,700 digits with `[2,2]+12` (2^16), two primes, two numbers per batch.
 #[test]
 fn card_two_outer_passes_equal_model() {
     let Some(mut card) = card() else { return };
@@ -255,7 +257,7 @@ fn card_two_outer_passes_equal_model() {
     let mut rng = Rng(17);
     for (m, outer) in [(1_660_927u32, [3u32, 3]), (1_290_007, [3, 2]), (666_674, [2, 2])] {
         let ks: Vec<u64> = (0..2).map(|_| rng.k()).collect();
-        let t = Tuning { outer: Some(outer.to_vec()), local: Some(12), batch: Some(2), ..Tuning::default() };
+        let t = Tuning { primes: Some(2), outer: Some(outer.to_vec()), local: Some(12), batch: Some(2), ..Tuning::default() };
         let a = arith_tuned(&Form { k: Integer::from(ks[0]), m }, &t).unwrap();
         assert_eq!((a.outer.clone(), a.local), (outer.to_vec(), 12));
         card.load(&a, &ks, m).unwrap();
@@ -302,7 +304,7 @@ fn card_square_speed_100k() {
     println!("100,448 digits, batch {}: {:.4} microseconds per squaring per number (rounds {times:.4?})", a.batch, times[1]);
 }
 
-/// The three-prime arithmetic of K·2^m − 1 from the settings (no table row has three primes yet).
+/// The three-prime arithmetic of K·2^m − 1 from the settings (`--primes 3`).
 fn arith3(k: u64, m: u32, t: Tuning) -> Arith {
     let a = arith_tuned(&Form { k: Integer::from(k), m }, &Tuning { primes: Some(3), ..t }).unwrap();
     assert_eq!((a.primes, a.d), (3, 30));
@@ -476,5 +478,48 @@ fn card_three_primes_many_squares_equal_gmp() {
             assert_eq!(v, x.clone().pow_mod(&e, &n).unwrap(), "m = {m}, lane {i}, K = {k}: x^(2^{STEPS}) differs from GMP");
         }
         println!("m = {m}: {}: {STEPS} squarings as GMP", kt_gpu::trial::describe(&a));
+    }
+}
+
+/// The smallest m at which every odd 40-bit K gives at least `digits` decimal digits.
+fn m_for(digits: u64) -> u32 {
+    let k = Integer::from(1u64 << 39);
+    let guess = ((digits as f64 - 12.0) / std::f64::consts::LOG10_2) as u32;
+    (guess.saturating_sub(64)..).find(|&m| Form { k: k.clone(), m }.digits() >= digits).unwrap()
+}
+
+/// T55's three-prime rows as the table takes them (60,000, 125,000, 250,000, 500,000 and 1,000,000 digits:
+/// lengths 2^14 to 2^18 with the measured settings): ten squarings and a product as the model word for word, K
+/// just below 2^47 and a random K, two numbers per batch.
+#[test]
+fn card_three_prime_rows_equal_model() {
+    let Some(mut card) = card() else { return };
+    if card.local_memory() < 33_792 {
+        println!("skipped: the card has {} bytes of local memory, under 33,792", card.local_memory());
+        return;
+    }
+    let mut rng = Rng(24);
+    for (digits, len_log) in [(60_000u64, 14u32), (125_000, 15), (250_000, 16), (500_000, 17), (1_000_000, 18)] {
+        let t = std::time::Instant::now();
+        let m = m_for(digits);
+        let ks: Vec<u64> = vec![(1 << K_BITS) - 1, rng.k()];
+        let row = arith_for(&Form { k: Integer::from(ks[1]), m }).expect("inside the table");
+        assert_eq!((row.primes, row.d, row.len), (3, 30, 1 << len_log), "{digits} digits: the table's three-prime row");
+        let a = Arith { batch: 2, ..row };
+        card.load(&a, &ks, m).unwrap();
+        let x = random_lanes(&mut rng, &a, &ks, m);
+        card.write(Slot::X, &x).unwrap();
+        card.square(Slot::X, 10).unwrap();
+        let mut want = x;
+        for _ in 0..10 {
+            want = want.iter().zip(&ks).map(|(z, &k)| model_square(&a, k, m, z)).collect();
+        }
+        assert_eq!(card.read(Slot::X).unwrap(), want, "{digits} digits: 10 squarings");
+        let y = random_lanes(&mut rng, &a, &ks, m);
+        card.write(Slot::D, &y).unwrap();
+        card.product(Slot::X, Slot::D).unwrap();
+        let want: Vec<Vec<u32>> = want.iter().zip(&y).zip(&ks).map(|((x, y), &k)| model_product(&a, k, m, x, y)).collect();
+        assert_eq!(card.read(Slot::X).unwrap(), want, "{digits} digits: a product");
+        println!("m = {m} ({digits} digits): {} as the model in {:.1} s", kt_gpu::trial::describe(&a), t.elapsed().as_secs_f64());
     }
 }

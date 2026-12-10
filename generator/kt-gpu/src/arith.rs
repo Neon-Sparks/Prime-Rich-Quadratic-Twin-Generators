@@ -7,7 +7,7 @@
 //! and at the end with one GMP product each. Digits are left a little above 2^d; every value stays exact and
 //! nothing is negative.
 //!
-//! The same with three primes (T49's variant B made exact; reached only through [`Tuning::primes`] so far): the
+//! The same with three primes (T49's variant B made exact; in the table since T55, where it halves the length): the
 //! product of the primes is about 2^92.6 in place of 2^61.9, so the bound of the square's coefficients
 //! ([`coefficients_fit`]) no longer limits the digits at the lengths built. What limits them then is that a digit must stay
 //! below the smallest prime (it goes into the transform as it is) and that the fold's sums of products of two
@@ -114,7 +114,7 @@ pub fn arith_tuned(form: &Form, t: &Tuning) -> Result<Arith, String> {
         Some(p) => rows(p).into_iter().find(|a| fits(a.primes, a.d, a.len, form.m)),
     };
     let mut a = found.ok_or_else(|| {
-        let p = t.primes.unwrap_or(2);
+        let p = t.primes.unwrap_or_else(table_top_primes);
         let top = rows(p).pop().expect("the table has rows");
         format!(
             "m = {} does not fit the card's longest length, 2^{MAX_LEN_LOG} at {} bits per digit{} (the largest m it takes is {})",
@@ -194,16 +194,22 @@ pub fn local_memory_need(a: &Arith) -> u64 {
 type Row = (u32, u32, usize, &'static [u32], u32, usize, usize);
 
 /// The card's size table, by length: T49's tuned rows (10,000, 50,000 and 100,448 digits) and T53's (200,700,
-/// 388,342 and 500,000 digits), all of two primes. The longest row is of length 2^[`MAX_LEN_LOG`]. A row of three
-/// primes goes in its place by length (d = [`widest_d`]`(3, len)`); where two rows of one length both fit, the first
-/// is taken.
-const TABLE: [Row; 6] = [
+/// 388,342 and 500,000 digits), of two primes; and T55's rows of three primes at 30 bits per digit, from 2^14 to
+/// 2^18 (outer passes, local stages, work group and batch measured at 60,000, 125,000, 250,000, 500,000 and
+/// 1,000,000 digits; the joined kernels' settings are [`JOIN`], as in every row). [`arith_for`] says which row a
+/// size takes. The longest rows are of length 2^[`MAX_LEN_LOG`].
+const TABLE: [Row; 11] = [
     (2, 17, 1 << 12, &[], 12, 256, 1024),
     (2, 21, 1 << 14, &[4], 10, 64, 128),
     (2, 21, 1 << 15, &[4], 11, 128, 64),
     (2, 21, 1 << 16, &[4], 12, 256, 32),
     (2, 21, 1 << 17, &[4], 13, 128, 16),
     (2, 21, 1 << 18, &[4, 2], 12, 128, 8),
+    (3, 30, 1 << 14, &[3], 11, 128, 128),
+    (3, 30, 1 << 15, &[4], 11, 128, 32),
+    (3, 30, 1 << 16, &[4], 12, 256, 32),
+    (3, 30, 1 << 17, &[4], 13, 256, 16),
+    (3, 30, 1 << 18, &[4, 2], 12, 256, 4),
 ];
 
 fn row_arith(&(primes, d, len, outer, local, lwg, batch): &Row) -> Arith {
@@ -285,17 +291,31 @@ pub(crate) fn fits(primes: u32, d: u32, len: usize, m: u32) -> bool {
 }
 
 /// The arithmetic for a form, or None when the card's table has no row for it (below 5,000 digits, or above
-/// the longest length) or K is 2^47 or more. A size between two rows takes the smallest length whose digits fit.
+/// the longest length) or K is 2^47 or more. With two primes a size takes the smallest length whose digits fit.
+/// Three primes are taken where their row (the first of the table's three-prime rows that fits) is half the length
+/// of that two-prime row, and above the two-prime rows up to what the three-prime row of 2^18 holds (T55); every
+/// other size takes its two-prime row. The choice depends on m alone, so the forms of one m share a row.
 pub fn arith_for(form: &Form) -> Option<Arith> {
     if form.k <= 0 || form.k.is_even() || form.k.significant_bits() > K_BITS || form.digits() < MIN_DIGITS {
         return None;
     }
-    TABLE.iter().find(|r| fits(r.0, r.1, r.2, form.m)).map(row_arith)
+    let first = |primes: u32| TABLE.iter().find(|r| r.0 == primes && fits(r.0, r.1, r.2, form.m));
+    match (first(2), first(3)) {
+        (Some(two), Some(three)) if 2 * three.2 == two.2 => Some(row_arith(three)),
+        (Some(two), _) => Some(row_arith(two)),
+        (None, three) => three.map(row_arith),
+    }
 }
 
-/// The largest m the card's table takes: that of the longest length built.
+/// The largest m the card's table takes: that of the three-prime row of the longest length (about 1.18 million
+/// digits), or of the two-prime row should that one ever hold more.
 pub fn largest_m() -> u32 {
-    largest_m_of(&row_arith(TABLE.last().expect("the table has rows")))
+    largest_m_with(table_top_primes())
+}
+
+/// The primes of the table's row that holds the largest m.
+fn table_top_primes() -> u32 {
+    if largest_m_with(3) > largest_m_with(2) { 3 } else { 2 }
 }
 
 /// The largest m the rows of `primes` primes take ([`rows`]): that of the longest length built.
@@ -494,7 +514,8 @@ pub(crate) mod tests {
         // A size between two rows takes the smallest length whose digits fit; 5,000 digits the first row.
         assert_eq!(arith_for(&form(1037982114183, 16568)).map(|a| a.len), Some(1 << 12));
         assert_eq!(arith_for(&form(K, 100_000)).map(|a| a.len), Some(1 << 14));
-        assert_eq!(arith_for(&form(K, 200_000)).map(|a| a.len), Some(1 << 15));
+        // m = 200,000 lies in T55's band of 2^14: three primes at half the two-prime length 2^15.
+        assert_eq!(arith_for(&form(K, 200_000)).map(|a| (a.primes, a.len)), Some((3, 1 << 14)));
         // K just below 2^47.
         assert!(arith_for(&form((1 << 47) - 1, 33178)).is_some());
         for m in SIZES {
@@ -503,16 +524,16 @@ pub(crate) mod tests {
         }
     }
 
-    /// T53's rows: 200,700, 388,342 and 500,000 digits take lengths 2^16, 2^17 and 2^18 with the measured
-    /// settings; 103,552 digits still the 2^15 row; the first m above [`largest_m`] none. `kt bench` with no
-    /// settings takes the same rows.
+    /// T53's rows: 200,700 and 388,342 digits take lengths 2^16 and 2^17 with the measured settings; 500,000
+    /// digits T55's three-prime row of 2^17 (two primes would need 2^18); 103,552 digits still the 2^15 row; the
+    /// first m above [`largest_m`] none. `kt bench` with no settings takes the same rows.
     #[test]
     fn arith_for_record_sizes() {
         let row = |d, len, outer: &[u32], local, lwg, batch| Arith { primes: 2, d, len, outer: outer.to_vec(), local, lwg, batch, join: JOIN };
         let rows = [
             (200_700, row(21, 1 << 16, &[4], 12, 256, 32)),
             (388_342, row(21, 1 << 17, &[4], 13, 128, 16)),
-            (500_000, row(21, 1 << 18, &[4, 2], 12, 128, 8)),
+            (500_000, Arith { primes: 3, ..row(30, 1 << 17, &[4], 13, 256, 16) }),
         ];
         for (digits, want) in rows {
             let f = form(K, m_for(K, digits));
@@ -549,9 +570,9 @@ pub(crate) mod tests {
         assert_eq!((a.d, a.len, a.outer.clone(), a.local, a.lwg, a.batch), (21, 1 << 16, vec![2, 2], 12, 256, 32));
         assert_eq!(a.join, arith_for(&form(K, SIZES[2])).unwrap().join);
         assert_eq!(arith_tuned(&form(K, m_for(K, 388_342)), &t(&[5], 12)).map(|a| a.len), Ok(1 << 17));
-        assert_eq!(arith_tuned(&form(K, m_for(K, 500_000)), &t(&[5], 13)).map(|a| a.len), Ok(1 << 18));
+        assert_eq!(arith_tuned(&form(K, m_for(K, 700_000)), &t(&[5], 13)).map(|a| a.len), Ok(1 << 18));
         // Two outer passes: the outermost first, then the middle one.
-        let a = arith_tuned(&form(K, m_for(K, 500_000)), &t(&[3, 3], 12)).unwrap();
+        let a = arith_tuned(&form(K, m_for(K, 700_000)), &t(&[3, 3], 12)).unwrap();
         assert_eq!((a.len, a.outer.clone(), a.local), (1 << 18, vec![3, 3], 12));
         let a = arith_tuned(&form(K, m_for(K, 388_342)), &t(&[3, 2], 12)).unwrap();
         assert_eq!((a.len, a.outer.clone(), a.local), (1 << 17, vec![3, 2], 12));
@@ -566,7 +587,7 @@ pub(crate) mod tests {
         let e = arith_tuned(&form(K, m200), &t(&[3, 0], 13)).unwrap_err();
         assert!(e.contains("[3, 0]"), "{e}");
         for tuning in [t(&[5], 13), Tuning::default()] {
-            let e = arith_tuned(&form(K, m_for(K, 900_000)), &tuning).unwrap_err();
+            let e = arith_tuned(&form(K, m_for(K, 1_300_000)), &tuning).unwrap_err();
             assert!(e.contains("2^18") && e.contains(&largest_m().to_string()), "{e}");
         }
         assert!(arith_tuned(&form(1 << 47, 33178), &Tuning::default()).unwrap_err().contains("2^47"));
@@ -576,29 +597,37 @@ pub(crate) mod tests {
         assert!(e.contains("48"), "{e}");
     }
 
-    /// Three primes, through the settings only: d = 30 at every length, the smallest of the table's lengths that
-    /// holds m (half the two-prime length at 500,000 digits, the same at the other sizes), with the settings of the
-    /// two-prime row of that length; up to about 1.18 million digits at 2^18. The hunt's table is unchanged.
+    /// Three primes through the settings (`kt bench --primes 3`): d = 30 at every length, the smallest of the
+    /// lengths with a three-prime row that holds m (half the two-prime length at 500,000 digits, the same at the
+    /// other sizes), with T55's measured settings from 2^14 and the two-prime row's settings at 2^12; up to about
+    /// 1.18 million digits at 2^18. `--primes 2` gives the two-prime rows.
     #[test]
     fn arith_tuned_three_primes() {
         let three = Tuning { primes: Some(3), ..Tuning::default() };
-        for (digits, len_log) in [(10_000, 12), (100_448, 15), (200_700, 16), (388_342, 17), (500_000, 17)] {
+        let two_row = |len_log: u32| TABLE.iter().find(|r| r.0 == 2 && r.2 == 1 << len_log).map(row_arith).unwrap();
+        let f = form(K, m_for(K, 10_000));
+        assert_eq!(arith_tuned(&f, &three), Ok(Arith { primes: 3, d: 30, ..two_row(12) }), "10,000 digits");
+        for (digits, len_log) in [(100_448, 15), (200_700, 16), (388_342, 17), (500_000, 17)] {
             let f = form(K, m_for(K, digits));
-            let row = TABLE.iter().find(|r| r.2 == 1 << len_log).map(row_arith).unwrap();
-            assert_eq!(arith_tuned(&f, &three), Ok(Arith { primes: 3, d: 30, ..row }), "{digits} digits");
-            assert_eq!(arith_tuned(&f, &Tuning { primes: Some(2), ..Tuning::default() }), Ok(arith_for(&f).unwrap()));
+            let row = TABLE.iter().find(|r| r.0 == 3 && r.2 == 1 << len_log).map(row_arith).unwrap();
+            assert_eq!(arith_tuned(&f, &three), Ok(row), "{digits} digits");
+            let two = arith_tuned(&f, &Tuning { primes: Some(2), ..Tuning::default() }).unwrap();
+            assert_eq!(two.primes, 2, "{digits} digits");
+            assert_eq!(Some(two), TABLE.iter().filter(|r| r.0 == 2).find(|r| fits(2, r.1, r.2, f.m)).map(row_arith));
         }
         for len_log in 10..=MAX_LEN_LOG {
             assert_eq!(widest_d(3, 1 << len_log), 30, "2^{len_log}");
         }
         assert_eq!(widest_d(2, 1 << 18), 22);
-        // Above the two-prime table: 1,000,000 digits at 2^18 with three primes, none for the hunt.
+        // Above the two-prime rows: 1,000,000 digits at 2^18 with three primes, for the hunt too.
         let f = form(K, m_for(K, 1_000_000));
         assert_eq!(arith_tuned(&f, &three).map(|a| (a.d, a.len)), Ok((30, 1 << 18)));
-        assert_eq!(arith_for(&f), None);
+        assert_eq!(arith_for(&f).map(|a| (a.primes, a.len)), Some((3, 1 << 18)));
+        assert!(arith_tuned(&f, &Tuning { primes: Some(2), ..Tuning::default() }).is_err());
         let top = largest_m_with(3);
         assert!(top > m_for(K, 1_170_000) && top < m_for(K, 1_190_000), "{top}");
-        assert_eq!(largest_m_with(2), largest_m());
+        assert_eq!(largest_m_with(3), largest_m());
+        assert!(largest_m_with(2) > m_for(K, 828_000) && largest_m_with(2) < m_for(K, 829_000));
         assert!(arith_tuned(&form(K, top), &three).is_ok());
         let e = arith_tuned(&form(K, top + 1), &three).unwrap_err();
         assert!(e.contains("2^18") && e.contains("30 bits") && e.contains("three primes") && e.contains(&top.to_string()), "{e}");
@@ -640,10 +669,10 @@ pub(crate) mod tests {
         // The local kernel at 13 stages (one prime per group): 4·(8192 + 256).
         assert_eq!(need(m_for(K, 388_342), &[4], 13, 64), 33_792);
         // invr at an outer radix of 64: 8·64·(64 + 2).
-        assert_eq!(need(m_for(K, 500_000), &[6], 12, 64), 33_792);
+        assert_eq!(need(m_for(K, 700_000), &[6], 12, 64), 33_792);
         // Two outer passes: the joined kernels take the outermost (radix 8); the middle pass needs none.
-        assert_eq!(need(m_for(K, 500_000), &[3, 3], 12, 64), 4 * (4096 + 128));
-        assert_eq!(need(m_for(K, 500_000), &[6, 1], 11, 64), 33_792);
+        assert_eq!(need(m_for(K, 700_000), &[3, 3], 12, 64), 4 * (4096 + 128));
+        assert_eq!(need(m_for(K, 700_000), &[6, 1], 11, 64), 33_792);
         // Without an outer pass the local kernel holds both primes: 8·(4096 + 128).
         assert_eq!(local_memory_need(&arith_for(&form(800339819235, 33178)).unwrap()), 33_792);
         // Today's rows.
@@ -657,10 +686,71 @@ pub(crate) mod tests {
         assert_eq!(arith_for(&form((1 << 47) + 1, 33178)), None);
         // 3,000 digits: below the table (5,000 digits).
         assert_eq!(arith_for(&form(K, 9_930)), None);
-        // Above the longest length built (2^18 at 21 bits: about 828,500 digits).
-        assert_eq!(arith_for(&form(K, 3_000_000)), None);
+        // Above the longest length built (2^18 at 30 bits with three primes: about 1.18 million digits).
+        assert_eq!(arith_for(&form(K, 4_000_000)), None);
         let top = largest_m();
         assert!(arith_for(&form(K, top)).is_some() && arith_for(&form(K, top + 1)).is_none());
-        assert!(top > m_for(K, 800_000) && top < m_for(K, 850_000), "{top}");
+        assert!(top > m_for(K, 1_170_000) && top < m_for(K, 1_190_000), "{top}");
+    }
+
+    /// The largest m of the table's row of `primes` primes at length `len`.
+    fn limit(primes: u32, len: usize) -> u32 {
+        largest_m_of(&TABLE.iter().filter(|r| r.0 == primes && r.2 == len).map(row_arith).next().expect("a row"))
+    }
+
+    /// T55's bands: from the first m two primes no longer hold at length 2^k (k = 14 to 17) to the last m three
+    /// primes hold at 2^k, the table takes T55's three-prime row of 2^k in place of the two-prime row of 2^(k+1);
+    /// above the two-prime rows, the three-prime row of 2^18 up to its last m; one m outside each band, the
+    /// two-prime row. Below 2^14 (where three primes would need 2^13, not measured) two primes throughout. The
+    /// two-prime rows are those of T49 and T53 unchanged, and `--primes 2` still gives them inside the bands.
+    #[test]
+    fn three_prime_bands() {
+        let at = |m: u32| arith_for(&form(K, m));
+        let two = Tuning { primes: Some(2), ..Tuning::default() };
+        let measured: [(u32, &[u32], u32, usize, usize); 5] =
+            [(14, &[3], 11, 128, 128), (15, &[4], 11, 128, 32), (16, &[4], 12, 256, 32), (17, &[4], 13, 256, 16), (18, &[4, 2], 12, 256, 4)];
+        let row3 = |len_log: u32| {
+            let &(_, outer, local, lwg, batch) = measured.iter().find(|r| r.0 == len_log).expect("a measured row");
+            Arith { primes: 3, d: 30, len: 1 << len_log, outer: outer.to_vec(), local, lwg, batch, join: JOIN }
+        };
+        let row2 = |len: usize| TABLE.iter().find(|r| r.0 == 2 && r.2 == len).map(row_arith).expect("a two-prime row");
+        let digits = |m: u32| form(K, m).digits();
+        for len_log in 14..=17u32 {
+            let len = 1usize << len_log;
+            let (lo, hi) = (limit(2, len) + 1, limit(3, len));
+            assert!(lo < hi, "2^{len_log}: a band");
+            println!("2^{len_log}: three primes from {} to {} digits (m = {lo} to {hi})", digits(lo), digits(hi));
+            assert_eq!(at(lo - 1), Some(row2(len)), "2^{len_log}: just below the band");
+            for m in [lo, (lo + hi) / 2, hi] {
+                assert_eq!(at(m), Some(row3(len_log)), "2^{len_log}: m = {m} inside the band");
+                assert_eq!(arith_tuned(&form(K, m), &two), Ok(row2(2 * len)), "--primes 2 at m = {m}");
+            }
+            assert_eq!(at(hi + 1), Some(row2(2 * len)), "2^{len_log}: just above the band");
+        }
+        let (lo, hi) = (largest_m_with(2) + 1, limit(3, 1 << 18));
+        println!("2^18: three primes from {} to {} digits (m = {lo} to {hi})", digits(lo), digits(hi));
+        assert_eq!(lo - 1, limit(2, 1 << 18));
+        assert_eq!(at(lo - 1), Some(row2(1 << 18)));
+        assert_eq!((at(lo), at(hi), at(hi + 1)), (Some(row3(18)), Some(row3(18)), None));
+        assert_eq!(largest_m(), hi);
+        // Below the bands: three primes would need 2^13, which has no row; two primes from 5,000 digits up.
+        for m in [16_700, limit(2, 1 << 12), limit(2, 1 << 12) + 1, limit(2, 1 << 14)] {
+            assert_eq!(at(m).map(|a| a.primes), Some(2), "m = {m}");
+        }
+        // The two-prime rows bit for bit.
+        let old = [
+            (17, 1 << 12, &[][..], 12, 256, 1024),
+            (21, 1 << 14, &[4][..], 10, 64, 128),
+            (21, 1 << 15, &[4][..], 11, 128, 64),
+            (21, 1 << 16, &[4][..], 12, 256, 32),
+            (21, 1 << 17, &[4][..], 13, 128, 16),
+            (21, 1 << 18, &[4, 2][..], 12, 128, 8),
+        ];
+        let want: Vec<Arith> = old
+            .iter()
+            .map(|&(d, len, outer, local, lwg, batch)| Arith { primes: 2, d, len, outer: outer.to_vec(), local, lwg, batch, join: JOIN })
+            .collect();
+        assert_eq!(rows(2), want);
+        assert_eq!(rows(3).iter().filter(|a| a.len >= 1 << 14).cloned().collect::<Vec<_>>(), (14..=18).map(row3).collect::<Vec<_>>());
     }
 }

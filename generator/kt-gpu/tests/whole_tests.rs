@@ -326,10 +326,10 @@ fn form_outside_table_goes_to_processor() {
     assert!(r[1..].iter().all(|(_, s)| s.gerbicz_checks == 1 && s.gerbicz_failures == 0), "the rest on the card");
 }
 
-/// T53's rows (200,700, 388,342 and 500,000 digits): a short checked chain through the batch code of the whole
-/// test, r = 10 squarings with GMP and t = 8 blocks of L = 240 on the card (2,160 squarings, where a whole test
-/// takes 0.7 to 1.7 million). The check passes on every lane but one, in which one word was changed: that lane's
-/// check fails. The block done again with GMP passes too.
+/// T53's rows (200,700, 388,342 and 500,000 digits, two primes; at 500,000 digits the table now takes three): a
+/// short checked chain through the batch code of the whole test, r = 10 squarings with GMP and t = 8 blocks of
+/// L = 240 on the card (2,160 squarings, where a whole test takes 0.7 to 1.7 million). The check passes on every
+/// lane but one, in which one word was changed: that lane's check fails. The block done again with GMP passes too.
 #[test]
 fn short_checked_chains_at_the_large_rows() {
     if devices().is_empty() {
@@ -341,7 +341,7 @@ fn short_checked_chains_at_the_large_rows() {
         println!("skipped: the card has {} bytes of local memory, under 33,792", card.local_memory());
         return;
     }
-    let dev = CardDevice::new(card, cpu());
+    let dev = CardDevice::new(card, cpu()).with_primes(2);
     let chain = (10, 8, 240);
     for m in [666_674u32, 1_290_007, 1_660_927] {
         let fs = forms(&card_ks(80 + u64::from(m), 4, m), m);
@@ -523,6 +523,7 @@ fn changed_word_after_the_saved_point_is_caught() {
 #[test]
 fn three_primes_whole_tests_equal_processor() {
     let Some(two) = device() else { return };
+    let two = two.with_primes(2);
     let dev = CardDevice::new(Card::open(0).expect("a card was found, so it opens"), cpu()).with_three_primes();
     let big = Form { k: Integer::from(P100K), m: 3_000_000 };
     assert!(dev.accepts(&big) && !two.accepts(&big), "903,000 digits: only three primes hold it");
@@ -569,5 +570,43 @@ fn three_primes_short_checked_chains() {
         let clean = dev.short_checks(&fs, chain, None).unwrap();
         assert_eq!(clean, [true; 4], "m = {m}: without a fault every check passes");
         println!("m = {m} ({} digits), three primes: short checked chain {checks:?} in {:.1} s", fs[0].digits(), t.elapsed().as_secs_f64());
+    }
+}
+
+/// The smallest m at which every odd 40-bit K gives at least `digits` decimal digits.
+fn m_for(digits: u64) -> u32 {
+    let k = Integer::from(1u64 << 39);
+    let guess = ((digits as f64 - 12.0) / std::f64::consts::LOG10_2) as u32;
+    (guess.saturating_sub(64)..).find(|&m| Form { k: k.clone(), m }.digits() >= digits).unwrap()
+}
+
+/// T55's three-prime rows as the table takes them, with no hook (125,000, 250,000, 500,000 and 1,000,000 digits:
+/// lengths 2^15 to 2^18): a short checked chain through the batch code of the whole test (r = 10 squarings with
+/// GMP, t = 8 blocks of L = 240 on the card) passes on every lane but the one with a changed word, and on every
+/// lane without one.
+#[test]
+fn short_checked_chains_at_the_three_prime_rows() {
+    if devices().is_empty() {
+        println!("skipped: no graphics card");
+        return;
+    }
+    let card = Card::open(0).expect("a card was found, so it opens");
+    if card.local_memory() < 33_792 {
+        println!("skipped: the card has {} bytes of local memory, under 33,792", card.local_memory());
+        return;
+    }
+    let dev = CardDevice::new(card, cpu());
+    let chain = (10, 8, 240);
+    for (digits, len_log) in [(125_000u64, 15u32), (250_000, 16), (500_000, 17), (1_000_000, 18)] {
+        let m = m_for(digits);
+        let fs = forms(&card_ks(95 + u64::from(m), 4, m), m);
+        let a = kt_gpu::arith::arith_for(&fs[0]).expect("inside the table");
+        assert_eq!((a.primes, a.len), (3, 1 << len_log), "{digits} digits: the table's three-prime row");
+        let t = std::time::Instant::now();
+        let checks = dev.short_checks(&fs, chain, Some(CardFault::Word { lane: 3, block: 4 })).unwrap();
+        assert_eq!(checks, [true, true, true, false], "{digits} digits: the check passes but in the lane with the changed word");
+        let clean = dev.short_checks(&fs, chain, None).unwrap();
+        assert_eq!(clean, [true; 4], "{digits} digits: without a fault every check passes");
+        println!("m = {m} ({digits} digits), {}: short checked chains {checks:?} in {:.1} s", kt_gpu::trial::describe(&a), t.elapsed().as_secs_f64());
     }
 }

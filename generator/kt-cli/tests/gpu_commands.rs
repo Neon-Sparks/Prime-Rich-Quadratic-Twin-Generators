@@ -168,25 +168,28 @@ fn hunt_gpu_family_mode_refused() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// T53's rows: a 200,700-digit hunt is no longer refused for its size (without a card it fails for want of one,
-/// before the sieve); a size above the longest row is refused with the plain message, which names the largest size
-/// the table has (about 828,500 digits). On any PC: no hunt runs.
+/// T53's and T55's rows: 200,700-digit and 1,000,000-digit hunts are not refused for their size (without a card
+/// they fail for want of one, before the sieve); a size above the longest row is refused with the plain message,
+/// which names the largest size the table has (about 1,183,600 digits, three primes at 2^18). On any PC: no hunt
+/// runs.
 #[test]
 fn hunt_gpu_takes_the_large_rows() {
     let dir = results("large");
     let r = dir.to_str().unwrap();
-    let o = kt(&["hunt", "record", "--digits", "200700", "--max-tests", "4", "--tag", "l", "--results", r, "--device", "gpu"], true);
-    let out = text(&o);
-    assert_eq!(o.status.code(), Some(1), "{out}");
-    assert!(out.contains("no graphics card") && !out.contains("outside the card's table"), "{out}");
+    for digits in ["200700", "1000000"] {
+        let o = kt(&["hunt", "record", "--digits", digits, "--max-tests", "4", "--tag", "l", "--results", r, "--device", "gpu"], true);
+        let out = text(&o);
+        assert_eq!(o.status.code(), Some(1), "{out}");
+        assert!(out.contains("no graphics card") && !out.contains("outside the card's table"), "{out}");
+    }
     for no_card in [true, false] {
-        let o = kt(&["hunt", "record", "--digits", "900000", "--max-tests", "4", "--tag", "h", "--results", r, "--device", "gpu"], no_card);
+        let o = kt(&["hunt", "record", "--digits", "1300000", "--max-tests", "4", "--tag", "h", "--results", r, "--device", "gpu"], no_card);
         let out = text(&o);
         assert_eq!(o.status.code(), Some(1), "{out}");
         assert!(out.contains("outside the card's table, which covers 5000 digits to "), "{out}");
         assert!(!out.contains("no graphics card"), "{out}");
         let top: u64 = out.split("5000 digits to ").nth(1).and_then(|s| s.split(' ').next()).and_then(|s| s.parse().ok()).unwrap();
-        assert!((828_000..829_000).contains(&top), "{out}");
+        assert!((1_183_000..1_184_500).contains(&top), "{out}");
     }
     assert!(!dir.join("sieve").exists() || std::fs::read_dir(dir.join("sieve")).unwrap().next().is_none(), "no sieve");
     std::fs::remove_dir_all(&dir).ok();
@@ -515,4 +518,59 @@ fn bench_gpu_three_primes() {
     assert_eq!(o.status.code(), Some(0), "{out}");
     assert!(out.contains("arithmetic: d = 30, length 2^12, outer passes [], 12 local stages, work group 256, three primes"), "{out}");
     assert!(out.contains("microseconds per squaring per number") && out.contains("checked against GMP"), "{out}");
+    // At 125,000 digits the table takes three primes (T55); --primes 2 still gives the two-prime row, to compare.
+    let o = kt(&["bench", "--device", "gpu", "--digits", "125000", "--squarings", "50"], false);
+    let out = text(&o);
+    println!("{out}");
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    assert!(out.contains("arithmetic: d = 30, length 2^15, outer passes [4], 11 local stages, work group 128, three primes"), "{out}");
+    assert!(out.contains("batch 32"), "{out}");
+    let o = kt(&["bench", "--device", "gpu", "--digits", "125000", "--squarings", "50", "--primes", "2"], false);
+    let out = text(&o);
+    println!("{out}");
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    assert!(out.contains("arithmetic: d = 21, length 2^16, outer passes [4], 12 local stages, work group 256\n"), "{out}");
+    assert!(!out.contains("three primes"), "{out}");
+}
+
+/// With a card: `kt hunt record --digits 125000` with no option on the arithmetic runs on T55's three-prime row; its
+/// lines and the record's arithmetic say so. A tag whose stored batch trial was made in another arithmetic (here
+/// the two-prime row's text written into the record, as for a tag made before T55's rows) is resumed in the
+/// table's arithmetic: one line says the arithmetic changed and the batch trial runs again; the verdicts do not
+/// depend on it. About two minutes.
+#[test]
+fn hunt_gpu_three_primes_at_125000() {
+    let cards = kt_gpu::devices();
+    if cards.is_empty() {
+        println!("skipped: no graphics card");
+        return;
+    }
+    let dir = results("three_primes");
+    let r = dir.to_str().unwrap();
+    let three = "d = 30, length 2^15, outer passes [4], 11 local stages, work group 128, three primes";
+    let args = |tests: &'static str| hunt_args("125000", tests, "t", r, &["--depth", "1e6", "--device", "gpu"]);
+    let o = kt(&args("16"), false);
+    let out = text(&o);
+    println!("{out}");
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    assert!(out.contains(&format!("the card's arithmetic at this size: {three}")), "{out}");
+    assert!(out.contains("batch trial on"), "{out}");
+    let rec = record(&dir, "t");
+    assert_eq!(rec["tests_minus"], 16);
+    assert_eq!(rec["device"]["arith"], three);
+    assert_eq!(rec["sessions"][0]["device"], cards[0].name.as_str());
+    // The tag as if made with two primes: resumed, the trial runs again in the table's arithmetic.
+    let two = "d = 21, length 2^16, outer passes [4], 12 local stages, work group 256";
+    let mut old = rec.clone();
+    old["device"]["arith"] = serde_json::Value::from(two);
+    std::fs::write(dir.join("t.json"), serde_json::to_string_pretty(&old).unwrap()).unwrap();
+    let o = kt(&args("16"), false);
+    let out = text(&o);
+    println!("{out}");
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    assert!(out.contains(&format!("the card's arithmetic has changed since this tag's batch trial ({two})")), "{out}");
+    assert!(out.contains("the batch trial is run again") && out.contains("batch trial on"), "{out}");
+    assert!(!out.contains("the batch trial of this tag on"), "{out}");
+    assert_eq!(record(&dir, "t")["tests_minus"], 16);
+    std::fs::remove_dir_all(&dir).ok();
 }

@@ -19,6 +19,39 @@ fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
 }
 
+/// The results folder of a hunt without --results, from the value of KT_RESULTS (`env`), the running program's
+/// path (`exe`), the repository root it was built in (`root`) and the working folder (`cwd`): KT_RESULTS when it is
+/// set and not empty; else, when the program lies inside the root and the root still exists (a developer's build),
+/// results/stage2 there; else kt-results in the working folder (the hunt creates it on first use).
+fn results_folder(env: Option<&std::ffi::OsStr>, exe: Option<&Path>, root: &Path, cwd: &Path) -> PathBuf {
+    if let Some(v) = env.filter(|v| !v.is_empty()) {
+        return PathBuf::from(v);
+    }
+    // Both paths as the file system has them (".." taken out, the same form on both sides); a path that does not
+    // exist has none.
+    let inside = match (exe.and_then(|e| std::fs::canonicalize(e).ok()), std::fs::canonicalize(root).ok()) {
+        (Some(e), Some(r)) => e.starts_with(r),
+        _ => false,
+    };
+    if inside {
+        root.join("results").join("stage2")
+    } else {
+        cwd.join("kt-results")
+    }
+}
+
+/// [`results_folder`] for this run of the program.
+fn default_results() -> PathBuf {
+    let env = std::env::var_os("KT_RESULTS");
+    let exe = std::env::current_exe().ok();
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    results_folder(env.as_deref(), exe.as_deref(), &repo_root(), &cwd)
+}
+
+/// The table of best k by size (run 1), results/kt_record.json of the repository, built into the program (about
+/// 211 KB) so that `--k table:D` works wherever the program is installed.
+const TABLE_FILE: &str = include_str!("../../../results/kt_record.json");
+
 #[derive(Parser)]
 #[command(name = "kt", version, about = "Twin primes K*2^m -/+ 1: sieve, LLR and Proth tests, certificates")]
 struct Cli {
@@ -139,8 +172,9 @@ struct CardSettings {
     /// With --device gpu: squarings per timed run.
     #[arg(long, requires = "digits", default_value_t = 2000)]
     squarings: u32,
-    /// With --device gpu: primes of the transform, 2 (the table's) or 3 (30 bits per digit, the two-prime row's
-    /// settings at the length three primes need).
+    /// With --device gpu: primes of the transform, 2 (21 bits per digit, the two-prime rows) or 3 (30 bits per
+    /// digit, the three-prime rows). Without it, the table's choice: three primes where they halve the length and
+    /// above the two-prime rows.
     #[arg(long, requires = "digits")]
     primes: Option<u32>,
 }
@@ -193,7 +227,8 @@ struct FamilyArgs {
     c_hi: Option<u64>,
     #[arg(long, default_value_t = 0)]
     seed: u64,
-    /// File with the table k (default: results/kt_record.json in the repo).
+    /// File with the table k (default: the table built into the program, results/kt_record.json of the
+    /// repository).
     #[arg(long)]
     table_file: Option<PathBuf>,
 }
@@ -252,10 +287,11 @@ struct HuntOpts {
     /// Stop after exactly this many -1 tests in total.
     #[arg(long, value_parser = parse_u64)]
     max_tests: Option<u64>,
-    /// Name of the record (results/stage2/<tag>.json); an existing tag is resumed.
+    /// Name of the record (<results folder>/<tag>.json); an existing tag is resumed.
     #[arg(long)]
     tag: Option<String>,
-    /// Results folder (default: results/stage2 in the repo).
+    /// Results folder. Default: the folder in the environment variable KT_RESULTS if set; else, for a program
+    /// built and run inside its repository, results/stage2 there; else kt-results in the current folder.
     #[arg(long)]
     results: Option<PathBuf>,
     /// Candidates per batch (default: about 10 s of wall time, threads x 10 / t_test, within [threads, 4096]).
@@ -290,7 +326,7 @@ struct HuntOpts {
     /// Where the -1 tests run. auto (default): the graphics card where one is found, the hunt is one it can run (as
     /// for gpu), it passes its check and it makes more tests per second in its batch trial than the processor in
     /// its load trial; otherwise the processor, and one line says why. cpu: the processor. gpu: the graphics card
-    /// that --card names, for record hunts in the checked order inside the card's table (5000 to about 828,500
+    /// that --card names, for record hunts in the checked order inside the card's table (5000 to about 1,183,600
     /// digits, K below 2^47); the card's kernels are checked at the hunt's size and a short batch trial picks the
     /// batch and gives the test time the sieve depth is set by; no card, or a failed check, is an error. The device
     /// may change when a tag is resumed.
@@ -391,8 +427,10 @@ fn family_target(a: &FamilyArgs) -> Result<Target, String> {
     let k = match a.k.strip_prefix("table:") {
         Some(d) => {
             let d: u64 = d.parse().map_err(|_| format!("bad table size {d}"))?;
-            let file = a.table_file.clone().unwrap_or_else(|| repo_root().join("results").join("kt_record.json"));
-            search::table_k(&file, d)?
+            match &a.table_file {
+                Some(file) => search::table_k(file, d)?,
+                None => search::table_k_text(TABLE_FILE, "the built-in table (results/kt_record.json)", d)?,
+            }
         }
         None => parse_int(&a.k)?,
     };
@@ -715,7 +753,20 @@ fn card_for_hunt(cfg: &mut HuntConfig, required: bool, index: usize) -> Result<O
     if let Err(e) = kt_gpu::selftest::kernels_for_size(&mut card, form.m, &mut |line| println!("[{tag}] {line}")) {
         return not_used(format!("the graphics card {name} failed its check at the hunt's size ({e})"));
     }
-    let stored = existing.as_ref().and_then(|r| r.device.clone()).filter(|d| d.name == name);
+    // The arithmetic the table gives the size; a trial stored in another (a tag made before the table changed) is
+    // run again. Verdicts do not depend on the arithmetic, and a part batch holds its residues as numbers.
+    let arith = kt_gpu::trial::describe(&kt_gpu::arith_for(&form).ok_or("the size is outside the card's table")?);
+    println!("[{tag}] the card's arithmetic at this size: {arith}");
+    let stored = match existing.as_ref().and_then(|r| r.device.clone()).filter(|d| d.name == name) {
+        Some(r) if r.arith != arith => {
+            println!(
+                "[{tag}] the card's arithmetic has changed since this tag's batch trial ({}); the batch trial is run again",
+                r.arith
+            );
+            None
+        }
+        stored => stored,
+    };
     let report = match stored {
         Some(r) => {
             println!("[{tag}] the batch trial of this tag on {name} is kept: batch {}, {:.3} tests/s", r.batch, r.tests_per_second);
@@ -755,8 +806,9 @@ fn card_for_hunt(cfg: &mut HuntConfig, required: bool, index: usize) -> Result<O
 }
 
 fn cmd_hunt(t: Target, o: &HuntOpts, default_tag: String) -> Result<(), String> {
-    let results = o.results.clone().unwrap_or_else(|| repo_root().join("results").join("stage2"));
+    let results = o.results.clone().unwrap_or_else(default_results);
     let tag = o.tag.clone().unwrap_or(default_tag);
+    println!("[{tag}] results folder: {}", results.display());
     let mut cfg = HuntConfig::new(t, &tag, &results);
     cfg.depth = o.depth;
     cfg.threads = threads_or_all(o.threads);
@@ -995,6 +1047,39 @@ mod tests {
         assert!(matches!(bench.cmd, Cmd::Bench { card_index: 0, .. }));
         let selftest = Cli::try_parse_from(["kt", "selftest", "--device", "gpu", "--card", "1"]).unwrap();
         assert!(matches!(selftest.cmd, Cmd::Selftest { card: 1, .. }));
+    }
+
+    /// The results folder without --results: KT_RESULTS when set (and not empty); else, for a program inside the
+    /// repository root it was built in while that root exists, results/stage2 there; else kt-results in the working
+    /// folder.
+    #[test]
+    fn results_folder_cases() {
+        let tmp = std::env::temp_dir().join(format!("kt_results_folder_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let (root, elsewhere, cwd) = (tmp.join("repo"), tmp.join("installed"), tmp.join("work"));
+        let built = root.join("generator").join("target").join("release");
+        for d in [&built, &elsewhere, &cwd] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let (inside, outside) = (built.join("kt.exe"), elsewhere.join("kt.exe"));
+        for f in [&inside, &outside] {
+            std::fs::write(f, b"").unwrap();
+        }
+        let env = std::ffi::OsString::from(tmp.join("chosen"));
+        // (a) KT_RESULTS, wherever the program is.
+        for exe in [Some(inside.as_path()), Some(outside.as_path()), None] {
+            assert_eq!(results_folder(Some(&env), exe, &root, &cwd), tmp.join("chosen"));
+        }
+        // (b) a developer's build: the program inside the root, which exists.
+        assert_eq!(results_folder(None, Some(&inside), &root, &cwd), root.join("results").join("stage2"));
+        let empty = std::ffi::OsString::new();
+        assert_eq!(results_folder(Some(&empty), Some(&inside), &root, &cwd), root.join("results").join("stage2"));
+        // (c) a program elsewhere, its path unknown, or the root gone.
+        assert_eq!(results_folder(None, Some(&outside), &root, &cwd), cwd.join("kt-results"));
+        assert_eq!(results_folder(None, None, &root, &cwd), cwd.join("kt-results"));
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(results_folder(None, Some(&inside), &root, &cwd), cwd.join("kt-results"));
+        std::fs::remove_dir_all(&tmp).ok();
     }
 
     /// T27: the bench file format and the side option.
