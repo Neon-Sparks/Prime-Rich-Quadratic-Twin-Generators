@@ -157,7 +157,7 @@ const SAVE: usize = 6;
 const DIGIT_BUFS: usize = 7;
 
 /// The generator of each prime's multiplicative group.
-const GEN: [u64; 2] = [3, 31];
+const GEN: [u64; 3] = [3, 31, 29];
 
 fn powmod(mut a: u64, mut e: u64, p: u64) -> u64 {
     let mut r = 1u64;
@@ -186,12 +186,13 @@ fn to_mont(x: u64, p: u64) -> u32 {
     (((x % p) << 32) % p) as u32
 }
 
-/// The twiddle tables (forward, inverse) of both primes in Montgomery form, `len` words per prime: entry
-/// h + i holds w_(2h)^i for h a power of two below `len`.
-fn twiddles(len: usize) -> (Vec<u32>, Vec<u32>) {
-    let mut twf = vec![0u32; 2 * len];
-    let mut twi = vec![0u32; 2 * len];
-    for (pr, &p) in PRIMES.iter().enumerate() {
+/// The twiddle tables (forward, inverse) of the first `primes` primes in Montgomery form, `len` words per prime:
+/// entry h + i holds w_(2h)^i for h a power of two below `len`.
+fn twiddles(len: usize, primes: u32) -> (Vec<u32>, Vec<u32>) {
+    let npr = primes as usize;
+    let mut twf = vec![0u32; npr * len];
+    let mut twi = vec![0u32; npr * len];
+    for (pr, &p) in PRIMES[..npr].iter().enumerate() {
         let mut h = 1usize;
         while h < len {
             let w = powmod(GEN[pr], (p - 1) / (2 * h as u64), p);
@@ -231,12 +232,13 @@ struct Setup {
     _bufs: Vec<Buffer<cl_uint>>,
 }
 
-/// The card memory a batch of `b` numbers in the arithmetic `a` needs (the digit buffers, two transform buffers, t,
-/// the twiddles and K'), in bytes; an error naming the batch and the memory when the card's `memory_bytes` are too
-/// few. Needs no call to the card, so a batch can be refused before the processor's work for it.
+/// The card memory a batch of `b` numbers in the arithmetic `a` needs (the digit buffers, two transform buffers of
+/// one array per prime, t, the twiddles and K'), in bytes; an error naming the batch and the memory when the
+/// card's `memory_bytes` are too few. Needs no call to the card, so a batch can be refused before the processor's
+/// work for it.
 pub fn memory_check(a: &Arith, b: usize, memory_bytes: u64) -> Result<u64, String> {
-    let (len, half) = (a.len, a.len / 2);
-    let words = DIGIT_BUFS * b * half + 2 * 2 * b * len + if a.outer.is_empty() { 0 } else { b * len } + 2 * 2 * len + b * NK;
+    let (len, half, npr) = (a.len, a.len / 2, a.primes as usize);
+    let words = DIGIT_BUFS * b * half + 2 * npr * b * len + if a.outer.is_empty() { 0 } else { b * len } + 2 * npr * len + b * NK;
     let need = 4 * words as u64;
     if need > memory_bytes {
         return Err(format!(
@@ -301,8 +303,8 @@ impl Card {
         }
         let len = a.len;
         let len_log = len.trailing_zeros();
-        if !len.is_power_of_two() || !fits(a.d, len, m) {
-            return Err(format!("graphics card: m = {m} does not fit length {len} at {} bits per digit", a.d));
+        if !len.is_power_of_two() || !fits(a.primes, a.d, len, m) {
+            return Err(format!("graphics card: m = {m} does not fit length {len} at {} bits per digit with {} primes", a.d, a.primes));
         }
         let lfirst = a.outer.is_empty();
         if a.outer.len() > 2 || a.outer.contains(&0) || a.outer.iter().sum::<u32>() + a.local != len_log || (lfirst && a.local != len_log) {
@@ -330,12 +332,12 @@ impl Card {
         let ctx = &self.ctx;
         let queue = &self.queue;
         let l = layout(a.d, m);
-        let (p1, p2) = (PRIMES[0], PRIMES[1]);
+        let (p1, p2, p3) = (PRIMES[0], PRIMES[1], PRIMES[2]);
         let leninv = |p: u64| powmod(len as u64, p - 2, p);
         // 1/len·2^64 mod p, so that mm(mm(x, y), sc) = x·y/len in Montgomery form.
         let sc = |p: u64| to_mont(to_mont(leninv(p), p) as u64, p);
         let g12 = to_mont(powmod(p1, p2 - 2, p2), p2);
-        let base = format!(
+        let mut base = format!(
             "-DP1={p1}u -DP2={p2}u -DNK={NK} -DJ2={J2} -DLEN_LOG={len_log} -DB={b} -DD={} -DQ0={} -DLB={LB} \
              -DP1INV={}u -DP2INV={}u -DSC1={}u -DSC2={}u -DG12={g12}u",
             a.d,
@@ -345,10 +347,21 @@ impl Card {
             sc(p1),
             sc(p2)
         );
+        // The third prime: P1 mod P3 and 1/(P1·P2) mod P3 in Montgomery form for the rebuild (Garner's third step).
+        if a.primes == 3 {
+            let c13 = to_mont(p1 % p3, p3);
+            let g3 = to_mont(powmod(p1 % p3 * (p2 % p3) % p3, p3 - 2, p3), p3);
+            base += &format!(" -DP3={p3}u -DP3INV={}u -DSC3={}u -DC13={c13}u -DG3={g3}u", inv32(p3 as u32), sc(p3));
+        }
+        let npr = a.primes as usize;
         // The programs, each by its whole build options: built once, then taken from those kept.
         let local = format!("-DLOGM={s} -DLS={s} -DLWG={}{}", a.lwg, if lfirst { " -DLFIRST" } else { "" }, s = a.local);
-        let mut opts: Vec<String> = if lfirst {
+        // Three primes have no whole squaring in one kernel (`lnum` holds every prime of a number in one group).
+        let lnum = lfirst && a.primes == 2;
+        let mut opts: Vec<String> = if lnum {
             vec![format!("{base} {local}"), format!("{base} {local} -DLNUM")]
+        } else if lfirst {
+            vec![format!("{base} {local}")]
         } else {
             vec![
                 format!("{base} {local}"),
@@ -384,11 +397,11 @@ impl Card {
             })
         };
         let digits = (0..DIGIT_BUFS).map(|_| mk(b * half)).collect::<Result<Vec<_>, _>>()?;
-        let abuf = mk(2 * b * len)?;
-        let b2 = mk(2 * b * len)?;
+        let abuf = mk(npr * b * len)?;
+        let b2 = mk(npr * b * len)?;
         let tb = mk(if lfirst { 1 } else { b * len })?;
         let mut kdb = mk(b * NK)?;
-        let (twf, twi) = twiddles(len);
+        let (twf, twi) = twiddles(len, a.primes);
         let mut twfb = mk(twf.len())?;
         let mut twib = mk(twi.len())?;
         let kd: Vec<u32> = ks.iter().flat_map(|&k| kdigits(a, k, m)).collect();
@@ -421,10 +434,24 @@ impl Card {
             Ok((k, gws, lws))
         };
         use Arg::{Mem, U};
-        let gloc = 2 * b * (len >> a.local) * a.lwg;
+        let gloc = npr * b * (len >> a.local) * a.lwg;
         let gfold = b * half / LB;
 
-        let (first, body, last, product) = if lfirst {
+        let (first, body, last, product) = if lfirst && !lnum {
+            // Three primes without an outer pass: the local kernel reads the digits, one prime per group, then the
+            // rebuild, carries and fold.
+            let square = || -> Result<Vec<Kn>, String> {
+                Ok(vec![
+                    kern(main, "lsq", &[Mem(am), Mem(tfm), Mem(tim), Mem(zd)], gloc, Some(a.lwg))?,
+                    kern(main, "foldtop", &[Mem(am), Mem(kdm), Mem(zd)], gfold, None)?,
+                ])
+            };
+            let product = vec![
+                kern(main, "lmul", &[Mem(am), Mem(b2m), Mem(tfm), Mem(tim), Mem(zd), Mem(zb)], gloc, Some(a.lwg))?,
+                kern(main, "foldtop", &[Mem(am), Mem(kdm), Mem(zd)], gfold, None)?,
+            ];
+            (vec![], square()?, square()?, product)
+        } else if lfirst {
             let pnum = &progs[&opts[1]];
             let lnum = || kern(pnum, "lnum", &[Mem(tfm), Mem(tim), Mem(zd), Mem(kdm)], b * a.lwg, Some(a.lwg));
             let product = vec![
@@ -434,19 +461,19 @@ impl Card {
             (vec![], vec![lnum()?], vec![lnum()?], product)
         } else {
             let (outer, jprog) = (&progs[&opts[1]], &progs[&opts[2]]);
-            let gouter = 2 * b * (len >> r);
+            let gouter = npr * b * (len >> r);
             let jgroups = b * ((len >> r) / j.jw);
             let lsq = || kern(main, "lsq", &[Mem(am), Mem(tfm), Mem(tim), Mem(zd)], gloc, Some(a.lwg));
             let invr = || kern(jprog, "invr", &[Mem(am), Mem(tim), Mem(tbm)], jgroups * j.jlwg, Some(j.jlwg));
             // The middle pass, if any, at the level just above the local stages: forward in place on a buffer, and
             // inverse in place on the transform buffer. Empty lists with one outer pass.
             let midf = |buf: cl_mem| -> Result<Vec<Kn>, String> {
-                mid.map(|r2| kern(&progs[&opts[3]], "fwd", &[Mem(buf), Mem(tfm), U(a.local)], 2 * b * (len >> r2), None))
+                mid.map(|r2| kern(&progs[&opts[3]], "fwd", &[Mem(buf), Mem(tfm), U(a.local)], npr * b * (len >> r2), None))
                     .into_iter()
                     .collect()
             };
             let midi = || -> Result<Vec<Kn>, String> {
-                mid.map(|r2| kern(&progs[&opts[3]], "inv", &[Mem(am), Mem(tim), U(a.local)], 2 * b * (len >> r2), None))
+                mid.map(|r2| kern(&progs[&opts[3]], "inv", &[Mem(am), Mem(tim), U(a.local)], npr * b * (len >> r2), None))
                     .into_iter()
                     .collect()
             };
@@ -709,6 +736,32 @@ mod tests {
     }
 
     const NO_SUCH_LIBRARY: &str = "kt-no-such-opencl-library";
+
+    /// Every prime is c·2^k + 1 with k at least the longest length's log, and its generator is a non-residue,
+    /// so the twiddles' roots have the order the transform needs at every length up to 2^MAX_LEN_LOG. The third
+    /// prime is 51·2^25 + 1. Needs no card.
+    #[test]
+    fn primes_have_the_roots() {
+        use crate::arith::MAX_LEN_LOG;
+        assert_eq!(PRIMES[2], 51 * (1 << 25) + 1);
+        assert_eq!((PRIMES[2] - 1).trailing_zeros(), 25);
+        for (pr, &p) in PRIMES.iter().enumerate() {
+            assert!(rug::Integer::from(p).is_probably_prime(40) != rug::integer::IsPrime::No, "{p}");
+            assert!((p - 1).trailing_zeros() >= MAX_LEN_LOG, "{p}");
+            assert_eq!(powmod(GEN[pr], (p - 1) / 2, p), p - 1, "{p}: the generator is a non-residue");
+            let w = powmod(GEN[pr], (p - 1) >> MAX_LEN_LOG, p);
+            assert_eq!(powmod(w, 1 << (MAX_LEN_LOG - 1), p), p - 1, "{p}: a root of order 2^{MAX_LEN_LOG}");
+        }
+        // The tables of three primes: the third's root of order 2^18 among them, the first two as with two primes.
+        let len = 1 << MAX_LEN_LOG;
+        let (f3, i3) = twiddles(len, 3);
+        let (f2, i2) = twiddles(len, 2);
+        assert_eq!((&f3[..2 * len], &i3[..2 * len]), (&f2[..], &i2[..]));
+        let p = PRIMES[2];
+        let half = len / 2;
+        let w = powmod(GEN[2], (p - 1) / len as u64, p);
+        assert_eq!(f3[2 * len + half + 1], to_mont(w, p));
+    }
 
     /// The first card, or None after printing the skip line.
     fn card() -> Option<Card> {

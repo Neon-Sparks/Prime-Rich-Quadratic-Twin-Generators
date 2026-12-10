@@ -28,7 +28,7 @@
 //!
 //! Every OpenCL error inside a batch is an error for the call, never a verdict.
 
-use crate::arith::{arith_for, digits_to_int, from_r_form, int_to_digits, r_bits, to_r_form, Arith, K_BITS};
+use crate::arith::{arith_for, arith_tuned, digits_to_int, from_r_form, int_to_digits, r_bits, to_r_form, Arith, Tuning, K_BITS};
 use crate::card::{memory_check, Card, Mark, Slot};
 use kt_core::device::{CpuDevice, FermatDevice, MidBatch, Part, StagedDevice};
 use kt_core::family::{Form, Result};
@@ -68,6 +68,8 @@ pub struct CardDevice {
     memory_bytes: u64,
     fallback: CpuDevice,
     batch: Option<usize>,
+    /// The primes of the card's transform: 2, the table's; 3 only through [`CardDevice::with_three_primes`].
+    primes: u32,
     /// Card batches run so far: whose turn the block done again is.
     turns: AtomicUsize,
     fault: Mutex<Option<CardFault>>,
@@ -158,6 +160,7 @@ impl CardDevice {
             memory_bytes,
             fallback,
             batch: None,
+            primes: 2,
             turns: AtomicUsize::new(0),
             fault: Mutex::new(None),
             blocks_run: AtomicU64::new(0),
@@ -169,6 +172,36 @@ impl CardDevice {
     pub fn with_batch(mut self, batch: usize) -> Self {
         self.batch = Some(batch.max(1));
         self
+    }
+
+    /// Test hook: every batch in the arithmetic of three primes ([`crate::arith::rows`]`(3)`: the two-prime row's
+    /// settings at the length three primes need, 30 bits per digit) in place of the table's, through every step of
+    /// the whole test. The forms the card takes are those three primes hold.
+    #[doc(hidden)]
+    pub fn with_three_primes(mut self) -> Self {
+        self.primes = 3;
+        self
+    }
+
+    /// The card's arithmetic for a form: the table's row, or with three primes the row of [`crate::arith::rows`].
+    fn arith_of(&self, form: &Form) -> Option<Arith> {
+        match self.primes {
+            3 => arith_tuned(form, &Tuning { primes: Some(3), ..Tuning::default() }).ok(),
+            _ => arith_for(form),
+        }
+    }
+
+    /// Whether the card takes a form in this device's arithmetic (with two primes, [`card_takes`]).
+    fn takes(&self, form: &Form) -> bool {
+        match self.primes {
+            3 => form.check_proth_range().is_ok() && self.arith_of(form).is_some(),
+            _ => card_takes(form),
+        }
+    }
+
+    /// [`route`] by this device's arithmetic.
+    fn route(&self, forms: &[Form]) -> (Vec<(usize, u64)>, Vec<usize>) {
+        route_by(forms, |f| self.takes(f))
     }
 
     /// Test hook: a fault for the next batch on the card (used once).
@@ -184,11 +217,11 @@ impl CardDevice {
     #[doc(hidden)]
     pub fn short_checks(&self, forms: &[Form], (r, t, l): (u32, u32, u32), fault: Option<CardFault>) -> Result<Vec<bool>> {
         let m = forms.first().map_or(0, |f| f.m);
-        let (on_card, on_cpu) = route(forms);
+        let (on_card, on_cpu) = self.route(forms);
         if on_card.is_empty() || !on_cpu.is_empty() || forms.iter().any(|f| f.m != m) {
             return Err("a short chain takes forms of one m that all run on the card".into());
         }
-        let a = arith_for(&forms[0]).expect("on the card");
+        let a = self.arith_of(&forms[0]).expect("on the card");
         let ks: Vec<u64> = on_card.iter().map(|&(_, k)| k).collect();
         memory_check(&a, ks.len(), self.memory_bytes).map_err(in_batch(ks.len(), m))?;
         let start = Self::start_values(&a, &ks, m, r);
@@ -477,12 +510,18 @@ fn card_takes(form: &Form) -> bool {
 
 /// The forms of a batch of one m for the card (index and K), and those for the processor: outside the card's table
 /// or range, or N with the factor 3 or 5 (the processor answers those without a test).
+#[cfg(test)]
 fn route(forms: &[Form]) -> (Vec<(usize, u64)>, Vec<usize>) {
+    route_by(forms, card_takes)
+}
+
+/// [`route`] with `takes` saying which forms the card's arithmetic holds.
+fn route_by(forms: &[Form], takes: impl Fn(&Form) -> bool) -> (Vec<(usize, u64)>, Vec<usize>) {
     let mut on_card: Vec<(usize, u64)> = Vec::new();
     let mut on_cpu: Vec<usize> = Vec::new();
     for (i, f) in forms.iter().enumerate() {
         match f.k.to_u64() {
-            Some(k) if card_takes(f) && !has_3_or_5(k, f.m) => on_card.push((i, k)),
+            Some(k) if takes(f) && !has_3_or_5(k, f.m) => on_card.push((i, k)),
             _ => on_cpu.push(i),
         }
     }
@@ -507,7 +546,7 @@ impl FermatDevice for CardDevice {
 
     /// Forms inside the card's table (5,000 digits to the longest length built) with K below 2^47.
     fn accepts(&self, form: &Form) -> bool {
-        card_takes(form)
+        self.takes(form)
     }
 
     /// The three stages one after the other.
@@ -528,8 +567,8 @@ impl StagedDevice for CardDevice {
         if let Some(f) = forms.iter().find(|f| f.m != m) {
             return Err(format!("the graphics card tests a batch of one m; this one has m = {m} and m = {}", f.m));
         }
-        let (on_card, on_cpu) = route(forms);
-        let a = on_card.first().map(|&(i, _)| arith_for(&forms[i]).expect("accepted"));
+        let (on_card, on_cpu) = self.route(forms);
+        let a = on_card.first().map(|&(i, _)| self.arith_of(&forms[i]).expect("accepted"));
         let chunk = a.as_ref().map_or(1, |a| self.batch.unwrap_or(a.batch));
         let call = Call { forms: forms.to_vec(), m, a, on_card, on_cpu, chunk };
         let mut starts = Vec::new();
@@ -588,8 +627,8 @@ impl StagedDevice for CardDevice {
     /// than the last (blocks of the same length).
     fn part_fits(&self, forms: &[Form], part: &Part) -> std::result::Result<(), String> {
         let m = forms.first().map_or(0, |f| f.m);
-        let (on_card, _) = route(forms);
-        let Some(a) = on_card.first().map(|&(i, _)| arith_for(&forms[i]).expect("accepted")) else {
+        let (on_card, _) = self.route(forms);
+        let Some(a) = on_card.first().map(|&(i, _)| self.arith_of(&forms[i]).expect("accepted")) else {
             return Err("no number of the batch runs on the card".into());
         };
         if forms.iter().any(|f| f.m != m) || on_card.len() > self.batch.unwrap_or(a.batch) {
@@ -658,7 +697,7 @@ impl StagedDevice for CardDevice {
 
     /// The table's batch for the form (or the one set with [`CardDevice::with_batch`]).
     fn batch(&self, form: &Form) -> usize {
-        self.batch.or_else(|| arith_for(form).map(|a| a.batch)).unwrap_or(1)
+        self.batch.or_else(|| self.arith_of(form).map(|a| a.batch)).unwrap_or(1)
     }
 }
 

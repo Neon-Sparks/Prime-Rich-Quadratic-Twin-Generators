@@ -514,3 +514,60 @@ fn changed_word_after_the_saved_point_is_caught() {
     }
     assert!(want[3].probable_prime);
 }
+
+/// Three primes through the whole test (the hidden path `with_three_primes`, every step of the batch: start
+/// values, squarings, products, the Gerbicz check, the product done again and the block done again): a form above
+/// the two-prime table is taken only with three primes; at 10,000 digits the verdicts are the processor's (GMP's),
+/// the known prime passes and a changed word is caught by the check; at 100,448 digits the known prime passes and
+/// its neighbour fails; at 5,000 digits 64 candidates as the processor.
+#[test]
+fn three_primes_whole_tests_equal_processor() {
+    let Some(two) = device() else { return };
+    let dev = CardDevice::new(Card::open(0).expect("a card was found, so it opens"), cpu()).with_three_primes();
+    let big = Form { k: Integer::from(P100K), m: 3_000_000 };
+    assert!(dev.accepts(&big) && !two.accepts(&big), "903,000 digits: only three primes hold it");
+    drop(two);
+    let mut ks = card_ks(81, 16, M10K);
+    ks[5] = P10K;
+    let fs = forms(&ks, M10K);
+    let want = verdicts(&cpu().fermat(&fs).unwrap());
+    let r = dev.fermat(&fs).unwrap();
+    report_prps(&fs, &r);
+    assert_eq!(verdicts(&r), want, "10,000 digits: verdicts as the processor's");
+    assert!(r[5].0.probable_prime && r.iter().all(|(_, s)| s.gerbicz_checks == 1 && s.gerbicz_failures == 0));
+    let (_, t, _) = blocks(M10K);
+    dev.set_fault(Some(CardFault::Word { lane: 9, block: t / 2 }));
+    let r = dev.fermat(&fs).unwrap();
+    assert_eq!(verdicts(&r), want, "a changed word: verdicts as the processor's");
+    assert_eq!((failures(&r), r[9].1.gerbicz_failures, r[9].1.fft_fallbacks), (1, 1, 1), "the changed word in lane 9 is caught");
+    let r = dev.fermat(&forms(&[P100K, P100K + 2], M100K)).unwrap();
+    assert!(r[0].0.probable_prime && !r[1].0.probable_prime && r[0].1.gerbicz_checks == 1 && failures(&r) == 0);
+    compare_with_processor(&dev, 82, 64, M5K);
+}
+
+/// Three primes: a short checked chain through the batch code of the whole test (r = 10 squarings with GMP, t = 8
+/// blocks of L = 240 on the card) at 100,448, 200,700 and 500,000 digits (lengths 2^15, 2^16 and 2^17): the check
+/// passes on every lane but the one with a changed word.
+#[test]
+fn three_primes_short_checked_chains() {
+    if devices().is_empty() {
+        println!("skipped: no graphics card");
+        return;
+    }
+    let card = Card::open(0).expect("a card was found, so it opens");
+    if card.local_memory() < 33_792 {
+        println!("skipped: the card has {} bytes of local memory, under 33,792", card.local_memory());
+        return;
+    }
+    let dev = CardDevice::new(card, cpu()).with_three_primes();
+    let chain = (10, 8, 240);
+    for m in [M100K, 666_674, 1_660_927] {
+        let fs = forms(&card_ks(90 + u64::from(m), 4, m), m);
+        let t = std::time::Instant::now();
+        let checks = dev.short_checks(&fs, chain, Some(CardFault::Word { lane: 3, block: 4 })).unwrap();
+        assert_eq!(checks, [true, true, true, false], "m = {m}: the check passes but in the lane with the changed word");
+        let clean = dev.short_checks(&fs, chain, None).unwrap();
+        assert_eq!(clean, [true; 4], "m = {m}: without a fault every check passes");
+        println!("m = {m} ({} digits), three primes: short checked chain {checks:?} in {:.1} s", fs[0].digits(), t.elapsed().as_secs_f64());
+    }
+}

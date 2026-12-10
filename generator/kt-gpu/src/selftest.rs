@@ -3,7 +3,8 @@
 //! 3 and 4 in small), and the short timing of the squarings.
 
 use crate::arith::{
-    arith_for, arith_tuned, digits_to_int, from_r_form, int_to_digits, largest_m, layout, r_bits, to_r_form, Arith, Tuning, DIGIT_SLACK,
+    arith_for, arith_tuned, digits_to_int, from_r_form, int_to_digits, largest_m, largest_m_with, layout, r_bits, to_r_form, Arith, Tuning,
+    DIGIT_SLACK,
     K_BITS,
 };
 use crate::batch::{blocks, CardDevice, CardFault};
@@ -205,15 +206,19 @@ pub fn bench(index: usize, digits: u64) -> Result<Bench, String> {
     bench_tuned(index, digits, &Tuning::default(), 2000)
 }
 
-/// [`bench`] with the arithmetic's settings `t` (see [`arith_tuned`]) and `squarings` per run. Settings that do not
-/// fit, and sizes above the table, are refused before the card is opened.
+/// [`bench`] with the arithmetic's settings `t` (see [`arith_tuned`]; with `t.primes`, the rows of that many primes)
+/// and `squarings` per run. Settings that do not fit, and sizes above the table, are refused before the card is
+/// opened.
 pub fn bench_tuned(index: usize, digits: u64, t: &Tuning, squarings: u32) -> Result<Bench, String> {
     const K: u64 = 15898321815;
     if squarings == 0 {
         return Err("the bench needs at least one squaring".into());
     }
     let form = |m: u32| Form { k: Integer::from(K), m };
-    let top = largest_m();
+    let top = match t.primes {
+        Some(p @ 2..=3) => largest_m_with(p),
+        _ => largest_m(),
+    };
     let most = form(top).digits();
     if digits > most {
         return Err(format!(

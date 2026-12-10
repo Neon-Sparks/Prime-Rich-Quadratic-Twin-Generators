@@ -14,6 +14,10 @@
 //   LFIRST (no outer pass: the local kernels read the digits); LNUM (the whole squaring in one kernel, with
 //   LFIRST); for the joined kernels JOIN, JW (columns per group), JLB (digits per fold item), JLWG
 //   (threads per group), JTJ (coefficients per rebuild item).
+// With three primes also P3, P3INV, SC3, C13 (P1 mod P3) and G3 (1/(P1*P2) mod P3), both in Montgomery form: the
+// buffer `a` then holds a[(prime * B + number) * LEN + index] for prime 0, 1 and 2, a coefficient of the product
+// may pass 64 bits (below P1*P2*P3), and it is split at bit D as it is rebuilt. Without P3 every line below is
+// the two-prime code as it was.
 
 #if !defined(P1) || !defined(P2) || !defined(NK) || !defined(J2) || !defined(LEN_LOG) || !defined(B) \
     || !defined(D) || !defined(Q0) || !defined(LB) || !defined(P1INV) || !defined(P2INV)          \
@@ -21,8 +25,30 @@
 #error "the arithmetic's numbers come from the host as build options"
 #endif
 
+#if defined(P3) && (!defined(P3INV) || !defined(SC3) || !defined(C13) || !defined(G3))
+#error "the third prime needs P3INV, SC3, C13 and G3"
+#endif
+#if defined(P3) && defined(LNUM)
+#error "lnum holds two primes"
+#endif
+
 #define LEN (1u << LEN_LOG)
 #define MASK ((1UL << D) - 1UL)
+
+// The prime of residue array pn (number pn mod B), and that prime's constants.
+#ifdef P3
+#define NPR 3
+#define PRN(pn) ((pn) / B)
+#define PP(pr) (((pr) == 2u) ? P3 : ((pr) ? P2 : P1))
+#define PPINV(pr) (((pr) == 2u) ? P3INV : ((pr) ? P2INV : P1INV))
+#define PSC(pr) (((pr) == 2u) ? SC3 : ((pr) ? SC2 : SC1))
+#else
+#define NPR 2
+#define PRN(pn) (((pn) >= B) ? 1u : 0u)
+#define PP(pr) ((pr) ? P2 : P1)
+#define PPINV(pr) ((pr) ? P2INV : P1INV)
+#define PSC(pr) ((pr) ? SC2 : SC1)
+#endif
 
 // Montgomery product a * b / 2^32 mod p, for p < 2^31 and a, b < p.
 inline uint mm(const uint a, const uint b, const uint p, const uint pinv)
@@ -49,6 +75,7 @@ inline uint subm(const uint a, const uint b, const uint p)
 // ---------------------------------------------------------------------------
 // Pieces shared by the rebuild and the fold.
 
+#ifndef P3
 // Coefficient of the product from its two residues (Garner).
 inline ulong garner(const uint a1, const uint a2)
 {
@@ -57,16 +84,60 @@ inline ulong garner(const uint a1, const uint a2)
     const uint t = mm(df, G12, P2, P2INV);
     return (ulong)a1 + (ulong)P1 * t;
 }
+// A coefficient as the carries take it: its low D bits and the rest.
+#define CTYPE ulong
+#define CZERO 0UL
+#define CLO(c) ((c) & MASK)
+#define CHI(c) ((c) >> D)
+#else
+// A coefficient of the three-prime product, split at bit D: lo = c mod 2^D and hi = c >> D (below 2^64: the
+// host's bound c < 2^(64+D)).
+typedef struct { ulong lo; ulong hi; } coef;
+#define CTYPE coef
+#define CZERO czero()
+#define CLO(c) ((c).lo)
+#define CHI(c) ((c).hi)
+inline coef czero(void)
+{
+    coef r;
+    r.lo = 0UL;
+    r.hi = 0UL;
+    return r;
+}
+
+// Coefficient of the product from its three residues (Garner), exact below P1*P2*P3: A = a1 + P1*t2 in
+// [0, P1*P2) as with two primes, then t3 = (a3 - A)/(P1*P2) mod P3 and c = A + P1*P2*t3 in 128 bits.
+inline coef garner(const uint a1, const uint a2, const uint a3)
+{
+    const uint a1r = (a1 >= P2) ? a1 - P2 : a1;
+    const uint df = (a2 >= a1r) ? a2 - a1r : a2 + P2 - a1r;
+    const uint t2 = mm(df, G12, P2, P2INV);
+    const ulong A = (ulong)a1 + (ulong)P1 * t2;
+    const uint a1s = (a1 >= P3) ? a1 - P3 : a1;
+    const uint t2s = (t2 >= P3) ? t2 - P3 : t2;
+    const uint A3 = addm(a1s, mm(t2s, C13, P3, P3INV), P3);
+    const uint t3 = mm(subm(a3, A3, P3), G3, P3, P3INV);
+    const ulong p12 = (ulong)P1 * (ulong)P2;
+    ulong lo = p12 * (ulong)t3;
+    ulong hi = mul_hi(p12, (ulong)t3);
+    lo += A;
+    hi += (lo < A) ? 1UL : 0UL;
+    coef r;
+    r.lo = lo & MASK;
+    r.hi = (lo >> D) | (hi << (64 - D));
+    return r;
+}
+#endif
 
 // t(xa) .. t(xa+cnt-1), the coefficients after two rounds of "every digit passes its carry to the next",
 // from GET(x) = coefficient x. The digits stay a little above 2^D; the value they stand for is exact.
 #define TRANGE_X(GET, xa, cnt, out)                                 \
     {                                                               \
-        ulong tc0_ = GET((xa) - 1);                                 \
-        ulong tup_ = (tc0_ & MASK) + (GET((xa) - 2) >> D);          \
+        CTYPE tc0_ = GET((xa) - 1);                                 \
+        ulong tup_ = CLO(tc0_) + CHI(GET((xa) - 2));                \
         for (int tq_ = 0; tq_ < (cnt); ++tq_) {                     \
-            const ulong tc1_ = GET((xa) + tq_);                     \
-            const ulong tu_ = (tc1_ & MASK) + (tc0_ >> D);          \
+            const CTYPE tc1_ = GET((xa) + tq_);                     \
+            const ulong tu_ = CLO(tc1_) + CHI(tc0_);                \
             (out)[tq_] = (tu_ & MASK) + (tup_ >> D);                \
             tup_ = tu_;                                             \
             tc0_ = tc1_;                                            \
@@ -141,17 +212,17 @@ inline ulong garner(const uint a1, const uint a2)
 #ifdef LOGR
 #define RR (1u << LOGR)
 
-// The first forward pass (decimation in frequency): reads the digits of each number and writes both
-// residue arrays.
+// The first forward pass (decimation in frequency): reads the digits of each number and writes every
+// residue array.
 __kernel void fwd0(__global const uint* zd, __global uint* a, __global const uint* tw)
 {
     const size_t g = get_global_id(0);
     const uint i = (uint)g & ((LEN >> LOGR) - 1u);
     const uint pn = (uint)(g >> (LEN_LOG - LOGR));
-    const uint pr = (pn >= B) ? 1u : 0u;
+    const uint pr = PRN(pn);
     const uint nb = pn - pr * B;
-    const uint p = pr ? P2 : P1;
-    const uint pinv = pr ? P2INV : P1INV;
+    const uint p = PP(pr);
+    const uint pinv = PPINV(pr);
     const uint lu0 = LEN_LOG - LOGR;
     const uint u0 = 1u << lu0;
     __global const uint* s = zd + (size_t)nb * (LEN / 2) + i;
@@ -183,9 +254,9 @@ __kernel void fwd(__global uint* a, __global const uint* tw, const uint lu0)
     const size_t g = get_global_id(0);
     const uint w = (uint)g & ((LEN >> LOGR) - 1u);
     const uint pn = (uint)(g >> (LEN_LOG - LOGR));
-    const uint pr = (pn >= B) ? 1u : 0u;
-    const uint p = pr ? P2 : P1;
-    const uint pinv = pr ? P2INV : P1INV;
+    const uint pr = PRN(pn);
+    const uint p = PP(pr);
+    const uint pinv = PPINV(pr);
     const uint u0 = 1u << lu0;
     const uint i = w & (u0 - 1u);
     __global uint* x = a + (size_t)pn * LEN + (((w >> lu0) << (lu0 + LOGR)) + i);
@@ -212,9 +283,9 @@ __kernel void inv(__global uint* a, __global const uint* tw, const uint lu0)
     const size_t g = get_global_id(0);
     const uint w = (uint)g & ((LEN >> LOGR) - 1u);
     const uint pn = (uint)(g >> (LEN_LOG - LOGR));
-    const uint pr = (pn >= B) ? 1u : 0u;
-    const uint p = pr ? P2 : P1;
-    const uint pinv = pr ? P2INV : P1INV;
+    const uint pr = PRN(pn);
+    const uint p = PP(pr);
+    const uint pinv = PPINV(pr);
     const uint u0 = 1u << lu0;
     const uint i = w & (u0 - 1u);
     __global uint* x = a + (size_t)pn * LEN + (((w >> lu0) << (lu0 + LOGR)) + i);
@@ -379,10 +450,10 @@ void lsq(__global uint* a, __global const uint* twf, __global const uint* twi,
     const uint tid = (uint)get_local_id(0);
     const uint pn = grp >> (LEN_LOG - LS);
     const uint blk = grp & ((1u << (LEN_LOG - LS)) - 1u);
-    const uint pr = (pn >= B) ? 1u : 0u;
-    const uint p = pr ? P2 : P1;
-    const uint pinv = pr ? P2INV : P1INV;
-    const uint sc = pr ? SC2 : SC1;
+    const uint pr = PRN(pn);
+    const uint p = PP(pr);
+    const uint pinv = PPINV(pr);
+    const uint sc = PSC(pr);
     __global uint* x = a + (size_t)pn * LEN + ((size_t)blk << LS);
     __global const uint* tf = twf + (size_t)pr * LEN;
     __global const uint* ti = twi + (size_t)pr * LEN;
@@ -418,10 +489,10 @@ void lmul(__global uint* a, __global uint* b2,
     const uint tid = (uint)get_local_id(0);
     const uint pn = grp >> (LEN_LOG - LS);
     const uint blk = grp & ((1u << (LEN_LOG - LS)) - 1u);
-    const uint pr = (pn >= B) ? 1u : 0u;
-    const uint p = pr ? P2 : P1;
-    const uint pinv = pr ? P2INV : P1INV;
-    const uint sc = pr ? SC2 : SC1;
+    const uint pr = PRN(pn);
+    const uint p = PP(pr);
+    const uint pinv = PPINV(pr);
+    const uint sc = PSC(pr);
     __global uint* x = a + (size_t)pn * LEN + ((size_t)blk << LS);
     __global const uint* tf = twf + (size_t)pr * LEN;
     __global const uint* ti = twi + (size_t)pr * LEN;
@@ -537,6 +608,7 @@ void lnum(__global const uint* twf, __global const uint* twi, __global uint* zd,
 }
 #endif
 
+#ifndef P3
 // Coefficient x of the product, rebuilt from its two residues.
 inline ulong cget(__global const uint* r1, __global const uint* r2, const int x)
 {
@@ -544,10 +616,19 @@ inline ulong cget(__global const uint* r1, __global const uint* r2, const int x)
     return garner(r1[x], r2[x]);
 }
 #define CGT(x) cget(r1, r2, (x))
+#else
+// Coefficient x of the product, rebuilt from its three residues.
+inline coef cget(__global const uint* r1, __global const uint* r2, __global const uint* r3, const int x)
+{
+    if (x < 0 || x >= (int)LEN) return CZERO;
+    return garner(r1[x], r2[x], r3[x]);
+}
+#define CGT(x) cget(r1, r2, r3, (x))
+#endif
 #define OUTZ(q, val) z[(q)] = (val)
 
-// Rebuild, carries, the fold and the second step in one kernel, from the two residue arrays of a (the
-// product's last step). One work item writes LB digits into the digit buffer.
+// Rebuild, carries, the fold and the second step in one kernel, from the residue arrays of a (the product's
+// last step). One work item writes LB digits into the digit buffer.
 __kernel void foldtop(__global const uint* a, __global const uint* kd, __global uint* zd)
 {
     const size_t g = get_global_id(0);
@@ -556,6 +637,9 @@ __kernel void foldtop(__global const uint* a, __global const uint* kd, __global 
     const int i0 = (int)(g % per) * LB;
     __global const uint* r1 = a + (size_t)nb * LEN;
     __global const uint* r2 = a + (size_t)(B + nb) * LEN;
+#ifdef P3
+    __global const uint* r3 = a + (size_t)(2 * B + nb) * LEN;
+#endif
     uint k[NK];
     for (int l = 0; l < NK; ++l) k[l] = kd[nb * NK + l];
     __global uint* z = zd + (size_t)nb * (LEN / 2) + i0;
@@ -593,7 +677,7 @@ __kernel void foldt(__global const uint* tb, __global const uint* kd, __global u
 #endif
 #define CC (LEN >> LOGR)
 
-// The last (outermost) inverse pass for JW neighbouring columns of both primes of one number, plus two
+// The last (outermost) inverse pass for JW neighbouring columns of every prime of one number, plus two
 // columns below them done again (the carries need the two coefficients below each one), then the rebuild
 // and two rounds of carries: writes t for coefficients k*CC + c0 .. k*CC + c0 + JW - 1.
 __kernel __attribute__((reqd_work_group_size(JLWG, 1, 1)))
@@ -601,20 +685,26 @@ void invr(__global const uint* a, __global const uint* tw, __global uint* tb)
 {
     __local uint r1l[RR * (JW + 2)];
     __local uint r2l[RR * (JW + 2)];
+#ifdef P3
+    __local uint r3l[RR * (JW + 2)];
+#define RLOF(pr) (((pr) == 2u) ? r3l : ((pr) ? r2l : r1l))
+#else
+#define RLOF(pr) ((pr) ? r2l : r1l)
+#endif
     const uint grp = (uint)get_group_id(0);
     const uint tid = (uint)get_local_id(0);
     const uint nb = grp / (CC / JW);
     const int c0 = (int)((grp % (CC / JW)) * JW);
     const uint lu0 = LEN_LOG - LOGR;
-    for (uint job = tid; job < 2 * (JW + 2); job += JLWG) {
+    for (uint job = tid; job < NPR * (JW + 2); job += JLWG) {
         const uint pr = job / (JW + 2);
         const int cc = (int)(job % (JW + 2));
         int col = c0 - 2 + cc;
         uint shift = 0;
         // Below column 0 the coefficient belongs to the segment below.
         if (col < 0) { col += CC; shift = 1; }
-        const uint p = pr ? P2 : P1;
-        const uint pinv = pr ? P2INV : P1INV;
+        const uint p = PP(pr);
+        const uint pinv = PPINV(pr);
         __global const uint* t = tw + (size_t)pr * LEN;
         __global const uint* x = a + (size_t)(pr * B + nb) * LEN + col;
         uint v[RR];
@@ -629,7 +719,7 @@ void invr(__global const uint* a, __global const uint* tw, __global uint* tb)
                 v[tt + hk] = subm(u, y, p);
             }
         }
-        __local uint* rl = pr ? r2l : r1l;
+        __local uint* rl = RLOF(pr);
         for (uint k = 0; k + shift < RR; ++k) rl[(k + shift) * (JW + 2) + cc] = v[k];
         if (shift) rl[cc] = 0u;
     }
@@ -640,7 +730,12 @@ void invr(__global const uint* a, __global const uint* tw, __global uint* tb)
         const int j0 = (int)((job % (JW / JTJ)) * JTJ);
         __local const uint* q1 = r1l + k * (JW + 2) + 2;
         __local const uint* q2 = r2l + k * (JW + 2) + 2;
+#ifdef P3
+        __local const uint* q3 = r3l + k * (JW + 2) + 2;
+#define CGR(j) garner(q1[(j)], q2[(j)], q3[(j)])
+#else
 #define CGR(j) garner(q1[(j)], q2[(j)])
+#endif
         ulong tv[JTJ];
         TRANGE_X(CGR, j0, JTJ, tv);
         for (int q = 0; q < JTJ; ++q) tn[k * CC + c0 + j0 + q] = (uint)tv[q];
@@ -648,7 +743,7 @@ void invr(__global const uint* a, __global const uint* tw, __global uint* tb)
 }
 
 // The fold for digits k*CC + c0 .. k*CC + c0 + JW - 1 (k < RR/2) of one number, reading t, then the first
-// forward pass (fwd0) on those JW columns for both primes, written to dst.
+// forward pass (fwd0) on those JW columns for every prime, written to dst.
 #define OUTD(q, val) dd[(q)] = (val)
 __kernel __attribute__((reqd_work_group_size(JLWG, 1, 1)))
 void foldtfwd(__global const uint* tb, __global const uint* kd, __global const uint* tw,
@@ -672,12 +767,12 @@ void foldtfwd(__global const uint* tb, __global const uint* kd, __global const u
     barrier(CLK_LOCAL_MEM_FENCE);
     const uint lu0 = LEN_LOG - LOGR;
     const uint u0 = 1u << lu0;
-    for (uint job = tid; job < 2 * JW; job += JLWG) {
+    for (uint job = tid; job < NPR * JW; job += JLWG) {
         const uint pr = job / JW;
         const uint c = job % JW;
         const uint i = c0 + c;
-        const uint p = pr ? P2 : P1;
-        const uint pinv = pr ? P2INV : P1INV;
+        const uint p = PP(pr);
+        const uint pinv = PPINV(pr);
         __global const uint* t = tw + (size_t)pr * LEN;
         uint v[RR];
         for (uint k2 = 0; k2 < RR / 2; ++k2) {

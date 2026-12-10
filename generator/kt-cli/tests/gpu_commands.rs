@@ -291,3 +291,25 @@ fn selftest_gpu_passes() {
     assert_eq!(o.status.code(), Some(0), "{out}");
     assert!(out.contains("passed") && out.contains("self-test passed"), "{out}");
 }
+
+/// `kt bench --device gpu --primes 3` times the three-prime arithmetic (checked against GMP as the two-prime
+/// bench); a number of primes other than 2 or 3 is a plain error before the card is looked for (so on any PC).
+#[test]
+fn bench_gpu_three_primes() {
+    for no_card in [true, false] {
+        let o = kt(&["bench", "--device", "gpu", "--digits", "10000", "--primes", "4"], no_card);
+        let out = text(&o);
+        assert_eq!(o.status.code(), Some(1), "{out}");
+        assert!(out.contains("two or three primes, not 4") && !out.contains("no graphics card"), "{out}");
+    }
+    if kt_gpu::devices().is_empty() {
+        println!("skipped: no graphics card");
+        return;
+    }
+    let o = kt(&["bench", "--device", "gpu", "--digits", "10000", "--primes", "3"], false);
+    let out = text(&o);
+    println!("{out}");
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    assert!(out.contains("arithmetic: d = 30, length 2^12, outer passes [], 12 local stages, work group 256, three primes"), "{out}");
+    assert!(out.contains("microseconds per squaring per number") && out.contains("checked against GMP"), "{out}");
+}

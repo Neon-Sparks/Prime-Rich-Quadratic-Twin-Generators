@@ -136,11 +136,17 @@ struct CardSettings {
     /// With --device gpu: squarings per timed run.
     #[arg(long, requires = "digits", default_value_t = 2000)]
     squarings: u32,
+    /// With --device gpu: primes of the transform, 2 (the table's) or 3 (30 bits per digit, the two-prime row's
+    /// settings at the length three primes need).
+    #[arg(long, requires = "digits")]
+    primes: Option<u32>,
 }
 
 impl CardSettings {
     fn tuning(&self) -> kt_gpu::arith::Tuning {
         kt_gpu::arith::Tuning {
+            primes: self.primes,
+            d: None,
             outer: self.outer.clone(),
             local: self.local,
             lwg: self.lwg,

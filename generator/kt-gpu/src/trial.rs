@@ -19,15 +19,16 @@ pub const WHOLE_TEST_FACTOR: f64 = 0.95;
 /// back to speed (idea C5).
 const WARM_UP: f64 = 0.3;
 
-/// The arithmetic in words, for the record.
+/// The arithmetic in words, for the record (three primes named; two, the table's, not).
 pub fn describe(a: &Arith) -> String {
     format!(
-        "d = {}, length 2^{}, outer passes {:?}, {} local stages, work group {}",
+        "d = {}, length 2^{}, outer passes {:?}, {} local stages, work group {}{}",
         a.d,
         a.len.trailing_zeros(),
         a.outer,
         a.local,
-        a.lwg
+        a.lwg,
+        if a.primes == 3 { ", three primes" } else { "" }
     )
 }
 
