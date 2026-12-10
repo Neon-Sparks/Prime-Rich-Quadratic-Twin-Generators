@@ -279,6 +279,209 @@ fn hunt_gpu_without_processor_vfft_runs() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// `kt` with the card ruled out (`no_card`) and `KT_SIMD` set (`simd`), as the caller asks.
+fn kt_env(args: &[&str], no_card: bool, simd: Option<&str>) -> Output {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_kt"));
+    c.args(args);
+    if no_card {
+        c.env("KT_GPU_OPENCL_LIBRARY", NO_LIBRARY);
+    }
+    if let Some(s) = simd {
+        c.env("KT_SIMD", s);
+    }
+    c.output().expect("kt runs")
+}
+
+/// A record hunt of `tests` tests at `digits` digits in `dir` under `tag`, with `extra` options after them.
+fn hunt_args<'a>(digits: &'a str, tests: &'a str, tag: &'a str, dir: &'a str, extra: &[&'a str]) -> Vec<&'a str> {
+    let mut a = vec!["hunt", "record", "--digits", digits, "--k-count", "1e6", "--max-tests", tests, "--tag", tag, "--results", dir];
+    a.extend_from_slice(extra);
+    a
+}
+
+/// With a card: `kt hunt` without `--device` is `auto`, which at 5,000 digits takes the card and says so; `--card 0`
+/// is the same as no `--card`.
+#[test]
+fn hunt_default_takes_the_card() {
+    let cards = kt_gpu::devices();
+    if cards.is_empty() {
+        println!("skipped: no graphics card");
+        return;
+    }
+    let dir = results("default_card");
+    let r = dir.to_str().unwrap();
+    let line = format!("--device auto: the hunt runs on the graphics card {}", cards[0].name);
+    for (tag, extra) in [("d", &[][..]), ("z", &["--card", "0"][..])] {
+        let o = kt(&hunt_args("5000", "16", tag, r, extra), false);
+        let out = text(&o);
+        println!("{out}");
+        assert_eq!(o.status.code(), Some(0), "{out}");
+        assert!(out.contains(&line), "{out}");
+        let rec = record(&dir, tag);
+        assert_eq!(rec["tests_minus"], 16);
+        assert_eq!(rec["sessions"][0]["device"], cards[0].name.as_str());
+        assert_eq!(rec["device"]["name"], cards[0].name.as_str());
+        assert_eq!(rec["settings"]["chain"], "checked");
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// `kt hunt` without `--device`, where the card is ruled out (here the plain order with special; without a card,
+/// for want of one): one line says why, the hunt runs on the processor, and its record is that of `--device cpu`.
+#[test]
+fn hunt_default_with_card_refused_is_the_cpu_hunt() {
+    let auto_dir = results("default_refused_auto");
+    let cpu_dir = results("default_refused_cpu");
+    let plain = ["--chain", "plain", "--reduce", "special", "--depth", "1e5"];
+    let o = kt(&hunt_args("1000", "32", "b", auto_dir.to_str().unwrap(), &plain), false);
+    let out = text(&o);
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    assert_eq!(out.matches("--device auto:").count(), 1, "{out}");
+    assert!(out.contains("the hunt runs on the processor"), "{out}");
+    if kt_gpu::devices().is_empty() {
+        assert!(out.contains("no graphics card"), "{out}");
+    } else {
+        assert!(out.contains("the card runs the checked order only"), "{out}");
+    }
+    let mut with_cpu = plain.to_vec();
+    with_cpu.extend(["--device", "cpu"]);
+    let o = kt(&hunt_args("1000", "32", "b", cpu_dir.to_str().unwrap(), &with_cpu), false);
+    let out = text(&o);
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    assert!(!out.contains("--device auto"), "{out}");
+    let (a, c) = (record(&auto_dir, "b"), record(&cpu_dir, "b"));
+    for key in ["settings", "tests_minus", "tests_plus", "minus_primes", "depth", "survivors", "next_index", "device"] {
+        assert_eq!(a[key], c[key], "{key}");
+    }
+    let twins = |r: &serde_json::Value| -> Vec<(String, String)> {
+        r["twins"].as_array().unwrap().iter().map(|t| (t["k"].to_string(), t["m"].to_string())).collect()
+    };
+    assert_eq!(twins(&a), twins(&c));
+    assert_eq!(a["sessions"][0]["device"], "cpu");
+    assert!(a["device"].is_null());
+    std::fs::remove_dir_all(&auto_dir).ok();
+    std::fs::remove_dir_all(&cpu_dir).ok();
+}
+
+/// `kt hunt` without `--device` on a PC without a card: the processor, with the one line that says so.
+#[test]
+fn hunt_default_without_card_uses_cpu() {
+    let dir = results("default_nocard");
+    let r = dir.to_str().unwrap();
+    let o = kt(&hunt_args("300", "16", "n", r, &[]), true);
+    let out = text(&o);
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    assert_eq!(out.matches("--device auto:").count(), 1, "{out}");
+    assert!(out.contains("no graphics card") && out.contains("the hunt runs on the processor"), "{out}");
+    let rec = record(&dir, "n");
+    assert_eq!(rec["sessions"][0]["device"], "cpu");
+    assert_eq!(rec["tests_minus"], 16);
+    assert!(rec["device"].is_null());
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// `--card N` past the cards found is a plain error naming how many were found, on `kt hunt` (default and
+/// `--device gpu`), `kt bench --device gpu` and `kt selftest --device gpu`; nothing of a hunt is written.
+#[test]
+fn card_number_past_the_list_is_a_plain_error() {
+    for no_card in [true, false] {
+        let n = if no_card { 0 } else { kt_gpu::devices().len() };
+        let idx = n.max(1).to_string();
+        let want = format!("no graphics card number {idx}: {n} found");
+        let dir = results("card_number");
+        let r = dir.to_str().unwrap();
+        let runs: [Vec<&str>; 4] = [
+            hunt_args("5000", "4", "c", r, &["--card", &idx]),
+            hunt_args("5000", "4", "c", r, &["--device", "gpu", "--card", &idx]),
+            vec!["bench", "--device", "gpu", "--digits", "10000", "--card", &idx],
+            vec!["selftest", "--device", "gpu", "--card", &idx],
+        ];
+        for args in &runs {
+            let o = kt(args, no_card);
+            let out = text(&o);
+            assert_eq!(o.status.code(), Some(1), "{args:?}: {out}");
+            assert!(out.contains(&want), "{args:?}: {out}");
+        }
+        assert!(!dir.join("c.json").exists() && !dir.join("sieve").exists(), "nothing written");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
+/// Resumes under the default `auto`. A processor tag in the plain order stays on the processor (with the reason
+/// line). With a card: a processor tag in the checked order goes on wherever `auto` decides, as its line says; a
+/// card tag resumed on the card keeps its stored trial; resumed on a PC without a card it goes on on the processor;
+/// and a card tag at a size the processor's vector chain does not take (`KT_SIMD=scalar` stands for it) is refused
+/// without a card with the plain message, the record unchanged.
+#[test]
+fn hunt_default_resumes() {
+    let dir = results("default_resume");
+    let r = dir.to_str().unwrap();
+    let plain = ["--chain", "plain", "--reduce", "special", "--depth", "1e5"];
+    let mut with_cpu = plain.to_vec();
+    with_cpu.extend(["--device", "cpu"]);
+    let o = kt(&hunt_args("1000", "16", "p", r, &with_cpu), false);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    let o = kt(&hunt_args("1000", "32", "p", r, &plain), false);
+    let out = text(&o);
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    assert!(out.contains("--device auto:") && out.contains("the hunt runs on the processor"), "{out}");
+    let rec = record(&dir, "p");
+    assert_eq!(rec["tests_minus"], 32);
+    assert_eq!(rec["sessions"][1]["device"], "cpu");
+    let cards = kt_gpu::devices();
+    if cards.is_empty() {
+        println!("skipped the card cases: no graphics card");
+        std::fs::remove_dir_all(&dir).ok();
+        return;
+    }
+    let name = cards[0].name.as_str();
+    // A processor tag in the checked order, resumed with the default: on the device the line names.
+    let o = kt(&hunt_args("5000", "16", "q", r, &["--device", "cpu"]), false);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    assert_eq!(record(&dir, "q")["settings"]["chain"], "checked");
+    let o = kt(&hunt_args("5000", "32", "q", r, &[]), false);
+    let out = text(&o);
+    println!("{out}");
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    let rec = record(&dir, "q");
+    assert_eq!(rec["tests_minus"], 32);
+    if out.contains(&format!("--device auto: the hunt runs on the graphics card {name}")) {
+        assert_eq!(rec["sessions"][1]["device"], name);
+    } else {
+        assert!(out.contains("--device auto: the processor makes"), "{out}");
+        assert_eq!(rec["sessions"][1]["device"], "cpu");
+    }
+    // A card tag: on the card again with its stored trial, then without a card on the processor.
+    let o = kt(&hunt_args("5000", "16", "g", r, &["--device", "gpu"]), false);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    let o = kt(&hunt_args("5000", "32", "g", r, &[]), false);
+    let out = text(&o);
+    println!("{out}");
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    assert!(out.contains("the batch trial of this tag on") && !out.contains("batch trial on"), "{out}");
+    assert_eq!(record(&dir, "g")["sessions"][1]["device"], name);
+    let o = kt(&hunt_args("5000", "48", "g", r, &[]), true);
+    let out = text(&o);
+    println!("{out}");
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    assert!(out.contains("no graphics card") && out.contains("the hunt runs on the processor"), "{out}");
+    let rec = record(&dir, "g");
+    assert_eq!(rec["tests_minus"], 48);
+    assert_eq!(rec["sessions"][2]["device"], "cpu");
+    // A card tag the processor's vector chain cannot take: without a card, the plain refusal.
+    let o = kt_env(&hunt_args("5000", "16", "v", r, &["--device", "gpu"]), false, Some("scalar"));
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    let before = std::fs::read(dir.join("v.json")).unwrap();
+    let o = kt_env(&hunt_args("5000", "32", "v", r, &[]), true, Some("scalar"));
+    let out = text(&o);
+    println!("{out}");
+    assert_eq!(o.status.code(), Some(1), "{out}");
+    assert!(out.contains("no graphics card") && out.contains("tag v uses the checked order"), "{out}");
+    assert!(out.contains("needs the graphics card"), "{out}");
+    assert_eq!(std::fs::read(dir.join("v.json")).unwrap(), before, "the record is unchanged");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 #[test]
 fn selftest_gpu_passes() {
     if kt_gpu::devices().is_empty() {

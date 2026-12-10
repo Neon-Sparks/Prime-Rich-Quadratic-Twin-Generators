@@ -110,6 +110,8 @@ in `results/stage2/certs/`. Useful options:
 | `--depth auto` or `2^36`, `1e11` | sieve depth; `auto` stops when sieving costs more than testing, at most 2^40 |
 | `--reduce auto` | the arithmetic: `vfft` (own transform, 8 numbers per thread), `fft` (own squaring, one number per thread), `special` (GMP), `generic` (GMP, general reduction); `auto` picks |
 | `--chain checked` or `plain` | `checked` (the default for new `vfft` hunts): Fermat test with the Gerbicz check, then LLR and Proth with GMP for the probable primes. `plain`: LLR directly, with 1 test in 100 repeated with GMP |
+| `--device auto`, `cpu` or `gpu` | where the tests run. `auto` (the default) takes the graphics card if one is found, the hunt is one the card can run (a record hunt in the checked order, 5,000 digits or more), the card passes its check at the hunt's size and makes more tests per second in a short trial than the processor; otherwise the hunt runs on the processor and says why in one line. `gpu` asks for the card and stops with an error if it cannot be used; `cpu` keeps to the processor |
+| `--card N` | which graphics card, by its number in `kt devices` (default 0); also on `kt bench --device gpu` and `kt selftest --device gpu`. A number with no card is an error |
 
 **How long?** Measured on the PC above with 12 threads, in runs of three pairs each, time per pair: about 3 s at
 1,000 digits, 35 s at 2,000, 1 minute at 3,000 (a lucky run), 14 minutes at 5,000 and 2.8 hours at 10,000, where

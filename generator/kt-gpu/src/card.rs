@@ -107,13 +107,18 @@ struct Reads {
     started: bool,
 }
 
+/// What `kt` says for card number `index` when `found` cards were found.
+pub fn no_such_card(index: usize, found: usize) -> String {
+    format!("no graphics card number {index}: {found} found (numbers start at 0)")
+}
+
 fn open_from(lib: Option<&OsStr>, index: usize) -> Result<Card, String> {
     let mut list = found(lib);
-    if list.is_empty() {
+    if list.is_empty() && index == 0 {
         return Err(NO_CARD.to_string());
     }
     if index >= list.len() {
-        return Err(format!("no graphics card number {index}: {} found (numbers start at 0)", list.len()));
+        return Err(no_such_card(index, list.len()));
     }
     let (dev, info) = list.swap_remove(index);
     let ctx = Context::from_device(&dev).map_err(cl_err("making a context"))?;

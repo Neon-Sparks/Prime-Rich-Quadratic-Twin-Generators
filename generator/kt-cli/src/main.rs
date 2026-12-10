@@ -74,6 +74,9 @@ enum Cmd {
         /// With --device gpu: the size in decimal digits.
         #[arg(long, conflicts_with = "file")]
         digits: Option<u64>,
+        /// With --device gpu: the graphics card's number in `kt devices`.
+        #[arg(long = "card", requires = "digits", default_value_t = 0)]
+        card_index: usize,
         /// Squaring and reduction: special, generic, fft, vfft or auto (see `kt time --help`; auto is resolved on
         /// the first pair). With vfft the pairs are tested in groups of 8 in file order (4 with AVX2) and the
         /// seconds of a pair are its group's seconds per number.
@@ -284,14 +287,18 @@ struct HuntOpts {
     /// on is the default (T48). off: all threads test at the level of KT_SIMD.
     #[arg(long, value_parser = ["on", "off"], default_value = "on")]
     load_trial: String,
-    /// Where the -1 tests run. cpu (default): the processor. gpu: the graphics card (card 0 of `kt devices`), for
-    /// record hunts in the checked order inside the card's table (5000 to about 828,500 digits, K below 2^47); the
-    /// card's kernels are checked at the hunt's size and a short batch trial picks the batch and gives the test
-    /// time the sieve depth is set by; no card, or a failed check, is an error. auto: the card where one is found,
-    /// passes its check and makes more tests per second in its trial than the processor in its load trial;
-    /// otherwise the processor (and the hunt says why). The device may change when a tag is resumed.
-    #[arg(long, value_parser = ["cpu", "gpu", "auto"], default_value = "cpu")]
+    /// Where the -1 tests run. auto (default): the graphics card where one is found, the hunt is one it can run (as
+    /// for gpu), it passes its check and it makes more tests per second in its batch trial than the processor in
+    /// its load trial; otherwise the processor, and one line says why. cpu: the processor. gpu: the graphics card
+    /// that --card names, for record hunts in the checked order inside the card's table (5000 to about 828,500
+    /// digits, K below 2^47); the card's kernels are checked at the hunt's size and a short batch trial picks the
+    /// batch and gives the test time the sieve depth is set by; no card, or a failed check, is an error. The device
+    /// may change when a tag is resumed.
+    #[arg(long, value_parser = ["cpu", "gpu", "auto"], default_value = "auto")]
     device: String,
+    /// With --device gpu or auto: the graphics card's number in `kt devices`. A number with no card is an error.
+    #[arg(long, default_value_t = 0)]
+    card: usize,
 }
 
 #[derive(Subcommand)]
@@ -538,8 +545,8 @@ fn cmd_selftest(card: usize) -> Result<(), String> {
     Ok(())
 }
 
-fn cmd_bench_gpu(digits: u64, card: &CardSettings) -> Result<(), String> {
-    let b = kt_gpu::selftest::bench_tuned(0, digits, &card.tuning(), card.squarings)?;
+fn cmd_bench_gpu(digits: u64, card: &CardSettings, index: usize) -> Result<(), String> {
+    let b = kt_gpu::selftest::bench_tuned(index, digits, &card.tuning(), card.squarings)?;
     println!("{}: K = {}, m = {} ({} digits), batch {}", b.card, b.k, b.m, b.digits, b.batch);
     println!("arithmetic: {}", b.arith);
     println!(
@@ -675,11 +682,11 @@ fn processor_rate(cfg: &HuntConfig, plan: &search::Plan, existing: Option<&HuntR
 }
 
 /// The card for a hunt (`--device gpu` with `required`, `--device auto` without): the refusals of
-/// [`card_refusal`], the card found and opened, its kernels checked at the hunt's size, the batch trial (or the
-/// tag's stored one for this card) and the device with the trial's batch; `cfg` gets the report and the checked
-/// order. With `required` every reason not to use the card is an error; without, the hunt says why and runs on the
-/// processor (None), as it does when the processor is faster in its load trial.
-fn card_for_hunt(cfg: &mut HuntConfig, required: bool) -> Result<Option<CardDevice>, String> {
+/// [`card_refusal`], card number `index` found and opened, its kernels checked at the hunt's size, the batch trial
+/// (or the tag's stored one for a card of this name) and the device with the trial's batch; `cfg` gets the report
+/// and the checked order. With `required` every reason not to use the card is an error; without, the hunt says why
+/// and runs on the processor (None), as it does when the processor is faster in its load trial.
+fn card_for_hunt(cfg: &mut HuntConfig, required: bool, index: usize) -> Result<Option<CardDevice>, String> {
     let tag = cfg.tag.clone();
     let plan = search::plan(&cfg.target)?;
     let path = cfg.results.join(format!("{tag}.json"));
@@ -699,7 +706,7 @@ fn card_for_hunt(cfg: &mut HuntConfig, required: bool) -> Result<Option<CardDevi
         return not_used(why);
     }
     let form = plan.form_of(plan.candidate(0))?;
-    let mut card = match kt_gpu::Card::open(0) {
+    let mut card = match kt_gpu::Card::open(index) {
         Ok(c) => c,
         Err(e) if required => return Err(e),
         Err(e) => return not_used(e),
@@ -715,7 +722,11 @@ fn card_for_hunt(cfg: &mut HuntConfig, required: bool) -> Result<Option<CardDevi
             r
         }
         None => {
-            let r = kt_gpu::trial::batch_trial(&mut card, &form, 1.0)?;
+            let r = match kt_gpu::trial::batch_trial(&mut card, &form, 1.0) {
+                Ok(r) => r,
+                Err(e) if required => return Err(e),
+                Err(e) => return not_used(format!("the graphics card {name} failed its batch trial ({e})")),
+            };
             for &(b, rate) in &r.trial {
                 let taken = if b == r.batch { "  <- taken" } else { "" };
                 println!("[{tag}] batch trial on {name}: batch {b}: {rate:.3} tests/s{taken}");
@@ -761,9 +772,16 @@ fn cmd_hunt(t: Target, o: &HuntOpts, default_tag: String) -> Result<(), String> 
     cfg.chain = o.chain;
     cfg.spot_check = o.spot_check;
     cfg.lane_trial = o.load_trial == "on" && o.threads.is_none() && !kt_core::fftsq::simd_env_given();
+    // A card number past the list is an error under auto too (number 0 with no card is auto's quiet fallback).
+    if o.device != "cpu" && o.card > 0 {
+        let found = kt_gpu::devices().len();
+        if o.card >= found {
+            return Err(kt_gpu::card::no_such_card(o.card, found));
+        }
+    }
     let card = match o.device.as_str() {
-        "gpu" => Some(card_for_hunt(&mut cfg, true)?.expect("gpu gives a card or an error")),
-        "auto" => card_for_hunt(&mut cfg, false)?,
+        "gpu" => Some(card_for_hunt(&mut cfg, true, o.card)?.expect("gpu gives a card or an error")),
+        "auto" => card_for_hunt(&mut cfg, false, o.card)?,
         _ => None,
     };
     let stop = Arc::new(AtomicBool::new(false));
@@ -821,7 +839,7 @@ fn run() -> Result<(), String> {
     match cli.cmd {
         Cmd::Time { digits, k, reduce } => cmd_time(digits, k, reduce),
         Cmd::Test { k, m, cert, reduce } => cmd_test(&k, m, cert, reduce),
-        Cmd::Bench { device, digits: Some(d), card, .. } if device == "gpu" => cmd_bench_gpu(d, &card),
+        Cmd::Bench { device, digits: Some(d), card, card_index, .. } if device == "gpu" => cmd_bench_gpu(d, &card, card_index),
         Cmd::Bench { device, .. } if device == "gpu" => Err("kt bench --device gpu needs --digits N".into()),
         Cmd::Bench { digits: Some(_), .. } => Err("kt bench --digits needs --device gpu".into()),
         Cmd::Bench { file, side, reduce, .. } => match (file, side) {
@@ -955,6 +973,28 @@ mod tests {
         assert_eq!(hunt(&[]), "on");
         assert_eq!(hunt(&["--load-trial", "off"]), "off");
         assert_eq!(hunt(&["--load-trial", "on"]), "on");
+    }
+
+    /// `--device` of a hunt is auto unless given; `--card` (default 0) on hunt, bench and selftest.
+    #[test]
+    fn device_auto_and_card_options() {
+        let hunt = |extra: &[&str]| {
+            let mut a = vec!["kt", "hunt", "record", "--digits", "300"];
+            a.extend_from_slice(extra);
+            match Cli::try_parse_from(a).unwrap().cmd {
+                Cmd::Hunt { mode: HuntMode::Record { o, .. } } => (o.device, o.card),
+                _ => unreachable!(),
+            }
+        };
+        assert_eq!(hunt(&[]), ("auto".to_string(), 0));
+        assert_eq!(hunt(&["--device", "cpu"]), ("cpu".to_string(), 0));
+        assert_eq!(hunt(&["--device", "gpu", "--card", "2"]), ("gpu".to_string(), 2));
+        let bench = Cli::try_parse_from(["kt", "bench", "--device", "gpu", "--digits", "10000", "--card", "1"]).unwrap();
+        assert!(matches!(bench.cmd, Cmd::Bench { card_index: 1, .. }));
+        let bench = Cli::try_parse_from(["kt", "bench", "--device", "gpu", "--digits", "10000"]).unwrap();
+        assert!(matches!(bench.cmd, Cmd::Bench { card_index: 0, .. }));
+        let selftest = Cli::try_parse_from(["kt", "selftest", "--device", "gpu", "--card", "1"]).unwrap();
+        assert!(matches!(selftest.cmd, Cmd::Selftest { card: 1, .. }));
     }
 
     /// T27: the bench file format and the side option.
