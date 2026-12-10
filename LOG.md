@@ -931,3 +931,21 @@ answer the author's question why they are faster. No release and no tag.
 - **What cost:** an outer pass of radix 32 or 64 (24.6 and 59.4 before). 2^17 stays 5% above twice-per-
   doubling; nothing tried beat it.
 - **Next:** the rows into the table (Task 3), then whole tests and a short hunt at these sizes (T54).
+
+### 10 Dec 2026: T54: hunts on the card at 200,700, 388,342 and 500,000 digits
+
+- **First run:** the 200,700-digit hunt ran clean; the two larger were refused before their sieve, because
+  the hunt asked that the processor's vector chain takes the size also when the card does the tests. Task
+  3's tests had started no whole new hunt above the processor's table.
+- **Fix (4b36025):** a hunt whose tests run on a device with its report may use the checked order without
+  the processor's vector chain (so also on a PC without AVX2); the processor's fallback there answers by
+  GMP; resuming such a tag on the processor alone is refused before anything is written. The whole suite
+  found one fault in the first version of the fix (the refusal on resume also caught a record whose
+  stored reduction had been changed though the vector chain takes the size); narrowed, 202 tests pass.
+- **Result:** 0.260, 0.0555 and 0.0212 tests per second (256, 80 and 48 tests), 0 failed of 384 Gerbicz
+  checks, nothing sent back to the processor, no probable prime. PFGW agrees on the six candidates
+  compared (all composite) at 170, 503 and 870 seconds per test with six copies at once; the card's hunts
+  are 7.4, 4.7 and 3.1 times six such copies, a comparison with stated limits (TESTS.md T54).
+- **Seen:** the card's lead shrinks with size. A stop at 500,000 digits waits for the begun batch, about
+  6.5 minutes.
+- **Next:** the save in the middle of a batch (Task 4), then `auto` as the default (Task 5).

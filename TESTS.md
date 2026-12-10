@@ -2961,3 +2961,38 @@ equal their model and short checked chains pass (part 3, Task 3).
 - **Next:** the refusal is taken out for hunts whose tests run on the card (with tests that start such a
   hunt), then the two hunts are run again with the same commands and this registration's predictions, and
   the comparison with PFGW follows for all six candidates.
+
+### Second run and result (10 Dec 2026)
+
+The refusal was taken out for hunts whose tests run on the card (commit 4b36025; the whole suite, 202
+tests, passed). `bash logs/t54b.sh`: the two refused hunts with the first run's commands, same log.
+
+| Size (digits) | Batch | Sieve | Tests | Test phase | Tests/s | Predicted at least | Gerbicz checks failed |
+|---|---|---|---|---|---|---|---|
+| 200,700 (pairs of 200,699) | 32 | 245 s to 2^38 | 256 | 984.5 s | 0.260 | 0.235 | 0 of 256 |
+| 388,342 | 16 | 437 s to 2^39 | 80 | 1,440.9 s | 0.0555 | 0.050 | 0 of 80 |
+| 500,000 | 8 | 444 s to 2^39 | 48 | 2,269.4 s | 0.0212 | 0.0185 | 0 of 48 |
+
+- **Prediction 1** (each hunt ends by its time limit with a record, at least one whole batch): held for
+  200,700 in the first run; **failed for 388,342 and 500,000 in the first run** (refused), held in the
+  second. The 500,000-digit hunt ended 318 s after its 40 minutes: a batch that has begun is finished and
+  applied, and a batch there takes about 380 s.
+- **Prediction 2** (no failed check, nothing sent back to the processor): holds, 384 checks in all.
+- **Prediction 3** (rates): holds at all three sizes.
+- **Prediction 4** (PFGW's verdicts): holds. The first two candidates of each hunt, taken from the sieve
+  file and the seed's order (K = 841710779637 and 841289509407 at m = 666668; 842738638077 and
+  842147695323 at m = 1290002; 842377777815 and 842539182747 at m = 1660922), -1 side, PFGW 4.1.9 with
+  one thread each, the six at once: all six "composite", as the card found (no probable prime in any
+  hunt). PFGW's seconds per test: 169.8 and 170.4; 503.1 and 503.8; 869.4 and 870.0.
+- **Yardstick, with its limits:** six such copies at once stand for 0.035, 0.012 and 0.0069 tests per
+  second; the card's hunts made 7.4, 4.7 and 3.1 times that. This is not PFGW's best whole-PC rate: the
+  six ran at three sizes together, the smaller ones ended first and left the larger ones more of the PC,
+  and other numbers of copies or threads were not tried. The card's lead shrinks with size (T53: the step
+  from 2^16 to 2^17 costs 2.42 times, from 2^17 to 2^18 2.05 times, while PFGW's cost here grows about
+  1.7 times per step).
+- **No probable prime and no twin** in 384 tests.
+- **By the decision rule:** predictions 2 and 4 hold and prediction 1 holds after the fix, so the card's
+  table to 2^18 stands. `--device auto` as the default waits for the save in the middle of a batch
+  (part 3, Tasks 4 and 5).
+- **What it does not show:** as registered; and no failed check occurred, so the processor's answer by
+  GMP at these sizes (hours per number) was not exercised in a hunt.
