@@ -43,6 +43,11 @@ struct Check {
 /// where that would pass 2^47). Error for a form outside the card's table, before any call to the card; and when a
 /// row's residues differ from GMP's.
 pub fn batch_trial(card: &mut Card, form: &Form, secs: f64) -> Result<DeviceReport> {
+    batch_trial_signed(card, form, false, secs)
+}
+
+/// [`batch_trial`] of the numbers K·2^m − 1, or with `plus` of K·2^m + 1 (the card's arithmetic of that sign).
+pub fn batch_trial_signed(card: &mut Card, form: &Form, plus: bool, secs: f64) -> Result<DeviceReport> {
     let a = arith_for(form).ok_or_else(|| {
         format!(
             "the graphics card has no row of its table for {} digits (K = {}, m = {}); its table covers 5000 digits \
@@ -62,8 +67,9 @@ pub fn batch_trial(card: &mut Card, form: &Form, secs: f64) -> Result<DeviceRepo
     for &b in &sizes {
         let ks: Vec<u64> =
             (0..b as u64).map(|i| if (k0 + 2 * i) >> K_BITS == 0 { k0 + 2 * i } else { k0 - 2 * i }).collect();
-        card.load(&a, &ks, m)?;
-        let moduli: Vec<Integer> = ks.iter().map(|&k| (Integer::from(k) << m) - 1u32).collect();
+        card.load_signed(&a, &ks, m, plus)?;
+        let moduli: Vec<Integer> =
+            ks.iter().map(|&k| if plus { (Integer::from(k) << m) + 1u32 } else { (Integer::from(k) << m) - 1u32 }).collect();
         let starts: Vec<Integer> = moduli.iter().map(|n| Integer::from(n / 3u32) + 7u32).collect();
         let lanes: Vec<Vec<u32>> =
             starts.par_iter().zip(&moduli).map(|(x, n)| int_to_digits(&to_r_form(x, n, rbits), a.d, a.len)).collect();

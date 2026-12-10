@@ -2590,7 +2590,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
     let cpu = CpuDevice::on_pool(Arc::clone(&pool), level);
     let device: &dyn FermatDevice = device.unwrap_or(&cpu);
     // A device with stages (a card) runs the checked order as a pipeline, in batches of its own size.
-    let staged = if checked && plan.first().is_minus() { device.staged() } else { None };
+    let staged = if !checked { None } else if plan.first().is_minus() { device.staged() } else { device.staged_plus() };
     // Whole groups per batch; the default batch a whole number of groups per thread, so that the workers end a
     // batch together. On a staged device: the batch asked for, or the device's.
     let batch = match (staged, cfg.batch) {

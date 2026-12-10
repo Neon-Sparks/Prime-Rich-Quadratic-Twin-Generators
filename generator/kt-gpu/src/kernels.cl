@@ -18,6 +18,8 @@
 // buffer `a` then holds a[(prime * B + number) * LEN + index] for prime 0, 1 and 2, a coefficient of the product
 // may pass 64 bits (below P1*P2*P3), and it is split at bit D as it is rebuilt. Without P3 every line below is
 // the two-prime code as it was.
+// With PLUS the numbers are K*2^m + 1 in place of K*2^m - 1: only the fold changes (FOLD_CORE); without PLUS the
+// code is that of K*2^m - 1 as it was.
 
 #if !defined(P1) || !defined(P2) || !defined(NK) || !defined(J2) || !defined(LEN_LOG) || !defined(B) \
     || !defined(D) || !defined(Q0) || !defined(LB) || !defined(P1INV) || !defined(P2INV)          \
@@ -154,6 +156,25 @@ inline coef garner(const uint a1, const uint a2, const uint a3)
 //   T = Lo + H * 2^s  ->  V = H + K' * Lo,   s = Q0 * D,  N = K' * 2^s - 1,
 //   m = V mod B^J2,  W = (V - m) / B^J2 + m * K' * B^(Q0 - J2),
 // then two rounds of carries. The t values come from TRM(GET, ...); each digit goes to OUTF(index, value).
+//
+// With PLUS, N = K' * 2^s + 1, so K' * 2^s = -1 and -K' = B^(-Q0) (mod N). The fold takes Lo's digits t(x)
+// through LOW: e(0) = 2B - t(0), e(x) = 2(B - 1) - t(x) for 0 < x < Q0 (each t(x) <= 2B - 2, which the host's
+// fits_plus makes sure of), so E = sum e(x) B^x = 2 B^Q0 - Lo and V = H + 2 + K' * E = H - K' * Lo + 2N = -K' * T (mod N),
+// with nothing negative. The second step takes m = B^J2 - (V mod B^J2) (digits MASK - r_q, plus one at q = 0) in
+// place of V mod B^J2: W = (V + m) / B^J2 + m * K' * B^(Q0 - J2) = V / B^J2 (mod N), and (V + m) / B^J2 is V's
+// digits from J2 up plus the carry out of the low J2 digits plus one. So W = T * R^(-1) (mod N) for either sign.
+// Without PLUS the macros below leave the code of K' * 2^s - 1 as it was, token for token.
+#ifdef PLUS
+#define LOW(tv, x) ((((x) == 0) ? (2UL << D) : (2UL * MASK)) - (tv))
+#define V0ADD(q) +(((q) == 0) ? 2UL : 0UL)
+#define MDIG(v, q) ((uint)(MASK - ((v) & MASK)) + (((q) == 0) ? 1u : 0u))
+#define CYM_END(c) (c) += 1UL;
+#else
+#define LOW(tv, x) (tv)
+#define V0ADD(q)
+#define MDIG(v, q) (uint)((v) & MASK)
+#define CYM_END(c)
+#endif
 #define FOLD_CORE(TRM, GET, LBX, k, i0, OUTF)                                    \
     {                                                                            \
         const int ca_ = Q0 - J2;                                                 \
@@ -168,12 +189,13 @@ inline coef garner(const uint a1, const uint a2, const uint a3)
             TRM(GET, Q0, J2, sh_);                                               \
             uint md_[J2];                                                        \
             for (int q = 0; q < J2; ++q) {                                       \
-                ulong v_ = sh_[q] + cym_;                                        \
+                ulong v_ = sh_[q] + cym_ V0ADD(q);                               \
                 for (int l = 0; l < NK; ++l)                                     \
-                    if (q - l >= 0) v_ += (ulong)(k)[l] * sl_[q - l + (NK - 1)]; \
-                md_[q] = (uint)(v_ & MASK);                                      \
+                    if (q - l >= 0) v_ += (ulong)(k)[l] * LOW(sl_[q - l + (NK - 1)], q - l); \
+                md_[q] = MDIG(v_, q);                                            \
                 cym_ = v_ >> D;                                                  \
             }                                                                    \
+            CYM_END(cym_)                                                        \
             for (int q = 0; q < J2; ++q)                                         \
                 for (int l = 0; l < NK; ++l)                                     \
                     conv_[q + l] += (ulong)md_[q] * (k)[l];                      \
@@ -192,7 +214,7 @@ inline coef garner(const uint a1, const uint a2, const uint a3)
                 w_ = th_[q];                                                     \
                 for (int l = 0; l < NK; ++l) {                                   \
                     const int x_ = j_ - l;                                       \
-                    if (x_ >= 0 && x_ < Q0) w_ += (ulong)(k)[l] * tl_[q + (NK - 1) - l]; \
+                    if (x_ >= 0 && x_ < Q0) w_ += (ulong)(k)[l] * LOW(tl_[q + (NK - 1) - l], x_); \
                 }                                                                \
                 if (i_ == 0) w_ += cym_;                                         \
                 if (i_ >= ca_ && i_ < ca_ + cn_) w_ += conv_[i_ - ca_];          \

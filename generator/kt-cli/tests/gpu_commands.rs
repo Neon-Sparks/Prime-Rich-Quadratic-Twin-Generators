@@ -144,7 +144,8 @@ fn kinds_lists_the_kinds() {
 }
 
 /// A riesel hunt from the command line says among its first lines where its tests run and how its primes are
-/// proved, finds a prime with --primes 1, and records the kind; a proth hunt with --device gpu is refused.
+/// proved, finds a prime with --primes 1, and records the kind; a proth hunt with --device gpu on a PC without a
+/// card fails for that reason alone (the card takes K*2^m+1).
 #[test]
 fn riesel_hunt_from_the_command_line() {
     let dir = results("riesel");
@@ -161,8 +162,39 @@ fn riesel_hunt_from_the_command_line() {
     let o = kt(&["hunt", "record", "--kind", "proth", "--digits", "5000", "--tag", "p", "--results", r, "--device", "gpu"], true);
     let out = text(&o);
     assert_eq!(o.status.code(), Some(1), "{out}");
-    assert!(out.contains("K*2^m-1 only"), "{out}");
+    assert!(out.contains("no graphics card") && !out.contains("K*2^m-1 only"), "{out}");
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// With a card: `kt hunt record --kind proth --device gpu` runs on the card's +1 side: its kernels of K*2^m+1 are
+/// checked at the hunt's size, the batch trial runs, and the record holds the kind and the card as the device.
+/// `kt bench --device gpu --side plus` times the +1 kernels.
+#[test]
+fn proth_hunt_on_the_card() {
+    let cards = kt_gpu::devices();
+    if cards.is_empty() {
+        println!("skipped: no graphics card");
+        return;
+    }
+    let dir = results("proth_card");
+    let r = dir.to_str().unwrap();
+    let args = ["hunt", "record", "--kind", "proth", "--digits", "5000", "--k-count", "1e6", "--max-tests", "128", "--depth", "1e6"];
+    let o = kt(&[&args[..], &["--tag", "p", "--results", r, "--device", "gpu"]].concat(), false);
+    let out = text(&o);
+    println!("{out}");
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    assert!(out.contains("passed: kernels at m =") && out.contains("K*2^m+1"), "{out}");
+    assert!(out.contains("batch trial on"), "{out}");
+    let rec = record(&dir, "p");
+    assert_eq!(rec["settings"]["kind"], "proth");
+    assert_eq!(rec["sessions"][0]["device"], cards[0].name.as_str());
+    assert_eq!(rec["settings"]["chain"], "checked");
+    std::fs::remove_dir_all(&dir).ok();
+    let o = kt(&["bench", "--device", "gpu", "--digits", "10000", "--side", "plus", "--squarings", "200"], false);
+    let out = text(&o);
+    println!("{out}");
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    assert!(out.contains("K*2^m+1") && out.contains("checked against GMP"), "{out}");
 }
 
 /// `--device gpu` on a PC without a card fails before the sieve, with a plain message.

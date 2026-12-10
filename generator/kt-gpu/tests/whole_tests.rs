@@ -610,3 +610,153 @@ fn short_checked_chains_at_the_three_prime_rows() {
         println!("m = {m} ({digits} digits), {}: short checked chains {checks:?} in {:.1} s", kt_gpu::trial::describe(&a), t.elapsed().as_secs_f64());
     }
 }
+
+// N = K·2^m + 1 (kind proth): the card's +1 side.
+
+/// K·2^m + 1.
+fn plus_n(k: u64, m: u32) -> Integer {
+    (Integer::from(k) << m) + 1u32
+}
+
+/// `count` random K whose K·2^m + 1 has neither the factor 3 nor 5 (all run on the card, form i is lane i).
+fn plus_ks(seed: u64, count: usize, m: u32) -> Vec<u64> {
+    random_ks(seed, 4 * count + 8)
+        .into_iter()
+        .filter(|&k| {
+            let n = plus_n(k, m);
+            !n.is_divisible_u(3) && !n.is_divisible_u(5)
+        })
+        .take(count)
+        .collect()
+}
+
+/// 3^(K·2^e) mod K·2^m + 1 with GMP.
+fn gmp_plus(k: u64, m: u32, e: u32) -> Integer {
+    let n = plus_n(k, m);
+    Integer::from(3).pow_mod(&(Integer::from(k) << e), &n).unwrap()
+}
+
+/// The +1 side of the card at 5,000 and 10,000 digits: the verdicts of whole tests equal the processor's
+/// (`fermat_plus`, its vector chain of that sign), every lane checked on the card with no failed check, and the
+/// residues at the end of the chain, 3^(N−1) mod N, equal GMP's in every lane.
+#[test]
+fn plus_whole_tests_equal_processor_and_gmp() {
+    use rayon::prelude::*;
+    let Some(dev) = device() else { return };
+    let plus = dev.staged_plus().expect("the card has a staged +1 side");
+    for (m, count, seed) in [(M5K, 64usize, 101u64), (M10K, 16, 102)] {
+        let ks = plus_ks(seed, count, m);
+        let fs = forms(&ks, m);
+        assert!(fs.iter().all(|f| dev.plus().accepts(f)));
+        let t = std::time::Instant::now();
+        let ran = plus.run(plus.prepare(&fs).unwrap()).unwrap();
+        let ends = CardDevice::end_residues(&*ran);
+        let card = plus.judge(ran).unwrap();
+        let tc = t.elapsed().as_secs_f64();
+        let proc = cpu().fermat_plus(&fs).unwrap();
+        assert_eq!(verdicts(&card), verdicts(&proc), "m = {m}: the card's +1 verdicts differ from the processor's");
+        assert!(card.iter().all(|(_, s)| s.gerbicz_checks == 1 && s.gerbicz_failures == 0), "m = {m}: all on the card, no failed check");
+        assert_eq!(verdicts(&dev.fermat_plus(&fs).unwrap()), verdicts(&proc), "m = {m}: fermat_plus as the stages");
+        let gmp: Vec<Integer> = ks.par_iter().map(|&k| gmp_plus(k, m, m)).collect();
+        assert_eq!(ends, gmp, "m = {m}: the residues at the end equal GMP's");
+        for (f, (v, _)) in fs.iter().zip(&card) {
+            if v.probable_prime {
+                println!("probable prime {}*2^{}+1", f.k, f.m);
+            }
+        }
+        println!("+1, m = {m}: {count} whole tests on the card in {tc:.1} s as the processor and GMP");
+    }
+}
+
+/// The +1 side at 50,000 digits (two primes, 2^14) and 125,000 digits (three primes, 2^15): a short checked chain
+/// through the batch code of the whole test (r = 10 squarings with GMP, t = 6 blocks of L = 160 on the card) ends
+/// on GMP's residue 3^(K·2^(r+tL)) mod N in every lane with every check passed; with one word changed in lane 3
+/// that lane's check fails and the others pass.
+#[test]
+fn plus_short_chains_equal_gmp() {
+    use rayon::prelude::*;
+    let Some(dev) = device() else { return };
+    let chain = (10u32, 6u32, 160u32);
+    let e = chain.0 + chain.1 * chain.2;
+    for (m, primes) in [(M50K, 2u32), (m_for(125_000), 3)] {
+        let ks = plus_ks(110 + u64::from(m), 4, m);
+        let fs = forms(&ks, m);
+        assert_eq!(kt_gpu::arith::arith_for(&fs[0]).map(|a| a.primes), Some(primes));
+        let t = std::time::Instant::now();
+        let got = dev.plus().short_chain(&fs, chain, None).unwrap();
+        let gmp: Vec<Integer> = ks.par_iter().map(|&k| gmp_plus(k, m, e)).collect();
+        assert!(got.iter().all(|(ok, _)| *ok), "m = {m}: every check passes");
+        assert_eq!(got.into_iter().map(|(_, x)| x).collect::<Vec<_>>(), gmp, "m = {m}: the residues equal GMP's");
+        let checks = dev.plus().short_checks(&fs, chain, Some(CardFault::Word { lane: 3, block: 4 })).unwrap();
+        assert_eq!(checks, [true, true, true, false], "m = {m}: the check fails in the lane with the changed word alone");
+        println!("+1, m = {m} ({} digits), {primes} primes: short chains as GMP, changed word caught, {:.1} s", fs[0].digits(), t.elapsed().as_secs_f64());
+    }
+}
+
+/// A word changed on the card on the +1 side (whole tests at 10,000 digits, in the middle and in the last block) is
+/// caught by the Gerbicz check; the lane is tested again on the processor (`fermat_plus`) and the verdicts are the
+/// processor's.
+#[test]
+fn plus_changed_word_is_caught() {
+    let Some(dev) = device() else { return };
+    let fs = forms(&plus_ks(103, 16, M10K), M10K);
+    let want = verdicts(&cpu().fermat_plus(&fs).unwrap());
+    let (_, t, _) = blocks(M10K);
+    for (lane, block) in [(5, t / 2), (9, t)] {
+        dev.set_fault(Some(CardFault::Word { lane, block }));
+        let r = dev.fermat_plus(&fs).unwrap();
+        assert_eq!(verdicts(&r), want, "fault in lane {lane}, block {block}: verdicts as the processor's");
+        assert_eq!(failures(&r), 1, "fault in lane {lane}, block {block}: one failed check");
+        assert_eq!((r[lane].1.gerbicz_failures, r[lane].1.fft_fallbacks), (1, 1), "the lane was tested again");
+    }
+    assert_eq!(failures(&dev.fermat_plus(&fs).unwrap()), 0, "the fault was used once");
+}
+
+/// A part batch records its sign: one saved on the −1 side is refused by the +1 side's `part_fits` and the reverse,
+/// and a run of one side given the other's state is an error; on the +1 side a batch stopped after a save and
+/// continued from it ends with the verdicts and residues of the batch run whole.
+#[test]
+fn part_batch_of_one_sign_is_refused_for_the_other() {
+    let Some(dev) = device() else { return };
+    let dev = dev.with_batch(8);
+    let (minus, plus) = (dev.staged().unwrap(), dev.staged_plus().unwrap());
+    let fm = part_forms();
+    let fp = forms(&plus_ks(104, 8, M10K), M10K);
+    let pm = run_to_save_on(minus, &fm, 2);
+    let pp = run_to_save_on(plus, &fp, 2);
+    assert!(!pm.plus && pp.plus, "each part records its sign");
+    let e = plus.part_fits(&fm, &pm).unwrap_err();
+    assert!(e.contains("K*2^m-1") && e.contains("K*2^m+1"), "{e}");
+    let e = minus.part_fits(&fp, &pp).unwrap_err();
+    assert!(e.contains("K*2^m+1") && e.contains("K*2^m-1"), "{e}");
+    let mut save = |_: &Part| -> kt_core::family::Result<()> { Ok(()) };
+    let mut mid = MidBatch { interval: Duration::MAX, stop: &|| false, save: &mut save, resume: Some(pm.clone()) };
+    let Err(e) = plus.run_saving(plus.prepare(&fm).unwrap(), &mut mid) else { panic!("a −1 state on the +1 side is an error") };
+    assert!(e.contains("cannot go on"), "{e}");
+    // The +1 side continues its own state exactly.
+    let ran = plus.run(plus.prepare(&fp).unwrap()).unwrap();
+    let res = CardDevice::end_residues(&*ran);
+    let whole = plus.judge(ran).unwrap();
+    plus.part_fits(&fp, &pp).unwrap();
+    let mut save = |_: &Part| -> kt_core::family::Result<()> { panic!("no save was due") };
+    let mut mid = MidBatch { interval: Duration::MAX, stop: &|| false, save: &mut save, resume: Some(pp) };
+    let ran = plus.run_saving(plus.prepare(&fp).unwrap(), &mut mid).unwrap().expect("the whole batch");
+    assert_eq!(CardDevice::end_residues(&*ran), res, "+1: the residues at the end");
+    assert_eq!(verdicts(&plus.judge(ran).unwrap()), verdicts(&whole), "+1: the verdicts");
+}
+
+/// [`run_to_save`] on the stages `st` (either side).
+fn run_to_save_on(st: &dyn kt_core::device::StagedDevice, fs: &[Form], saves: usize) -> Part {
+    let done = AtomicUsize::new(0);
+    let mut last: Option<Part> = None;
+    let mut save = |p: &Part| {
+        last = Some(p.clone());
+        done.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    };
+    let stop = || done.load(Ordering::SeqCst) >= saves;
+    let mut mid = MidBatch { interval: Duration::ZERO, stop: &stop, save: &mut save, resume: None };
+    assert!(st.run_saving(st.prepare(fs).unwrap(), &mut mid).unwrap().is_none(), "the batch stopped after a save");
+    let file = PartFile { tag: "t".into(), start: 0, seconds: 1.0, forms: fs.to_vec(), part: last.unwrap() };
+    PartFile::from_bytes(&file.bytes()).unwrap().part
+}

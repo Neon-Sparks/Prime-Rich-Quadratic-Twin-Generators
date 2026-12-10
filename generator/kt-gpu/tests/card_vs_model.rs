@@ -4,6 +4,7 @@
 use kt_core::family::Form;
 use kt_gpu::arith::{arith_tuned, layout, Tuning, DIGIT_SLACK, K_BITS};
 use kt_gpu::card::{devices, Card, Slot};
+use kt_gpu::model::{model_product_signed, model_square_signed};
 use kt_gpu::{arith_for, digits_to_int, from_r_form, int_to_digits, model_product, model_square, r_bits, to_r_form, Arith};
 use rug::integer::Order;
 use rug::Integer;
@@ -478,6 +479,116 @@ fn card_three_primes_many_squares_equal_gmp() {
             assert_eq!(v, x.clone().pow_mod(&e, &n).unwrap(), "m = {m}, lane {i}, K = {k}: x^(2^{STEPS}) differs from GMP");
         }
         println!("m = {m}: {}: {STEPS} squarings as GMP", kt_gpu::trial::describe(&a));
+    }
+}
+
+/// N = K·2^m + 1 on every row of the table, two primes and three (the whole squaring in one kernel at 2^12, the
+/// local kernel with the separate fold of three primes at 2^12, the joined kernels with one outer pass and with two):
+/// one squaring, three more, a product and a product of a slot by itself as the model of +1 word for word, K just
+/// below 2^47 and random K; at the shorter rows also 200 squarings as GMP and the edges (0, 1, N − 1, N − 2, a
+/// value above N, every digit in use at 2^d + DIGIT_SLACK) one step and a product as the model.
+#[test]
+fn card_plus_equals_model_on_every_row() {
+    let Some(mut card) = card() else { return };
+    if card.local_memory() < 33_792 {
+        println!("skipped: the card has {} bytes of local memory, under 33,792", card.local_memory());
+        return;
+    }
+    let mut rng = Rng(25);
+    let plus_n = |k: u64, m: u32| (Integer::from(k) << m) + 1u32;
+    let two = Tuning { primes: Some(2), batch: Some(2), ..Tuning::default() };
+    let three = Tuning { primes: Some(3), batch: Some(2), ..Tuning::default() };
+    // (digits, settings, primes and length the row must have)
+    let rows: [(u64, &Tuning, u32, u32); 12] = [
+        (10_000, &two, 2, 12),
+        (10_000, &three, 3, 12),
+        (50_000, &two, 2, 14),
+        (100_448, &two, 2, 15),
+        (200_700, &two, 2, 16),
+        (388_342, &two, 2, 17),
+        (500_000, &two, 2, 18),
+        (60_000, &three, 3, 14),
+        (125_000, &three, 3, 15),
+        (250_000, &three, 3, 16),
+        (500_000, &three, 3, 17),
+        (1_000_000, &three, 3, 18),
+    ];
+    for (digits, t, primes, len_log) in rows {
+        let clock = std::time::Instant::now();
+        let m = m_for(digits);
+        let kmax = (1u64 << K_BITS) - 1;
+        let lanes = if digits <= 100_448 { 8 } else { 2 };
+        let ks: Vec<u64> = (0..lanes).map(|i| if i == 0 { kmax } else { rng.k() }).collect();
+        let a = arith_tuned(&Form { k: Integer::from(ks[1]), m }, t).unwrap();
+        assert_eq!((a.primes, a.len), (primes, 1 << len_log), "{digits} digits: the row");
+        let what = format!("+1, {digits} digits, {}", kt_gpu::trial::describe(&a));
+        card.load_signed(&a, &ks, m, true).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let sq = |x: &[Vec<u32>]| -> Vec<Vec<u32>> { x.iter().zip(&ks).map(|(z, &k)| model_square_signed(&a, k, m, true, z)).collect() };
+        let mp = |x: &[Vec<u32>], y: &[Vec<u32>]| -> Vec<Vec<u32>> {
+            x.iter().zip(y).zip(&ks).map(|((x, y), &k)| model_product_signed(&a, k, m, true, x, y)).collect()
+        };
+        let rand = |rng: &mut Rng| -> Vec<Vec<u32>> { ks.iter().map(|&k| int_to_digits(&rng.below(&plus_n(k, m)), a.d, a.len)).collect() };
+        let x = rand(&mut rng);
+        card.write(Slot::X, &x).unwrap();
+        card.square(Slot::X, 1).unwrap();
+        let mut want = sq(&x);
+        assert_eq!(card.read(Slot::X).unwrap(), want, "{what}: one step");
+        card.square(Slot::X, 3).unwrap();
+        for _ in 0..3 {
+            want = sq(&want);
+        }
+        assert_eq!(card.read(Slot::X).unwrap(), want, "{what}: three steps");
+        let y = rand(&mut rng);
+        card.write(Slot::D, &y).unwrap();
+        card.product(Slot::X, Slot::D).unwrap();
+        let xd = mp(&want, &y);
+        assert_eq!(card.read(Slot::X).unwrap(), xd, "{what}: X·D");
+        card.product(Slot::D, Slot::D).unwrap();
+        assert_eq!(card.read(Slot::D).unwrap(), mp(&y, &y), "{what}: D·D");
+        if digits <= 100_448 {
+            // 200 squarings as GMP.
+            let rbits = r_bits(&a, m);
+            let starts: Vec<Integer> = ks.iter().map(|&k| rng.below(&plus_n(k, m))).collect();
+            let r: Vec<Vec<u32>> =
+                starts.iter().zip(&ks).map(|(s, &k)| int_to_digits(&to_r_form(s, &plus_n(k, m), rbits), a.d, a.len)).collect();
+            card.write(Slot::X, &r).unwrap();
+            card.square(Slot::X, 200).unwrap();
+            let got = card.read(Slot::X).unwrap();
+            let e = Integer::from(1) << 200u32;
+            for (i, &k) in ks.iter().enumerate() {
+                let n = plus_n(k, m);
+                let v = from_r_form(&(digits_to_int(&got[i], a.d) % &n), &n, rbits);
+                assert_eq!(v, starts[i].clone().pow_mod(&e, &n).unwrap(), "{what}, K = {k}: 200 squarings differ from GMP");
+            }
+            // The edges.
+            let l = layout(a.d, m);
+            let mut big = vec![0u32; a.len];
+            big[..l.n].fill(((1u64 << a.d) + DIGIT_SLACK) as u32);
+            let edges: Vec<Vec<u32>> = ks
+                .iter()
+                .enumerate()
+                .map(|(i, &k)| {
+                    let n = plus_n(k, m);
+                    match i % 6 {
+                        0 => int_to_digits(&Integer::new(), a.d, a.len),
+                        1 => int_to_digits(&Integer::from(1), a.d, a.len),
+                        2 => int_to_digits(&Integer::from(&n - 1u32), a.d, a.len),
+                        3 => int_to_digits(&Integer::from(&n - 2u32), a.d, a.len),
+                        4 => int_to_digits(&(&n + Integer::from(&n >> 5)), a.d, a.len),
+                        _ => big.clone(),
+                    }
+                })
+                .collect();
+            card.write(Slot::X, &edges).unwrap();
+            card.square(Slot::X, 1).unwrap();
+            assert_eq!(card.read(Slot::X).unwrap(), sq(&edges), "{what}: one step from the edges");
+            let rev: Vec<Vec<u32>> = edges.iter().rev().cloned().collect();
+            card.write(Slot::X, &edges).unwrap();
+            card.write(Slot::Start, &rev).unwrap();
+            card.product(Slot::X, Slot::Start).unwrap();
+            assert_eq!(card.read(Slot::X).unwrap(), mp(&edges, &rev), "{what}: products of the edges");
+        }
+        println!("{what}: as the model in {:.1} s", clock.elapsed().as_secs_f64());
     }
 }
 

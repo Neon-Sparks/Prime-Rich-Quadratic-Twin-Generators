@@ -103,7 +103,8 @@ enum Cmd {
         /// to base 3 of K*2^M - 1 (with --reduce vfft only; "prime" then means probable prime).
         #[arg(long, value_parser = parse_side, required_unless_present = "digits")]
         side: Option<Side>,
-        /// cpu (default): the tests of --file on the processor; gpu: the card's squarings at --digits.
+        /// cpu (default): the tests of --file on the processor; gpu: the card's squarings at --digits (of
+        /// K*2^M + 1 with --side plus, else of K*2^M - 1).
         #[arg(long, value_parser = ["cpu", "gpu"], default_value = "cpu")]
         device: String,
         /// With --device gpu: the size in decimal digits.
@@ -676,9 +677,10 @@ fn cmd_selftest(card: usize) -> Result<(), String> {
     Ok(())
 }
 
-fn cmd_bench_gpu(digits: u64, card: &CardSettings, index: usize) -> Result<(), String> {
-    let b = kt_gpu::selftest::bench_tuned(index, digits, &card.tuning(), card.squarings)?;
-    println!("{}: K = {}, m = {} ({} digits), batch {}", b.card, b.k, b.m, b.digits, b.batch);
+fn cmd_bench_gpu(digits: u64, card: &CardSettings, index: usize, plus: bool) -> Result<(), String> {
+    let b = kt_gpu::selftest::bench_signed(index, digits, &card.tuning(), card.squarings, plus)?;
+    let sign = if plus { "K*2^m+1" } else { "K*2^m-1" };
+    println!("{}: {sign}, K = {}, m = {} ({} digits), batch {}", b.card, b.k, b.m, b.digits, b.batch);
     println!("arithmetic: {}", b.arith);
     println!(
         "bench gpu: {:.4} microseconds per squaring per number (median of 3 runs of {} squarings, checked against GMP); \
@@ -777,13 +779,6 @@ fn card_refusal(cfg: &HuntConfig, plan: &search::Plan, existing: Option<&HuntRec
     if plan.is_family() {
         return Ok(Some("family hunts run on the processor only (their K = k*c^2 is too large for the card)".into()));
     }
-    if !plan.first().is_minus() {
-        return Ok(Some(format!(
-            "the card tests K*2^m-1 only, and kind {} tests {} first; it runs on the processor",
-            plan.kind.name(),
-            plan.first().label()
-        )));
-    }
     let plain = existing.is_some_and(|r| r.settings.chain != Chain::Checked.name());
     if plain || cfg.chain == Chain::Plain || !matches!(cfg.reduce, Reduce::Auto | Reduce::Vfft) {
         return Ok(Some(
@@ -849,13 +844,14 @@ fn card_for_hunt(cfg: &mut HuntConfig, required: bool, index: usize) -> Result<O
         return not_used(why);
     }
     let form = plan.form_of(plan.candidate(0))?;
+    let plus = !plan.first().is_minus();
     let mut card = match kt_gpu::Card::open(index) {
         Ok(c) => c,
         Err(e) if required => return Err(e),
         Err(e) => return not_used(e),
     };
     let name = card.info().name.clone();
-    if let Err(e) = kt_gpu::selftest::kernels_for_size(&mut card, form.m, &mut |line| println!("[{tag}] {line}")) {
+    if let Err(e) = kt_gpu::selftest::kernels_for_size_signed(&mut card, form.m, plus, &mut |line| println!("[{tag}] {line}")) {
         return not_used(format!("the graphics card {name} failed its check at the hunt's size ({e})"));
     }
     // The arithmetic the table gives the size; a trial stored in another (a tag made before the table changed) is
@@ -878,7 +874,7 @@ fn card_for_hunt(cfg: &mut HuntConfig, required: bool, index: usize) -> Result<O
             r
         }
         None => {
-            let r = match kt_gpu::trial::batch_trial(&mut card, &form, 1.0) {
+            let r = match kt_gpu::trial::batch_trial_signed(&mut card, &form, plus, 1.0) {
                 Ok(r) => r,
                 Err(e) if required => return Err(e),
                 Err(e) => return not_used(format!("the graphics card {name} failed its batch trial ({e})")),
@@ -1014,7 +1010,9 @@ fn run() -> Result<(), String> {
     match cli.cmd {
         Cmd::Time { digits, k, reduce } => cmd_time(digits, k, reduce),
         Cmd::Test { k, m, cert, reduce } => cmd_test(&k, m, cert, reduce),
-        Cmd::Bench { device, digits: Some(d), card, card_index, .. } if device == "gpu" => cmd_bench_gpu(d, &card, card_index),
+        Cmd::Bench { device, digits: Some(d), card, card_index, side, .. } if device == "gpu" => {
+            cmd_bench_gpu(d, &card, card_index, matches!(side, Some(Side::Plus)))
+        }
         Cmd::Bench { device, .. } if device == "gpu" => Err("kt bench --device gpu needs --digits N".into()),
         Cmd::Bench { digits: Some(_), .. } => Err("kt bench --digits needs --device gpu".into()),
         Cmd::Bench { file, side, reduce, .. } => match (file, side) {

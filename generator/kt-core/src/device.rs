@@ -40,6 +40,11 @@ pub trait FermatDevice: Send + Sync {
     fn staged(&self) -> Option<&dyn StagedDevice> {
         None
     }
+    /// The same for the +1 sides: the test of [`FermatDevice::fermat_plus`] in three stages, where the device has
+    /// them. Default: None.
+    fn staged_plus(&self) -> Option<&dyn StagedDevice> {
+        None
+    }
 }
 
 /// The same checked test as [`FermatDevice::fermat`], in three stages that may overlap between batches: while the
@@ -72,12 +77,14 @@ pub trait StagedDevice: FermatDevice {
 
 /// The state of a batch stopped in its middle at a point where its check had just passed: the squarings done from
 /// x_0 = 3^K (the same in every lane), the length of the check's blocks, and per number the device runs (in its
-/// order) the residue x and the check's running product d, both reduced modulo N = K·2^m − 1.
+/// order) the residue x and the check's running product d, both reduced modulo N = K·2^m − 1, or with `plus`
+/// modulo N = K·2^m + 1.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Part {
     pub squarings: u64,
     pub block: u32,
     pub lanes: Vec<(Integer, Integer)>,
+    pub plus: bool,
 }
 
 /// What [`StagedDevice::run_saving`] is given: the least time between saves (zero: at every passed check), the
@@ -92,10 +99,11 @@ pub struct MidBatch<'a> {
 /// The file of a part batch, `<results>/<tag>.batch`: the hunt's tag, the batch's start position in the test order,
 /// the wall seconds spent on the batch so far, its forms and the state ([`Part`]).
 ///
-/// Binary, little-endian whatever the machine: magic "KTBATCH1" | tag (u32 length + bytes) | start u64 | seconds
-/// (f64 bits, u64) | forms u32, each K (u32 length + bytes, least significant first) and m u32 | squarings u64 |
-/// block u32 | lanes u32, each x and d (u32 length + bytes, least significant first) | FNV-1a 64 checksum of every
-/// byte before it.
+/// Binary, little-endian whatever the machine: magic "KTBATCH1" (numbers K·2^m − 1) or "KTBATCH+" (K·2^m + 1) |
+/// tag (u32 length + bytes) | start u64 | seconds (f64 bits, u64) | forms u32, each K (u32 length + bytes, least
+/// significant first) and m u32 | squarings u64 | block u32 | lanes u32, each x and d (u32 length + bytes, least
+/// significant first) | FNV-1a 64 checksum of every byte before it. A file of K·2^m − 1 is as it was before the
+/// second magic existed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PartFile {
     pub tag: String,
@@ -106,10 +114,12 @@ pub struct PartFile {
 }
 
 const PART_MAGIC: &[u8; 8] = b"KTBATCH1";
+/// The magic of a part batch of numbers K·2^m + 1.
+const PART_MAGIC_PLUS: &[u8; 8] = b"KTBATCH+";
 
 impl PartFile {
     pub fn bytes(&self) -> Vec<u8> {
-        let mut b: Vec<u8> = PART_MAGIC.to_vec();
+        let mut b: Vec<u8> = if self.part.plus { PART_MAGIC_PLUS } else { PART_MAGIC }.to_vec();
         let int = |b: &mut Vec<u8>, x: &Integer| {
             let d = x.to_digits::<u8>(Order::Lsf);
             b.extend((d.len() as u32).to_le_bytes());
@@ -139,19 +149,21 @@ impl PartFile {
 
     /// The file's contents, or why they are not a whole part batch of this format.
     pub fn from_bytes(b: &[u8]) -> std::result::Result<PartFile, String> {
-        if b.len() < PART_MAGIC.len() + 8 || &b[..PART_MAGIC.len()] != PART_MAGIC {
-            return Err("it is not a part batch of this format".into());
-        }
+        let plus = match b.get(..PART_MAGIC.len()) {
+            Some(m) if b.len() >= PART_MAGIC.len() + 8 && m == PART_MAGIC => false,
+            Some(m) if b.len() >= PART_MAGIC.len() + 8 && m == PART_MAGIC_PLUS => true,
+            _ => return Err("it is not a part batch of this format".into()),
+        };
         let (body, sum) = b.split_at(b.len() - 8);
         let mut h = crate::sieve::Fnv::new();
         h.feed(body);
         if h.0.to_le_bytes() != sum {
             return Err("its checksum does not match (damaged or cut short)".into());
         }
-        Self::parse(&mut Reader(&body[PART_MAGIC.len()..])).ok_or_else(|| "its contents do not parse".to_string())
+        Self::parse(&mut Reader(&body[PART_MAGIC.len()..]), plus).ok_or_else(|| "its contents do not parse".to_string())
     }
 
-    fn parse(r: &mut Reader) -> Option<PartFile> {
+    fn parse(r: &mut Reader, plus: bool) -> Option<PartFile> {
         let n = r.u32()? as usize;
         let tag = String::from_utf8(r.take(n)?.to_vec()).ok()?;
         let start = r.u64()?;
@@ -159,7 +171,7 @@ impl PartFile {
         let forms = (0..r.u32()?).map(|_| Some(Form { k: r.int()?, m: r.u32()? })).collect::<Option<Vec<Form>>>()?;
         let (squarings, block) = (r.u64()?, r.u32()?);
         let lanes = (0..r.u32()?).map(|_| Some((r.int()?, r.int()?))).collect::<Option<Vec<_>>>()?;
-        r.0.is_empty().then_some(PartFile { tag, start, seconds, forms, part: Part { squarings, block, lanes } })
+        r.0.is_empty().then_some(PartFile { tag, start, seconds, forms, part: Part { squarings, block, lanes, plus } })
     }
 }
 
@@ -377,7 +389,20 @@ mod tests {
     fn part_file() -> PartFile {
         let forms: Vec<Form> = forms().into_iter().take(3).collect();
         let lanes = forms.iter().map(|f| (Integer::from(&f.k) * 7u32, Integer::from(&f.k) << 200)).collect();
-        PartFile { tag: "h".into(), start: 4096, seconds: 12.5, forms, part: Part { squarings: 3 + 2 * 50, block: 50, lanes } }
+        PartFile { tag: "h".into(), start: 4096, seconds: 12.5, forms, part: Part { squarings: 3 + 2 * 50, block: 50, lanes, plus: false } }
+    }
+
+    /// A part batch of K·2^m + 1 carries its own magic and reads back with its sign; it differs from the file of
+    /// K·2^m − 1 in the magic and the checksum alone.
+    #[test]
+    fn part_file_records_the_sign() {
+        let minus = part_file();
+        let plus = PartFile { part: Part { plus: true, ..minus.part.clone() }, ..minus.clone() };
+        let (bm, bp) = (minus.bytes(), plus.bytes());
+        assert_eq!(&bp[..8], b"KTBATCH+");
+        assert_eq!(PartFile::from_bytes(&bp).unwrap(), plus);
+        assert_eq!(bm.len(), bp.len());
+        assert_eq!(&bm[8..bm.len() - 8], &bp[8..bp.len() - 8]);
     }
 
     /// The file of a part batch reads back as written; its numbers are little-endian whatever the machine (the

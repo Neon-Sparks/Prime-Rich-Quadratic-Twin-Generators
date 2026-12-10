@@ -50,21 +50,37 @@ pub fn convolution(a: &Arith, m: u32, x: &[u32], y: &[u32]) -> Vec<u64> {
 }
 
 /// The fold: T = Lo + H·2^s → V = H + K'·Lo, after two carry passes over T's coefficients (nvp digits). The
-/// first pass splits each coefficient into its low d bits and the rest, each a 64-bit word on the card.
-fn fold(d: u32, l: &Layout, len: usize, kd: &[u32; NK], c: &[u128]) -> Vec<u64> {
+/// first pass splits each coefficient into its low d bits and the rest, each a 64-bit word on the card. With
+/// `plus` (N = K'·2^s + 1, where −K' ≡ 2^(−s)): V = H + 2 + K'·(2·2^s − Lo) = H − K'·Lo + 2N ≡ −K'·T ≡ T·2^(−s),
+/// every term non-negative.
+fn fold(d: u32, l: &Layout, len: usize, kd: &[u32; NK], plus: bool, c: &[u128]) -> Vec<u64> {
     let mask = (1u64 << d) - 1;
     let len = len as i64;
     let cg = |x: i64| if x < 0 || x >= len { 0 } else { c[x as usize] };
     let word = |x: u128| u64::try_from(x).expect("a coefficient shifted by d fits 64 bits");
     let u = |x: i64| word(cg(x) & u128::from(mask)) + word(cg(x - 1) >> d);
     let t = |x: i64| (u(x) & mask) + (u(x - 1) >> d);
+    // Lo's values as the fold takes them: t itself, or for N = K'·2^s + 1 the digits of E = 2·B^q0 − Lo,
+    // 2B − t(0) and 2(B − 1) − t(x) above (no value may pass 2(B − 1): the subtraction would panic).
+    let lo = |x: i64| {
+        if !plus {
+            t(x)
+        } else if x == 0 {
+            (2u64 << d) - t(x)
+        } else {
+            2 * mask - t(x)
+        }
+    };
     let mut v = vec![0u64; l.nvp];
     for (j, vj) in v.iter_mut().enumerate() {
         let mut s = t((l.q0 + j) as i64);
+        if plus && j == 0 {
+            s += 2;
+        }
         for (i, &k) in kd.iter().enumerate() {
             let x = j as i64 - i as i64;
             if x >= 0 && x < l.q0 as i64 {
-                s += k as u64 * t(x);
+                s += k as u64 * lo(x);
             }
         }
         *vj = s;
@@ -73,15 +89,21 @@ fn fold(d: u32, l: &Layout, len: usize, kd: &[u32; NK], c: &[u128]) -> Vec<u64> 
 }
 
 /// The second step: W = (V − mlow)/B^J2 + mlow·K'·B^(q0 − J2) with mlow = V mod B^J2, then two carry passes
-/// into digits of the length.
-fn top(d: u32, l: &Layout, len: usize, kd: &[u32; NK], v: &[u64]) -> Vec<u32> {
+/// into digits of the length. With `plus`: W = (V + m)/B^J2 + m·K'·B^(q0 − J2) with m = B^J2 − (V mod B^J2)
+/// (in 1 ..= B^J2), which is V/B^J2 modulo K'·2^s + 1 as the other is modulo K'·2^s − 1.
+fn top(d: u32, l: &Layout, len: usize, kd: &[u32; NK], plus: bool, v: &[u64]) -> Vec<u32> {
     let mask = (1u64 << d) - 1;
     let mut cym = 0u64;
     let mut md = [0u64; J2];
     for (q, mq) in md.iter_mut().enumerate() {
         let t = v[q] + cym;
-        *mq = t & mask;
+        // For N = K'·2^s + 1, m = B^J2 − (V mod B^J2): each digit's complement, one more at q = 0.
+        *mq = if plus { mask - (t & mask) + u64::from(q == 0) } else { t & mask };
         cym = t >> d;
+    }
+    // (V + m)/B^J2 for N = K'·2^s + 1: one more than V's digits from J2 up and the carry out of the low ones.
+    if plus {
+        cym += 1;
     }
     let cn = J2 + NK - 1;
     let mut conv = vec![0u64; cn];
@@ -117,15 +139,25 @@ fn top(d: u32, l: &Layout, len: usize, kd: &[u32; NK], v: &[u64]) -> Vec<u32> {
 /// x·y·R⁻¹ mod N (N = K·2^m − 1, R = 2^[`crate::arith::r_bits`]) in digits, as the card computes it; the
 /// result is congruent, not reduced (digits a little above 2^d, the value below about 1.04·N).
 pub fn model_product(a: &Arith, k: u64, m: u32, x: &[u32], y: &[u32]) -> Vec<u32> {
-    let l = layout(a.d, m);
-    let kd = kdigits(a, k, m);
-    let c = coefficients(a, m, x, y);
-    top(a.d, &l, a.len, &kd, &fold(a.d, &l, a.len, &kd, &c))
+    model_product_signed(a, k, m, false, x, y)
 }
 
 /// One step of the card: z → z²·R⁻¹ mod N in digits.
 pub fn model_square(a: &Arith, k: u64, m: u32, z: &[u32]) -> Vec<u32> {
     model_product(a, k, m, z, z)
+}
+
+/// [`model_product`] for N = K·2^m − 1, or with `plus` for N = K·2^m + 1 (the same R).
+pub fn model_product_signed(a: &Arith, k: u64, m: u32, plus: bool, x: &[u32], y: &[u32]) -> Vec<u32> {
+    let l = layout(a.d, m);
+    let kd = kdigits(a, k, m);
+    let c = coefficients(a, m, x, y);
+    top(a.d, &l, a.len, &kd, plus, &fold(a.d, &l, a.len, &kd, plus, &c))
+}
+
+/// [`model_square`] for N = K·2^m − 1, or with `plus` for N = K·2^m + 1.
+pub fn model_square_signed(a: &Arith, k: u64, m: u32, plus: bool, z: &[u32]) -> Vec<u32> {
+    model_product_signed(a, k, m, plus, z, z)
 }
 
 #[cfg(test)]
@@ -349,6 +381,76 @@ mod tests {
                     }
                     for (j, y) in starts.iter().enumerate() {
                         let p = model_product(&a, k, m, z0, y);
+                        let (xv, yv) = (digits_to_int(z0, a.d), digits_to_int(y, a.d));
+                        assert!(agrees(&digits_to_int(&p, a.d), &xv, &yv, &n, rbits), "m = {m}, K = {k}, {i}·{j}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// N = K·2^m + 1: chains of squarings and running products as GMP, every output in shape, with two primes at
+    /// the trial program's three sizes and with three primes at 10,000 and 100,448 digits; and the edges (K near
+    /// 2^47 and K = 3; residues 0, 1, N − 1, every digit below 2^s at its largest, a value above N, every digit in
+    /// use at 2^d + DIGIT_SLACK) squared and multiplied, as GMP.
+    #[test]
+    fn model_plus_equals_gmp() {
+        let mut rng = Rng(8);
+        let plus_n = |k: u64, m: u32| (Integer::from(k) << m) + 1u32;
+        let cases: [(u32, Option<u32>, usize); 5] =
+            [(SIZES[0], None, 300), (SIZES[1], None, 80), (SIZES[2], None, 40), (SIZES[0], Some(3), 200), (SIZES[2], Some(3), 30)];
+        for (m, primes, steps) in cases {
+            let k = random_k(&mut rng);
+            let a = match primes {
+                Some(3) => arith3(k, m),
+                _ => arith_for(&form(k, m)).unwrap(),
+            };
+            let (n, rbits) = (plus_n(k, m), r_bits(&a, m));
+            let mut z = int_to_digits(&rng.below(&n), a.d, a.len);
+            for _ in 0..steps {
+                let x = digits_to_int(&z, a.d);
+                z = model_square_signed(&a, k, m, true, &z);
+                assert!(in_shape(&a, m, &z, &n), "m = {m}, K = {k}, {} primes: out of shape", a.primes);
+                assert!(agrees(&digits_to_int(&z, a.d), &x, &x, &n, rbits), "m = {m}, K = {k}, {} primes: square", a.primes);
+            }
+            for _ in 0..steps / 4 {
+                let y = int_to_digits(&rng.below(&n), a.d, a.len);
+                let (zv, yv) = (digits_to_int(&z, a.d), digits_to_int(&y, a.d));
+                z = model_product_signed(&a, k, m, true, &z, &y);
+                assert!(in_shape(&a, m, &z, &n), "m = {m}, K = {k}: product out of shape");
+                assert!(agrees(&digits_to_int(&z, a.d), &zv, &yv, &n, rbits), "m = {m}, K = {k}: product");
+            }
+        }
+        let kmax = (1u64 << K_BITS) - 1;
+        for (m, three) in [(SIZES[0], false), (SIZES[2], false), (SIZES[0], true), (SIZES[2], true)] {
+            for k in [kmax, kmax - 2, 3] {
+                let a = if three { arith3(k, m) } else { arith_for(&form(k, m)).unwrap() };
+                let (n, rbits) = (plus_n(k, m), r_bits(&a, m));
+                let l = layout(a.d, m);
+                let mut big = vec![0u32; a.len];
+                big[..l.n].fill(((1u64 << a.d) + DIGIT_SLACK) as u32);
+                let starts: Vec<Vec<u32>> = [
+                    Integer::new(),
+                    Integer::from(1),
+                    Integer::from(&n - 1u32),
+                    // (K' − 1)·2^s + 2^s − 1: every digit below 2^s at its largest.
+                    Integer::from(&n - 2u32),
+                    &n + Integer::from(&n >> 5),
+                ]
+                .iter()
+                .map(|x| int_to_digits(x, a.d, a.len))
+                .chain([big])
+                .collect();
+                for (i, z0) in starts.iter().enumerate() {
+                    let mut z = z0.clone();
+                    for _ in 0..if i < 5 { 6 } else { 1 } {
+                        let v = digits_to_int(&z, a.d);
+                        z = model_square_signed(&a, k, m, true, &z);
+                        assert!(agrees(&digits_to_int(&z, a.d), &v, &v, &n, rbits), "m = {m}, K = {k}, start {i}");
+                        assert!(i >= 5 || in_shape(&a, m, &z, &n), "m = {m}, K = {k}, start {i}: out of shape");
+                    }
+                    for (j, y) in starts.iter().enumerate() {
+                        let p = model_product_signed(&a, k, m, true, z0, y);
                         let (xv, yv) = (digits_to_int(z0, a.d), digits_to_int(y, a.d));
                         assert!(agrees(&digits_to_int(&p, a.d), &xv, &yv, &n, rbits), "m = {m}, K = {k}, {i}·{j}");
                     }

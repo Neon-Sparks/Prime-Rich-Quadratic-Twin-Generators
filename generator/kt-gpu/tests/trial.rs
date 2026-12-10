@@ -4,7 +4,7 @@
 use kt_core::family::Form;
 use kt_gpu::arith::arith_for;
 use kt_gpu::card::{devices, Card};
-use kt_gpu::trial::{batch_trial, WHOLE_TEST_FACTOR};
+use kt_gpu::trial::{batch_trial, batch_trial_signed, WHOLE_TEST_FACTOR};
 use rug::Integer;
 
 /// 10,000 digits for a 40-bit K (the trial program's first size), and a known probable prime there.
@@ -58,6 +58,35 @@ fn trial_at_the_longest_row() {
     let batches: Vec<usize> = r.trial.iter().map(|x| x.0).collect();
     assert_eq!(batches, [table / 2, table, 2 * table], "the table's batch, its half and its double");
     assert!(r.arith.contains("2^18") && r.arith.contains("three primes"), "{}", r.arith);
+}
+
+/// The trial of K·2^m + 1 (kind proth) at 10,000 digits (two primes, the whole squaring in one kernel) and 125,000
+/// digits (three primes, the joined kernels): its residues are checked against GMP's for that sign as the trial of
+/// K·2^m − 1 checks its own, and its rate is not far below that of K·2^m − 1 (the fold is the only kernel that
+/// differs; a rough check, the card may be shared). The rates of both signs are printed.
+#[test]
+fn trial_of_plus_runs_near_the_rate_of_minus() {
+    if devices().is_empty() {
+        println!("skipped: no graphics card");
+        return;
+    }
+    let mut card = Card::open(0).unwrap();
+    for m in [M10K, 415_199] {
+        let form = Form { k: Integer::from(P10K), m };
+        let minus = batch_trial_signed(&mut card, &form, false, 1.0).unwrap();
+        let plus = batch_trial_signed(&mut card, &form, true, 1.0).unwrap();
+        let sq = |r: &kt_core::device::DeviceReport| r.tests_per_second / WHOLE_TEST_FACTOR * f64::from(m);
+        println!(
+            "m = {m}, {}: squarings per second, K*2^m-1 {:.0} (batch {}), K*2^m+1 {:.0} (batch {})",
+            plus.arith,
+            sq(&minus),
+            minus.batch,
+            sq(&plus),
+            plus.batch
+        );
+        assert_eq!(plus.arith, minus.arith);
+        assert!(plus.tests_per_second > 0.5 * minus.tests_per_second, "m = {m}: +1 far slower than -1");
+    }
 }
 
 /// A form outside the card's table is refused with a plain message, before any work on the card.

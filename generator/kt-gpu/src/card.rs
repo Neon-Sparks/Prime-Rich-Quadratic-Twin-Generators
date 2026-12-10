@@ -9,7 +9,7 @@
 //! is asked anything. A name that does not exist makes the program behave as on a PC with no OpenCL library
 //! (so a run of the whole test suite can show that nothing fails for want of one).
 
-use crate::arith::{fits, layout, local_memory_need, Arith, J2, K_BITS, LB, NK, PRIMES};
+use crate::arith::{fits, fits_signed, layout, local_memory_need, Arith, J2, K_BITS, LB, NK, PRIMES};
 use crate::model::kdigits;
 use opencl3::command_queue::CommandQueue;
 use opencl3::context::Context;
@@ -296,6 +296,13 @@ impl Card {
     /// the arithmetic, the batch size and m's layout) and sets up a batch of the numbers K·2^m − 1, K in `ks` (one
     /// number per K). The digit slots hold nothing defined until written. Replaces an earlier batch.
     pub fn load(&mut self, a: &Arith, ks: &[u64], m: u32) -> Result<(), String> {
+        self.load_signed(a, ks, m, false)
+    }
+
+    /// [`Card::load`] for the numbers K·2^m − 1, or with `plus` for K·2^m + 1: the same kernels built with the
+    /// option PLUS, which changes the fold alone (see `kernels.cl`). Without `plus` the build options, and so the
+    /// programs, are those of [`Card::load`].
+    pub fn load_signed(&mut self, a: &Arith, ks: &[u64], m: u32, plus: bool) -> Result<(), String> {
         self.called();
         self.set = None;
         self.reads.set(Reads::default());
@@ -310,6 +317,12 @@ impl Card {
         let len_log = len.trailing_zeros();
         if !len.is_power_of_two() || !fits(a.primes, a.d, len, m) {
             return Err(format!("graphics card: m = {m} does not fit length {len} at {} bits per digit with {} primes", a.d, a.primes));
+        }
+        if !fits_signed(a.primes, a.d, len, m, plus) {
+            return Err(format!(
+                "graphics card: K*2^m+1 at m = {m} does not fit length {len} at {} bits per digit with {} primes",
+                a.d, a.primes
+            ));
         }
         let lfirst = a.outer.is_empty();
         if a.outer.len() > 2 || a.outer.contains(&0) || a.outer.iter().sum::<u32>() + a.local != len_log || (lfirst && a.local != len_log) {
@@ -357,6 +370,9 @@ impl Card {
             let c13 = to_mont(p1 % p3, p3);
             let g3 = to_mont(powmod(p1 % p3 * (p2 % p3) % p3, p3 - 2, p3), p3);
             base += &format!(" -DP3={p3}u -DP3INV={}u -DSC3={}u -DC13={c13}u -DG3={g3}u", inv32(p3 as u32), sc(p3));
+        }
+        if plus {
+            base += " -DPLUS";
         }
         let npr = a.primes as usize;
         // The programs, each by its whole build options: built once, then taken from those kept.

@@ -1,6 +1,6 @@
 //! The kind `proth`: single primes K·2^m + 1. The checked Fermat test of the +1 member runs on the processor (its
-//! vector chain where it takes the size, else GMP); the graphics card's arithmetic serves K·2^m − 1 only, so a
-//! Proth hunt does not run there. Each find is proved by Proth's test.
+//! vector chain where it takes the size, else GMP) or on the graphics card (its arithmetic of the +1 sign). Each
+//! find is proved by Proth's test.
 
 use super::{single_range_len, single_tests_per_find, Kind, Member};
 

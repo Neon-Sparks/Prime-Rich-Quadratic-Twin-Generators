@@ -59,16 +59,28 @@ fn config(digits: u64, seed: u64, results: &Path, max: u64) -> HuntConfig {
 }
 
 /// A device that writes down the verdict of every form it judged (by K), around another device; staged where that
-/// one is. The forms of each prepared batch wait in a queue for its judging (the stages keep test order).
+/// one is. The forms of each prepared batch wait in a queue for its judging (the stages keep test order). With
+/// `plus` it records the tests of the +1 sides (its stages are the inner device's +1 stages), else those of the −1
+/// sides.
 struct Recording<'a> {
     inner: &'a dyn FermatDevice,
+    plus: bool,
     queue: Mutex<VecDeque<Vec<Form>>>,
     verdicts: Mutex<BTreeMap<String, bool>>,
 }
 
 impl<'a> Recording<'a> {
     fn new(inner: &'a dyn FermatDevice) -> Self {
-        Recording { inner, queue: Mutex::new(VecDeque::new()), verdicts: Mutex::new(BTreeMap::new()) }
+        Self::signed(inner, false)
+    }
+
+    fn signed(inner: &'a dyn FermatDevice, plus: bool) -> Self {
+        Recording { inner, plus, queue: Mutex::new(VecDeque::new()), verdicts: Mutex::new(BTreeMap::new()) }
+    }
+
+    /// The inner device's stages of this recording's sign.
+    fn stages(&self) -> &dyn StagedDevice {
+        if self.plus { self.inner.staged_plus() } else { self.inner.staged() }.expect("staged")
     }
 
     fn note(&self, forms: &[Form], r: &[(FermatResult, ArithStats)]) {
@@ -96,27 +108,38 @@ impl FermatDevice for Recording<'_> {
         Ok(r)
     }
     fn staged(&self) -> Option<&dyn StagedDevice> {
-        self.inner.staged().map(|_| self as &dyn StagedDevice)
+        self.inner.staged().filter(|_| !self.plus).map(|_| self as &dyn StagedDevice)
+    }
+    fn takes_plus(&self) -> bool {
+        self.inner.takes_plus()
+    }
+    fn fermat_plus(&self, forms: &[Form]) -> Result<Vec<(FermatResult, ArithStats)>> {
+        let r = self.inner.fermat_plus(forms)?;
+        self.note(forms, &r);
+        Ok(r)
+    }
+    fn staged_plus(&self) -> Option<&dyn StagedDevice> {
+        self.inner.staged_plus().filter(|_| self.plus).map(|_| self as &dyn StagedDevice)
     }
 }
 
 impl StagedDevice for Recording<'_> {
     fn prepare(&self, forms: &[Form]) -> Result<Box<dyn Any + Send>> {
-        let p = self.inner.staged().unwrap().prepare(forms)?;
+        let p = self.stages().prepare(forms)?;
         self.queue.lock().unwrap().push_back(forms.to_vec());
         Ok(p)
     }
     fn run(&self, prepared: Box<dyn Any + Send>) -> Result<Box<dyn Any + Send>> {
-        self.inner.staged().unwrap().run(prepared)
+        self.stages().run(prepared)
     }
     fn judge(&self, ran: Box<dyn Any + Send>) -> Result<Vec<(FermatResult, ArithStats)>> {
         let forms = self.queue.lock().unwrap().pop_front().expect("a prepared batch");
-        let r = self.inner.staged().unwrap().judge(ran)?;
+        let r = self.stages().judge(ran)?;
         self.note(&forms, &r);
         Ok(r)
     }
     fn batch(&self, form: &Form) -> usize {
-        self.inner.staged().unwrap().batch(form)
+        self.stages().batch(form)
     }
 }
 
@@ -182,8 +205,7 @@ fn same_seed_same_record_5000() {
 }
 
 /// A hunt of kind riesel (single primes K*2^m-1) at 5000 digits: the card's record is the processor's (counts,
-/// primes found and proved, every candidate's verdict), and the record carries the kind. A proth hunt, whose first
-/// member is K*2^m+1, is refused on the card before anything is written.
+/// primes found and proved, every candidate's verdict), and the record carries the kind.
 #[test]
 fn riesel_on_card_same_record_5000() {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
@@ -214,13 +236,49 @@ fn riesel_on_card_same_record_5000() {
         let text = std::fs::read_to_string(rb.join(&t.cert)).unwrap();
         assert!(kt_core::kind::verify_kind_certificate(&kt_core::kind::KindCertificate::from_text(&text).unwrap()));
     }
-    let rc = results("proth_card");
-    let mut c = config(5000, 5, &rc, 16);
-    c.kind = kt_core::kind::by_name("proth").unwrap();
-    let err = hunt_with(&c, &AtomicBool::new(false), Some(&dev)).expect_err("the card does not take K*2^m+1");
-    assert!(err.contains("K*2^m-1 only"), "{err}");
-    assert!(!rc.join("h.json").exists());
-    for d in [ra, rb, rc] {
+    for d in [ra, rb] {
+        std::fs::remove_dir_all(&d).ok();
+    }
+}
+
+/// A hunt of kind proth (single primes K*2^m+1) at 5000 digits on the card's +1 side: its record is the
+/// processor's (counts, primes found and proved, every candidate's verdict), every test of it ran on the +1 side,
+/// and the record carries the kind.
+#[test]
+fn proth_on_card_same_record_5000() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(dev) = card() else { return };
+    let proth = kt_core::kind::by_name("proth").unwrap();
+    let (ra, rb) = (results("proth_cpu"), results("proth_card"));
+    let cfg = |r: &Path| {
+        let mut c = config(5000, 5, r, 1024);
+        c.kind = proth;
+        c
+    };
+    let cpu = cpu();
+    let on_cpu = Recording::signed(&cpu, true);
+    let a = hunt_with(&cfg(&ra), &AtomicBool::new(false), Some(&on_cpu)).unwrap();
+    let on_card = Recording::signed(&dev, true);
+    let before = dev.card_calls();
+    let b = hunt_with(&cfg(&rb), &AtomicBool::new(false), Some(&on_card)).unwrap();
+    assert!(dev.card_calls() > before, "the hunt worked on the card");
+    println!("processor: {} ({:.2} tests/s)", core(&a), session_rate(&a));
+    println!("card:      {} ({:.2} tests/s, batch {})", core(&b), session_rate(&b), b.sessions[0].batch);
+    let plan = kt_core::search::plan_for(&cfg(&ra).target, proth).unwrap();
+    assert!(!plan.first().is_minus(), "kind proth tests K*2^m+1 first");
+    let m = plan.form_of(plan.candidate(0)).unwrap().m;
+    let ks: Vec<String> = on_cpu.verdicts().into_iter().filter(|x| x.1).map(|x| x.0).collect();
+    println!("processor: probable primes K*2^{m}+1 for K in {ks:?}");
+    assert_eq!(a.tests_minus + a.tests_plus, 1024);
+    assert_eq!(core(&b), core(&a));
+    assert_eq!(on_card.verdicts(), on_cpu.verdicts(), "every candidate's verdict");
+    assert_eq!((a.settings.kind.as_deref(), b.settings.kind.as_deref()), (Some("proth"), Some("proth")));
+    assert_eq!((a.sessions[0].device.as_str(), b.sessions[0].device.as_str()), ("cpu", dev.name().as_str()));
+    for t in &b.twins {
+        let text = std::fs::read_to_string(rb.join(&t.cert)).unwrap();
+        assert!(kt_core::kind::verify_kind_certificate(&kt_core::kind::KindCertificate::from_text(&text).unwrap()));
+    }
+    for d in [ra, rb] {
         std::fs::remove_dir_all(&d).ok();
     }
 }

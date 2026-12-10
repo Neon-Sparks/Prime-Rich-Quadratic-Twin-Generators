@@ -27,8 +27,14 @@
 //!    (`CardDevice::run_batch`). These are the only reads inside a batch.
 //!
 //! Every OpenCL error inside a batch is an error for the call, never a verdict.
+//!
+//! **K·2^m + 1** (kind `proth`, [`CardDevice::plus`]): the same steps with the card's arithmetic of that sign
+//! (`kernels.cl` built with PLUS), N = K·2^m + 1 in every reduction and check on the processor, and x_m against 1
+//! (3^(N−1)) in place of 9. A part batch records its sign and goes on only on the side of that sign.
 
-use crate::arith::{arith_for, arith_tuned, digits_to_int, from_r_form, int_to_digits, r_bits, to_r_form, Arith, Tuning, K_BITS};
+use crate::arith::{
+    arith_for, arith_tuned, digits_to_int, fits_signed, from_r_form, int_to_digits, r_bits, to_r_form, Arith, Tuning, K_BITS,
+};
 use crate::card::{memory_check, Card, Mark, Slot};
 use kt_core::device::{CpuDevice, FermatDevice, MidBatch, Part, StagedDevice};
 use kt_core::family::{Form, Result};
@@ -60,16 +66,29 @@ pub enum CardFault {
     Lost { block: u32 },
 }
 
-/// The graphics card as a [`FermatDevice`], with the processor as its fallback.
+/// The graphics card as a [`FermatDevice`], with the processor as its fallback. The device tests the numbers
+/// K·2^m − 1 ([`FermatDevice::fermat`], [`FermatDevice::staged`]); its +1 side ([`CardDevice::plus`]) the numbers
+/// K·2^m + 1 ([`FermatDevice::fermat_plus`], [`FermatDevice::staged_plus`]) on the same card. The +1 side's own
+/// `fermat` and stages test K·2^m + 1.
 pub struct CardDevice {
+    s: Arc<Shared>,
+    batch: Option<usize>,
+    /// The primes of the card's transform: None, the table's choice; 2 or 3 only through [`CardDevice::with_primes`].
+    primes: Option<u32>,
+    /// The numbers this side tests: K·2^m + 1 with `plus`, else K·2^m − 1.
+    plus: bool,
+    /// On the −1 side, the +1 side: the same card and state, the same batch and primes.
+    plus_side: Option<Box<CardDevice>>,
+}
+
+/// What both sides of a [`CardDevice`] share: the card, its name and memory, the processor behind it, and the turns
+/// and test hooks' state.
+struct Shared {
     card: Mutex<Card>,
     name: String,
     /// The card's memory: a batch it has no room for is refused before the processor's work for it.
     memory_bytes: u64,
     fallback: CpuDevice,
-    batch: Option<usize>,
-    /// The primes of the card's transform: None, the table's choice; 2 or 3 only through [`CardDevice::with_primes`].
-    primes: Option<u32>,
     /// Card batches run so far: whose turn the block done again is.
     turns: AtomicUsize,
     fault: Mutex<Option<CardFault>>,
@@ -97,17 +116,33 @@ struct Lane {
     squarings: u64,
 }
 
-/// N = K·2^m − 1 > 5 with the factor 3 or 5 (the processor calls it composite without a test).
-fn has_3_or_5(k: u64, m: u32) -> bool {
+/// N = K·2^m − 1 > 5 (or with `plus` N = K·2^m + 1) with the factor 3 or 5 (the processor calls it composite
+/// without a test).
+fn has_3_or_5(k: u64, m: u32, plus: bool) -> bool {
     let div = |p: u64| {
         let two = Integer::from(2).pow_mod(&Integer::from(m), &Integer::from(p)).unwrap().to_u64().unwrap();
-        (k % p * two + p - 1).is_multiple_of(p)
+        (k % p * two + if plus { 1 } else { p - 1 }).is_multiple_of(p)
     };
     (div(3) || div(5)) && (Integer::from(k) << m) > 6
 }
 
-fn modulus(k: u64, m: u32) -> Integer {
-    (Integer::from(k) << m) - 1u32
+/// N = K·2^m − 1, or with `plus` N = K·2^m + 1.
+fn modulus(k: u64, m: u32, plus: bool) -> Integer {
+    let n = Integer::from(k) << m;
+    if plus {
+        n + 1u32
+    } else {
+        n - 1u32
+    }
+}
+
+/// The number's text with its sign, for messages: "K*2^m-1" or "K*2^m+1".
+fn sign_text(plus: bool) -> &'static str {
+    if plus {
+        "K*2^m+1"
+    } else {
+        "K*2^m-1"
+    }
 }
 
 /// Every OpenCL error of a batch, with what it was in.
@@ -120,6 +155,8 @@ fn in_batch(b: usize, m: u32) -> impl Fn(String) -> String {
 struct Call {
     forms: Vec<Form>,
     m: u32,
+    /// The numbers are K·2^m + 1 (else K·2^m − 1).
+    plus: bool,
     /// The arithmetic of the forms on the card (None when none go there).
     a: Option<Arith>,
     on_card: Vec<(usize, u64)>,
@@ -154,33 +191,46 @@ impl CardDevice {
     /// The card, with `fallback` for the forms the card does not take and the numbers whose check fails.
     pub fn new(card: Card, fallback: CpuDevice) -> Self {
         let (name, memory_bytes) = (card.info().name.clone(), card.info().memory_bytes);
-        CardDevice {
+        let s = Shared {
             card: Mutex::new(card),
             name,
             memory_bytes,
             fallback,
-            batch: None,
-            primes: None,
             turns: AtomicUsize::new(0),
             fault: Mutex::new(None),
             blocks_run: AtomicU64::new(0),
             stop_at: Mutex::new(None),
-        }
+        };
+        CardDevice { s: Arc::new(s), batch: None, primes: None, plus: false, plus_side: None }.with_plus_side()
     }
 
-    /// Numbers per card batch in place of the table's.
+    /// The −1 side with its +1 side made again from its settings.
+    fn with_plus_side(mut self) -> Self {
+        if !self.plus {
+            let side = CardDevice { s: Arc::clone(&self.s), batch: self.batch, primes: self.primes, plus: true, plus_side: None };
+            self.plus_side = Some(Box::new(side));
+        }
+        self
+    }
+
+    /// The +1 side of the device: the same card, batch and primes, testing K·2^m + 1 (itself on the +1 side).
+    pub fn plus(&self) -> &CardDevice {
+        self.plus_side.as_deref().unwrap_or(self)
+    }
+
+    /// Numbers per card batch in place of the table's (on both sides).
     pub fn with_batch(mut self, batch: usize) -> Self {
         self.batch = Some(batch.max(1));
-        self
+        self.with_plus_side()
     }
 
     /// Test hook: every batch in the arithmetic of `primes` primes (2 or 3; the rows of [`crate::arith::rows`], as
-    /// `kt bench --primes`) in place of the table's choice, through every step of the whole test. The forms the card
-    /// takes are those that many primes hold.
+    /// `kt bench --primes`) in place of the table's choice, through every step of the whole test, on both sides. The
+    /// forms the card takes are those that many primes hold.
     #[doc(hidden)]
     pub fn with_primes(mut self, primes: u32) -> Self {
         self.primes = Some(primes);
-        self
+        self.with_plus_side()
     }
 
     /// Test hook: [`CardDevice::with_primes`]`(3)`.
@@ -197,23 +247,27 @@ impl CardDevice {
         }
     }
 
-    /// Whether the card takes a form in this device's arithmetic (with the table's, [`card_takes`]).
+    /// Whether the card takes a form in this device's arithmetic (with the table's, [`card_takes`]) for this side's
+    /// sign.
     fn takes(&self, form: &Form) -> bool {
         match self.primes {
-            Some(_) => form.check_proth_range().is_ok() && self.arith_of(form).is_some(),
-            None => card_takes(form),
+            Some(_) => {
+                form.check_proth_range().is_ok()
+                    && self.arith_of(form).is_some_and(|a| fits_signed(a.primes, a.d, a.len, form.m, self.plus))
+            }
+            None => card_takes(form, self.plus),
         }
     }
 
-    /// [`route`] by this device's arithmetic.
+    /// [`route`] by this device's arithmetic and sign.
     fn route(&self, forms: &[Form]) -> (Vec<(usize, u64)>, Vec<usize>) {
-        route_by(forms, |f| self.takes(f))
+        route_by(forms, self.plus, |f| self.takes(f))
     }
 
-    /// Test hook: a fault for the next batch on the card (used once).
+    /// Test hook: a fault for the next batch on the card (used once, by either side).
     #[doc(hidden)]
     pub fn set_fault(&self, f: Option<CardFault>) {
-        *self.fault.lock().unwrap() = f;
+        *self.s.fault.lock().unwrap() = f;
     }
 
     /// Test hook: a short checked chain in place of the whole test, r squarings with GMP and t blocks of L on the
@@ -221,7 +275,14 @@ impl CardDevice {
     /// the card in one batch: whether each lane's check passed. Nothing is tested again on the processor. For sizes
     /// where a whole test takes minutes.
     #[doc(hidden)]
-    pub fn short_checks(&self, forms: &[Form], (r, t, l): (u32, u32, u32), fault: Option<CardFault>) -> Result<Vec<bool>> {
+    pub fn short_checks(&self, forms: &[Form], chain: (u32, u32, u32), fault: Option<CardFault>) -> Result<Vec<bool>> {
+        Ok(self.short_chain(forms, chain, fault)?.into_iter().map(|(ok, _)| ok).collect())
+    }
+
+    /// Test hook: [`CardDevice::short_checks`] with each lane's residue at the end of the chain, 3^(K·2^(r + t·L))
+    /// mod N, out of the R-form (for a comparison with GMP).
+    #[doc(hidden)]
+    pub fn short_chain(&self, forms: &[Form], (r, t, l): (u32, u32, u32), fault: Option<CardFault>) -> Result<Vec<(bool, Integer)>> {
         let m = forms.first().map_or(0, |f| f.m);
         let (on_card, on_cpu) = self.route(forms);
         if on_card.is_empty() || !on_cpu.is_empty() || forms.iter().any(|f| f.m != m) {
@@ -229,32 +290,37 @@ impl CardDevice {
         }
         let a = self.arith_of(&forms[0]).expect("on the card");
         let ks: Vec<u64> = on_card.iter().map(|&(_, k)| k).collect();
-        memory_check(&a, ks.len(), self.memory_bytes).map_err(in_batch(ks.len(), m))?;
-        let start = Self::start_values(&a, &ks, m, r);
+        memory_check(&a, ks.len(), self.s.memory_bytes).map_err(in_batch(ks.len(), m))?;
+        let start = Self::start_values(&a, &ks, m, self.plus, r);
         let rb = {
-            let mut card = self.card.lock().map_err(|_| "graphics card: an earlier batch panicked".to_string())?;
+            let mut card = self.s.card.lock().map_err(|_| "graphics card: an earlier batch panicked".to_string())?;
             self.run_batch(&mut card, &a, &ks, m, (t, l), &start, fault, None)?.expect("no saves, so the whole batch")
         };
-        Ok(Self::judge_batch(&a, &ks, m, (t, l), &rb)?.into_iter().map(|lane| lane.check_ok).collect())
+        let rbits = r_bits(&a, m);
+        let ends = ks.iter().zip(&rb.end).map(|(&k, z)| {
+            let n = modulus(k, m, self.plus);
+            from_r_form(&(digits_to_int(z, a.d) % &n), &n, rbits)
+        });
+        Ok(Self::judge_batch(&a, &ks, m, self.plus, (t, l), &rb)?.into_iter().zip(ends).map(|(lane, x)| (lane.check_ok, x)).collect())
     }
 
     /// Test hook: with (n, stop), `stop` is raised once the card has run n more blocks of L squarings (as Ctrl+C
     /// would in the middle of a batch); None takes the hook away.
     #[doc(hidden)]
     pub fn stop_after_blocks(&self, hook: Option<(u64, Arc<AtomicBool>)>) {
-        let now = self.blocks_run.load(Ordering::SeqCst);
-        *self.stop_at.lock().unwrap() = hook.map(|(n, stop)| (now + n, stop));
+        let now = self.s.blocks_run.load(Ordering::SeqCst);
+        *self.s.stop_at.lock().unwrap() = hook.map(|(n, stop)| (now + n, stop));
     }
 
-    /// Test hook: the blocks of L squarings run on the card since it was opened.
+    /// Test hook: the blocks of L squarings run on the card since it was opened (by either side).
     #[doc(hidden)]
     pub fn blocks_run(&self) -> u64 {
-        self.blocks_run.load(Ordering::SeqCst)
+        self.s.blocks_run.load(Ordering::SeqCst)
     }
 
     fn block_done(&self) {
-        let n = self.blocks_run.fetch_add(1, Ordering::SeqCst) + 1;
-        if let Some((at, stop)) = &*self.stop_at.lock().unwrap() {
+        let n = self.s.blocks_run.fetch_add(1, Ordering::SeqCst) + 1;
+        if let Some((at, stop)) = &*self.s.stop_at.lock().unwrap() {
             if n >= *at {
                 stop.store(true, Ordering::SeqCst);
             }
@@ -265,13 +331,13 @@ impl CardDevice {
     /// ([`Card::read_counts`]).
     #[doc(hidden)]
     pub fn read_counts(&self) -> (u64, u64) {
-        self.card.lock().unwrap().read_counts()
+        self.s.card.lock().unwrap().read_counts()
     }
 
     /// Test hook: the calls that reached the card since it was opened ([`Card::calls`]).
     #[doc(hidden)]
     pub fn card_calls(&self) -> u64 {
-        self.card.lock().unwrap().calls()
+        self.s.card.lock().unwrap().calls()
     }
 
     /// Test hook: the residues x_m at the end of a batch run on the card ([`StagedDevice::run`]), reduced modulo N
@@ -286,7 +352,7 @@ impl CardDevice {
             .enumerate()
             .flat_map(|(i, rb)| {
                 call.ks(i).into_iter().zip(&rb.end).map(|(k, z)| {
-                    let n = modulus(k, call.m);
+                    let n = modulus(k, call.m, call.plus);
                     from_r_form(&(digits_to_int(z, a.d) % &n), &n, rbits)
                 })
             })
@@ -294,11 +360,11 @@ impl CardDevice {
     }
 
     /// Step 1 for one card batch, on the processor's threads: x_r in R-form per number.
-    fn start_values(a: &Arith, ks: &[u64], m: u32, r: u32) -> Vec<Vec<u32>> {
+    fn start_values(a: &Arith, ks: &[u64], m: u32, plus: bool, r: u32) -> Vec<Vec<u32>> {
         let rbits = r_bits(a, m);
         ks.par_iter()
             .map(|&k| {
-                let n = modulus(k, m);
+                let n = modulus(k, m, plus);
                 let mut x = Integer::from(3).pow_mod(&Integer::from(k), &n).expect("positive exponent");
                 for _ in 0..r {
                     x.square_mut();
@@ -339,8 +405,8 @@ impl CardDevice {
             let k = card_ks[lane];
             card_ks[lane] = if (k + 2) >> K_BITS == 0 { k + 2 } else { k - 2 };
         }
-        card.load(a, &card_ks, m).map_err(&err)?;
-        let turn = self.turns.fetch_add(1, Ordering::Relaxed) % b;
+        card.load_signed(a, &card_ks, m, self.plus).map_err(&err)?;
+        let turn = self.s.turns.fetch_add(1, Ordering::Relaxed) % b;
         let mut c = || -> std::result::Result<_, String> {
             let (first, x, d) = match saving.as_mut().and_then(|s| s.from.take()) {
                 Some((j, x, d)) => (j + 1, x, d),
@@ -391,10 +457,10 @@ impl CardDevice {
                     let (right, dprev) = (card.read(Slot::Prev)?, card.read(Slot::Kept)?);
                     marks.clear();
                     let s = saving.as_mut().expect("saves are on");
-                    match Self::judge_mid(a, ks, m, &x, &d, &right, &dprev) {
+                    match Self::judge_mid(a, ks, m, self.plus, &x, &d, &right, &dprev) {
                         Some(lanes) => {
                             let squarings = u64::from(s.r) + u64::from(blk) * u64::from(l);
-                            (s.mid.save)(&Part { squarings, block: l, lanes })?;
+                            (s.mid.save)(&Part { squarings, block: l, lanes, plus: self.plus })?;
                             last = Instant::now();
                             if (s.mid.stop)() {
                                 return Ok(None);
@@ -426,10 +492,12 @@ impl CardDevice {
 
     /// The check at a save in the middle of a card batch, on the processor (see [`CardDevice::run_batch`]): x_j and
     /// d_j of every lane as numbers below N when the check and the product done again passed in every lane.
+    #[allow(clippy::too_many_arguments)]
     fn judge_mid(
         a: &Arith,
         ks: &[u64],
         m: u32,
+        plus: bool,
         x: &[Vec<u32>],
         d: &[Vec<u32>],
         right: &[Vec<u32>],
@@ -439,7 +507,7 @@ impl CardDevice {
         (0..ks.len())
             .into_par_iter()
             .map(|i| {
-                let n = modulus(ks[i], m);
+                let n = modulus(ks[i], m, plus);
                 let red = |z: &[u32]| digits_to_int(z, a.d) % &n;
                 let (xi, di) = (red(&x[i]), red(&d[i]));
                 let gerbicz = di != 0 && red(&right[i]) == di;
@@ -456,30 +524,33 @@ impl CardDevice {
         ks.iter()
             .zip(&part.lanes)
             .map(|(&k, (x, d))| {
-                let n = modulus(k, m);
+                let n = modulus(k, m, part.plus);
                 (digits(x, &n), digits(d, &n))
             })
             .unzip()
     }
 
     /// Steps 4 and 6 of one card batch of t blocks of L squarings on the processor: the card's word on each lane,
-    /// or an error for the whole batch when the block done again differs.
-    fn judge_batch(a: &Arith, ks: &[u64], m: u32, (t, l): (u32, u32), rb: &ReadBack) -> Result<Vec<Lane>> {
+    /// or an error for the whole batch when the block done again differs. A lane is a probable prime when x_m is 9
+    /// (K·2^m − 1: 3^(N+1)) or 1 (`plus`, K·2^m + 1: 3^(N−1)) modulo N.
+    fn judge_batch(a: &Arith, ks: &[u64], m: u32, plus: bool, (t, l): (u32, u32), rb: &ReadBack) -> Result<Vec<Lane>> {
         let b = ks.len();
         let rbits = r_bits(a, m);
         let ReadBack { turn, end, dt, right, before, dprev } = rb;
         let turn = *turn;
         // 6. The block done again with GMP, beside the judging.
         let replay = || -> Result<()> {
-            let n = modulus(ks[turn], m);
+            let n = modulus(ks[turn], m, plus);
             let x0 = from_r_form(&(digits_to_int(&before[turn], a.d) % &n), &n, rbits);
             let want = x0.pow_mod(&(Integer::from(1) << l), &n).expect("positive exponent");
             let got = from_r_form(&(digits_to_int(&end[turn], a.d) % &n), &n, rbits);
             if got != want {
                 return Err(format!(
                     "graphics card: the block done again with GMP differs from the card's for K = {} (lane {turn} \
-                     of a batch of {b} at m = {m}); the card's arithmetic is not to be trusted, no verdicts from this batch",
-                    ks[turn]
+                     of a batch of {b} of {} at m = {m}); the card's arithmetic is not to be trusted, no verdicts from \
+                     this batch",
+                    ks[turn],
+                    sign_text(plus)
                 ));
             }
             Ok(())
@@ -489,7 +560,7 @@ impl CardDevice {
             (0..b)
                 .into_par_iter()
                 .map(|i| {
-                    let n = modulus(ks[i], m);
+                    let n = modulus(ks[i], m, plus);
                     let red = |z: &[u32]| digits_to_int(z, a.d) % &n;
                     let d = red(&dt[i]);
                     // The Gerbicz check, and the last product d_t = d_{t−1}·x_m·R⁻¹ done again modulo the true N:
@@ -498,8 +569,8 @@ impl CardDevice {
                     let gerbicz = d != 0 && red(&right[i]) == d;
                     let product = Integer::from(&d << rbits) % &n == (red(&dprev[i]) * red(&end[i])) % &n;
                     let check_ok = gerbicz && product;
-                    let nine = to_r_form(&Integer::from(9), &n, rbits);
-                    Lane { check_ok, prp: red(&end[i]) == nine, squarings: u64::from((t + 1) * l) }
+                    let prime_end = to_r_form(&Integer::from(if plus { 1 } else { 9 }), &n, rbits);
+                    Lane { check_ok, prp: red(&end[i]) == prime_end, squarings: u64::from((t + 1) * l) }
                 })
                 .collect()
         };
@@ -507,27 +578,36 @@ impl CardDevice {
         again?;
         Ok(lanes)
     }
+
+    /// An error when a batch prepared on one side reaches the stages of the other.
+    fn same_sign(call: &Call, plus: bool) -> Result<()> {
+        if call.plus == plus {
+            return Ok(());
+        }
+        Err(format!("graphics card: a batch of {} reached the stages of {}", sign_text(call.plus), sign_text(plus)))
+    }
 }
 
-/// Whether the card takes a form: inside its table (5,000 digits to the longest length built), K odd and below 2^47.
-fn card_takes(form: &Form) -> bool {
-    form.check_proth_range().is_ok() && arith_for(form).is_some()
+/// Whether the card takes a form: inside its table (5,000 digits to the longest length built), K odd and below 2^47,
+/// and for K·2^m + 1 (`plus`) the row holding that sign too (every row of the table does).
+fn card_takes(form: &Form, plus: bool) -> bool {
+    form.check_proth_range().is_ok() && arith_for(form).is_some_and(|a| fits_signed(a.primes, a.d, a.len, form.m, plus))
 }
 
 /// The forms of a batch of one m for the card (index and K), and those for the processor: outside the card's table
 /// or range, or N with the factor 3 or 5 (the processor answers those without a test).
 #[cfg(test)]
 fn route(forms: &[Form]) -> (Vec<(usize, u64)>, Vec<usize>) {
-    route_by(forms, card_takes)
+    route_by(forms, false, |f| card_takes(f, false))
 }
 
-/// [`route`] with `takes` saying which forms the card's arithmetic holds.
-fn route_by(forms: &[Form], takes: impl Fn(&Form) -> bool) -> (Vec<(usize, u64)>, Vec<usize>) {
+/// [`route`] for N = K·2^m − 1 or (`plus`) K·2^m + 1, with `takes` saying which forms the card's arithmetic holds.
+fn route_by(forms: &[Form], plus: bool, takes: impl Fn(&Form) -> bool) -> (Vec<(usize, u64)>, Vec<usize>) {
     let mut on_card: Vec<(usize, u64)> = Vec::new();
     let mut on_cpu: Vec<usize> = Vec::new();
     for (i, f) in forms.iter().enumerate() {
         match f.k.to_u64() {
-            Some(k) if takes(f) && !has_3_or_5(k, f.m) => on_card.push((i, k)),
+            Some(k) if takes(f) && !has_3_or_5(k, f.m, plus) => on_card.push((i, k)),
             _ => on_cpu.push(i),
         }
     }
@@ -547,7 +627,7 @@ impl Call {
 
 impl FermatDevice for CardDevice {
     fn name(&self) -> String {
-        self.name.clone()
+        self.s.name.clone()
     }
 
     /// Forms inside the card's table (5,000 digits to the longest length built) with K below 2^47.
@@ -555,13 +635,26 @@ impl FermatDevice for CardDevice {
         self.takes(form)
     }
 
-    /// The three stages one after the other.
+    /// The three stages one after the other (of K·2^m + 1 on the +1 side).
     fn fermat(&self, forms: &[Form]) -> Result<Vec<(FermatResult, ArithStats)>> {
         self.judge(self.run(self.prepare(forms)?)?)
     }
 
+    fn takes_plus(&self) -> bool {
+        true
+    }
+
+    /// The +1 side's three stages.
+    fn fermat_plus(&self, forms: &[Form]) -> Result<Vec<(FermatResult, ArithStats)>> {
+        self.plus().fermat(forms)
+    }
+
     fn staged(&self) -> Option<&dyn StagedDevice> {
         Some(self)
+    }
+
+    fn staged_plus(&self) -> Option<&dyn StagedDevice> {
+        Some(self.plus())
     }
 }
 
@@ -576,15 +669,15 @@ impl StagedDevice for CardDevice {
         let (on_card, on_cpu) = self.route(forms);
         let a = on_card.first().map(|&(i, _)| self.arith_of(&forms[i]).expect("accepted"));
         let chunk = a.as_ref().map_or(1, |a| self.batch.unwrap_or(a.batch));
-        let call = Call { forms: forms.to_vec(), m, a, on_card, on_cpu, chunk };
+        let call = Call { forms: forms.to_vec(), m, plus: self.plus, a, on_card, on_cpu, chunk };
         let mut starts = Vec::new();
         if let Some(a) = &call.a {
             for i in 0..call.chunks() {
                 let ks = call.ks(i);
-                memory_check(a, ks.len(), self.memory_bytes).map_err(in_batch(ks.len(), m))?;
+                memory_check(a, ks.len(), self.s.memory_bytes).map_err(in_batch(ks.len(), m))?;
             }
             for i in 0..call.chunks() {
-                starts.push(Self::start_values(a, &call.ks(i), m, blocks(m).0));
+                starts.push(Self::start_values(a, &call.ks(i), m, self.plus, blocks(m).0));
             }
         }
         Ok(Box::new(Prepared { call, starts }))
@@ -594,11 +687,12 @@ impl StagedDevice for CardDevice {
     fn run(&self, prepared: Box<dyn Any + Send>) -> Result<Box<dyn Any + Send>> {
         let Prepared { call, starts } =
             *prepared.downcast::<Prepared>().map_err(|_| "graphics card: run was given no prepared batch".to_string())?;
+        Self::same_sign(&call, self.plus)?;
         let mut backs = Vec::new();
         if let Some(a) = &call.a {
-            let mut card = self.card.lock().map_err(|_| "graphics card: an earlier batch panicked".to_string())?;
+            let mut card = self.s.card.lock().map_err(|_| "graphics card: an earlier batch panicked".to_string())?;
             for (i, start) in starts.iter().enumerate() {
-                let fault = self.fault.lock().unwrap().take();
+                let fault = self.s.fault.lock().unwrap().take();
                 let (_, t, l) = blocks(call.m);
                 let rb = self.run_batch(&mut card, a, &call.ks(i), call.m, (t, l), start, fault, None)?;
                 backs.push(rb.expect("no saves, so the whole batch"));
@@ -614,24 +708,36 @@ impl StagedDevice for CardDevice {
         let (Some(a), 1) = (&call.a, starts.len()) else {
             return self.run(Box::new(Prepared { call, starts })).map(Some);
         };
+        Self::same_sign(&call, self.plus)?;
+        if let Some(p) = mid.resume.as_ref().filter(|p| p.plus != self.plus) {
+            return Err(format!(
+                "graphics card: a part batch of {} cannot go on as {}",
+                sign_text(p.plus),
+                sign_text(self.plus)
+            ));
+        }
         let (r, t, l) = blocks(call.m);
         let ks = call.ks(0);
         let from = mid.resume.take().map(|p| {
             let (x, d) = Self::part_digits(a, &ks, call.m, &p);
             ((p.squarings - u64::from(r)) as u32 / l, x, d)
         });
-        let mut card = self.card.lock().map_err(|_| "graphics card: an earlier batch panicked".to_string())?;
-        let fault = self.fault.lock().unwrap().take();
+        let mut card = self.s.card.lock().map_err(|_| "graphics card: an earlier batch panicked".to_string())?;
+        let fault = self.s.fault.lock().unwrap().take();
         let saving = Saving { mid, r, from };
         let rb = self.run_batch(&mut card, a, &ks, call.m, (t, l), &starts[0], fault, Some(saving))?;
         drop(card);
         Ok(rb.map(|rb| Box::new(Ran { call, backs: vec![rb] }) as Box<dyn Any + Send>))
     }
 
-    /// A state fits when the batch is one card batch of these forms, the state has one lane per number on the
-    /// card, each x below N and d between 0 and N, and its squarings are those after a block of this chain other
-    /// than the last (blocks of the same length).
+    /// A state fits when it is of this side's sign (a state of K·2^m − 1 never goes on as K·2^m + 1, nor the
+    /// reverse), the batch is one card batch of these forms, the state has one lane per number on the card, each x
+    /// below N and d between 0 and N, and its squarings are those after a block of this chain other than the last
+    /// (blocks of the same length).
     fn part_fits(&self, forms: &[Form], part: &Part) -> std::result::Result<(), String> {
+        if part.plus != self.plus {
+            return Err(format!("it holds a part batch of {}, this hunt tests {}", sign_text(part.plus), sign_text(self.plus)));
+        }
         let m = forms.first().map_or(0, |f| f.m);
         let (on_card, _) = self.route(forms);
         let Some(a) = on_card.first().map(|&(i, _)| self.arith_of(&forms[i]).expect("accepted")) else {
@@ -652,7 +758,7 @@ impl StagedDevice for CardDevice {
             return Err(format!("it holds {} numbers, the card runs {} of this batch", part.lanes.len(), on_card.len()));
         }
         for (&(_, k), (x, d)) in on_card.iter().zip(&part.lanes) {
-            let n = modulus(k, m);
+            let n = modulus(k, m, self.plus);
             if *x >= n || *d <= 0 || *d >= n || *x < 0 {
                 return Err(format!("its numbers for K = {k} are not residues modulo N"));
             }
@@ -665,6 +771,7 @@ impl StagedDevice for CardDevice {
     fn judge(&self, ran: Box<dyn Any + Send>) -> Result<Vec<(FermatResult, ArithStats)>> {
         let Ran { call, backs } =
             *ran.downcast::<Ran>().map_err(|_| "graphics card: judge was given no batch run on the card".to_string())?;
+        Self::same_sign(&call, self.plus)?;
         let forms = &call.forms;
         let mut out: Vec<Option<(FermatResult, ArithStats)>> = vec![None; forms.len()];
         // Lanes whose check failed: the verdict and counts from the processor, with the card's added (its squarings
@@ -673,7 +780,7 @@ impl StagedDevice for CardDevice {
         if let Some(a) = &call.a {
             for (i, (chunk, rb)) in call.on_card.chunks(call.chunk).zip(&backs).enumerate() {
                 let (_, t, l) = blocks(call.m);
-                let lanes = Self::judge_batch(a, &call.ks(i), call.m, (t, l), rb)?;
+                let lanes = Self::judge_batch(a, &call.ks(i), call.m, call.plus, (t, l), rb)?;
                 for (&(i, _), lane) in chunk.iter().zip(lanes) {
                     let mut stats = ArithStats { fft_squarings: lane.squarings, gerbicz_checks: 1, ..Default::default() };
                     if lane.check_ok {
@@ -690,7 +797,7 @@ impl StagedDevice for CardDevice {
         let idx: Vec<usize> = call.on_cpu.iter().copied().chain(again.iter().map(|&(i, _)| i)).collect();
         if !idx.is_empty() {
             let fs: Vec<Form> = idx.iter().map(|&i| forms[i].clone()).collect();
-            let res = self.fallback.fermat(&fs)?;
+            let res = if call.plus { self.s.fallback.fermat_plus(&fs)? } else { self.s.fallback.fermat(&fs)? };
             for (&i, (v, s)) in idx.iter().zip(res) {
                 out[i] = Some((v, s));
             }
@@ -721,8 +828,8 @@ mod tests {
     fn forms_outside_the_table_are_routed_to_the_processor() {
         // At m = 16,568 a 40-bit K makes 5,000 digits, K = 3 only 4,989.
         let m = 16568;
-        let k40 = ((1u64 << 39) + 1..).step_by(2).find(|&k| !has_3_or_5(k, m)).unwrap();
-        assert!(!has_3_or_5(3, m));
+        let k40 = ((1u64 << 39) + 1..).step_by(2).find(|&k| !has_3_or_5(k, m, false)).unwrap();
+        assert!(!has_3_or_5(3, m, false));
         let fs = [form(3, m), form(k40, m), form((1 << 47) + 1, m)];
         assert!(fs[0].digits() < 5000 && fs[1].digits() >= 5000);
         let (card, cpu) = route(&fs);

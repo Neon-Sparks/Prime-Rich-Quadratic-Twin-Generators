@@ -290,6 +290,16 @@ pub(crate) fn fits(primes: u32, d: u32, len: usize, m: u32) -> bool {
         && J2 as u32 * d >= K_BITS + d - 1 + 5
 }
 
+/// Whether residues of size m fit as [`fits`] says and the arithmetic also holds N = K·2^m + 1 (`plus`). There
+/// the fold takes 2(2^d − 1) − t in place of each value t below 2^s (2^(d+1) − t at the lowest), so a value after
+/// the two rounds of carries, at most 2^d + len, must stay at most 2(2^d − 1); and the fold's sums gain the
+/// products of K' with those values, up to 2^(d+1), so at most 3·NK + 1 products of two values up to 2^d + len
+/// must fit 64 bits. Every row of the table holds both (`every_row_takes_plus`); without `plus`, [`fits`].
+pub fn fits_signed(primes: u32, d: u32, len: usize, m: u32, plus: bool) -> bool {
+    let tmax = (1u128 << d.min(32)) + len as u128;
+    fits(primes, d, len, m) && (!plus || (tmax <= 2 * ((1u128 << d) - 1) && (3 * NK as u128 + 1) * tmax * tmax < 1u128 << 64))
+}
+
 /// The arithmetic for a form, or None when the card's table has no row for it (below 5,000 digits, or above
 /// the longest length) or K is 2^47 or more. With two primes a size takes the smallest length whose digits fit.
 /// Three primes are taken where their row (the first of the table's three-prime rows that fits) is half the length
@@ -658,6 +668,19 @@ pub(crate) mod tests {
         assert!(!coefficients_fit(2, 23, layout(23, f.m).n) && coefficients_fit(2, 22, layout(22, f.m).n));
         assert!(coefficients_fit(3, 38, 1 << 16) && !coefficients_fit(3, 39, 1 << 16));
         assert!(coefficients_fit(3, 30, 1 << 17));
+    }
+
+    /// Every row of the table, of two primes and of three, holds N = K·2^m + 1 up to its largest m (the extra
+    /// bounds of [`fits_signed`] do not depend on m); 16 bits per digit at length 2^17 hold K·2^m − 1 but not
+    /// K·2^m + 1 (a value after the carries could pass 2(2^16 − 1)).
+    #[test]
+    fn every_row_takes_plus() {
+        for a in rows(2).into_iter().chain(rows(3)) {
+            let top = largest_m_of(&a);
+            assert!(fits_signed(a.primes, a.d, a.len, top, true), "{a:?} at m = {top}");
+            assert!(fits_signed(a.primes, a.d, a.len, top, false));
+        }
+        assert!(fits_signed(2, 16, 1 << 17, 16_000, false) && !fits_signed(2, 16, 1 << 17, 16_000, true));
     }
 
     #[test]
