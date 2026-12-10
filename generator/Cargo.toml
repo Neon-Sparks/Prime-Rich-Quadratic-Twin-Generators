@@ -5,3 +5,8 @@ members = ["kt-core", "kt-cli", "kt-spike", "kt-gpu"]
 [profile.release]
 lto = "fat"
 codegen-units = 1
+
+# Tests and debug builds: optimised arithmetic with the debug checks (overflow, assertions) left on, so the
+# whole suite takes minutes rather than an hour and a half.
+[profile.dev]
+opt-level = 2
