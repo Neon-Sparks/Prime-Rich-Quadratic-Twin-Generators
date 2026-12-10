@@ -2996,3 +2996,31 @@ tests, passed). `bash logs/t54b.sh`: the two refused hunts with the first run's 
   (part 3, Tasks 4 and 5).
 - **What it does not show:** as registered; and no failed check occurred, so the processor's answer by
   GMP at these sizes (hours per number) was not exercised in a hunt.
+
+## T55: three primes on the card: rows for the size bands where the length halves
+
+- **Registered:** 10 Dec 2026, before any run. Code: commit of "Three primes on the card as a setting"
+  and later on branch `v2`.
+- **Question:** with digits of 30 bits on three 31-bit primes a number needs a transform of 2^k where two
+  primes with 21-bit digits need 2^(k+1), for sizes in the upper part of each two-prime length band:
+  about 51,700 to 74,000, 103,500 to 148,000, 207,000 to 295,000 and 414,000 to 590,000 digits; and
+  three primes reach about 1.18 million digits at 2^18, where two primes end at about 828,500. A squaring
+  costs three transforms at the shorter length against two at the longer. Is the card faster with three
+  primes in those bands, and with which settings?
+- **Method:** `kt bench --device gpu --digits N` (2,000 squarings of a batch after a warm-up, checked
+  against GMP), microseconds per squaring per number, nothing else running. Sizes 60,000, 125,000,
+  250,000 and 500,000 digits: first the table's two-prime row, then `--primes 3` screened over outer
+  passes and local stages that make the length, work groups 128 and 256, and batch sizes around the
+  two-prime row's (doubled, since the numbers are half as long). One short run per setting; the best two
+  per size run three times. At 1,000,000 digits three primes only (length 2^18). One run each with
+  `--primes 3` at 100,448 and 388,342 digits, where the length does not halve, as a check that the bands
+  are right.
+- **Predictions:** (1) every run equals GMP; (2) at 500,000 digits three primes take at most 80% of the
+  two-prime row's time; (3) at 60,000, 125,000 and 250,000 at most 85%; (4) at 100,448 and 388,342
+  three primes are slower than two; (5) 1,000,000 digits runs and costs at most 2.3 times the best
+  three-prime time at 500,000.
+- **Decision rule:** in a band where the best three-prime setting takes at most 90% of the two-prime
+  row's time, the table gets a three-prime row for that band; elsewhere the two-prime rows stay. A run
+  that differs from GMP stops the test and is looked into first.
+- **What it does not show:** whole tests or hunts with three primes (a short hunt per new row follows
+  the table change), other cards, digits wider than 30 bits.
