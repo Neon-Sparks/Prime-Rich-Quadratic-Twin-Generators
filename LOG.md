@@ -949,3 +949,22 @@ answer the author's question why they are faster. No release and no tag.
 - **Seen:** the card's lead shrinks with size. A stop at 500,000 digits waits for the begun batch, about
   6.5 minutes.
 - **Next:** the save in the middle of a batch (Task 4), then `auto` as the default (Task 5).
+
+### 10 Dec 2026: the way of working changed; mid-batch save, card as default, three primes (T55)
+
+- **Way of working (the author's request):** several changes are built between whole-suite runs and
+  between measurements, in parallel where they touch different code; one change alone only to narrow a
+  fault down. The test build is now optimised with the debug checks on: the suite takes 6.5 minutes built
+  (it took 90).
+- **Built as one group:** the save in the middle of a batch from 200,000 digits (a stop takes under a
+  second where it took minutes; the card now also makes a Gerbicz check at each save point, where before
+  it made one per batch); `--device auto` as the default of `kt hunt`; `--card N`; three primes on the
+  card as a setting. 230 tests pass.
+- **T55:** three primes with 30-bit digits halve the length only in the upper part of each two-prime
+  length band (about half of all sizes), and there take 63 to 75% of the two-prime time; elsewhere they
+  are half as slow again. They reach about 1.18 million digits. The table gets rows for those bands.
+- **Decided by the author (10 Dec):** the cyclotomic twins design is approved; kinds of prime are added
+  in families that share arithmetic (K·2^m: single primes, Sophie Germain and Cunningham pairs, provable
+  triples; b^(2^n): cyclotomic twins, generalised Fermat; the author's roof and spiral forms with the
+  transforms they share), tested together, then improved per family; an installable version is made
+  early and kept current on GitHub, a new version number each time, as pre-releases.

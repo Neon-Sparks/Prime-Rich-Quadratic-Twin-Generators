@@ -3024,3 +3024,28 @@ tests, passed). `bash logs/t54b.sh`: the two refused hunts with the first run's 
   that differs from GMP stops the test and is looked into first.
 - **What it does not show:** whole tests or hunts with three primes (a short hunt per new row follows
   the table change), other cards, digits wider than 30 bits.
+
+### Result (10 Dec 2026)
+
+`bash logs/t55.sh`, log `logs/t55.log`, on the commit named above; every run equal to GMP. Each figure is
+`kt bench`'s median of three runs of 2,000 squarings, so the planned three repeats of the best two were
+not run separately. Microseconds per squaring per number:
+
+| Size (digits) | Two primes (table row) | Three primes, best setting | Three / two | Setting |
+|---|---|---|---|---|
+| 60,000 | 2.66 (2^15) | 1.99 (2^14) | 75% | outer [3], 11 local, work group 128, batch 128 |
+| 125,000 | 5.61 (2^16) | 4.14 (2^15) | 74% | outer [4], 11 local, work group 128, batch 32 |
+| 250,000 | 13.61 (2^17) | 8.57 (2^16) | 63% | outer [4], 12 local, work group 256, batch 32 |
+| 500,000 | 28.51 (2^18) | 19.81 (2^17) | 69% | outer [4], 13 local, work group 256, batch 16 |
+| 1,000,000 | not reached | 42.93 (2^18) | | outer [4,2], 12 local, work group 256, batch 4 |
+| 100,448 | 2.67 (2^15) | 4.05 (2^15) | 152% | the two-prime row's settings |
+| 388,342 | 13.78 (2^17) | 20.76 (2^17) | 151% | the two-prime row's settings |
+
+- **Predictions:** (1) holds; (2) holds, 69% against at most 80%; (3) holds, 75%, 74% and 63% against at
+  most 85%; (4) holds; (5) holds, 2.17 times the 500,000-digit time against at most 2.3.
+- **Within a length the settings matter little:** the best four at each size lie within 6%.
+- **By the decision rule** the table gets three-prime rows for lengths 2^14 to 2^17 in the bands where
+  the length halves, and for 2^18 above the two-prime table's end. From the squarings alone the new rows
+  stand for 0.030 tests per second at 500,000 digits (two primes: 0.021) and 0.0070 at 1,000,000.
+- **What it does not show:** as registered. Three-prime bands below 2^14 were not screened and stay on
+  two primes. The joined kernels' settings were not screened.

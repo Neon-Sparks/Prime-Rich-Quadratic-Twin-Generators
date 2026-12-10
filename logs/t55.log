@@ -1,0 +1,442 @@
+== 12:11:57 T55 screening
+== --digits 60000
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 199279 (60000 digits), batch 64
+arithmetic: d = 21, length 2^15, outer passes [4], 11 local stages, work group 128
+bench gpu: 2.6633 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 1.884 tests per second from the squarings alone
+== --digits 60000 --primes 3 --outer 1 --local 13 --lwg 128 --batch 64
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 199279 (60000 digits), batch 64
+arithmetic: d = 30, length 2^14, outer passes [1], 13 local stages, work group 128, three primes
+bench gpu: 2.8068 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 1.788 tests per second from the squarings alone
+== --digits 60000 --primes 3 --outer 1 --local 13 --lwg 128 --batch 128
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 199279 (60000 digits), batch 128
+arithmetic: d = 30, length 2^14, outer passes [1], 13 local stages, work group 128, three primes
+bench gpu: 2.7628 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 1.816 tests per second from the squarings alone
+== --digits 60000 --primes 3 --outer 1 --local 13 --lwg 128 --batch 256
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 199279 (60000 digits), batch 256
+arithmetic: d = 30, length 2^14, outer passes [1], 13 local stages, work group 128, three primes
+bench gpu: 3.1820 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 1.577 tests per second from the squarings alone
+== --digits 60000 --primes 3 --outer 1 --local 13 --lwg 256 --batch 64
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 199279 (60000 digits), batch 64
+arithmetic: d = 30, length 2^14, outer passes [1], 13 local stages, work group 256, three primes
+bench gpu: 2.6733 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 1.877 tests per second from the squarings alone
+== --digits 60000 --primes 3 --outer 1 --local 13 --lwg 256 --batch 128
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 199279 (60000 digits), batch 128
+arithmetic: d = 30, length 2^14, outer passes [1], 13 local stages, work group 256, three primes
+bench gpu: 2.6372 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 1.903 tests per second from the squarings alone
+== --digits 60000 --primes 3 --outer 1 --local 13 --lwg 256 --batch 256
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 199279 (60000 digits), batch 256
+arithmetic: d = 30, length 2^14, outer passes [1], 13 local stages, work group 256, three primes
+bench gpu: 2.9931 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 1.677 tests per second from the squarings alone
+== --digits 60000 --primes 3 --outer 2 --local 12 --lwg 128 --batch 64
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 199279 (60000 digits), batch 64
+arithmetic: d = 30, length 2^14, outer passes [2], 12 local stages, work group 128, three primes
+bench gpu: 2.1042 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 2.385 tests per second from the squarings alone
+== --digits 60000 --primes 3 --outer 2 --local 12 --lwg 128 --batch 128
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 199279 (60000 digits), batch 128
+arithmetic: d = 30, length 2^14, outer passes [2], 12 local stages, work group 128, three primes
+bench gpu: 2.1460 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 2.338 tests per second from the squarings alone
+== --digits 60000 --primes 3 --outer 2 --local 12 --lwg 128 --batch 256
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 199279 (60000 digits), batch 256
+arithmetic: d = 30, length 2^14, outer passes [2], 12 local stages, work group 128, three primes
+bench gpu: 2.4155 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 2.077 tests per second from the squarings alone
+== --digits 60000 --primes 3 --outer 2 --local 12 --lwg 256 --batch 64
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 199279 (60000 digits), batch 64
+arithmetic: d = 30, length 2^14, outer passes [2], 12 local stages, work group 256, three primes
+bench gpu: 2.0900 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 2.401 tests per second from the squarings alone
+== --digits 60000 --primes 3 --outer 2 --local 12 --lwg 256 --batch 128
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 199279 (60000 digits), batch 128
+arithmetic: d = 30, length 2^14, outer passes [2], 12 local stages, work group 256, three primes
+bench gpu: 2.1341 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 2.351 tests per second from the squarings alone
+== --digits 60000 --primes 3 --outer 2 --local 12 --lwg 256 --batch 256
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 199279 (60000 digits), batch 256
+arithmetic: d = 30, length 2^14, outer passes [2], 12 local stages, work group 256, three primes
+bench gpu: 2.4066 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 2.085 tests per second from the squarings alone
+== --digits 60000 --primes 3 --outer 3 --local 11 --lwg 128 --batch 64
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 199279 (60000 digits), batch 64
+arithmetic: d = 30, length 2^14, outer passes [3], 11 local stages, work group 128, three primes
+bench gpu: 1.9932 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 2.518 tests per second from the squarings alone
+== --digits 60000 --primes 3 --outer 3 --local 11 --lwg 128 --batch 128
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 199279 (60000 digits), batch 128
+arithmetic: d = 30, length 2^14, outer passes [3], 11 local stages, work group 128, three primes
+bench gpu: 1.9871 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 2.525 tests per second from the squarings alone
+== --digits 60000 --primes 3 --outer 3 --local 11 --lwg 128 --batch 256
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 199279 (60000 digits), batch 256
+arithmetic: d = 30, length 2^14, outer passes [3], 11 local stages, work group 128, three primes
+bench gpu: 2.2711 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 2.210 tests per second from the squarings alone
+== --digits 60000 --primes 3 --outer 3 --local 11 --lwg 256 --batch 64
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 199279 (60000 digits), batch 64
+arithmetic: d = 30, length 2^14, outer passes [3], 11 local stages, work group 256, three primes
+bench gpu: 2.0704 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 2.424 tests per second from the squarings alone
+== --digits 60000 --primes 3 --outer 3 --local 11 --lwg 256 --batch 128
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 199279 (60000 digits), batch 128
+arithmetic: d = 30, length 2^14, outer passes [3], 11 local stages, work group 256, three primes
+bench gpu: 2.0797 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 2.413 tests per second from the squarings alone
+== --digits 60000 --primes 3 --outer 3 --local 11 --lwg 256 --batch 256
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 199279 (60000 digits), batch 256
+arithmetic: d = 30, length 2^14, outer passes [3], 11 local stages, work group 256, three primes
+bench gpu: 2.3882 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 2.101 tests per second from the squarings alone
+== --digits 125000
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 415204 (125000 digits), batch 32
+arithmetic: d = 21, length 2^16, outer passes [4], 12 local stages, work group 256
+bench gpu: 5.6103 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.429 tests per second from the squarings alone
+== --digits 125000 --primes 3 --outer 2 --local 13 --lwg 128 --batch 32
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 415204 (125000 digits), batch 32
+arithmetic: d = 30, length 2^15, outer passes [2], 13 local stages, work group 128, three primes
+bench gpu: 5.2257 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.461 tests per second from the squarings alone
+== --digits 125000 --primes 3 --outer 2 --local 13 --lwg 128 --batch 64
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 415204 (125000 digits), batch 64
+arithmetic: d = 30, length 2^15, outer passes [2], 13 local stages, work group 128, three primes
+bench gpu: 5.1966 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.463 tests per second from the squarings alone
+== --digits 125000 --primes 3 --outer 2 --local 13 --lwg 128 --batch 128
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 415204 (125000 digits), batch 128
+arithmetic: d = 30, length 2^15, outer passes [2], 13 local stages, work group 128, three primes
+bench gpu: 5.9099 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.408 tests per second from the squarings alone
+== --digits 125000 --primes 3 --outer 2 --local 13 --lwg 256 --batch 32
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 415204 (125000 digits), batch 32
+arithmetic: d = 30, length 2^15, outer passes [2], 13 local stages, work group 256, three primes
+bench gpu: 4.9524 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.486 tests per second from the squarings alone
+== --digits 125000 --primes 3 --outer 2 --local 13 --lwg 256 --batch 64
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 415204 (125000 digits), batch 64
+arithmetic: d = 30, length 2^15, outer passes [2], 13 local stages, work group 256, three primes
+bench gpu: 4.9538 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.486 tests per second from the squarings alone
+== --digits 125000 --primes 3 --outer 2 --local 13 --lwg 256 --batch 128
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 415204 (125000 digits), batch 128
+arithmetic: d = 30, length 2^15, outer passes [2], 13 local stages, work group 256, three primes
+bench gpu: 5.5553 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.434 tests per second from the squarings alone
+== --digits 125000 --primes 3 --outer 3 --local 12 --lwg 128 --batch 32
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 415204 (125000 digits), batch 32
+arithmetic: d = 30, length 2^15, outer passes [3], 12 local stages, work group 128, three primes
+bench gpu: 4.2019 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.573 tests per second from the squarings alone
+== --digits 125000 --primes 3 --outer 3 --local 12 --lwg 128 --batch 64
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 415204 (125000 digits), batch 64
+arithmetic: d = 30, length 2^15, outer passes [3], 12 local stages, work group 128, three primes
+bench gpu: 4.1968 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.574 tests per second from the squarings alone
+== --digits 125000 --primes 3 --outer 3 --local 12 --lwg 128 --batch 128
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 415204 (125000 digits), batch 128
+arithmetic: d = 30, length 2^15, outer passes [3], 12 local stages, work group 128, three primes
+bench gpu: 4.7413 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.508 tests per second from the squarings alone
+== --digits 125000 --primes 3 --outer 3 --local 12 --lwg 256 --batch 32
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 415204 (125000 digits), batch 32
+arithmetic: d = 30, length 2^15, outer passes [3], 12 local stages, work group 256, three primes
+bench gpu: 4.1681 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.578 tests per second from the squarings alone
+== --digits 125000 --primes 3 --outer 3 --local 12 --lwg 256 --batch 64
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 415204 (125000 digits), batch 64
+arithmetic: d = 30, length 2^15, outer passes [3], 12 local stages, work group 256, three primes
+bench gpu: 4.1787 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.576 tests per second from the squarings alone
+== --digits 125000 --primes 3 --outer 3 --local 12 --lwg 256 --batch 128
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 415204 (125000 digits), batch 128
+arithmetic: d = 30, length 2^15, outer passes [3], 12 local stages, work group 256, three primes
+bench gpu: 4.7231 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.510 tests per second from the squarings alone
+== --digits 125000 --primes 3 --outer 4 --local 11 --lwg 128 --batch 32
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 415204 (125000 digits), batch 32
+arithmetic: d = 30, length 2^15, outer passes [4], 11 local stages, work group 128, three primes
+bench gpu: 4.1365 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.582 tests per second from the squarings alone
+== --digits 125000 --primes 3 --outer 4 --local 11 --lwg 128 --batch 64
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 415204 (125000 digits), batch 64
+arithmetic: d = 30, length 2^15, outer passes [4], 11 local stages, work group 128, three primes
+bench gpu: 4.2147 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.571 tests per second from the squarings alone
+== --digits 125000 --primes 3 --outer 4 --local 11 --lwg 128 --batch 128
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 415204 (125000 digits), batch 128
+arithmetic: d = 30, length 2^15, outer passes [4], 11 local stages, work group 128, three primes
+bench gpu: 4.6405 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.519 tests per second from the squarings alone
+== --digits 125000 --primes 3 --outer 4 --local 11 --lwg 256 --batch 32
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 415204 (125000 digits), batch 32
+arithmetic: d = 30, length 2^15, outer passes [4], 11 local stages, work group 256, three primes
+bench gpu: 4.3071 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.559 tests per second from the squarings alone
+== --digits 125000 --primes 3 --outer 4 --local 11 --lwg 256 --batch 64
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 415204 (125000 digits), batch 64
+arithmetic: d = 30, length 2^15, outer passes [4], 11 local stages, work group 256, three primes
+bench gpu: 4.3834 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.549 tests per second from the squarings alone
+== --digits 125000 --primes 3 --outer 4 --local 11 --lwg 256 --batch 128
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 415204 (125000 digits), batch 128
+arithmetic: d = 30, length 2^15, outer passes [4], 11 local stages, work group 256, three primes
+bench gpu: 4.8837 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.493 tests per second from the squarings alone
+== --digits 250000
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 830445 (250000 digits), batch 16
+arithmetic: d = 21, length 2^17, outer passes [4], 13 local stages, work group 128
+bench gpu: 13.6137 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.088 tests per second from the squarings alone
+== --digits 250000 --primes 3 --outer 3 --local 13 --lwg 128 --batch 16
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 830445 (250000 digits), batch 16
+arithmetic: d = 30, length 2^16, outer passes [3], 13 local stages, work group 128, three primes
+bench gpu: 10.3280 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.117 tests per second from the squarings alone
+== --digits 250000 --primes 3 --outer 3 --local 13 --lwg 128 --batch 32
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 830445 (250000 digits), batch 32
+arithmetic: d = 30, length 2^16, outer passes [3], 13 local stages, work group 128, three primes
+bench gpu: 10.0879 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.119 tests per second from the squarings alone
+== --digits 250000 --primes 3 --outer 3 --local 13 --lwg 128 --batch 64
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 830445 (250000 digits), batch 64
+arithmetic: d = 30, length 2^16, outer passes [3], 13 local stages, work group 128, three primes
+bench gpu: 11.7404 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.103 tests per second from the squarings alone
+== --digits 250000 --primes 3 --outer 3 --local 13 --lwg 256 --batch 16
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 830445 (250000 digits), batch 16
+arithmetic: d = 30, length 2^16, outer passes [3], 13 local stages, work group 256, three primes
+bench gpu: 9.8072 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.123 tests per second from the squarings alone
+== --digits 250000 --primes 3 --outer 3 --local 13 --lwg 256 --batch 32
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 830445 (250000 digits), batch 32
+arithmetic: d = 30, length 2^16, outer passes [3], 13 local stages, work group 256, three primes
+bench gpu: 9.6094 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.125 tests per second from the squarings alone
+== --digits 250000 --primes 3 --outer 3 --local 13 --lwg 256 --batch 64
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 830445 (250000 digits), batch 64
+arithmetic: d = 30, length 2^16, outer passes [3], 13 local stages, work group 256, three primes
+bench gpu: 11.0464 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.109 tests per second from the squarings alone
+== --digits 250000 --primes 3 --outer 4 --local 12 --lwg 128 --batch 16
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 830445 (250000 digits), batch 16
+arithmetic: d = 30, length 2^16, outer passes [4], 12 local stages, work group 128, three primes
+bench gpu: 8.7080 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.138 tests per second from the squarings alone
+== --digits 250000 --primes 3 --outer 4 --local 12 --lwg 128 --batch 32
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 830445 (250000 digits), batch 32
+arithmetic: d = 30, length 2^16, outer passes [4], 12 local stages, work group 128, three primes
+bench gpu: 8.5783 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.140 tests per second from the squarings alone
+== --digits 250000 --primes 3 --outer 4 --local 12 --lwg 128 --batch 64
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 830445 (250000 digits), batch 64
+arithmetic: d = 30, length 2^16, outer passes [4], 12 local stages, work group 128, three primes
+bench gpu: 9.7790 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.123 tests per second from the squarings alone
+== --digits 250000 --primes 3 --outer 4 --local 12 --lwg 256 --batch 16
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 830445 (250000 digits), batch 16
+arithmetic: d = 30, length 2^16, outer passes [4], 12 local stages, work group 256, three primes
+bench gpu: 8.6121 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.140 tests per second from the squarings alone
+== --digits 250000 --primes 3 --outer 4 --local 12 --lwg 256 --batch 32
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 830445 (250000 digits), batch 32
+arithmetic: d = 30, length 2^16, outer passes [4], 12 local stages, work group 256, three primes
+bench gpu: 8.5745 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.140 tests per second from the squarings alone
+== --digits 250000 --primes 3 --outer 4 --local 12 --lwg 256 --batch 64
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 830445 (250000 digits), batch 64
+arithmetic: d = 30, length 2^16, outer passes [4], 12 local stages, work group 256, three primes
+bench gpu: 9.7299 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.124 tests per second from the squarings alone
+== --digits 250000 --primes 3 --outer 5 --local 11 --lwg 128 --batch 16
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 830445 (250000 digits), batch 16
+arithmetic: d = 30, length 2^16, outer passes [5], 11 local stages, work group 128, three primes
+bench gpu: 19.1969 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.063 tests per second from the squarings alone
+== --digits 250000 --primes 3 --outer 5 --local 11 --lwg 128 --batch 32
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 830445 (250000 digits), batch 32
+arithmetic: d = 30, length 2^16, outer passes [5], 11 local stages, work group 128, three primes
+bench gpu: 18.9280 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.064 tests per second from the squarings alone
+== --digits 250000 --primes 3 --outer 5 --local 11 --lwg 128 --batch 64
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 830445 (250000 digits), batch 64
+arithmetic: d = 30, length 2^16, outer passes [5], 11 local stages, work group 128, three primes
+bench gpu: 18.8952 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.064 tests per second from the squarings alone
+== --digits 250000 --primes 3 --outer 5 --local 11 --lwg 256 --batch 16
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 830445 (250000 digits), batch 16
+arithmetic: d = 30, length 2^16, outer passes [5], 11 local stages, work group 256, three primes
+bench gpu: 19.4003 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.062 tests per second from the squarings alone
+== --digits 250000 --primes 3 --outer 5 --local 11 --lwg 256 --batch 32
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 830445 (250000 digits), batch 32
+arithmetic: d = 30, length 2^16, outer passes [5], 11 local stages, work group 256, three primes
+bench gpu: 19.2877 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.062 tests per second from the squarings alone
+== --digits 250000 --primes 3 --outer 5 --local 11 --lwg 256 --batch 64
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 830445 (250000 digits), batch 64
+arithmetic: d = 30, length 2^16, outer passes [5], 11 local stages, work group 256, three primes
+bench gpu: 19.4503 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.062 tests per second from the squarings alone
+== --digits 500000
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1660927 (500000 digits), batch 8
+arithmetic: d = 21, length 2^18, outer passes [4, 2], 12 local stages, work group 128
+bench gpu: 28.5143 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.021 tests per second from the squarings alone
+== --digits 500000 --primes 3 --outer 4 --local 13 --lwg 128 --batch 8
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1660927 (500000 digits), batch 8
+arithmetic: d = 30, length 2^17, outer passes [4], 13 local stages, work group 128, three primes
+bench gpu: 21.2455 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.028 tests per second from the squarings alone
+== --digits 500000 --primes 3 --outer 4 --local 13 --lwg 128 --batch 16
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1660927 (500000 digits), batch 16
+arithmetic: d = 30, length 2^17, outer passes [4], 13 local stages, work group 128, three primes
+bench gpu: 20.9444 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.029 tests per second from the squarings alone
+== --digits 500000 --primes 3 --outer 4 --local 13 --lwg 128 --batch 32
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1660927 (500000 digits), batch 32
+arithmetic: d = 30, length 2^17, outer passes [4], 13 local stages, work group 128, three primes
+bench gpu: 23.8813 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.025 tests per second from the squarings alone
+== --digits 500000 --primes 3 --outer 4 --local 13 --lwg 256 --batch 8
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1660927 (500000 digits), batch 8
+arithmetic: d = 30, length 2^17, outer passes [4], 13 local stages, work group 256, three primes
+bench gpu: 20.2764 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.030 tests per second from the squarings alone
+== --digits 500000 --primes 3 --outer 4 --local 13 --lwg 256 --batch 16
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1660927 (500000 digits), batch 16
+arithmetic: d = 30, length 2^17, outer passes [4], 13 local stages, work group 256, three primes
+bench gpu: 19.8086 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.030 tests per second from the squarings alone
+== --digits 500000 --primes 3 --outer 4 --local 13 --lwg 256 --batch 32
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1660927 (500000 digits), batch 32
+arithmetic: d = 30, length 2^17, outer passes [4], 13 local stages, work group 256, three primes
+bench gpu: 22.1520 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.027 tests per second from the squarings alone
+== --digits 500000 --primes 3 --outer 5 --local 12 --lwg 128 --batch 8
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1660927 (500000 digits), batch 8
+arithmetic: d = 30, length 2^17, outer passes [5], 12 local stages, work group 128, three primes
+bench gpu: 39.9995 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.015 tests per second from the squarings alone
+== --digits 500000 --primes 3 --outer 5 --local 12 --lwg 128 --batch 16
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1660927 (500000 digits), batch 16
+arithmetic: d = 30, length 2^17, outer passes [5], 12 local stages, work group 128, three primes
+bench gpu: 39.0981 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.015 tests per second from the squarings alone
+== --digits 500000 --primes 3 --outer 5 --local 12 --lwg 128 --batch 32
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1660927 (500000 digits), batch 32
+arithmetic: d = 30, length 2^17, outer passes [5], 12 local stages, work group 128, three primes
+bench gpu: 38.7071 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.016 tests per second from the squarings alone
+== --digits 500000 --primes 3 --outer 5 --local 12 --lwg 256 --batch 8
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1660927 (500000 digits), batch 8
+arithmetic: d = 30, length 2^17, outer passes [5], 12 local stages, work group 256, three primes
+bench gpu: 39.9353 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.015 tests per second from the squarings alone
+== --digits 500000 --primes 3 --outer 5 --local 12 --lwg 256 --batch 16
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1660927 (500000 digits), batch 16
+arithmetic: d = 30, length 2^17, outer passes [5], 12 local stages, work group 256, three primes
+bench gpu: 39.1053 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.015 tests per second from the squarings alone
+== --digits 500000 --primes 3 --outer 5 --local 12 --lwg 256 --batch 32
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1660927 (500000 digits), batch 32
+arithmetic: d = 30, length 2^17, outer passes [5], 12 local stages, work group 256, three primes
+bench gpu: 38.7143 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.016 tests per second from the squarings alone
+== --digits 500000 --primes 3 --outer 3,2 --local 12 --lwg 128 --batch 8
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1660927 (500000 digits), batch 8
+arithmetic: d = 30, length 2^17, outer passes [3, 2], 12 local stages, work group 128, three primes
+bench gpu: 21.0600 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.029 tests per second from the squarings alone
+== --digits 500000 --primes 3 --outer 3,2 --local 12 --lwg 128 --batch 16
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1660927 (500000 digits), batch 16
+arithmetic: d = 30, length 2^17, outer passes [3, 2], 12 local stages, work group 128, three primes
+bench gpu: 21.5438 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.028 tests per second from the squarings alone
+== --digits 500000 --primes 3 --outer 3,2 --local 12 --lwg 128 --batch 32
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1660927 (500000 digits), batch 32
+arithmetic: d = 30, length 2^17, outer passes [3, 2], 12 local stages, work group 128, three primes
+bench gpu: 31.3820 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.019 tests per second from the squarings alone
+== --digits 500000 --primes 3 --outer 3,2 --local 12 --lwg 256 --batch 8
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1660927 (500000 digits), batch 8
+arithmetic: d = 30, length 2^17, outer passes [3, 2], 12 local stages, work group 256, three primes
+bench gpu: 21.0105 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.029 tests per second from the squarings alone
+== --digits 500000 --primes 3 --outer 3,2 --local 12 --lwg 256 --batch 16
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1660927 (500000 digits), batch 16
+arithmetic: d = 30, length 2^17, outer passes [3, 2], 12 local stages, work group 256, three primes
+bench gpu: 21.4598 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.028 tests per second from the squarings alone
+== --digits 500000 --primes 3 --outer 3,2 --local 12 --lwg 256 --batch 32
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1660927 (500000 digits), batch 32
+arithmetic: d = 30, length 2^17, outer passes [3, 2], 12 local stages, work group 256, three primes
+bench gpu: 31.3450 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.019 tests per second from the squarings alone
+== --digits 500000 --primes 3 --outer 2,2 --local 13 --lwg 128 --batch 8
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1660927 (500000 digits), batch 8
+arithmetic: d = 30, length 2^17, outer passes [2, 2], 13 local stages, work group 128, three primes
+bench gpu: 25.6268 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.023 tests per second from the squarings alone
+== --digits 500000 --primes 3 --outer 2,2 --local 13 --lwg 128 --batch 16
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1660927 (500000 digits), batch 16
+arithmetic: d = 30, length 2^17, outer passes [2, 2], 13 local stages, work group 128, three primes
+bench gpu: 26.0855 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.023 tests per second from the squarings alone
+== --digits 500000 --primes 3 --outer 2,2 --local 13 --lwg 128 --batch 32
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1660927 (500000 digits), batch 32
+arithmetic: d = 30, length 2^17, outer passes [2, 2], 13 local stages, work group 128, three primes
+bench gpu: 37.1913 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.016 tests per second from the squarings alone
+== --digits 500000 --primes 3 --outer 2,2 --local 13 --lwg 256 --batch 8
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1660927 (500000 digits), batch 8
+arithmetic: d = 30, length 2^17, outer passes [2, 2], 13 local stages, work group 256, three primes
+bench gpu: 24.5629 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.025 tests per second from the squarings alone
+== --digits 500000 --primes 3 --outer 2,2 --local 13 --lwg 256 --batch 16
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1660927 (500000 digits), batch 16
+arithmetic: d = 30, length 2^17, outer passes [2, 2], 13 local stages, work group 256, three primes
+bench gpu: 25.0521 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.024 tests per second from the squarings alone
+== --digits 500000 --primes 3 --outer 2,2 --local 13 --lwg 256 --batch 32
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1660927 (500000 digits), batch 32
+arithmetic: d = 30, length 2^17, outer passes [2, 2], 13 local stages, work group 256, three primes
+bench gpu: 35.5137 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.017 tests per second from the squarings alone
+== --digits 1000000 --primes 3 --outer 4,2 --local 12 --lwg 128 --batch 4
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 3321891 (1000000 digits), batch 4
+arithmetic: d = 30, length 2^18, outer passes [4, 2], 12 local stages, work group 128, three primes
+bench gpu: 43.2223 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.007 tests per second from the squarings alone
+== --digits 1000000 --primes 3 --outer 4,2 --local 12 --lwg 128 --batch 8
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 3321891 (1000000 digits), batch 8
+arithmetic: d = 30, length 2^18, outer passes [4, 2], 12 local stages, work group 128, three primes
+bench gpu: 44.6097 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.007 tests per second from the squarings alone
+== --digits 1000000 --primes 3 --outer 4,2 --local 12 --lwg 128 --batch 16
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 3321891 (1000000 digits), batch 16
+arithmetic: d = 30, length 2^18, outer passes [4, 2], 12 local stages, work group 128, three primes
+bench gpu: 63.4810 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.005 tests per second from the squarings alone
+== --digits 1000000 --primes 3 --outer 4,2 --local 12 --lwg 256 --batch 4
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 3321891 (1000000 digits), batch 4
+arithmetic: d = 30, length 2^18, outer passes [4, 2], 12 local stages, work group 256, three primes
+bench gpu: 42.9258 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.007 tests per second from the squarings alone
+== --digits 1000000 --primes 3 --outer 4,2 --local 12 --lwg 256 --batch 8
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 3321891 (1000000 digits), batch 8
+arithmetic: d = 30, length 2^18, outer passes [4, 2], 12 local stages, work group 256, three primes
+bench gpu: 44.3938 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.007 tests per second from the squarings alone
+== --digits 1000000 --primes 3 --outer 4,2 --local 12 --lwg 256 --batch 16
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 3321891 (1000000 digits), batch 16
+arithmetic: d = 30, length 2^18, outer passes [4, 2], 12 local stages, work group 256, three primes
+bench gpu: 63.4113 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.005 tests per second from the squarings alone
+== --digits 1000000 --primes 3 --outer 3,3 --local 12 --lwg 128 --batch 4
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 3321891 (1000000 digits), batch 4
+arithmetic: d = 30, length 2^18, outer passes [3, 3], 12 local stages, work group 128, three primes
+bench gpu: 43.4927 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.007 tests per second from the squarings alone
+== --digits 1000000 --primes 3 --outer 3,3 --local 12 --lwg 128 --batch 8
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 3321891 (1000000 digits), batch 8
+arithmetic: d = 30, length 2^18, outer passes [3, 3], 12 local stages, work group 128, three primes
+bench gpu: 45.4730 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.007 tests per second from the squarings alone
+== --digits 1000000 --primes 3 --outer 3,3 --local 12 --lwg 128 --batch 16
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 3321891 (1000000 digits), batch 16
+arithmetic: d = 30, length 2^18, outer passes [3, 3], 12 local stages, work group 128, three primes
+bench gpu: 63.9807 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.005 tests per second from the squarings alone
+== --digits 1000000 --primes 3 --outer 3,3 --local 12 --lwg 256 --batch 4
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 3321891 (1000000 digits), batch 4
+arithmetic: d = 30, length 2^18, outer passes [3, 3], 12 local stages, work group 256, three primes
+bench gpu: 43.3272 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.007 tests per second from the squarings alone
+== --digits 1000000 --primes 3 --outer 3,3 --local 12 --lwg 256 --batch 8
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 3321891 (1000000 digits), batch 8
+arithmetic: d = 30, length 2^18, outer passes [3, 3], 12 local stages, work group 256, three primes
+bench gpu: 45.2674 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.007 tests per second from the squarings alone
+== --digits 1000000 --primes 3 --outer 3,3 --local 12 --lwg 256 --batch 16
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 3321891 (1000000 digits), batch 16
+arithmetic: d = 30, length 2^18, outer passes [3, 3], 12 local stages, work group 256, three primes
+bench gpu: 63.9065 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.005 tests per second from the squarings alone
+== --digits 1000000 --primes 3 --outer 3,2 --local 13 --lwg 128 --batch 4
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 3321891 (1000000 digits), batch 4
+arithmetic: d = 30, length 2^18, outer passes [3, 2], 13 local stages, work group 128, three primes
+bench gpu: 49.6034 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.006 tests per second from the squarings alone
+== --digits 1000000 --primes 3 --outer 3,2 --local 13 --lwg 128 --batch 8
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 3321891 (1000000 digits), batch 8
+arithmetic: d = 30, length 2^18, outer passes [3, 2], 13 local stages, work group 128, three primes
+bench gpu: 51.6180 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.006 tests per second from the squarings alone
+== --digits 1000000 --primes 3 --outer 3,2 --local 13 --lwg 128 --batch 16
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 3321891 (1000000 digits), batch 16
+arithmetic: d = 30, length 2^18, outer passes [3, 2], 13 local stages, work group 128, three primes
+bench gpu: 72.4979 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.004 tests per second from the squarings alone
+== --digits 1000000 --primes 3 --outer 3,2 --local 13 --lwg 256 --batch 4
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 3321891 (1000000 digits), batch 4
+arithmetic: d = 30, length 2^18, outer passes [3, 2], 13 local stages, work group 256, three primes
+bench gpu: 47.4874 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.006 tests per second from the squarings alone
+== --digits 1000000 --primes 3 --outer 3,2 --local 13 --lwg 256 --batch 8
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 3321891 (1000000 digits), batch 8
+arithmetic: d = 30, length 2^18, outer passes [3, 2], 13 local stages, work group 256, three primes
+bench gpu: 49.2702 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.006 tests per second from the squarings alone
+== --digits 1000000 --primes 3 --outer 3,2 --local 13 --lwg 256 --batch 16
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 3321891 (1000000 digits), batch 16
+arithmetic: d = 30, length 2^18, outer passes [3, 2], 13 local stages, work group 256, three primes
+bench gpu: 69.1272 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.004 tests per second from the squarings alone
+== --digits 1000000 --primes 3 --outer 5 --local 13 --lwg 128 --batch 4
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 3321891 (1000000 digits), batch 4
+arithmetic: d = 30, length 2^18, outer passes [5], 13 local stages, work group 128, three primes
+bench gpu: 85.3517 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.004 tests per second from the squarings alone
+== --digits 1000000 --primes 3 --outer 5 --local 13 --lwg 128 --batch 8
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 3321891 (1000000 digits), batch 8
+arithmetic: d = 30, length 2^18, outer passes [5], 13 local stages, work group 128, three primes
+bench gpu: 85.0869 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.004 tests per second from the squarings alone
+== --digits 1000000 --primes 3 --outer 5 --local 13 --lwg 128 --batch 16
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 3321891 (1000000 digits), batch 16
+arithmetic: d = 30, length 2^18, outer passes [5], 13 local stages, work group 128, three primes
+bench gpu: 84.6554 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.004 tests per second from the squarings alone
+== --digits 1000000 --primes 3 --outer 5 --local 13 --lwg 256 --batch 4
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 3321891 (1000000 digits), batch 4
+arithmetic: d = 30, length 2^18, outer passes [5], 13 local stages, work group 256, three primes
+bench gpu: 83.2478 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.004 tests per second from the squarings alone
+== --digits 1000000 --primes 3 --outer 5 --local 13 --lwg 256 --batch 8
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 3321891 (1000000 digits), batch 8
+arithmetic: d = 30, length 2^18, outer passes [5], 13 local stages, work group 256, three primes
+bench gpu: 83.0806 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.004 tests per second from the squarings alone
+== --digits 1000000 --primes 3 --outer 5 --local 13 --lwg 256 --batch 16
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 3321891 (1000000 digits), batch 16
+arithmetic: d = 30, length 2^18, outer passes [5], 13 local stages, work group 256, three primes
+bench gpu: 81.8324 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.004 tests per second from the squarings alone
+== --digits 100448
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 333644 (100448 digits), batch 64
+arithmetic: d = 21, length 2^15, outer passes [4], 11 local stages, work group 128
+bench gpu: 2.6695 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 1.123 tests per second from the squarings alone
+== --digits 100448 --primes 3
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 333644 (100448 digits), batch 64
+arithmetic: d = 30, length 2^15, outer passes [4], 11 local stages, work group 128, three primes
+bench gpu: 4.0466 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.741 tests per second from the squarings alone
+== --digits 388342
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1290007 (388342 digits), batch 16
+arithmetic: d = 21, length 2^17, outer passes [4], 13 local stages, work group 128
+bench gpu: 13.7802 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.056 tests per second from the squarings alone
+== --digits 388342 --primes 3
+NVIDIA GeForce RTX 4070: K = 15898321815, m = 1290007 (388342 digits), batch 16
+arithmetic: d = 30, length 2^17, outer passes [4], 13 local stages, work group 128, three primes
+bench gpu: 20.7624 microseconds per squaring per number (median of 3 runs of 2000 squarings, checked against GMP); 0.037 tests per second from the squarings alone
+== 13:04:12 done
