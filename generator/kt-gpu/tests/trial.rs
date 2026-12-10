@@ -7,12 +7,16 @@ use kt_gpu::card::{devices, Card};
 use kt_gpu::trial::{batch_trial, batch_trial_signed, WHOLE_TEST_FACTOR};
 use rug::Integer;
 
+/// One test at a time on the card: these tests measure rates, and two trials at once halve each other's.
+static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// 10,000 digits for a 40-bit K (the trial program's first size), and a known probable prime there.
 const M10K: u32 = 33178;
 const P10K: u64 = 800339819235;
 
 #[test]
 fn trial_picks_a_batch_and_a_rate() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     if devices().is_empty() {
         println!("skipped: no graphics card");
         return;
@@ -41,6 +45,7 @@ fn trial_picks_a_batch_and_a_rate() {
 #[test]
 #[ignore = "a few minutes, most of it the check against GMP; run with --ignored"]
 fn trial_at_the_longest_row() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     if devices().is_empty() {
         println!("skipped: no graphics card");
         return;
@@ -66,6 +71,7 @@ fn trial_at_the_longest_row() {
 /// differs; a rough check, the card may be shared). The rates of both signs are printed.
 #[test]
 fn trial_of_plus_runs_near_the_rate_of_minus() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     if devices().is_empty() {
         println!("skipped: no graphics card");
         return;
@@ -92,6 +98,7 @@ fn trial_of_plus_runs_near_the_rate_of_minus() {
 /// A form outside the card's table is refused with a plain message, before any work on the card.
 #[test]
 fn trial_refuses_a_size_outside_the_table() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     if devices().is_empty() {
         println!("skipped: no graphics card");
         return;
