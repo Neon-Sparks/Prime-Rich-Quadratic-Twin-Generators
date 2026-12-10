@@ -77,7 +77,32 @@ pub fn kinds_json() -> Value {
             },
         })
     });
-    let kinds: Vec<Value> = kinds.into_iter().chain(base).collect();
+    // The sparse kinds (roof, gm-norm): one number per candidate, the processor only.
+    let sparse = kt_core::kind::sparse::SPARSE_KINDS.iter().map(|&k| {
+        let any = AnyKind::Sparse(k);
+        json!({
+            "name": k.name(),
+            "plain_name": k.plain_name(),
+            "count": 1,
+            "size_word": size_word(1),
+            "members": [json!({ "label": k.label(), "equation": k.equation(), "proof": k.proof_name() })],
+            "equation": k.equation(),
+            "description": k.description(),
+            "line": k.plain_line(),
+            "proof": any.proofs_text(),
+            "find_word": k.words().0,
+            "find_words": k.words().1,
+            "devices": any.devices(),
+            "family": false,
+            "base": false,
+            "sparse": true,
+            "param": k.param(),
+            "limits": {
+                "cpu": { "digits_min": 2, "digits_max": null },
+            },
+        })
+    });
+    let kinds: Vec<Value> = kinds.into_iter().chain(base).chain(sparse).collect();
     json!({ "v": FORMAT, "kinds": kinds })
 }
 
@@ -547,6 +572,92 @@ pub fn estimate_base(ask: &BaseEstimateAsk, say: &mut dyn FnMut(String)) -> Resu
         "seconds_per_find": rate.map(|r| tpf / r),
         "chance": chance,
         "formula": FORMULA,
+        "note": "the time to start, to measure and to sieve is not included",
+    }))
+}
+
+/// What `kt estimate` was asked for a kind of the sparse family.
+pub struct SparseEstimateAsk {
+    pub target: Target,
+    pub spec: kt_core::sparsehunt::SparseSpec,
+    pub device: String,
+    pub threads: Option<usize>,
+    pub depth: Option<u64>,
+    pub rate: Option<f64>,
+    /// Measure the rate when none is given (`--no-trial` off).
+    pub trial: bool,
+    pub hours: Option<f64>,
+    pub finds: Option<u64>,
+}
+
+/// `kt estimate` for a kind of the sparse family: the tests per find of the heuristic
+/// ([`kt_core::kind::sparse::SparseKind::prime_chance`]: for the roof 3/ln N times the Mertens product over the
+/// sieving primes from 5; for gm-norm Wagstaff's heuristic for Mersenne numbers, the product to max(B, 4p + 1)) at the
+/// window's middle candidate and the depth given or of the fixed rule, and with a rate (given, or threads / the GMP
+/// test time on one thread) the time per find and the chances. The processor only: --device gpu is refused.
+pub fn estimate_sparse(ask: &SparseEstimateAsk, say: &mut dyn FnMut(String)) -> Result<Value, String> {
+    let kind = ask.spec.kind;
+    if ask.device == "gpu" {
+        return Err(format!("kind {} runs on the processor only, with GMP: the graphics card does not take it", kind.name()));
+    }
+    let plan = kt_core::sparsehunt::plan_sparse(&ask.target, &ask.spec)?;
+    let threads = ask.threads.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1));
+    let (rate, rate_source, t_test) = match ask.rate {
+        Some(r) if !(r > 0.0 && r.is_finite()) => return Err(format!("--rate {r}: give tests per second, above 0")),
+        Some(r) => (Some(r), Some("given"), Some(threads as f64 / r)),
+        None if !ask.trial => (None, None, None),
+        None => {
+            let mut v = kt_core::sparsehunt::time_tests(&plan);
+            v.sort_by(f64::total_cmp);
+            let t = v[v.len() / 2].max(1e-9);
+            say(format!("processor: {t:.6} s per Proth test of {} on one thread (GMP, median of {v:?})", kind.label()));
+            (Some(threads as f64 / t), Some("measured"), Some(t))
+        }
+    };
+    let (depth, depth_source) = match ask.depth {
+        Some(b) => (b, "given"),
+        None => (kt_core::sparsehunt::auto_depth(plan.digit_range.0), "fixed rule"),
+    };
+    let mid = plan.c_of(plan.candidates / 2);
+    let tpf = kind.tests_per_find(plan.level, mid, depth);
+    let n = ask.finds.unwrap_or(1);
+    let chance_at = |r: f64, hours: f64| json!({ "hours": hours, "finds": n, "probability": chance_of_finds(hours * 3600.0 * r / tpf, n) });
+    let chance = match (rate, ask.hours) {
+        (None, _) => Value::Null,
+        (Some(r), Some(h)) => chance_at(r, h),
+        (Some(r), None) => Value::from(vec![chance_at(r, 24.0), chance_at(r, 24.0 * 7.0), chance_at(r, 24.0 * 30.0)]),
+    };
+    let roof = kind.form() == kt_core::kind::sparse::SparseForm::Roof;
+    Ok(json!({
+        "v": FORMAT,
+        "kind": kind.name(),
+        "digits": plan.digit_range.0,
+        "m": roof.then_some(plan.level),
+        "n": null,
+        "range_lo": plan.lo,
+        "range_hi": plan.hi,
+        "param": kind.param(),
+        "candidates": plan.candidates,
+        "device": "cpu",
+        "device_name": null,
+        "why": "this kind runs on the processor only (GMP)",
+        "threads": threads,
+        "rate": rate,
+        "rate_source": rate_source,
+        "t_test": t_test,
+        "depth": depth,
+        "depth_source": depth_source,
+        "survivors_expected": null,
+        "tests_per_find": tpf,
+        "seconds_per_find": rate.map(|r| tpf / r),
+        "chance": chance,
+        "formula": if roof {
+            "roof: chance per sieved k = (3 / ln N) x prod over primes 5 <= q < B of (1 - 1/q)^-1 (2 and 3 never divide N; \
+             one class of k per prime q >= 5); checked against a direct count"
+        } else {
+            "gm-norm: chance per prime p = prod over primes q < max(B, 4p+1) of (1 - 1/q)^-1 / ln N (Wagstaff's heuristic \
+             for Mersenne numbers with factors q = 1 mod 4p); checked against the count of p < 3000"
+        },
         "note": "the time to start, to measure and to sieve is not included",
     }))
 }

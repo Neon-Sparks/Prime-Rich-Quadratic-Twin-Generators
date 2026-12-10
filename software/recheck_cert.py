@@ -1,7 +1,7 @@
 """Independent re-check of kt twin-prime certificates (format kt-cert-1), of the certificates of the other
 kinds of K*2^m -/+ 1 (format kt-cert-2: kinds riesel, proth, sophie, cunningham2, twin-sophie, chain3, chain3-2 and
-bitwin) and of the kinds built on powers of a base b (format kt-base-cert-1: gfermat, cyclo-plus, cyclo-minus,
-cyclo).
+bitwin), of the kinds built on powers of a base b (format kt-base-cert-1: gfermat, cyclo-plus, cyclo-minus,
+cyclo) and of the sparse kinds (format kt-sparse-cert-1: roof, gm-norm).
 
     python software/recheck_cert.py FILE...
 
@@ -29,6 +29,14 @@ the members are b^(2^n)+1, N+ = x^2 - x + 1 and N- = x^2 - x - 1. Everything is 
   * N- by N + 1 (Morrison): F = x(b^2 - 1), F divides N + 1 and (F - 1)^2 > N; with the certificate's P and Q,
     D = P^2 - 4Q: Jacobi(D/N) = -1, gcd(QD, N) = 1, U_(N+1) = 0 (mod N) and gcd(U_((N+1)/q), N) = 1 for every
     prime q of b, b - 1 and b + 1. U_k is computed by powers of the 2x2 matrix [[P, -Q], [1, 0]].
+
+A kt-sparse-cert-1 certificate (kinds roof and gm-norm) gives the parameters and one member line:
+  * roof: m and k with m >= 2, k a multiple of 3, 3 <= k < 2^m and k < 2^62; N = 2^(2m) - k*2^m + 1;
+  * gm-norm: p, an odd prime below 2^31 (checked here by trial division); N = 2^p - s*2^((p+1)/2) + 1 with
+    s = +1 for p = 1 or 7 mod 8 and s = -1 for p = 3 or 5 mod 8 (the norm of (1+i)^p - 1); the member line must
+    carry that sign;
+and for both: F = 2^e with e the exact power of 2 in N - 1 (the line's e must be it), F^2 > N, a >= 3 with
+Jacobi(a/N) = -1, and a^((N-1)/2) = -1 (mod N) (Proth's theorem); and the digit count of N.
 """
 import sys
 
@@ -317,7 +325,71 @@ def check_base(text):
         raise Bad(f"digits = {vals['digits']} but the largest member has {len(str(largest))}")
 
 
+SPARSE_KEYS = {"roof": ("format", "kind", "m", "k", "member", "digits", "found", "seconds", "program"),
+               "gm-norm": ("format", "kind", "p", "member", "digits", "found", "seconds", "program")}
+
+
+def check_sparse(text):
+    def integer(s, what):
+        if not (s.isascii() and s.isdigit()):
+            raise Bad(f"{what} is not a non-negative integer: {ascii(s)}")
+        return mpz(s)
+
+    vals = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if " = " not in line:
+            raise Bad(f"bad line {line!r}")
+        key, val = line.split(" = ", 1)
+        if key in vals:
+            raise Bad(f"repeated key {key!r}")
+        vals[key] = val
+    kind = vals.get("kind")
+    if kind not in SPARSE_KEYS:
+        raise Bad(f"unknown kind {kind!r}")
+    if set(vals) != set(SPARSE_KEYS[kind]):
+        raise Bad(f"the keys of a {kind} certificate are {', '.join(SPARSE_KEYS[kind])}")
+    if kind == "roof":
+        m, k = int(integer(vals["m"], "m")), integer(vals["k"], "k")
+        if m < 2 or m > 2**30 or k < 3 or k % 3 != 0 or k >= mpz(1) << m or k >= mpz(1) << 62:
+            raise Bad(f"m = {m}, k = {k} is not a roof candidate")
+        N = (mpz(1) << (2 * m)) - k * (mpz(1) << m) + 1
+        label = "2^(2m)-k*2^m+1"
+    else:
+        p = int(integer(vals["p"], "p"))
+        if p < 3 or p >= 2**31 or p % 2 == 0 or any(p % d == 0 for d in range(3, int(p**0.5) + 1, 2)):
+            raise Bad(f"p = {p} is not an odd prime below 2^31")
+        s = 1 if p % 8 in (1, 7) else -1
+        N = (mpz(1) << p) - s * (mpz(1) << ((p + 1) // 2)) + 1
+        label = "2^p-2^((p+1)/2)+1" if s == 1 else "2^p+2^((p+1)/2)+1"
+    head = label + " prime by Proth, F = 2^"
+    member = vals["member"]
+    if not member.startswith(head) or ", a = " not in member:
+        raise Bad(f"member line {member!r} does not read {head!r}...")
+    e_text, a_text = member[len(head):].split(", a = ", 1)
+    e, a = int(integer(e_text, "e")), integer(a_text, "a")
+    t, v = N - 1, 0
+    while t % 2 == 0:
+        t //= 2
+        v += 1
+    if e != v:
+        raise Bad(f"F = 2^{e}, but the power of 2 in N - 1 is 2^{v}")
+    F = mpz(1) << e
+    if F * F <= N:
+        raise Bad("F^2 <= N")
+    if a < 3 or gmpy2.jacobi(a, N) != -1:
+        raise Bad(f"Jacobi(a/N) is not -1 for a = {a}")
+    if gmpy2.powmod(a, (N - 1) // 2, N) != N - 1:
+        raise Bad("Proth: a^((N-1)/2) is not -1 mod N")
+    if len(str(N)) != int(integer(vals["digits"], "digits")):
+        raise Bad(f"digits = {vals['digits']} but N has {len(str(N))}")
+
+
 def check(text):
+    if any(line.strip() == "format = kt-sparse-cert-1" for line in text.splitlines()):
+        return check_sparse(text)
     if any(line.strip() == "format = kt-cert-2" for line in text.splitlines()):
         return check2(text)
     if any(line.strip() == "format = kt-base-cert-1" for line in text.splitlines()):

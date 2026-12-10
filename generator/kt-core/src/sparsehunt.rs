@@ -1,0 +1,1220 @@
+//! The hunt of the sparse family ([`crate::kind::sparse`]: `roof`, `gm-norm`): a window of candidates, sieved by
+//! the factor laws, each survivor tested once on the processor with GMP (the test is the proof, under the Gerbicz
+//! check: [`crate::kind::sparse_proof`]), every find written as a `kt-sparse-cert-1` certificate and re-checked, and
+//! the same resumable record (`<results>/<tag>.json`, format `kt-hunt-2`) as the other hunts. It runs inside
+//! [`crate::search::hunt_with`] (the tag's lock, the control file, the progress output) when
+//! [`crate::search::HuntConfig::sparse`] is set.
+//!
+//! **Size rule and windows.**
+//!
+//! * roof (candidate k at level m): with `--digits D` alone, m is the smallest m >= 2 at which k = 3 gives D digits
+//!   (N < 2^(2m), so 2m·log₁₀2 sets the size); with `--m` too, that m. The *band* is the k of the kind (multiples of
+//!   3, below 2^m and 2^62) whose N has exactly D digits. The window: about 20 expected primes (20 / (3 / ln N) k),
+//!   at most the band and 10^9, placed in the band by the seed; the next windows are runs of as many k above the
+//!   first, then below it, inside the band. With `--m`, `--k-lo` and `--k-hi` the window is that range and the band
+//!   every k of the kind at that m.
+//! * gm-norm (candidate p, one per prime p; the hunt walks p upward): with `--digits D` the first window starts at
+//!   the smallest odd p whose norm has at least D digits (N ≈ 2^p, so p ≈ D / log₁₀2) and holds as many odd p as
+//!   give about one expected prime by the heuristic (e^γ ≈ 1.78 per doubling of p: the window is a good part of a
+//!   doubling); the next windows are runs of as many odd p above it, up to p < 2^31. With `--p-lo` and `--p-hi`
+//!   the window is that range. The p that are not prime are removed before the sieve (a necessary condition).
+//!
+//! **Sieve.** One bit per candidate of the window. Roof: every prime 5 <= q < B clears its one class of k
+//! (k ≡ 2^m + 2^(−m) mod q). gm-norm: each prime p's norm is trial-divided by q = 4jp + 1 < B only (its factor law),
+//! skipping q divisible by 3, 5 or 7. A candidate whose N equals the prime q is never cleared. **Depth rule:** as
+//! the base family's, `--depth auto` sieves to B = 2^20·(D/100)² within [2^20, 2^40] (D the digits of the window's
+//! first candidate), every window to the depth of the first; `--depth B` sieves to B.
+//!
+//! **Tests and counts.** The survivors in a seeded order, in batches on the hunt's threads, each tested by
+//! [`crate::kind::sparse_proof::test_member`]. Counts: `next_index` and `tests_plus` the tests, `fermat_prp` the
+//! primes (so `first_primes` is right; there are no pseudoprimes, the test being the proof), `gerbicz_checks` and
+//! `gerbicz_failures` the checks of the squarings and of the multiplication. A find's certificate
+//! `certs/<tag>_<k>_<m>.cert` (roof) or `certs/<tag>_<p>.cert` (gm-norm) is written, read back and re-checked before
+//! it is recorded (`twins`, with `k` holding k or p and `m` holding m or p). Results are applied in test order, so
+//! the record does not depend on the threads or the batch. A resume must give the same settings.
+
+use crate::family::Result;
+use crate::kind::base::is_prime_u64;
+use crate::kind::sparse::{SparseForm, SparseKind, P_MAX, ROOF_K_LIMIT};
+use crate::kind::sparse_proof::{prove_find, test_member, CheckStats, Verdict};
+use crate::search::{
+    auto_batch, emit_in, median, permute, progress_fields, read_record, remove_if_there, say_in, settings_diff,
+    sieve_fields, window_seed, window_sieve_file, write_atomic, write_record, DepthRule, HuntConfig, HuntRecord, Rejected,
+    Session, Settings, SplitMix64, StageRec, Target, Twin, WindowRec, RANGE_CAP, SEED_OFFSET, TWINS_IN_RANGE,
+};
+use crate::sieve::{clear_progression, count_ones, for_each_prime, full_bits, set_indices, StageStats};
+use rayon::prelude::*;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Instant;
+
+/// What a hunt of the sparse family is asked for, besides the digits and the seed of its target.
+#[derive(Clone, Copy, Debug)]
+pub struct SparseSpec {
+    pub kind: &'static SparseKind,
+    /// The roof's level m (default: the size rule's); None for gm-norm.
+    pub m: Option<u32>,
+    /// The window [lo, hi) of k (roof) or p (gm-norm), both or neither.
+    pub lo: Option<u64>,
+    pub hi: Option<u64>,
+}
+
+/// A sized hunt of the sparse family.
+#[derive(Clone, Debug)]
+pub struct SparsePlan {
+    pub kind: &'static SparseKind,
+    /// m for the roof, 0 for gm-norm.
+    pub level: u32,
+    pub digits: u64,
+    pub seed: u64,
+    /// The window [lo, hi) and its candidates (every `kind.step()`-th from lo).
+    pub lo: u64,
+    pub hi: u64,
+    pub candidates: u64,
+    /// The candidates the windows go through, [band.0, band.1).
+    pub band: (u64, u64),
+    pub explicit: bool,
+    /// Digits at the first and the last candidate.
+    pub digit_range: (u64, u64),
+    /// ln N at the middle of the window.
+    pub ln_n: f64,
+}
+
+/// The roof's least level m whose k = 3 gives `digits` digits.
+pub fn roof_level_for(kind: &SparseKind, digits: u64) -> Result<u32> {
+    // 2m·log₁₀2 + 1 >= D: start a little below and step up.
+    let start = ((digits.saturating_sub(2)) as f64 / (2.0 * std::f64::consts::LOG10_2)).floor().max(2.0) as u32;
+    for m in start.max(2)..start.max(2) + 8 {
+        if m > crate::kind::sparse::ROOF_M_MAX {
+            break;
+        }
+        let d = kind.digits(m, 3);
+        if d == digits {
+            return Ok(m);
+        }
+        if d > digits {
+            break;
+        }
+    }
+    Err(format!("kind roof: no level m gives {digits} digits at k = 3 (give --m)"))
+}
+
+/// The roof's band at m for `digits` digits: the k of the kind, [3, top), whose N has exactly that many digits.
+fn roof_band(kind: &SparseKind, m: u32, digits: u64) -> Result<(u64, u64)> {
+    let limit = if m < 63 { (1u64 << m).min(ROOF_K_LIMIT) } else { ROOF_K_LIMIT };
+    // Indices j: k = 3 + 3j; the last index with k < limit.
+    let last = (limit - 1 - 3) / 3;
+    if kind.digits(m, 3) != digits {
+        return Err(format!("kind roof: k = 3 at m = {m} does not give {digits} digits"));
+    }
+    // N falls as k grows: the first index whose digits fall below.
+    let (mut lo, mut hi) = (0u64, last + 1);
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if kind.digits(m, 3 + 3 * mid) == digits {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    Ok((3, 3 + 3 * lo))
+}
+
+/// The smallest odd p >= 3 whose Gaussian Mersenne norm has at least `digits` digits.
+fn gm_first_p(kind: &SparseKind, digits: u64) -> Result<u64> {
+    let est = ((digits.saturating_sub(1)) as f64 / std::f64::consts::LOG10_2).floor() as u64;
+    let mut p = est.saturating_sub(10).max(3) | 1;
+    while kind.digits(0, p) < digits {
+        p += 2;
+        if p >= P_MAX {
+            return Err(format!("kind gm-norm: no p below 2^31 gives {digits} digits"));
+        }
+    }
+    Ok(p)
+}
+
+/// Size the hunt; see the module notes.
+pub fn plan_sparse(t: &Target, spec: &SparseSpec) -> Result<SparsePlan> {
+    let kind = spec.kind;
+    let s = kind.step();
+    let roof = kind.form() == SparseForm::Roof;
+    if !roof && spec.m.is_some() {
+        return Err("kind gm-norm has no level m: give --digits, or --p-lo and --p-hi".into());
+    }
+    let (level, lo, hi, band, explicit, digits) = match (spec.lo, spec.hi) {
+        (Some(lo), Some(hi)) => {
+            if roof {
+                let m = spec.m.ok_or("kind roof: --k-lo and --k-hi need --m")?;
+                kind.check(m, 3).map_err(|_| format!("kind roof: m must be 2 to 2^30 with k = 3 below 2^m, got {m}"))?;
+                let limit = if m < 63 { (1u64 << m).min(ROOF_K_LIMIT) } else { ROOF_K_LIMIT };
+                let lo = lo.max(3).div_ceil(3) * 3;
+                if hi > limit || lo >= hi {
+                    return Err(format!("kind roof: the range of k must hold a multiple of 3 and end at most at {limit} (2^m and 2^62)"));
+                }
+                (m, lo, hi, (3, limit), true, kind.digits(m, lo))
+            } else {
+                let lo = lo.max(3) | 1;
+                if hi > P_MAX || lo >= hi {
+                    return Err("kind gm-norm: the range of p must hold an odd p >= 3 and end at most at 2^31".into());
+                }
+                (0, lo, hi, (3, P_MAX), true, kind.digits(0, lo))
+            }
+        }
+        (None, None) => {
+            if t.digits == 0 {
+                return Err(format!("kind {}: give --digits, or the range of {}", kind.name(), kind.param()));
+            }
+            if roof {
+                let m = match spec.m {
+                    Some(m) => m,
+                    None => roof_level_for(kind, t.digits)?,
+                };
+                kind.check(m, 3)?;
+                let (blo, bhi) = roof_band(kind, m, t.digits)?;
+                let total = (bhi - blo).div_ceil(s);
+                let want = (TWINS_IN_RANGE / kind.prime_chance(m, blo, 3)).ceil();
+                let count = if want >= RANGE_CAP as f64 { RANGE_CAP } else { (want as u64).max(1) }.min(total);
+                let offset = SplitMix64(t.seed ^ SEED_OFFSET).below(total - count + 1);
+                let lo = blo + s * offset;
+                (m, lo, lo + s * count, (blo, bhi), false, t.digits)
+            } else {
+                let lo = gm_first_p(kind, t.digits)?;
+                // About one expected prime: odd p from lo until the chances of the prime p add up to 1.
+                let (mut p, mut sum) = (lo, 0.0);
+                while sum < 1.0 && p + 2 < P_MAX {
+                    if is_prime_u64(p) {
+                        sum += kind.prime_chance(0, p, 3);
+                    }
+                    p += 2;
+                }
+                (0, lo, p, (lo, P_MAX), false, t.digits)
+            }
+        }
+        _ => return Err(format!("give both ends of the range of {}, or neither", kind.param())),
+    };
+    let candidates = (hi - lo).div_ceil(s);
+    let last = lo + (candidates - 1) * s;
+    Ok(SparsePlan {
+        kind,
+        level,
+        digits,
+        seed: t.seed,
+        lo,
+        hi,
+        candidates,
+        band,
+        explicit,
+        digit_range: (kind.digits(level, lo), kind.digits(level, last)),
+        ln_n: kind.ln_value(level, lo + (candidates / 2) * s),
+    })
+}
+
+/// The depth of `--depth auto`: the base family's rule, 2^20·(D/100)² within [2^20, 2^40].
+pub fn auto_depth(digits: u64) -> u64 {
+    crate::basehunt::auto_depth(digits)
+}
+
+/// The rule of `--depth auto` in words, for the record.
+pub const AUTO_DEPTH_RULE: &str = "fixed rule of the sparse family: B = 2^20 x (D/100)^2 within [2^20, 2^40], D the \
+digits of the window's first candidate; every window sieved to the first window's depth";
+
+impl SparsePlan {
+    /// The i-th candidate of the window.
+    pub fn c_of(&self, i: u64) -> u64 {
+        self.lo + i * self.kind.step()
+    }
+
+    /// The settings a resume must match.
+    pub fn settings(&self, depth: &DepthRule) -> Settings {
+        Settings {
+            mode: "record".into(),
+            k: None,
+            k_bits: None,
+            digits: self.digits,
+            m: None,
+            e: None,
+            range_lo: self.lo,
+            range_hi: self.hi,
+            seed: self.seed,
+            depth: depth.text(),
+            reduce: "generic".into(),
+            reduce_resolved: "generic".into(),
+            exact_digits: false,
+            chain: "gmp".into(),
+            kind: Some(self.kind.name().into()),
+            n: (self.kind.form() == SparseForm::Roof).then_some(self.level),
+        }
+    }
+
+    /// The hunt's first line.
+    pub fn describe(&self) -> String {
+        let at = match self.kind.form() {
+            SparseForm::Roof => format!(" at m = {}; k in [{}, {}) ({} k, multiples of 3)", self.level, self.lo, self.hi, self.candidates),
+            SparseForm::GmNorm => format!("; p in [{}, {}) ({} odd p, the primes among them tested)", self.lo, self.hi, self.candidates),
+        };
+        format!(
+            "kind {}: {}{at}, numbers of {}-{} digits",
+            self.kind.name(),
+            self.kind.label(),
+            self.digit_range.0,
+            self.digit_range.1
+        )
+    }
+
+    /// Window `w` (0: the plan itself): runs of as many candidates above the first window, then below it, inside
+    /// the band; None when the band is used up.
+    pub fn window(&self, w: u64) -> Option<SparsePlan> {
+        if w == 0 {
+            return Some(self.clone());
+        }
+        let s = self.kind.step();
+        let (bottom, top) = self.band;
+        let span = s * self.candidates;
+        let above = top.saturating_sub(self.hi).div_ceil(span);
+        let (a, b) = if w <= above {
+            let a = self.hi + span * (w - 1);
+            (a, (a + span).min(top))
+        } else {
+            match self.lo.checked_sub(span * (w - above - 1)) {
+                Some(b) if b > bottom => (b.saturating_sub(span).max(bottom), b),
+                _ => return None,
+            }
+        };
+        let mut p = self.clone();
+        p.lo = a;
+        p.hi = b;
+        p.candidates = (b - a).div_ceil(s);
+        p.digit_range = (self.kind.digits(self.level, a), self.kind.digits(self.level, p.c_of(p.candidates - 1)));
+        Some(p)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// The sieve.
+
+/// The sieve of a window: one bit per candidate, set while no prime below the depth is known to divide its number.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SparseSieve {
+    kind: &'static str,
+    level: u32,
+    lo: u64,
+    hi: u64,
+    step: u64,
+    bits: Vec<u64>,
+    depth: u64,
+}
+
+const SIEVE_MAGIC: &str = "KTSSIEVE1";
+
+/// FNV-1a over the words of a bitset, to find a damaged file.
+fn checksum(bits: &[u64]) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for w in bits {
+        for byte in w.to_le_bytes() {
+            h = (h ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3);
+        }
+    }
+    h
+}
+
+impl SparseSieve {
+    /// The window's sieve before any prime: every candidate set, but for gm-norm the p that are not prime cleared.
+    pub fn new(plan: &SparsePlan) -> SparseSieve {
+        let mut bits = full_bits(plan.candidates);
+        if plan.kind.form() == SparseForm::GmNorm {
+            for i in 0..plan.candidates {
+                if !is_prime_u64(plan.c_of(i)) {
+                    bits[(i / 64) as usize] &= !(1u64 << (i % 64));
+                }
+            }
+        }
+        SparseSieve {
+            kind: plan.kind.name(),
+            level: plan.level,
+            lo: plan.lo,
+            hi: plan.hi,
+            step: plan.kind.step(),
+            bits,
+            depth: 3,
+        }
+    }
+
+    fn candidates(&self) -> u64 {
+        (self.hi - self.lo).div_ceil(self.step)
+    }
+
+    pub fn depth(&self) -> u64 {
+        self.depth
+    }
+
+    pub fn bits(&self) -> &[u64] {
+        &self.bits
+    }
+
+    /// The surviving candidates, increasing.
+    pub fn survivors(&self) -> Vec<u64> {
+        set_indices(&self.bits).map(|i| self.lo + i * self.step).collect()
+    }
+
+    /// Whether the sieve is that of this plan's window.
+    pub fn fits(&self, plan: &SparsePlan) -> bool {
+        (self.kind, self.level, self.lo, self.hi, self.step) == (plan.kind.name(), plan.level, plan.lo, plan.hi, plan.kind.step())
+    }
+
+    /// Applies every prime depth <= q < `to` with `threads` workers (see the module notes), then depth = `to`.
+    pub fn sieve_to(&mut self, kind: &SparseKind, to: u64, threads: usize) -> Result<StageStats> {
+        let t0 = Instant::now();
+        if to <= self.depth {
+            return Ok(StageStats { from_p: self.depth, to_p: self.depth, removed: 0, seconds: 0.0 });
+        }
+        if to > 1 << 62 {
+            return Err(format!("sieve bound {to} above 2^62"));
+        }
+        if kind.name() != self.kind {
+            return Err(format!("the sieve is of kind {}, not {}", self.kind, kind.name()));
+        }
+        let n_cand = self.candidates();
+        let before = count_ones(&self.bits);
+        let atoms: Vec<AtomicU64> = self.bits.iter().map(|&w| AtomicU64::new(w)).collect();
+        let (lo, step, level, from) = (self.lo, self.step, self.level, self.depth);
+        // A number below `to` may be a sieving prime itself: it is never cleared by its own value.
+        let small = |i: u64| -> Option<u64> {
+            let c = lo + i * step;
+            let v = kind.value(level, c);
+            (v < to).then(|| v.to_u64().unwrap_or(u64::MAX))
+        };
+        match kind.form() {
+            SparseForm::Roof => {
+                // The smallest N of the window is at its last k.
+                let any_small = kind.value(level, lo + (n_cand - 1) * step) < to;
+                for_each_prime(from.max(5), to, threads, |q| {
+                    let Some(r) = kind.root(q, level) else { return };
+                    let inv3 = crate::modp::inv(3, q).expect("q >= 5 is prime to 3");
+                    let i0 = crate::modp::mulmod((r + q - lo % q) % q, inv3, q);
+                    if any_small {
+                        let mut i = i0;
+                        while i < n_cand {
+                            if small(i) != Some(q) {
+                                atoms[(i / 64) as usize].fetch_and(!(1u64 << (i % 64)), Ordering::Relaxed);
+                            }
+                            i += q;
+                        }
+                    } else {
+                        clear_progression(&atoms, n_cand, i0, q);
+                    }
+                })?;
+            }
+            SparseForm::GmNorm => {
+                let pool =
+                    rayon::ThreadPoolBuilder::new().num_threads(threads.max(1)).build().map_err(|e| format!("thread pool: {e}"))?;
+                let live: Vec<u64> = set_indices(&self.bits).collect();
+                pool.install(|| {
+                    live.par_iter().for_each(|&i| {
+                        let p = lo + i * step;
+                        let modulus = 4 * p;
+                        let h = p.div_ceil(2);
+                        let sign = crate::kind::sparse::gm_sign(p);
+                        // q = 4jp + 1 from the first at or above `from`.
+                        let mut q = (from.max(2) - 1).div_ceil(modulus).max(1) * modulus + 1;
+                        while q < to {
+                            if q % 3 != 0 && q % 5 != 0 && q % 7 != 0 {
+                                let top = crate::modp::powmod(2, p, q);
+                                let mid = crate::modp::powmod(2, h, q);
+                                let v = if sign > 0 { (top + q - mid + 1) % q } else { (top + mid + 1) % q };
+                                if v == 0 && small(i) != Some(q) {
+                                    atoms[(i / 64) as usize].fetch_and(!(1u64 << (i % 64)), Ordering::Relaxed);
+                                    break;
+                                }
+                            }
+                            q += modulus;
+                        }
+                    })
+                });
+            }
+        }
+        self.bits = atoms.into_iter().map(AtomicU64::into_inner).collect();
+        self.depth = to;
+        Ok(StageStats { from_p: from, to_p: to, removed: before - count_ones(&self.bits), seconds: t0.elapsed().as_secs_f64() })
+    }
+
+    /// Writes the sieve atomically: a header line with its facts and a checksum, then the words.
+    pub fn save(&self, path: &Path) -> Result<()> {
+        let head = serde_json::json!({
+            "kind": self.kind, "level": self.level, "lo": self.lo, "hi": self.hi, "step": self.step,
+            "depth": self.depth, "words": self.bits.len(), "checksum": checksum(&self.bits),
+        });
+        let mut data = format!("{SIEVE_MAGIC}\n{head}\n").into_bytes();
+        for w in &self.bits {
+            data.extend_from_slice(&w.to_le_bytes());
+        }
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        write_atomic(path, &data)
+    }
+
+    /// Reads a sieve written by [`SparseSieve::save`]; refuses a damaged file.
+    pub fn load(path: &Path) -> Result<SparseSieve> {
+        let data = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let bad = |why: &str| format!("sieve file {}: {why}", path.display());
+        let magic_end = data.iter().position(|&c| c == b'\n').ok_or_else(|| bad("no header"))?;
+        if &data[..magic_end] != SIEVE_MAGIC.as_bytes() {
+            return Err(bad("not a sieve of the sparse family"));
+        }
+        let rest = &data[magic_end + 1..];
+        let head_end = rest.iter().position(|&c| c == b'\n').ok_or_else(|| bad("no header"))?;
+        let head: serde_json::Value = serde_json::from_slice(&rest[..head_end]).map_err(|e| bad(&e.to_string()))?;
+        let body = &rest[head_end + 1..];
+        let num = |k: &str| head[k].as_u64().ok_or_else(|| bad(&format!("no {k}")));
+        let words = num("words")? as usize;
+        if body.len() != words * 8 {
+            return Err(bad("its length does not match its header"));
+        }
+        let bits: Vec<u64> = body.as_chunks::<8>().0.iter().map(|c| u64::from_le_bytes(*c)).collect();
+        if checksum(&bits) != num("checksum")? {
+            return Err(bad("its checksum does not match"));
+        }
+        let name = head["kind"].as_str().ok_or_else(|| bad("no kind"))?;
+        let kind = crate::kind::sparse::sparse_by_name(name).ok_or_else(|| bad("unknown kind"))?;
+        let s = SparseSieve {
+            kind: kind.name(),
+            level: num("level")? as u32,
+            lo: num("lo")?,
+            hi: num("hi")?,
+            step: num("step")?,
+            bits,
+            depth: num("depth")?,
+        };
+        if s.step == 0 || s.lo >= s.hi || s.bits.len() as u64 != s.candidates().div_ceil(64) {
+            return Err(bad("its range does not match its words"));
+        }
+        Ok(s)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Tests of one candidate.
+
+/// One candidate tested: the base of its proof if it is prime, the checks' counts and the time.
+#[derive(Clone, Debug, Default)]
+pub struct SparseOutcome {
+    pub prime: Option<u32>,
+    pub stats: CheckStats,
+    pub seconds: f64,
+}
+
+/// Tests one candidate (see [`crate::kind::sparse_proof`]).
+pub fn test_candidate(kind: &SparseKind, level: u32, c: u64) -> Result<SparseOutcome> {
+    let t0 = Instant::now();
+    let (v, stats) = test_member(kind, level, c)?;
+    Ok(SparseOutcome {
+        prime: match v {
+            Verdict::Prime { a } => Some(a),
+            Verdict::Composite => None,
+        },
+        stats,
+        seconds: t0.elapsed().as_secs_f64(),
+    })
+}
+
+/// Seconds per test on the window's first candidates of the kind (one thread, up to 3, the median taken by the
+/// caller).
+pub fn time_tests(plan: &SparsePlan) -> Vec<f64> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while out.len() < 3 && i < plan.candidates {
+        let c = plan.c_of(i);
+        i += 1;
+        if plan.kind.check(plan.level, c).is_err() {
+            continue;
+        }
+        let t = Instant::now();
+        let _ = test_member(plan.kind, plan.level, c);
+        out.push(t.elapsed().as_secs_f64());
+    }
+    if out.is_empty() {
+        out.push(0.0);
+    }
+    out
+}
+
+/// A number of finds: "1 prime", "2 primes".
+pub fn count_text(kind: &SparseKind, n: u64) -> String {
+    let (one, many) = kind.words();
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// The line that says plainly where the tests run and how the finds are proved.
+pub fn path_line(kind: &SparseKind) -> String {
+    format!(
+        "kind {} runs on the processor only, with GMP: one test per candidate, Proth's test, which is also the proof \
+         (every squaring under the Gerbicz check); every prime gets a certificate that is re-checked by a second \
+         route. The graphics card does not take this kind",
+        kind.name()
+    )
+}
+
+/// The certificate's file name of a find.
+fn cert_name(tag: &str, kind: &SparseKind, level: u32, c: u64) -> String {
+    match kind.form() {
+        SparseForm::Roof => format!("{tag}_{c}_{level}.cert"),
+        SparseForm::GmNorm => format!("{tag}_{c}.cert"),
+    }
+}
+
+/// The progress line of a hunt of the sparse family.
+fn progress_line(kind: &SparseKind, rec: &HuntRecord, session_tests: u64, secs: f64) -> String {
+    let rate = if secs > 0.0 { session_tests as f64 / secs } else { 0.0 };
+    let eta = |finds: f64| {
+        if rate > 0.0 {
+            format!("~{:.1} s", finds * rec.expected_tests_per_twin / rate)
+        } else {
+            "unknown".into()
+        }
+    };
+    let mut left = format!("expected time to next prime {}", eta(1.0));
+    if let Some(t) = rec.twins_target {
+        let rem = t.saturating_sub(rec.twins.len() as u64);
+        left.push_str(&format!(", to the target of {} {}", count_text(kind, t), eta(rem as f64)));
+    }
+    let window = match rec.window() {
+        0 => String::new(),
+        w => format!("window {w}, survivor {} of {}; ", rec.next_index - rec.window_start(), rec.window_survivors()),
+    };
+    let finds = count_text(kind, rec.twins.len() as u64);
+    format!("[{}] {window}tests {}, {rate:.1} tests/s, {finds}, {left}", rec.tag, rec.first_tests())
+}
+
+/// The hunt of the sparse family once [`crate::search::hunt_with`] holds the tag's lock; see the module notes.
+pub(crate) fn hunt_sparse_locked(cfg: &HuntConfig, spec: &SparseSpec, stop: &AtomicBool, by_control: &AtomicBool) -> Result<HuntRecord> {
+    let t0 = Instant::now();
+    let started_utc = crate::proof::utc_now();
+    let say = |s: &str| say_in(cfg, s);
+    let emit = |event: &str, fields: serde_json::Value| emit_in(cfg, event, fields);
+    let plan = plan_sparse(&cfg.target, spec)?;
+    let kind = plan.kind;
+    let level = plan.level;
+    let next_window = cfg.next_window.unwrap_or(!plan.explicit);
+    let json_path = cfg.results.join(format!("{}.json", cfg.tag));
+    let certs = cfg.results.join("certs");
+    let settings = plan.settings(&cfg.depth);
+    let (mut rec, sieve, prior_total) = if json_path.exists() {
+        let rec = read_record(&json_path)?;
+        if rec.kind_name() != kind.name() {
+            return Err(format!(
+                "tag {} is a hunt of kind {}, not {}; use another tag (the record is unchanged)",
+                cfg.tag,
+                rec.kind_name(),
+                kind.name()
+            ));
+        }
+        if rec.settings != settings {
+            return Err(format!("tag {} exists with other settings ({}); use another tag", cfg.tag, settings_diff(&rec.settings, &settings)));
+        }
+        let wplan = match rec.windows.last() {
+            None => plan.clone(),
+            Some(w) => plan
+                .window(w.window)
+                .filter(|p| (p.lo, p.hi) == (w.range_lo, w.range_hi))
+                .ok_or_else(|| format!("window {} of the record is not a window of this hunt", w.window))?,
+        };
+        let sieve = SparseSieve::load(&cfg.results.join(rec.window_sieve_file()))?;
+        if !sieve.fits(&wplan) || sieve.depth() != rec.window_depth() {
+            return Err(format!("sieve file {} is for another window or depth", rec.window_sieve_file()));
+        }
+        let w = rec.window();
+        if w > 0 {
+            let before = rec.windows.len().checked_sub(2).map_or(&rec.sieve_file, |i| &rec.windows[i].sieve_file);
+            remove_if_there(&cfg.results.join(before))?;
+        }
+        say(&format!(
+            "[{}] resuming{} at survivor {} of {} ({} tests, {} so far)",
+            cfg.tag,
+            if w == 0 { String::new() } else { format!(" in window {w}") },
+            rec.next_index - rec.window_start(),
+            rec.window_survivors(),
+            rec.first_tests(),
+            count_text(kind, rec.twins.len() as u64)
+        ));
+        emit(
+            "resumed",
+            serde_json::json!({
+                "next_index": rec.next_index,
+                "tests_first": rec.first_tests(),
+                "finds": rec.twins.len(),
+                "window": w,
+                "depth": rec.window_depth(),
+                "survivors": rec.window_survivors(),
+                "expected_tests_per_find": rec.expected_tests_per_twin,
+            }),
+        );
+        say(&format!("[{}] {}", cfg.tag, path_line(kind)));
+        let prior = rec.total_seconds;
+        (rec, sieve, prior)
+    } else {
+        for d in [cfg.results.clone(), cfg.results.join("sieve"), certs.clone()] {
+            std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
+        }
+        say(&format!("[{}] {}", cfg.tag, plan.describe()));
+        say(&format!("[{}] {}", cfg.tag, path_line(kind)));
+        let t_samples = time_tests(&plan);
+        let t_test = median(&t_samples);
+        say(&format!("[{}] t_test = {t_test:.6} s (median of {t_samples:?}, GMP)", cfg.tag));
+        let depth = match cfg.depth {
+            DepthRule::Fixed(b) => b,
+            DepthRule::Auto => auto_depth(plan.digit_range.0),
+        };
+        if let Some(p) = &cfg.progress {
+            p.stage("sieving");
+        }
+        let ts = Instant::now();
+        let mut sieve = SparseSieve::new(&plan);
+        let stats = sieve.sieve_to(kind, depth, cfg.threads)?;
+        let stage = StageRec::of(&stats, cfg.threads, count_ones(sieve.bits()));
+        say(&format!("[{}] {}", cfg.tag, stage.line_of(kind.param())));
+        emit("sieve", sieve_fields(&stage, 1, &DepthRule::Fixed(depth), 0));
+        let sieve_file = window_sieve_file(&cfg.tag, 0);
+        sieve.save(&cfg.results.join(&sieve_file))?;
+        let survivors = count_ones(sieve.bits());
+        let rec = HuntRecord {
+            format: "kt-hunt-2".into(),
+            tag: cfg.tag.clone(),
+            settings: settings.clone(),
+            k_label: None,
+            depth_rule: match cfg.depth {
+                DepthRule::Auto => AUTO_DEPTH_RULE.into(),
+                DepthRule::Fixed(b) => format!("fixed: sieve straight to B = {b}"),
+            },
+            threads: cfg.threads,
+            twins_target: cfg.twins,
+            pair_digits: [plan.digit_range.0, plan.digit_range.1],
+            candidates: plan.candidates,
+            sieve_file,
+            sieve_stages: vec![stage],
+            depth: sieve.depth(),
+            sieve_seconds: ts.elapsed().as_secs_f64(),
+            t_test,
+            t_test_samples: t_samples,
+            survivors,
+            expected_tests_per_twin: kind.tests_per_find(level, plan.c_of(plan.candidates / 2), sieve.depth()),
+            next_index: 0,
+            tests_minus: 0,
+            tests_plus: 0,
+            minus_primes: 0,
+            twins: Vec::new(),
+            rejected: Vec::new(),
+            test_seconds: 0.0,
+            total_seconds: t0.elapsed().as_secs_f64(),
+            status: "running".into(),
+            sessions: Vec::new(),
+            fft_fallbacks: 0,
+            max_fft_error: 0.0,
+            spot_checks: 0,
+            spot_disagreements: 0,
+            plus_checks: 0,
+            plus_disagreements: 0,
+            gerbicz_checks: 0,
+            gerbicz_failures: 0,
+            fermat_prp: 0,
+            fermat_pseudoprimes: 0,
+            trial: None,
+            device: None,
+            windows: Vec::new(),
+        };
+        say(&format!(
+            "[{}] depth {}: {survivors} survivors of {}, expected {:.0} tests per prime",
+            cfg.tag, rec.depth, plan.candidates, rec.expected_tests_per_twin
+        ));
+        emit(
+            "sieve_done",
+            serde_json::json!({
+                "window": 0,
+                "depth": rec.depth,
+                "survivors": survivors,
+                "candidates": plan.candidates,
+                "expected_tests_per_find": rec.expected_tests_per_twin,
+                "t_test": rec.t_test,
+                "seconds": rec.sieve_seconds,
+            }),
+        );
+        write_record(&json_path, &rec)?;
+        (rec, sieve, 0.0)
+    };
+    rec.threads = cfg.threads;
+    rec.twins_target = cfg.twins;
+    let mut survivors = sieve.survivors();
+    drop(sieve);
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(cfg.threads).build().map_err(|e| format!("thread pool: {e}"))?;
+    let batch = cfg.batch.unwrap_or_else(|| auto_batch(cfg.threads, rec.t_test));
+    if let Some(p) = &cfg.progress {
+        p.stage("testing");
+    }
+    let tl0 = Instant::now();
+    let prior_test = rec.test_seconds;
+    let tests0 = rec.first_tests();
+    let (mut last_ckpt, mut last_prog) = (Instant::now(), Instant::now());
+    let mut printed_at = None;
+    let save = |rec: &mut HuntRecord, status: &str| -> Result<()> {
+        rec.status = status.to_string();
+        rec.test_seconds = prior_test + tl0.elapsed().as_secs_f64();
+        rec.total_seconds = prior_total + t0.elapsed().as_secs_f64();
+        write_record(&json_path, rec)
+    };
+    let session = |rec: &HuntRecord, stop: String| Session {
+        started_utc: started_utc.clone(),
+        threads: cfg.threads,
+        tests_minus: rec.first_tests() - tests0,
+        batch,
+        seconds: t0.elapsed().as_secs_f64(),
+        stop,
+        spot_check: 0,
+        simd: String::new(),
+        device: "cpu".into(),
+    };
+    let fail = |rec: &mut HuntRecord, e: String| -> String {
+        rec.sessions.push(session(rec, format!("error: {e}")));
+        match save(rec, &format!("error: {e}")) {
+            Ok(()) => e,
+            Err(se) => format!("{e} (and the record could not be saved: {se})"),
+        }
+    };
+    let finds_done = |rec: &HuntRecord| cfg.twins.is_some_and(|t| rec.twins.len() as u64 >= t);
+    let time_up = || cfg.max_seconds.is_some_and(|s| t0.elapsed().as_secs_f64() >= s);
+    let other_stop = |rec: &HuntRecord| -> Option<&'static str> {
+        if cfg.max_tests.is_some_and(|mx| rec.first_tests() >= mx) {
+            Some("test cap")
+        } else if time_up() {
+            Some("time cap")
+        } else if stop.load(Ordering::SeqCst) {
+            Some("interrupted")
+        } else {
+            None
+        }
+    };
+    let reason = 'windows: loop {
+        let mut order = std::mem::take(&mut survivors);
+        if order.len() as u64 != rec.window_survivors() {
+            return Err(format!("sieve file has {} survivors, the record {}", order.len(), rec.window_survivors()));
+        }
+        permute(&mut order, window_seed(rec.settings.seed, rec.window()));
+        let base = rec.window_start() as usize;
+        let end_pos = base + order.len();
+        let reason = loop {
+            if finds_done(&rec) {
+                break "target of finds reached";
+            }
+            if rec.next_index >= end_pos as u64 {
+                break "survivors exhausted";
+            }
+            if let Some(r) = other_stop(&rec) {
+                break r;
+            }
+            let start = rec.next_index as usize;
+            let mut end = (start + batch).min(end_pos);
+            if let Some(mx) = cfg.max_tests {
+                end = end.min(start + (mx - rec.first_tests()) as usize);
+            }
+            let outs: Vec<Result<SparseOutcome>> =
+                pool.install(|| order[start - base..end - base].par_iter().map(|&c| test_candidate(kind, level, c)).collect());
+            for (j, out) in outs.into_iter().enumerate() {
+                let idx = start + j;
+                let c = order[idx - base];
+                let out = match out {
+                    Ok(o) => o,
+                    Err(e) => return Err(fail(&mut rec, format!("{} = {c} (position {idx}): {e}", kind.param()))),
+                };
+                let before = (rec.next_index, rec.tests_plus, rec.fermat_prp, rec.gerbicz_checks, rec.gerbicz_failures);
+                rec.gerbicz_checks += out.stats.checks;
+                rec.gerbicz_failures += out.stats.failures;
+                rec.tests_plus += 1;
+                rec.next_index = idx as u64 + 1;
+                let Some(a) = out.prime else { continue };
+                rec.fermat_prp += 1;
+                let name = cert_name(&cfg.tag, kind, level, c);
+                let text = kind.text(level, c);
+                match prove_find(kind, level, c, a, out.seconds, &certs.join(&name)) {
+                    Ok(()) => {
+                        let digits = kind.digits(level, c);
+                        say(&format!("[{}] prime proven: {text} ({digits} digits)", cfg.tag));
+                        if cfg.progress.as_ref().is_some_and(|p| p.json()) {
+                            emit(
+                                "find",
+                                serde_json::json!({
+                                    "kind": kind.name(),
+                                    kind.param(): c,
+                                    "m": (kind.form() == SparseForm::Roof).then_some(level),
+                                    "digits": digits,
+                                    "index": idx,
+                                    "text": text,
+                                    "members": [serde_json::json!({
+                                        "label": kind.member_label(c),
+                                        "text": text,
+                                        "digits": digits,
+                                        "proof": kind.proof_name(),
+                                    })],
+                                    "certificate": format!("certs/{name}"),
+                                    "certificate_path": certs.join(&name).display().to_string(),
+                                    "rechecked": true,
+                                    "seconds": out.seconds,
+                                    "finds": rec.twins.len() + 1,
+                                }),
+                            );
+                        }
+                        rec.twins.push(Twin {
+                            k: c.to_string(),
+                            m: if kind.form() == SparseForm::Roof { level } else { c as u32 },
+                            c: None,
+                            digits,
+                            cert: format!("certs/{name}"),
+                            seconds: out.seconds,
+                            index: idx as u64,
+                            status: "proven".into(),
+                        });
+                    }
+                    Err(e) if e.contains(crate::progress::DISK_FULL) => {
+                        (rec.next_index, rec.tests_plus, rec.fermat_prp, rec.gerbicz_checks, rec.gerbicz_failures) = before;
+                        return Err(fail(&mut rec, e));
+                    }
+                    Err(e) => {
+                        eprintln!("[{}] WARNING: prime {text} not recorded as proven: {e}", cfg.tag);
+                        emit(
+                            "warning",
+                            serde_json::json!({ "code": "find_not_proven", "message": format!("prime {text} not recorded as proven: {e}") }),
+                        );
+                        rec.rejected.push(Rejected { k: c.to_string(), m: level, index: idx as u64, reason: e });
+                    }
+                }
+                if finds_done(&rec) {
+                    break;
+                }
+            }
+            if last_prog.elapsed().as_secs_f64() >= cfg.progress_secs {
+                say(&progress_line(kind, &rec, rec.first_tests() - tests0, tl0.elapsed().as_secs_f64()));
+                last_prog = Instant::now();
+                printed_at = Some(rec.first_tests());
+            }
+            if let Some(p) = cfg.progress.as_deref().filter(|p| p.progress_due()) {
+                p.progress(progress_fields(&rec, rec.first_tests() - tests0, tl0.elapsed().as_secs_f64(), prior_total + t0.elapsed().as_secs_f64()));
+            }
+            if last_ckpt.elapsed().as_secs_f64() >= cfg.checkpoint_secs {
+                if let Err(e) = save(&mut rec, "running") {
+                    return Err(fail(&mut rec, e));
+                }
+                last_ckpt = Instant::now();
+                emit("checkpoint", serde_json::json!({ "record": json_path.display().to_string(), "next_index": rec.next_index }));
+            }
+        };
+        if reason != "survivors exhausted" || !next_window {
+            break 'windows reason;
+        }
+        if let Some(r) = other_stop(&rec) {
+            break 'windows r;
+        }
+        let next = rec.window() + 1;
+        let Some(np) = plan.window(next) else {
+            say(&format!("[{}] no next window: every {} of the band [{}, {}) has been in a window of this tag", cfg.tag, kind.param(), plan.band.0, plan.band.1));
+            break 'windows "no next window";
+        };
+        say(&format!(
+            "[{}] window {next}: {} in [{}, {}) ({} candidates); sieved to the depth of the first window, {}",
+            cfg.tag,
+            kind.param(),
+            np.lo,
+            np.hi,
+            np.candidates,
+            rec.depth
+        ));
+        emit("window", serde_json::json!({ "window": next, "range_lo": np.lo, "range_hi": np.hi, "candidates": np.candidates, "depth": rec.depth }));
+        let ts = Instant::now();
+        let mut sieve = SparseSieve::new(&np);
+        let stats = sieve.sieve_to(kind, rec.depth, cfg.threads)?;
+        let stage = StageRec::of(&stats, cfg.threads, count_ones(sieve.bits()));
+        say(&format!("[{}] {}", cfg.tag, stage.line_of(kind.param())));
+        emit("sieve", sieve_fields(&stage, 1, &DepthRule::Fixed(rec.depth), next));
+        let file = window_sieve_file(&cfg.tag, next);
+        sieve.save(&cfg.results.join(&file))?;
+        let old = rec.window_sieve_file().to_string();
+        survivors = sieve.survivors();
+        rec.windows.push(WindowRec {
+            window: next,
+            range_lo: np.lo,
+            range_hi: np.hi,
+            candidates: np.candidates,
+            first_index: rec.next_index,
+            sieve_file: file,
+            sieve_stages: vec![stage],
+            depth: sieve.depth(),
+            sieve_seconds: ts.elapsed().as_secs_f64(),
+            survivors: survivors.len() as u64,
+        });
+        save(&mut rec, "running")?;
+        last_ckpt = Instant::now();
+        remove_if_there(&cfg.results.join(old))?;
+        emit(
+            "sieve_done",
+            serde_json::json!({
+                "window": next,
+                "depth": rec.window_depth(),
+                "survivors": survivors.len(),
+                "candidates": np.candidates,
+                "expected_tests_per_find": rec.expected_tests_per_twin,
+                "t_test": rec.t_test,
+                "seconds": rec.windows.last().map_or(0.0, |w| w.sieve_seconds),
+            }),
+        );
+    };
+    rec.sessions.push(session(&rec, reason.into()));
+    save(&mut rec, reason)?;
+    if printed_at != Some(rec.first_tests()) {
+        say(&progress_line(kind, &rec, rec.first_tests() - tests0, tl0.elapsed().as_secs_f64()));
+    }
+    if let Some(p) = &cfg.progress {
+        p.progress(progress_fields(&rec, rec.first_tests() - tests0, tl0.elapsed().as_secs_f64(), rec.total_seconds));
+    }
+    say(&format!("[{}] stopped: {reason}; total {:.2} s; record {}", cfg.tag, rec.total_seconds, json_path.display()));
+    if let Some(p) = &cfg.progress {
+        let by = (reason == "interrupted").then(|| if by_control.load(Ordering::SeqCst) { "control file" } else { "signal" });
+        p.emit(
+            "stopped",
+            serde_json::json!({
+                "reason": reason,
+                "code": crate::progress::stop_code(reason),
+                "by": by,
+                "finds": rec.twins.len(),
+                "tests_first": rec.first_tests(),
+                "total_seconds": rec.total_seconds,
+                "record": json_path.display().to_string(),
+                "part_batch": false,
+            }),
+        );
+        p.stopped(reason, false);
+    }
+    Ok(rec)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kind::sparse::{GM_NORM, ROOF};
+    use crate::kind::sparse_proof::{verify_sparse_certificate, SparseCertificate};
+    use crate::search::{hunt, ModeSpec};
+    use rug::integer::IsPrime;
+    use std::path::PathBuf;
+
+    fn temp_results(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("kt_sparse_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    fn target(digits: u64, seed: u64) -> Target {
+        Target { mode: ModeSpec::Record { k_bits: 40, k_count: None, exact: true }, digits, seed }
+    }
+
+    fn config(spec: SparseSpec, tag: &str, results: &Path) -> HuntConfig {
+        let mut cfg = HuntConfig::new(target(0, 0), tag, results);
+        cfg.sparse = Some(spec);
+        cfg.threads = 4;
+        cfg.twins = None;
+        cfg.verbose = false;
+        cfg.depth = DepthRule::Fixed(1 << 14);
+        cfg
+    }
+
+    fn ranged(kind: &'static SparseKind, m: Option<u32>, lo: u64, hi: u64) -> SparseSpec {
+        SparseSpec { kind, m, lo: Some(lo), hi: Some(hi) }
+    }
+
+    /// The candidates of [lo, hi) whose number GMP calls prime (for gm-norm only prime p).
+    fn gmp_finds(kind: &SparseKind, level: u32, lo: u64, hi: u64) -> Vec<u64> {
+        (lo..hi)
+            .filter(|&c| kind.check(level, c).is_ok())
+            .collect::<Vec<u64>>()
+            .into_par_iter()
+            .filter(|&c| kind.value(level, c).is_probably_prime(30) != IsPrime::No)
+            .collect()
+    }
+
+    fn repo_root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
+    }
+
+    /// Runs the Python checker on these files: Ok with its output when it accepts them all.
+    fn python_check(files: &[PathBuf]) -> std::result::Result<String, String> {
+        let out = std::process::Command::new("python")
+            .arg("software/recheck_cert.py")
+            .args(files)
+            .current_dir(repo_root())
+            .output()
+            .expect("python runs");
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        if out.status.success() {
+            Ok(text)
+        } else {
+            Err(format!("{text}{}", String::from_utf8_lossy(&out.stderr)))
+        }
+    }
+
+    /// For each kind, a small hunt over a whole range finds exactly the candidates whose number GMP's
+    /// `is_probably_prime` calls prime, each proved, with a certificate that the Rust re-check and the Python checker
+    /// accept; a spoiled certificate is refused by both.
+    #[test]
+    fn hunts_find_what_gmp_finds() {
+        let cases: [(&'static SparseKind, Option<u32>, u64, u64); 3] =
+            [(&ROOF, Some(40), 3, 6000), (&ROOF, Some(9), 3, 512), (&GM_NORM, None, 3, 1400)];
+        for (kind, m, lo, hi) in cases {
+            let results = temp_results(&format!("{}_{}", kind.name(), m.unwrap_or(0)));
+            let cfg = config(ranged(kind, m, lo, hi), "h", &results);
+            let rec = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+            let level = m.unwrap_or(0);
+            let want = gmp_finds(kind, level, lo, hi);
+            let mut got: Vec<u64> = rec.twins.iter().map(|t| t.k.parse().unwrap()).collect();
+            got.sort_unstable();
+            assert_eq!(got, want, "{}", kind.name());
+            assert!(want.len() >= 10, "{}: {} finds is too few a test", kind.name(), want.len());
+            assert_eq!(rec.status, "survivors exhausted");
+            assert_eq!(rec.kind_name(), kind.name());
+            assert_eq!(rec.first_primes(), want.len() as u64);
+            assert!(rec.gerbicz_checks > 0 && rec.gerbicz_failures == 0);
+            assert!(rec.rejected.is_empty());
+            let files: Vec<PathBuf> = rec.twins.iter().map(|t| results.join(&t.cert)).collect();
+            for (t, f) in rec.twins.iter().zip(&files) {
+                let c = SparseCertificate::from_text(&std::fs::read_to_string(f).unwrap()).unwrap();
+                assert!(verify_sparse_certificate(&c), "{}", f.display());
+                assert_eq!((c.c.to_string(), c.digits), (t.k.clone(), t.digits));
+            }
+            python_check(&files).unwrap_or_else(|e| panic!("{}: {e}", kind.name()));
+            // Spoiled: another candidate in the first certificate.
+            let text = std::fs::read_to_string(&files[0]).unwrap();
+            let c = &rec.twins[0].k;
+            let key = kind.param();
+            let other = c.parse::<u64>().unwrap() + if kind.form() == SparseForm::Roof { 3 } else { 2 };
+            let spoiled = text.replace(&format!("{key} = {c}\n"), &format!("{key} = {other}\n"));
+            assert_ne!(spoiled, text);
+            let bad = results.join("spoiled.cert");
+            std::fs::write(&bad, &spoiled).unwrap();
+            assert!(SparseCertificate::from_text(&spoiled).map_or(true, |s| !verify_sparse_certificate(&s)));
+            let e = python_check(std::slice::from_ref(&bad)).expect_err("the Python checker refuses a spoiled certificate");
+            assert!(e.contains("FAIL"), "{e}");
+            std::fs::remove_dir_all(&results).ok();
+        }
+    }
+
+    /// The sieve never removes a prime, removes a candidate only for a proper prime factor below the depth, and
+    /// (where every number is at least the depth) removes every candidate with such a factor.
+    #[test]
+    fn sieve_removes_only_composites() {
+        let depth = 1u64 << 16;
+        let primes = crate::primes_in(3, depth);
+        let cases: [(&'static SparseKind, Option<u32>, u64, u64); 4] =
+            [(&ROOF, Some(9), 3, 512), (&ROOF, Some(14), 3, 9000), (&ROOF, Some(40), 3, 9000), (&GM_NORM, None, 3, 900)];
+        for (kind, m, lo, hi) in cases {
+            let plan = plan_sparse(&target(0, 0), &ranged(kind, m, lo, hi)).unwrap();
+            let mut s = SparseSieve::new(&plan);
+            s.sieve_to(kind, 1 << 8, 3).unwrap();
+            s.sieve_to(kind, depth, 3).unwrap();
+            let kept: std::collections::HashSet<u64> = s.survivors().into_iter().collect();
+            for i in 0..plan.candidates {
+                let c = plan.c_of(i);
+                if kind.check(plan.level, c).is_err() {
+                    assert!(!kept.contains(&c), "{} {c} is not a candidate", kind.name());
+                    continue;
+                }
+                let v = kind.value(plan.level, c);
+                let divided = primes.iter().any(|&q| v.is_divisible_u(q as u32) && v != q);
+                let prime = v.is_probably_prime(30) != IsPrime::No;
+                assert!(kept.contains(&c) || divided, "{} {c} removed without a factor", kind.name());
+                if v >= depth {
+                    assert_eq!(kept.contains(&c), !divided, "{} {c}", kind.name());
+                }
+                assert!(!prime || kept.contains(&c), "{} {c} is prime and was removed", kind.name());
+            }
+        }
+    }
+
+    /// Plans by digits: the roof's level and band, a window inside it whose ends have the digits, windows that never
+    /// overlap; gm-norm's first p, a window of odd p upward, and its next windows above it.
+    #[test]
+    fn plans_by_digits_and_windows() {
+        let spec = SparseSpec { kind: &ROOF, m: None, lo: None, hi: None };
+        let p = plan_sparse(&target(300, 7), &spec).unwrap();
+        assert_eq!(p.digit_range, (300, 300));
+        assert_eq!(ROOF.digits(p.level - 1, 3), 299.max(ROOF.digits(p.level - 1, 3)));
+        assert!(ROOF.digits(p.level - 1, 3) < 300);
+        assert!(p.lo.is_multiple_of(3) && p.band.0 <= p.lo && p.hi <= p.band.1);
+        assert_ne!(plan_sparse(&target(300, 8), &spec).unwrap().lo, p.lo);
+        let mut seen = vec![(p.lo, p.hi)];
+        for w in 1..6 {
+            let Some(q) = p.window(w) else { break };
+            assert!(q.lo.is_multiple_of(3) && q.band.0 <= q.lo && q.hi <= q.band.1);
+            assert!(seen.iter().all(|&(a, b)| q.hi <= a || q.lo >= b), "window {w} overlaps");
+            assert_eq!(q.digit_range, (300, 300));
+            seen.push((q.lo, q.hi));
+        }
+        let g = plan_sparse(&target(300, 0), &SparseSpec { kind: &GM_NORM, m: None, lo: None, hi: None }).unwrap();
+        assert_eq!(g.digit_range.0, 300);
+        assert!(GM_NORM.digits(0, g.lo - 2) < 300);
+        assert!(g.lo % 2 == 1 && g.hi > g.lo + 100);
+        let w1 = g.window(1).unwrap();
+        assert_eq!((w1.lo, w1.hi - w1.lo), (g.hi, g.hi - g.lo));
+        assert!(plan_sparse(&target(300, 0), &SparseSpec { kind: &GM_NORM, m: Some(4), lo: None, hi: None }).is_err());
+        assert!(plan_sparse(&target(0, 0), &ranged(&ROOF, None, 3, 30)).is_err(), "a roof range needs --m");
+        assert!(plan_sparse(&target(0, 0), &ranged(&ROOF, Some(4), 3, 30)).is_err(), "k must stay below 2^m");
+    }
+
+    /// A hunt stopped by its test cap resumes to the same record as one run straight through, goes on into its next
+    /// window when asked, and refuses a resume with other settings or of another kind.
+    #[test]
+    fn resume_and_next_window() {
+        let results = temp_results("resume");
+        let (lo, hi, m) = (3u64, 1500u64, 40u32);
+        let in_first = gmp_finds(&ROOF, m, lo, hi).len() as u64;
+        let mut cfg = config(ranged(&ROOF, Some(m), lo, hi), "r", &results);
+        cfg.next_window = Some(true);
+        cfg.twins = Some(in_first + 3);
+        cfg.batch = Some(7);
+        cfg.max_tests = Some(20);
+        let first = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+        assert_eq!((first.status.as_str(), first.next_index), ("test cap", 20));
+        cfg.max_tests = None;
+        let rec = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+        assert_eq!(rec.status, "target of finds reached");
+        assert_eq!(rec.twins.len() as u64, in_first + 3);
+        assert_eq!(rec.windows.len(), 1);
+        let mut straight = config(ranged(&ROOF, Some(m), lo, hi), "s", &results);
+        straight.next_window = Some(true);
+        straight.twins = Some(in_first + 3);
+        straight.threads = 2;
+        let s = hunt(&straight, &AtomicBool::new(false)).unwrap();
+        let key = |r: &HuntRecord| r.twins.iter().map(|t| (t.k.clone(), t.index)).collect::<Vec<_>>();
+        assert_eq!(key(&s), key(&rec));
+        assert_eq!((s.next_index, s.tests_plus, s.fermat_prp), (rec.next_index, rec.tests_plus, rec.fermat_prp));
+        let other = config(ranged(&ROOF, Some(41), lo, hi), "r", &results);
+        assert!(hunt(&other, &AtomicBool::new(false)).unwrap_err().contains("other settings"));
+        let other = config(ranged(&GM_NORM, None, lo, hi), "r", &results);
+        assert!(hunt(&other, &AtomicBool::new(false)).unwrap_err().contains("is a hunt of kind roof"));
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// The sieve file round-trips, and a damaged one is refused.
+    #[test]
+    fn sieve_file_round_trip() {
+        let results = temp_results("sievefile");
+        for (kind, m) in [(&ROOF, Some(40)), (&GM_NORM, None)] {
+            let plan = plan_sparse(&target(0, 0), &ranged(kind, m, 3, 3000)).unwrap();
+            let mut s = SparseSieve::new(&plan);
+            s.sieve_to(kind, 1 << 12, 2).unwrap();
+            let path = results.join(format!("{}.sieve", kind.name()));
+            s.save(&path).unwrap();
+            let back = SparseSieve::load(&path).unwrap();
+            assert_eq!(back, s);
+            assert!(back.fits(&plan));
+            let mut bytes = std::fs::read(&path).unwrap();
+            let last = bytes.len() - 1;
+            bytes[last] ^= 1;
+            std::fs::write(&path, &bytes).unwrap();
+            assert!(SparseSieve::load(&path).unwrap_err().contains("checksum"));
+        }
+        std::fs::remove_dir_all(&results).ok();
+    }
+}

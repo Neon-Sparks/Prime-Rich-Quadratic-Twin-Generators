@@ -27,6 +27,8 @@
 
 pub mod base;
 pub mod base_proof;
+pub mod sparse;
+pub mod sparse_proof;
 mod proth;
 mod riesel;
 mod tuple;
@@ -46,8 +48,9 @@ pub use twin::Twin;
 /// Every kind, in the order `kt kinds` lists them. A new kind is added here (and as its own file).
 pub static KINDS: &[&dyn Kind] = &[&Twin, &Proth, &Riesel, &SOPHIE, &CUNNINGHAM2, &TWIN_SOPHIE, &CHAIN3, &CHAIN3_2, &BITWIN];
 
-/// Any kind of search, of either family: the kinds of K·2^m ± 1 ([`Kind`], [`KINDS`]) or the kinds built on powers of
-/// a base b ([`base::BaseKind`], [`base::BASE_KINDS`]).
+/// Any kind of search, of one of three families: the kinds of K·2^m ± 1 ([`Kind`], [`KINDS`]), the kinds built on
+/// powers of a base b ([`base::BaseKind`], [`base::BASE_KINDS`]), or the sparse kinds whose candidate is a k or p at a
+/// fixed level ([`sparse::SparseKind`], [`sparse::SPARSE_KINDS`]: roof and Gaussian Mersenne norms).
 ///
 /// **Why a second family and not a wider [`Kind`].** The [`Kind`] trait is written in terms of the candidate's form
 /// K·2^m: each member is K·2^(m+j) ± 1, a linear form in K (one sieve root per prime), tested by the vector chain, the
@@ -63,6 +66,12 @@ pub static KINDS: &[&dyn Kind] = &[&Twin, &Proth, &Riesel, &SOPHIE, &CUNNINGHAM2
 /// the smallest join: what the command line and the window ask of a kind (its names, words, members' labels and
 /// proofs, the devices that take it) for both families, and which family it is, so a command branches once.
 ///
+/// **The sparse family.** A roof number 2^(2m) − k·2^m + 1 is (2^m − k)·2^m + 1, but its K = 2^m − k has m bits, far
+/// past the u64 K of [`Kind`], and its candidate is k at a fixed m (one sieve root per prime in k, not in K); a
+/// Gaussian Mersenne norm is one number per prime p. So they are a third small type with their own sieve, test (the
+/// test is Proth's proof, under the Gerbicz check), certificate (`kt-sparse-cert-1`) and driver
+/// ([`crate::sparsehunt`]), sharing the record and the hunt's machinery like the base family.
+///
 /// **Later forms.** A family over the Gaussian or Eisenstein integers, with candidates (a, b) and members that are
 /// norms of a + bω, is a third variant here with its own candidate index and sieve; nothing above it changes. The
 /// processor's fast arithmetic for the base family ([`crate::vsq::base`]) takes groups of b at one n and returns
@@ -72,6 +81,7 @@ pub static KINDS: &[&dyn Kind] = &[&Twin, &Proth, &Riesel, &SOPHIE, &CUNNINGHAM2
 pub enum AnyKind {
     Power2(&'static dyn Kind),
     Base(&'static base::BaseKind),
+    Sparse(&'static sparse::SparseKind),
 }
 
 impl AnyKind {
@@ -79,6 +89,7 @@ impl AnyKind {
         match self {
             AnyKind::Power2(k) => k.name(),
             AnyKind::Base(k) => k.name(),
+            AnyKind::Sparse(k) => k.name(),
         }
     }
 
@@ -86,6 +97,7 @@ impl AnyKind {
         match self {
             AnyKind::Power2(k) => k.plain_name(),
             AnyKind::Base(k) => k.plain_name(),
+            AnyKind::Sparse(k) => k.plain_name(),
         }
     }
 
@@ -93,6 +105,7 @@ impl AnyKind {
         match self {
             AnyKind::Power2(k) => k.description(),
             AnyKind::Base(k) => k.description(),
+            AnyKind::Sparse(k) => k.description(),
         }
     }
 
@@ -100,6 +113,7 @@ impl AnyKind {
         match self {
             AnyKind::Power2(k) => k.plain_line(),
             AnyKind::Base(k) => k.plain_line(),
+            AnyKind::Sparse(k) => k.plain_line(),
         }
     }
 
@@ -108,6 +122,7 @@ impl AnyKind {
         match self {
             AnyKind::Power2(k) => k.words(),
             AnyKind::Base(k) => k.words(),
+            AnyKind::Sparse(k) => k.words(),
         }
     }
 
@@ -116,6 +131,7 @@ impl AnyKind {
         match self {
             AnyKind::Power2(k) => k.members().iter().map(|m| m.label()).collect(),
             AnyKind::Base(k) => k.members().iter().map(|m| m.label().to_string()).collect(),
+            AnyKind::Sparse(k) => vec![k.label().to_string()],
         }
     }
 
@@ -124,6 +140,7 @@ impl AnyKind {
         match self {
             AnyKind::Power2(k) => k.members().iter().map(|m| m.equation()).collect(),
             AnyKind::Base(k) => k.members().iter().map(|m| m.equation().to_string()).collect(),
+            AnyKind::Sparse(k) => vec![k.equation().to_string()],
         }
     }
 
@@ -132,6 +149,7 @@ impl AnyKind {
         match self {
             AnyKind::Power2(k) => k.members().iter().map(|&m| proof_name(m)).collect(),
             AnyKind::Base(k) => k.members().iter().map(|m| m.proof_name()).collect(),
+            AnyKind::Sparse(k) => vec![k.proof_name()],
         }
     }
 
@@ -139,6 +157,7 @@ impl AnyKind {
         match self {
             AnyKind::Power2(k) => k.members().len(),
             AnyKind::Base(k) => k.members().len(),
+            AnyKind::Sparse(_) => 1,
         }
     }
 
@@ -147,6 +166,7 @@ impl AnyKind {
         match self {
             AnyKind::Power2(k) => proofs_text(*k),
             AnyKind::Base(k) => k.proofs_text(),
+            AnyKind::Sparse(k) => format!("{}: proved by Proth's test (F = 2^e > sqrt(N), a base with Jacobi -1)", k.label()),
         }
     }
 
@@ -154,7 +174,7 @@ impl AnyKind {
     pub fn devices(&self) -> &'static [&'static str] {
         match self {
             AnyKind::Power2(_) => &["cpu", "gpu"],
-            AnyKind::Base(_) => &["cpu"],
+            AnyKind::Base(_) | AnyKind::Sparse(_) => &["cpu"],
         }
     }
 
@@ -163,6 +183,7 @@ impl AnyKind {
         match self {
             AnyKind::Power2(k) => count_text(*k, n),
             AnyKind::Base(k) => crate::basehunt::count_text(k, n),
+            AnyKind::Sparse(k) => crate::sparsehunt::count_text(k, n),
         }
     }
 
@@ -170,22 +191,36 @@ impl AnyKind {
     pub fn power2(&self) -> Option<&'static dyn Kind> {
         match self {
             AnyKind::Power2(k) => Some(*k),
-            AnyKind::Base(_) => None,
+            AnyKind::Base(_) | AnyKind::Sparse(_) => None,
         }
     }
 
     /// The kind of the base family, if it is one.
     pub fn base(&self) -> Option<&'static base::BaseKind> {
         match self {
-            AnyKind::Power2(_) => None,
             AnyKind::Base(k) => Some(*k),
+            AnyKind::Power2(_) | AnyKind::Sparse(_) => None,
+        }
+    }
+
+    /// The kind of the sparse family, if it is one.
+    pub fn sparse(&self) -> Option<&'static sparse::SparseKind> {
+        match self {
+            AnyKind::Sparse(k) => Some(*k),
+            AnyKind::Power2(_) | AnyKind::Base(_) => None,
         }
     }
 }
 
-/// Every kind of both families, in the order `kt kinds` lists them: those of K·2^m ± 1, then the base family.
+/// Every kind of the three families, in the order `kt kinds` lists them: those of K·2^m ± 1, the base family, then
+/// the sparse family.
 pub fn all_kinds() -> Vec<AnyKind> {
-    KINDS.iter().map(|&k| AnyKind::Power2(k)).chain(base::BASE_KINDS.iter().map(|&k| AnyKind::Base(k))).collect()
+    KINDS
+        .iter()
+        .map(|&k| AnyKind::Power2(k))
+        .chain(base::BASE_KINDS.iter().map(|&k| AnyKind::Base(k)))
+        .chain(sparse::SPARSE_KINDS.iter().map(|&k| AnyKind::Sparse(k)))
+        .collect()
 }
 
 /// The kind of either family with this name, or an error listing every name.

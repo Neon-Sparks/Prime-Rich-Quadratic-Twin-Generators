@@ -17,6 +17,8 @@ use kt_core::device::FermatDevice;
 use kt_core::kind::{AnyKind, Kind};
 use kt_core::basehunt::BaseSpec;
 use kt_core::kind::base::BaseKind;
+use kt_core::kind::sparse::{SparseForm, SparseKind};
+use kt_core::sparsehunt::SparseSpec;
 use kt_core::search::{self, Chain, DepthRule, HuntConfig, HuntRecord, ModeSpec, Need, Target};
 use kt_gpu::batch::CardDevice;
 use rug::Integer;
@@ -134,12 +136,17 @@ enum Cmd {
     Prove {
         #[arg(long, value_parser = parse_kind, help = prove_kind_help())]
         kind: AnyKind,
-        /// The multiplier K of the first member K*2^m -/+ 1 (a whole number, 1 or more); the kinds of K*2^m.
-        #[arg(long, conflicts_with_all = ["b", "n"])]
+        /// The multiplier K of the first member K*2^m -/+ 1 (a whole number, 1 or more); the kinds of K*2^m. For
+        /// kind roof: the k of 2^(2m)-k*2^m+1 (a multiple of 3, 3 <= k < 2^m, k < 2^62).
+        #[arg(long, conflicts_with_all = ["b", "n", "p"])]
         k: Option<String>,
-        /// The exponent m of the first member; a member at m + j has exponent m + j. The kinds of K*2^m.
+        /// The exponent m of the first member; a member at m + j has exponent m + j. The kinds of K*2^m. For kind
+        /// roof: the level m of 2^(2m)-k*2^m+1.
         #[arg(long)]
         m: Option<u32>,
+        /// Kind gm-norm: the odd prime p of the Gaussian Mersenne norm 2^p -/+ 2^((p+1)/2) + 1 (p < 2^31).
+        #[arg(long, conflicts_with_all = ["k", "m", "b", "n"])]
+        p: Option<u64>,
         /// The base b of the kinds gfermat, cyclo-plus, cyclo-minus and cyclo (2 <= b < 2^32).
         #[arg(long, requires = "n")]
         b: Option<u64>,
@@ -392,6 +399,23 @@ struct RecordArgs {
     /// Kinds of a base b: the end of the range, not included (at most 2^31).
     #[arg(long, value_parser = parse_u64, requires_all = ["b_lo", "n"])]
     b_hi: Option<u64>,
+    /// Kind roof: the level m of 2^(2m)-k*2^m+1 (default: the smallest m at which k = 3 gives --digits).
+    #[arg(long)]
+    m: Option<u32>,
+    /// Kind roof: the first k of the range (with --k-hi and --m; default: a window of about 20 expected finds in
+    /// the band of k with exactly --digits digits, placed by --seed). Multiples of 3 only are candidates.
+    #[arg(long, value_parser = parse_u64, requires_all = ["k_hi", "m"])]
+    k_lo: Option<u64>,
+    /// Kind roof: the end of the range of k, not included (at most 2^m and 2^62).
+    #[arg(long, value_parser = parse_u64, requires_all = ["k_lo", "m"])]
+    k_hi: Option<u64>,
+    /// Kind gm-norm: the first p of the range (with --p-hi; default: the first odd p whose norm has --digits
+    /// digits, a window of about one expected find). Only prime p are candidates.
+    #[arg(long, value_parser = parse_u64, requires = "p_hi")]
+    p_lo: Option<u64>,
+    /// Kind gm-norm: the end of the range of p, not included (at most 2^31).
+    #[arg(long, value_parser = parse_u64, requires = "p_lo")]
+    p_hi: Option<u64>,
 }
 
 #[derive(Args, Clone)]
@@ -643,11 +667,18 @@ fn parse_kind(s: &str) -> Result<AnyKind, String> {
 /// The kind of K*2^m of a command, or a plain refusal for a kind of the base family.
 fn power2(kind: AnyKind, what: &str) -> Result<&'static dyn Kind, String> {
     kind.power2().ok_or_else(|| {
-        format!(
-            "kind {} is built on powers of a base b: {what} takes the kinds of K*2^m only (use `kt hunt record`, \
-             `kt estimate` or `kt prove --b B --n N` for it)",
-            kind.name()
-        )
+        match kind {
+            AnyKind::Sparse(_) => format!(
+                "kind {} is of the sparse family: {what} takes the kinds of K*2^m only (use `kt hunt record`, \
+                 `kt estimate` or `kt prove` for it)",
+                kind.name()
+            ),
+            _ => format!(
+                "kind {} is built on powers of a base b: {what} takes the kinds of K*2^m only (use `kt hunt record`, \
+                 `kt estimate` or `kt prove --b B --n N` for it)",
+                kind.name()
+            ),
+        }
     })
 }
 
@@ -698,6 +729,10 @@ fn kinds_text() -> String {
         "gfermat, cyclo-plus, cyclo-minus and cyclo run on the processor only, with GMP (no graphics card and no fast \
          arithmetic yet)\n",
     );
+    s.push_str(
+        "roof and gm-norm run on the processor only, with GMP: one Proth test per candidate, which is also the proof \
+         (no graphics card yet)\n",
+    );
     s
 }
 
@@ -741,10 +776,19 @@ fn threads_or_all(t: Option<usize>) -> usize {
     t.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1))
 }
 
+/// The refusal of the options of the sparse kinds for another kind.
+fn no_sparse_options(a: &RecordArgs) -> Result<(), String> {
+    if a.m.is_some() || a.k_lo.is_some() || a.k_hi.is_some() || a.p_lo.is_some() || a.p_hi.is_some() {
+        return Err("--m, --k-lo and --k-hi are for kind roof, --p-lo and --p-hi for kind gm-norm".into());
+    }
+    Ok(())
+}
+
 fn record_target(a: &RecordArgs) -> Result<Target, String> {
     if a.n.is_some() || a.b_lo.is_some() || a.b_hi.is_some() {
         return Err("--n, --b-lo and --b-hi are for the kinds of a base b (gfermat, cyclo-plus, cyclo-minus, cyclo)".into());
     }
+    no_sparse_options(a)?;
     let digits = a.digits.ok_or("--digits is needed")?;
     Ok(Target { mode: ModeSpec::Record { k_bits: a.k_bits, k_count: a.k_count, exact: a.exact_digits }, digits, seed: a.seed })
 }
@@ -754,6 +798,7 @@ fn base_request(kind: &'static BaseKind, a: &RecordArgs) -> Result<(Target, Base
     if a.k_bits != 40 || a.k_count.is_some() {
         return Err(format!("kind {}: --k-bits and --k-count are for the kinds of K*2^m; use --n, --b-lo, --b-hi", kind.name()));
     }
+    no_sparse_options(a)?;
     match (a.digits, a.b_lo) {
         (None, None) => return Err(format!("kind {}: give --digits, or --n with --b-lo and --b-hi", kind.name())),
         (Some(_), Some(_)) => {
@@ -763,6 +808,38 @@ fn base_request(kind: &'static BaseKind, a: &RecordArgs) -> Result<(Target, Base
     }
     let t = Target { mode: ModeSpec::Record { k_bits: 40, k_count: None, exact: true }, digits: a.digits.unwrap_or(0), seed: a.seed };
     Ok((t, BaseSpec { kind, n: a.n, b_lo: a.b_lo, b_hi: a.b_hi }))
+}
+
+/// The target and the request of a hunt of the sparse family from the record options.
+fn sparse_request(kind: &'static SparseKind, a: &RecordArgs) -> Result<(Target, SparseSpec), String> {
+    let name = kind.name();
+    if a.k_bits != 40 || a.k_count.is_some() || a.exact_digits {
+        return Err(format!("kind {name}: --k-bits, --k-count and --exact-digits are for the kinds of K*2^m"));
+    }
+    if a.n.is_some() || a.b_lo.is_some() || a.b_hi.is_some() {
+        return Err(format!("kind {name}: --n, --b-lo and --b-hi are for the kinds of a base b"));
+    }
+    let (lo, hi) = match kind.form() {
+        SparseForm::Roof => {
+            if a.p_lo.is_some() || a.p_hi.is_some() {
+                return Err("kind roof: --p-lo and --p-hi are for kind gm-norm; use --m, --k-lo, --k-hi".into());
+            }
+            (a.k_lo, a.k_hi)
+        }
+        SparseForm::GmNorm => {
+            if a.m.is_some() || a.k_lo.is_some() || a.k_hi.is_some() {
+                return Err("kind gm-norm: --m, --k-lo and --k-hi are for kind roof; use --p-lo, --p-hi".into());
+            }
+            (a.p_lo, a.p_hi)
+        }
+    };
+    match (a.digits, lo) {
+        (None, None) => return Err(format!("kind {name}: give --digits, or the range of {}", kind.param())),
+        (Some(_), Some(_)) => return Err(format!("kind {name}: give --digits or the range of {}, not both", kind.param())),
+        _ => {}
+    }
+    let t = Target { mode: ModeSpec::Record { k_bits: 40, k_count: None, exact: true }, digits: a.digits.unwrap_or(0), seed: a.seed };
+    Ok((t, SparseSpec { kind, m: a.m, lo, hi }))
 }
 
 fn family_target(a: &FamilyArgs) -> Result<Target, String> {
@@ -1663,6 +1740,141 @@ fn cmd_hunt_base(t: Target, spec: BaseSpec, o: &HuntOpts, tag: String) -> Result
     Ok(())
 }
 
+/// `kt prove` for a kind of the sparse family: Proth's test (which is the proof), and for a prime the certificate
+/// written, read back and re-checked.
+fn cmd_prove_sparse(kind: &'static SparseKind, level: u32, c: u64, cert: Option<PathBuf>, results: Option<PathBuf>) -> Result<(), String> {
+    for l in prove_sparse(kind, level, c, cert.as_deref(), &results.unwrap_or_else(default_results))? {
+        println!("{l}");
+    }
+    Ok(())
+}
+
+/// The lines of `kt prove` for a kind of the sparse family (see [`cmd_prove_sparse`]).
+fn prove_sparse(kind: &'static SparseKind, level: u32, c: u64, cert: Option<&Path>, default_dir: &Path) -> Result<Vec<String>, String> {
+    kind.check(level, c)?;
+    let mut lines = vec![kt_core::sparsehunt::path_line(kind)];
+    let out = kt_core::sparsehunt::test_candidate(kind, level, c)?;
+    let text = kind.text(level, c);
+    let digits = kind.digits(level, c);
+    let Some(a) = out.prime else {
+        lines.push(format!("{text} ({digits} digits): composite (Proth's test with a base of Jacobi symbol -1)"));
+        lines.push(format!("not a {}: {text}", kind.words().0));
+        return Ok(lines);
+    };
+    lines.push(format!("{text} ({digits} digits): prime ({}, a = {a})", kind.proof_name()));
+    let path = match cert {
+        Some(p) => p.to_path_buf(),
+        None => default_dir.join("certs").join(match kind.form() {
+            SparseForm::Roof => format!("prove_{}_{c}_{level}.cert", kind.name()),
+            SparseForm::GmNorm => format!("prove_{}_{c}.cert", kind.name()),
+        }),
+    };
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    kt_core::kind::sparse_proof::prove_find(kind, level, c, a, out.seconds, &path)?;
+    lines.push(format!("{} proven: {text} ({digits} digits)", kind.words().0));
+    lines.push(format!("certificate: {} (re-checked)", path.display()));
+    Ok(lines)
+}
+
+/// `kt hunt record` for a kind of the sparse family: on the processor with GMP; --device gpu is refused.
+fn cmd_hunt_sparse(t: Target, spec: SparseSpec, o: &HuntOpts, tag: String) -> Result<(), String> {
+    let kind = spec.kind;
+    let any = AnyKind::Sparse(kind);
+    if o.device == "gpu" {
+        return Err(format!(
+            "kind {} runs on the processor only, with GMP: the graphics card does not take it (use --device cpu or auto)",
+            kind.name()
+        ));
+    }
+    let results = o.results.clone().unwrap_or_else(default_results);
+    let threads = threads_or_all(o.threads);
+    let mut settings = started_settings(&t, o, threads);
+    settings["m"] = json!(spec.m);
+    settings[format!("{}_lo", kind.param())] = json!(spec.lo);
+    settings[format!("{}_hi", kind.param())] = json!(spec.hi);
+    emit(
+        "started",
+        json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "pid": std::process::id(),
+            "kind": kind.name(),
+            "results": results.display().to_string(),
+            "record": results.join(format!("{tag}.json")).display().to_string(),
+            "resume": results.join(format!("{tag}.json")).exists(),
+            "settings": settings,
+            "command": std::env::args().collect::<Vec<_>>(),
+        }),
+    );
+    human(&format!("[{tag}] results folder: {}", results.display()));
+    let mut cfg = HuntConfig::new(t, &tag, &results);
+    cfg.sparse = Some(spec);
+    cfg.depth = o.depth;
+    cfg.threads = threads;
+    let unlimited = o.finds == Some(Finds::Unlimited);
+    cfg.twins = match finds_target(any, o.twins, o.primes, o.finds.and_then(Finds::count))? {
+        Some(n) => Some(n),
+        None if unlimited || o.minutes.is_some() || o.max_tests.is_some() => None,
+        None => Some(1),
+    };
+    cfg.max_seconds = o.minutes.map(|m| m * 60.0);
+    cfg.max_tests = o.max_tests;
+    cfg.batch = o.batch;
+    cfg.next_window = match o.next_window.as_str() {
+        "on" => Some(true),
+        "off" => Some(false),
+        _ => None,
+    };
+    let why = if o.device == "auto" { "the processor: this kind runs there only (GMP)" } else { "asked for (--device cpu)" };
+    emit(
+        "device",
+        json!({ "device": "cpu", "asked": o.device, "name": null, "card": null, "threads": threads, "why": why }),
+    );
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = stop.clone();
+    let progress = PROGRESS.get().cloned();
+    let _ = ctrlc::set_handler(move || {
+        if !flag.swap(true, Ordering::SeqCst) {
+            eprintln!("Ctrl+C: stopping after this batch (checkpoint follows)");
+            if let Some(p) = &progress {
+                p.emit("stopping", json!({ "by": "signal" }));
+            }
+        }
+    });
+    cfg.progress = PROGRESS.get().cloned();
+    let rec = search::hunt_with(&cfg, &stop, None)?;
+    human(&format!(
+        "{}: {}, {} tests, depth {}, {} checks of the squarings ({} failed), {:.2} s",
+        rec.tag,
+        any.count_text(rec.twins.len() as u64),
+        rec.first_tests(),
+        rec.depth,
+        rec.gerbicz_checks,
+        rec.gerbicz_failures,
+        rec.total_seconds
+    ));
+    if let Some(w) = rec.windows.last() {
+        human(&format!(
+            "{}: in window {} of {} ([{}, {}), {} survivors), the first window [{}, {})",
+            rec.tag,
+            w.window,
+            kind.param(),
+            w.range_lo,
+            w.range_hi,
+            w.survivors,
+            rec.settings.range_lo,
+            rec.settings.range_hi
+        ));
+    }
+    for tw in &rec.twins {
+        let c: u64 = tw.k.parse().map_err(|_| format!("bad {} {} in the record", kind.param(), tw.k))?;
+        let level = if kind.form() == SparseForm::Roof { tw.m } else { 0 };
+        human(&format!("  {}  ({} digits, {}): {}", kind.text(level, c), tw.digits, tw.status, tw.cert));
+    }
+    Ok(())
+}
+
 fn run() -> Result<(), String> {
     let cli = Cli::parse();
     // T20: a bad KT_SIMD is reported here, before any work (the level is read once per process).
@@ -1670,11 +1882,20 @@ fn run() -> Result<(), String> {
     match cli.cmd {
         Cmd::Time { digits, k, reduce } => cmd_time(digits, k, reduce),
         Cmd::Test { k, m, cert, reduce } => cmd_test(&k, m, cert, reduce),
-        Cmd::Prove { kind, k, m, b, n, cert, results, reduce } => match (kind, k, m, b, n) {
-            (AnyKind::Power2(pk), Some(k), Some(m), None, None) => cmd_prove(pk, &k, m, reduce, cert, results),
-            (AnyKind::Base(bk), None, None, Some(b), Some(n)) => cmd_prove_base(bk, b, n, cert, results),
+        Cmd::Prove { kind, k, m, b, n, p, cert, results, reduce } => match (kind, k, m, b, n, p) {
+            (AnyKind::Power2(pk), Some(k), Some(m), None, None, None) => cmd_prove(pk, &k, m, reduce, cert, results),
+            (AnyKind::Base(bk), None, None, Some(b), Some(n), None) => cmd_prove_base(bk, b, n, cert, results),
+            (AnyKind::Sparse(sk), Some(k), Some(m), None, None, None) if sk.form() == SparseForm::Roof => {
+                let k: u64 = k.trim().parse().map_err(|_| format!("--k {k}: give a whole number below 2^62"))?;
+                cmd_prove_sparse(sk, m, k, cert, results)
+            }
+            (AnyKind::Sparse(sk), None, None, None, None, Some(p)) if sk.form() == SparseForm::GmNorm => {
+                cmd_prove_sparse(sk, 0, p, cert, results)
+            }
             (AnyKind::Power2(pk), ..) => Err(format!("kind {}: give --k and --m (--b and --n are for the kinds of a base b)", pk.name())),
             (AnyKind::Base(bk), ..) => Err(format!("kind {}: give --b and --n (--k and --m are for the kinds of K*2^m)", bk.name())),
+            (AnyKind::Sparse(sk), ..) if sk.form() == SparseForm::Roof => Err("kind roof: give --k and --m".into()),
+            (AnyKind::Sparse(_), ..) => Err("kind gm-norm: give --p".into()),
         },
         Cmd::Bench { device, digits: Some(d), card, card_index, side, .. } if device == "gpu" => {
             cmd_bench_gpu(d, &card, card_index, matches!(side, Some(Side::Plus)))
@@ -1707,6 +1928,27 @@ fn run() -> Result<(), String> {
                 finds: finds.and_then(Finds::count),
             };
             let v = front::estimate_base(&ask, &mut |line| eprintln!("{line}"))?;
+            if json {
+                print_json(&v)
+            } else {
+                print!("{}", front::estimate_text(&v));
+                Ok(())
+            }
+        }
+        Cmd::Estimate { kind: AnyKind::Sparse(sk), a, device, threads, depth, rate, no_trial, hours, finds, json, .. } => {
+            let (target, spec) = sparse_request(sk, &a)?;
+            let ask = front::SparseEstimateAsk {
+                target,
+                spec,
+                device,
+                threads,
+                depth,
+                rate,
+                trial: !no_trial,
+                hours,
+                finds: finds.and_then(Finds::count),
+            };
+            let v = front::estimate_sparse(&ask, &mut |line| eprintln!("{line}"))?;
             if json {
                 print_json(&v)
             } else {
@@ -1779,6 +2021,17 @@ fn run() -> Result<(), String> {
                 };
                 let tag = hunt_tag(&o, tag);
                 cmd_hunt_base(t, spec, &o, tag)
+            }
+            AnyKind::Sparse(sk) => {
+                let (t, spec) = sparse_request(sk, &a)?;
+                let tag = match (spec.m, spec.lo, spec.hi) {
+                    (Some(m), Some(lo), Some(hi)) => format!("{}_m{m}_k{lo}-{hi}_s{}", sk.name(), a.seed),
+                    (None, Some(lo), Some(hi)) => format!("{}_p{lo}-{hi}_s{}", sk.name(), a.seed),
+                    (Some(m), ..) => format!("{}_{}d_m{m}_s{}", sk.name(), t.digits, a.seed),
+                    _ => format!("{}_{}d_s{}", sk.name(), t.digits, a.seed),
+                };
+                let tag = hunt_tag(&o, tag);
+                cmd_hunt_sparse(t, spec, &o, tag)
             }
             AnyKind::Power2(pk) => {
                 let t = record_target(&a)?;
@@ -2075,6 +2328,8 @@ mod tests {
             ("cyclo-plus", 1),
             ("cyclo-minus", 1),
             ("cyclo", 2),
+            ("roof", 1),
+            ("gm-norm", 1),
         ];
         let v = front::kinds_json();
         let kinds = v["kinds"].as_array().unwrap();
@@ -2210,8 +2465,10 @@ mod tests {
             assert!(help.contains(k.name()), "the help names {}: {help}", k.name());
         }
         let list = kinds_text();
-        // Thirteen kinds and the line on where the kinds of a base b run.
-        assert_eq!(list.lines().count(), 14, "{list}");
+        // Fifteen kinds and the lines on where the kinds of a base b and the sparse kinds run.
+        assert_eq!(list.lines().count(), 17, "{list}");
+        assert!(list.contains("roof        single    2^(2m)-k*2^m+1  "), "{list}");
+        assert!(list.contains("gm-norm     single    2^p+/-2^((p+1)/2)+1  "), "{list}");
         assert!(list.lines().next().unwrap().starts_with("twin        double    K*2^m-1, K*2^m+1  "), "{list}");
         assert!(list.contains("riesel      single    K*2^m-1  "), "{list}");
         assert!(list.contains("proth       single    K*2^m+1  "), "{list}");
@@ -2315,6 +2572,78 @@ mod tests {
             Cmd::Prove { b: Some(28), n: Some(5), k: None, m: None, .. }));
         assert!(parse(&["kt", "prove", "--kind", "cyclo", "--b", "28", "--n", "5", "--k", "3"]).is_err());
         assert!(parse(&["kt", "prove", "--kind", "cyclo", "--b", "28"]).is_err());
+    }
+
+    /// The sparse kinds on the command line: their options parsed and refused for the other kinds, `kt prove` with a
+    /// certificate the re-check accepts and "not a prime" for a composite, `--device gpu` refused for a hunt and an
+    /// estimate, and an estimate's numbers from the heuristic.
+    #[test]
+    fn sparse_kinds_on_the_command_line() {
+        use kt_core::kind::sparse::{GM_NORM, ROOF};
+        let j = front::kinds_json();
+        let roof = j["kinds"].as_array().unwrap().iter().find(|k| k["name"] == "roof").unwrap().clone();
+        assert_eq!((roof["count"].as_u64(), roof["devices"].clone(), roof["sparse"].as_bool()), (Some(1), json!(["cpu"]), Some(true)));
+        let parse = |a: &[&str]| Cli::try_parse_from(a.iter().copied());
+        let record = |a: &[&str]| match parse(a).unwrap().cmd {
+            Cmd::Hunt { mode: HuntMode::Record { a, o } } => (a, o),
+            _ => panic!("not a record hunt"),
+        };
+        let (a, o) = record(&["kt", "hunt", "record", "--kind", "roof", "--m", "40", "--k-lo", "3", "--k-hi", "999"]);
+        let (t, spec) = sparse_request(o.kind.sparse().unwrap(), &a).unwrap();
+        assert_eq!((spec.m, spec.lo, spec.hi, t.digits), (Some(40), Some(3), Some(999), 0));
+        let (a, o) = record(&["kt", "hunt", "record", "--kind", "gm-norm", "--p-lo", "3", "--p-hi", "999"]);
+        let (_, spec) = sparse_request(o.kind.sparse().unwrap(), &a).unwrap();
+        assert_eq!((spec.m, spec.lo, spec.hi), (None, Some(3), Some(999)));
+        assert!(parse(&["kt", "hunt", "record", "--kind", "roof", "--k-lo", "3", "--k-hi", "9"]).is_err(), "a range of k needs --m");
+        let (a, o) = record(&["kt", "hunt", "record", "--kind", "gm-norm", "--digits", "300", "--m", "4"]);
+        assert!(sparse_request(o.kind.sparse().unwrap(), &a).unwrap_err().contains("kind roof"));
+        let (a, o) = record(&["kt", "hunt", "record", "--kind", "roof", "--digits", "300", "--p-lo", "3", "--p-hi", "9"]);
+        assert!(sparse_request(o.kind.sparse().unwrap(), &a).unwrap_err().contains("gm-norm"));
+        let (a, o) = record(&["kt", "hunt", "record", "--kind", "roof", "--digits", "300", "--n", "3"]);
+        assert!(sparse_request(o.kind.sparse().unwrap(), &a).unwrap_err().contains("--n"));
+        let (a, _) = record(&["kt", "hunt", "record", "--kind", "twin", "--digits", "300", "--m", "4"]);
+        assert!(record_target(&a).unwrap_err().contains("kind roof"));
+        let (a, _) = record(&["kt", "hunt", "record", "--kind", "gfermat", "--digits", "300", "--p-lo", "3", "--p-hi", "9"]);
+        assert!(base_request(&kt_core::kind::base::GFERMAT, &a).unwrap_err().contains("gm-norm"));
+        let e = power2(kt_core::kind::any_by_name("roof").unwrap(), "kt sieve").unwrap_err();
+        assert!(e.contains("sparse family"), "{e}");
+        assert!(matches!(parse(&["kt", "prove", "--kind", "gm-norm", "--p", "113"]).unwrap().cmd, Cmd::Prove { p: Some(113), .. }));
+        assert!(parse(&["kt", "prove", "--kind", "gm-norm", "--p", "113", "--k", "3"]).is_err());
+        // kt prove.
+        let dir = std::env::temp_dir().join(format!("kt_prove_sparse_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let lines = prove_sparse(&GM_NORM, 0, 113, None, &dir).unwrap();
+        assert!(lines.iter().any(|l| l == "prime proven: 2^113-2^57+1 (35 digits)"), "{lines:?}");
+        let cert = dir.join("certs").join("prove_gm-norm_113.cert");
+        let c = kt_core::kind::sparse_proof::SparseCertificate::from_text(&std::fs::read_to_string(&cert).unwrap()).unwrap();
+        assert!(kt_core::kind::sparse_proof::verify_sparse_certificate(&c));
+        let lines = prove_sparse(&ROOF, 100, 9, None, &dir).unwrap();
+        assert!(lines.iter().any(|l| l == "not a prime: 2^200-9*2^100+1"), "{lines:?}");
+        assert!(prove_sparse(&ROOF, 4, 4, None, &dir).is_err(), "k = 4 is not a multiple of 3");
+        assert!(prove_sparse(&GM_NORM, 0, 9, None, &dir).is_err(), "p = 9 is not prime");
+        std::fs::remove_dir_all(&dir).ok();
+        // The card is refused, before any work.
+        let (a, o) = record(&["kt", "hunt", "record", "--kind", "roof", "--digits", "200", "--device", "gpu"]);
+        let (t, spec) = sparse_request(&ROOF, &a).unwrap();
+        let e = cmd_hunt_sparse(t.clone(), spec, &o, "never_made".into()).unwrap_err();
+        assert!(e.contains("processor only") && e.contains("graphics card"), "{e}");
+        let ask = |device: &str, rate: Option<f64>| front::SparseEstimateAsk {
+            target: t.clone(),
+            spec,
+            device: device.into(),
+            threads: Some(4),
+            depth: None,
+            rate,
+            trial: true,
+            hours: None,
+            finds: None,
+        };
+        assert!(front::estimate_sparse(&ask("gpu", Some(1.0)), &mut |_| {}).unwrap_err().contains("processor only"));
+        let v = front::estimate_sparse(&ask("auto", Some(10.0)), &mut |_| {}).unwrap();
+        assert_eq!((v["kind"].as_str(), v["digits"].as_u64(), v["device"].as_str()), (Some("roof"), Some(200), Some("cpu")));
+        let tpf = v["tests_per_find"].as_f64().unwrap();
+        assert!(tpf > 10.0 && tpf < 1000.0, "{tpf}");
+        assert!(front::estimate_text(&v).contains("roof at 200 digits on the processor"), "{}", front::estimate_text(&v));
     }
 
     /// `kt prove` of a kind of a base b proves and writes a certificate the re-check accepts, says "not a twin" for a

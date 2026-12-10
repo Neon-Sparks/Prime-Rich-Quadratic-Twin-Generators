@@ -1808,6 +1808,10 @@ pub struct HuntConfig {
     /// `spot_check`, `lane_trial`, `device_report` and the part-batch settings do not apply; `target` gives the
     /// digits and the seed.
     pub base: Option<crate::basehunt::BaseSpec>,
+    /// A hunt of the sparse family (roof and Gaussian Mersenne norms; [`crate::sparsehunt`]) instead of K·2^m ± 1: its
+    /// kind and the level and range asked for. None (the default). As for `base`, only `target`, the depth, the
+    /// threads, the stops and the progress apply.
+    pub sparse: Option<crate::sparsehunt::SparseSpec>,
     /// Test-only fault injected at one test position (`spot_check_disagreement_stops`,
     /// `plus_side_checked_with_special`, `test_error_records_session`); for [`Fault::StopInSieve`] the number is
     /// a window.
@@ -1858,6 +1862,7 @@ impl HuntConfig {
             next_window: None,
             progress: None,
             base: None,
+            sparse: None,
             #[cfg(test)]
             fault: None,
         }
@@ -2753,6 +2758,16 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             d.name()
         ));
     }
+    if let (Some(spec), Some(d)) = (&cfg.sparse, device) {
+        return Err(format!(
+            "kind {} runs on the processor only, with GMP; the device {} does not take it",
+            spec.kind.name(),
+            d.name()
+        ));
+    }
+    if cfg.base.is_some() && cfg.sparse.is_some() {
+        return Err("a hunt is of one family: base or sparse, not both".into());
+    }
     let (_lock, notice) = TagLock::take(&cfg.results, &cfg.tag)?;
     if let Some(n) = notice {
         say_in(cfg, &format!("[{}] {n}", cfg.tag));
@@ -2770,9 +2785,10 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
     let done = AtomicBool::new(false);
     let r = std::thread::scope(|s| {
         s.spawn(|| watch_control(cfg, &control, stop, &by_control, &done));
-        let r = match &cfg.base {
-            Some(spec) => crate::basehunt::hunt_base_locked(cfg, spec, stop, &by_control),
-            None => hunt_locked(cfg, stop, device, &by_control),
+        let r = match (&cfg.base, &cfg.sparse) {
+            (Some(spec), _) => crate::basehunt::hunt_base_locked(cfg, spec, stop, &by_control),
+            (None, Some(spec)) => crate::sparsehunt::hunt_sparse_locked(cfg, spec, stop, &by_control),
+            (None, None) => hunt_locked(cfg, stop, device, &by_control),
         };
         done.store(true, Ordering::SeqCst);
         r

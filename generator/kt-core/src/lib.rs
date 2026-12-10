@@ -11,6 +11,7 @@ pub mod progress;
 pub mod primes;
 pub mod proof;
 pub mod sieve;
+pub mod sparsehunt;
 pub mod vsq;
 
 pub use primes::{primes_in, PrimeChunks};
