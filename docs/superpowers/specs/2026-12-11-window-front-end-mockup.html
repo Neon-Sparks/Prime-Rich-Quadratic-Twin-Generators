@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kt prime search: window mock-up</title>
+<style>
+:root{
+  --blue:#1f4e79; --copper:#c0763b; --grey:#7a8a99;
+  --copper-text:#8f5524; --muted:#56636f;
+  --bg:#f5f7fa; --surface:#fff; --text:#1b2733; --line:#d5dbe1;
+  --accent:#1f4e79; --accent-soft:#e8eef5; --copper-soft:#fbf3ec;
+  --focus:#1f4e79;
+  --mono:"Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#121a22; --surface:#1a242e; --text:#e6ebf0; --muted:#7a8a99; --line:#2c3a47;
+    --accent:#8fb4d9; --accent-soft:#1d2f42; --copper-text:#c0763b; --copper-soft:#2a2119; --focus:#8fb4d9;
+  }
+}
+*{box-sizing:border-box}
+html{font-size:16px}
+body{margin:0;background:var(--bg);color:var(--text);
+  font-family:"Segoe UI",system-ui,-apple-system,"Noto Sans",Ubuntu,sans-serif;line-height:1.5;
+  font-variant-numeric:tabular-nums}
+.banner{background:var(--accent-soft);color:var(--text);font-size:14px;padding:8px 16px;text-align:center;border-bottom:1px solid var(--line)}
+header{background:var(--blue);color:#fff}
+.top{max-width:1100px;margin:0 auto;display:flex;align-items:center;gap:24px;padding:0 16px;min-height:56px}
+.brand{font-weight:600;font-size:18px;white-space:nowrap}
+.brand small{font-weight:400;opacity:.85;font-size:14px;margin-left:6px}
+nav{display:flex;gap:4px;flex-wrap:wrap}
+nav button{background:none;border:0;color:#fff;font:inherit;font-size:16px;padding:0 14px;min-height:56px;cursor:pointer;
+  border-bottom:3px solid transparent}
+nav button[aria-current="page"]{border-bottom-color:var(--copper);font-weight:600}
+nav .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--copper);margin-left:6px;vertical-align:middle}
+main{max-width:1100px;margin:0 auto;padding:24px 16px 96px}
+h1{font-size:24px;margin:0 0 4px;font-weight:600}
+h2{font-size:20px;margin:0 0 12px;font-weight:600}
+h3{font-size:16px;margin:0 0 8px;font-weight:600}
+p{margin:0 0 12px}
+.muted{color:var(--muted)}
+.small{font-size:14px}
+.ex{display:inline-block;font-size:12px;font-weight:600;letter-spacing:.02em;color:var(--muted);border:1px solid var(--grey);
+  border-radius:4px;padding:0 5px;margin-left:6px;vertical-align:middle;text-transform:uppercase}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:20px;margin-bottom:16px;
+  box-shadow:0 1px 2px rgba(20,30,40,.04)}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+.side{position:sticky;top:16px}
+.screen{display:none}
+.screen.on{display:block}
+.step{font-size:14px;color:var(--muted);margin-bottom:6px}
+.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:16px}
+.seg button{font:inherit;background:var(--surface);color:var(--text);border:1px solid var(--grey);border-radius:6px;
+  min-height:56px;padding:8px;cursor:pointer;text-align:center}
+.seg button b{display:block;font-size:16px}
+.seg button span{font-size:13px;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:#fff}
+.seg button[aria-pressed="true"] span{color:#dbe5ef}
+.kinds{display:grid;gap:8px}
+.kind{display:block;border:1px solid var(--line);border-radius:6px;padding:12px 14px;cursor:pointer;background:var(--surface)}
+.kind input{margin-right:8px;accent-color:var(--blue)}
+.kind.sel{border:2px solid var(--blue);padding:11px 13px;background:var(--accent-soft)}
+.kind.planned{opacity:.6;cursor:default}
+.kind .name{font-weight:600}
+.eq{font-family:var(--mono);font-size:15px;margin:4px 0}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.tag{font-size:13px;border:1px solid var(--grey);border-radius:4px;padding:0 6px;color:var(--muted)}
+.tag.cpu{border-color:var(--copper);color:var(--copper-text)}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 8px}
+.presets button{font:inherit;font-size:15px;background:var(--surface);color:var(--text);border:1px solid var(--grey);border-radius:6px;
+  min-height:40px;padding:0 12px;cursor:pointer}
+.presets button[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:#fff}
+label.f{display:block;font-weight:600;margin:16px 0 4px}
+input[type=text],input[type=number],select{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--grey);
+  border-radius:6px;min-height:40px;padding:6px 10px;max-width:100%}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.check{display:flex;gap:8px;align-items:center;margin:8px 0;min-height:32px}
+.check input{width:18px;height:18px;accent-color:var(--blue)}
+.btn{font:inherit;font-weight:600;border-radius:6px;min-height:44px;padding:0 20px;cursor:pointer;border:2px solid var(--blue);
+  background:var(--blue);color:#fff}
+.btn.out{background:transparent;color:var(--accent);border-color:var(--accent)}
+.btn.stop{background:var(--copper-text);border-color:var(--copper-text);color:#fff}
+@media (prefers-color-scheme: dark){ .btn{border-color:#5a85b0} .btn.stop{background:#8f5524;border-color:var(--copper)} }
+.btn.sm{min-height:36px;padding:0 12px;font-weight:600;font-size:14px}
+.actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:20px}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.est .big{font-size:22px;font-weight:600;color:var(--accent)}
+.est dl{margin:0}
+.est dt{font-size:14px;color:var(--muted)}
+.est dd{margin:0 0 12px}
+.cmd{font-family:var(--mono);font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;
+  word-break:break-all;white-space:pre-wrap}
+details{border-top:1px solid var(--line);padding-top:12px;margin-top:16px}
+summary{cursor:pointer;font-weight:600;min-height:32px;color:var(--accent)}
+.note{border-left:4px solid var(--copper);background:var(--copper-soft);padding:10px 14px;border-radius:0 6px 6px 0;margin:12px 0}
+.note b{color:var(--copper-text)}
+.info{border-left:4px solid var(--blue);background:var(--accent-soft);padding:10px 14px;border-radius:0 6px 6px 0;margin:12px 0}
+.stages{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:12px 0 16px;padding:0;list-style:none}
+.stages li{font-size:14px;text-align:center;padding:8px 4px;border-top:4px solid var(--line);color:var(--muted)}
+.stages li.done{border-top-color:var(--grey)}
+.stages li.now{border-top-color:var(--blue);color:var(--text);font-weight:600}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.tile{border:1px solid var(--line);border-radius:6px;padding:12px}
+.tile .n{font-size:28px;font-weight:600;line-height:1.2}
+.tile .l{font-size:14px;color:var(--muted)}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--copper)}
+.member{font-family:var(--mono);font-size:16px;padding:10px 0;border-bottom:1px solid var(--line);word-break:break-all}
+.member:last-child{border-bottom:0}
+.member small{display:block;font-family:"Segoe UI",system-ui,sans-serif;font-size:14px;color:var(--muted)}
+.ok{color:var(--accent);font-weight:600}
+textarea{width:100%;min-height:170px;font-family:var(--mono);font-size:13px;color:var(--text);background:var(--bg);
+  border:1px solid var(--line);border-radius:6px;padding:10px}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top;font-size:15px}
+th{font-size:14px;color:var(--muted);font-weight:600}
+.state{font-size:14px;font-weight:600;white-space:nowrap}
+.state.run{color:var(--accent)}
+.state.warn{color:var(--copper-text)}
+.state.idle{color:var(--muted)}
+.tabs2{display:flex;gap:8px;margin-bottom:12px}
+.adv{display:grid;grid-template-columns:1fr 1fr;gap:4px 24px}
+.opt{padding:8px 0;border-bottom:1px solid var(--line)}
+.opt .o{font-family:var(--mono);font-size:13px;color:var(--muted)}
+.opt .h{font-size:14px;color:var(--muted)}
+@media (max-width:900px){
+  .grid{grid-template-columns:1fr}
+  .side{position:static}
+  .adv{grid-template-columns:1fr}
+}
+@media (max-width:600px){
+  .top{min-height:48px}
+  nav{position:fixed;bottom:0;left:0;right:0;background:var(--blue);justify-content:space-around;z-index:5;
+    border-top:1px solid #163a5a;flex-wrap:nowrap}
+  nav button{min-height:56px;padding:0 6px;font-size:13px;flex:1}
+  .seg{grid-template-columns:repeat(2,1fr)}
+  .tiles{grid-template-columns:repeat(2,1fr)}
+  .tile .n{font-size:22px}
+  .stages{grid-template-columns:repeat(5,1fr)}
+  .stages li{font-size:11px;padding:6px 1px}
+  .hide-s{display:none}
+  .panel{padding:14px}
+  table.cards thead{display:none}
+  table.cards tr{display:block;border:1px solid var(--line);border-radius:6px;margin-bottom:10px;padding:6px 10px;background:var(--surface)}
+  table.cards td{display:block;border:0;padding:3px 0}
+}
+@media (prefers-reduced-motion: reduce){ *{transition:none!important;animation:none!important} }
+@media (forced-colors: active){ .panel,.kind,.tile,.seg button,.btn{border:1px solid CanvasText} }
+/* keep every column able to shrink to a phone's width */
+.grid > *, .row > *, .adv > *{min-width:0}
+select{width:auto;max-width:100%;text-overflow:ellipsis}
+@media (max-width:900px){ .grid{grid-template-columns:minmax(0,1fr)} select{width:100%} }
+@media (max-width:600px){ nav button{white-space:normal;line-height:1.2;min-width:0} .check{flex-wrap:wrap} }
+</style>
+</head>
+<body>
+<div class="banner">Mock-up: a picture of the design, not the program. Figures marked <span class="ex">example</span> are examples. The bar jumps between the five screens shown here; the program's own bar has New hunt, Running, Hunts and finds, Settings and Help.</div>
+<header>
+  <div class="top">
+    <div class="brand">kt <small>prime search</small></div>
+    <nav aria-label="Main">
+      <button data-go="start" aria-current="page">New hunt</button>
+      <button data-go="running">Running<span class="dot" aria-label="(a hunt is running)"></span></button>
+      <button data-go="hunts">Hunts and finds</button>
+      <button data-go="find">A find</button>
+      <button data-go="advanced">More settings</button>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+<!-- ================= START ================= -->
+<section id="start" class="screen on" aria-labelledby="h-start">
+  <h1 id="h-start">What do you want to look for?</h1>
+  <p class="muted">Pick a kind of prime and a size. Every find is proved by the program before it is shown.</p>
+  <div class="grid">
+    <div>
+      <div class="panel">
+        <div class="step">Step 1</div>
+        <h2>How many primes together?</h2>
+        <div class="seg" role="group" aria-label="How many primes together">
+          <button data-count="1" aria-pressed="false"><b>Single</b><span>one prime</span></button>
+          <button data-count="2" aria-pressed="true"><b>Double</b><span>two primes</span></button>
+          <button data-count="3" aria-pressed="false"><b>Triple</b><span>three primes</span></button>
+          <button data-count="4" aria-pressed="false"><b>Quadruple</b><span>four primes</span></button>
+        </div>
+        <div class="step">Step 2</div>
+        <h2>Which form?</h2>
+        <div class="kinds" id="kinds" role="radiogroup" aria-label="Which form"></div>
+        <p class="small muted" style="margin-top:10px">K and m are whole numbers the program chooses. K is odd; 2<sup>m</sup> means 2 multiplied by itself m times.</p>
+      </div>
+
+      <div class="panel">
+        <h2>Size</h2>
+        <div class="muted small">Size of the largest number, in decimal digits</div>
+        <div class="presets" role="group" aria-label="Size presets">
+          <button aria-pressed="false">1,000</button><button aria-pressed="false">5,000</button>
+          <button aria-pressed="true">10,000</button><button aria-pressed="false">50,000</button>
+          <button aria-pressed="false">100,000</button><button aria-pressed="false">200,000</button>
+          <button aria-pressed="false">Other…</button>
+        </div>
+        <p class="small muted">Graphics card: 5,000 to about 1,183,600 digits. Processor: any size; above about 20,000 digits the processor is slow.</p>
+
+        <label class="f" for="dev">Device</label>
+        <div class="row">
+          <select id="dev">
+            <option>Automatic (recommended)</option>
+            <option>Processor: Intel Core i5-11400F, 12 threads</option>
+            <option>Graphics card: NVIDIA GeForce RTX 4070, 12,282 MB</option>
+          </select>
+          <button class="btn out sm" type="button">Check this device</button>
+        </div>
+        <p class="small muted" style="margin-top:6px">Automatic uses the graphics card when it is faster for this hunt, and the processor otherwise. <span class="ex">example</span></p>
+
+        <h3 style="margin-top:20px">How long to run</h3>
+        <div class="check"><input type="checkbox" id="c1" checked><label for="c1">Stop after a time:</label>
+          <input type="number" value="1" style="width:80px" aria-label="Amount"><select aria-label="Unit"><option>minutes</option><option selected>hours</option><option>days</option></select></div>
+        <div class="check"><input type="checkbox" id="c2" checked><label for="c2">Stop after finds:</label>
+          <input type="number" value="1" style="width:80px" aria-label="Finds"></div>
+        <p class="small muted">Stops after 1 hour or 1 find, whichever comes first.</p>
+
+        <h3 style="margin-top:20px">Where results go</h3>
+        <label class="f" for="rf" style="margin-top:4px">Results folder</label>
+        <div class="row"><input id="rf" type="text" value="Documents\kt-results" style="flex:1;min-width:200px">
+          <button class="btn out sm" type="button">Change…</button><button class="btn out sm" type="button">Open folder</button></div>
+        <label class="f" for="nm">Name of this hunt</label>
+        <input id="nm" type="text" value="twin-10000-a3f9">
+
+        <details>
+          <summary>Use of this PC</summary>
+          <label class="f" for="thr">Processor threads</label>
+          <select id="thr"><option>All (12)</option><option>8</option><option>6</option><option>4</option></select>
+          <div class="check"><input type="checkbox" id="u1" checked><label for="u1">Run at low priority, so the PC stays quick for other work</label></div>
+          <div class="check"><input type="checkbox" id="u2"><label for="u2">Pause while these programs run…</label></div>
+          <div class="check"><input type="checkbox" id="u3"><label for="u3">Run only between 22:00 and 07:00</label></div>
+          <div class="check"><input type="checkbox" id="u4"><label for="u4">Keep the graphics card free while I use the PC</label></div>
+        </details>
+        <details>
+          <summary>More settings</summary>
+          <p class="small muted">Every option of the command line, with plain explanations. <button class="btn out sm" type="button" data-go="advanced">Open More settings</button></p>
+        </details>
+
+        <div class="actions">
+          <button class="btn" type="button" data-go="running">Start hunt</button>
+          <button class="btn out" type="button">Measure speed first</button>
+        </div>
+      </div>
+    </div>
+
+    <aside class="side">
+      <div class="panel est" aria-live="polite">
+        <h2>Before you start <span class="ex">example</span></h2>
+        <dl>
+          <dt>Expected time per find on this PC</dt>
+          <dd><span class="big">about 37 minutes</span></dd>
+          <dt>Chance of at least 1 find in 1 hour</dt>
+          <dd><span class="big">about 80%</span></dd>
+          <dt>Based on</dt>
+          <dd class="small">Measured on this PC on 9 Dec 2026, graphics card, 10,000 digits.</dd>
+        </dl>
+        <details style="margin-top:0">
+          <summary>How this is worked out</summary>
+          <p class="small">Finds come by chance. From the size and the kind, the program knows how many numbers it must test, on average, for one find. It measures how many numbers this PC tests per second. The first divided by the second is the average time per find. Some finds come much sooner, some much later. The time to set up and to sieve is not included.</p>
+        </details>
+      </div>
+      <div class="panel">
+        <h3>The same command in a terminal</h3>
+        <div class="cmd" id="cmd">kt hunt record --kind twin --digits 10000 --exact-digits --seed 48213 --finds 1 --minutes 60 --tag twin-10000-a3f9</div>
+        <p class="small muted" style="margin:8px 0 0">Typed in a terminal, this command does the same thing. <span class="ex">example</span></p>
+        <button class="btn out sm" type="button" style="margin-top:8px">Copy</button>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- ================= RUNNING ================= -->
+<section id="running" class="screen" aria-labelledby="h-run">
+  <div class="info" role="status"><b>Found and proved:</b> twin primes, 10,000 digits. <button class="btn sm" type="button" data-go="find">Show it</button></div>
+  <h1 id="h-run">Twin primes, 10,000 digits <span class="ex">example</span></h1>
+  <p class="muted">twin-10000-a3f9 · graphics card: NVIDIA GeForce RTX 4070</p>
+  <div class="panel">
+    <ol class="stages" aria-label="Stages">
+      <li class="done">Checking the device</li><li class="done">Measuring speed</li><li class="done">Sieving</li>
+      <li class="now" aria-current="step">Testing</li><li>Proving</li>
+    </ol>
+    <p class="small muted">Testing: each number gets a quick test with an error check; numbers that pass are proved.</p>
+    <div class="tiles">
+      <div class="tile"><div class="n">382,140</div><div class="l">Tests done</div></div>
+      <div class="tile"><div class="n">122.5</div><div class="l">Tests per second</div></div>
+      <div class="tile"><div class="n">~37 min</div><div class="l">Expected time to the next find</div></div>
+      <div class="tile"><div class="n">1 of 3</div><div class="l">Finds so far</div></div>
+      <div class="tile"><div class="n">52 min</div><div class="l">Running for</div></div>
+      <div class="tile"><div class="n">14:30</div><div class="l">Planned end</div></div>
+    </div>
+    <p style="margin-top:16px">Error checks: <b>382,140 passed, 0 failed</b> <span class="small muted">(every test carries a check that catches calculation errors)</span></p>
+    <div class="actions">
+      <button class="btn out" type="button">Pause</button>
+      <button class="btn stop" type="button">Stop</button>
+    </div>
+    <p class="small muted" style="margin-top:12px">Stop finishes the current batch and saves. You can continue later from Hunts and finds.<br>Closing this window does not stop the hunt. Use Stop.</p>
+    <details><summary>Details</summary>
+      <p class="small muted">Sieve depth 2^37 · 412,900 numbers left after the sieve · one find expected every 271,950 tests · arithmetic: the card, two primes · batch of 512 · process 8124 <span class="ex">example</span></p>
+    </details>
+  </div>
+
+  <div class="panel">
+    <h3>Sieving, as it looks earlier in a hunt <span class="ex">example</span></h3>
+    <p class="small muted">Removing numbers with small factors before testing. Stage 4 of about 7.</p>
+    <div class="bar" role="progressbar" aria-valuenow="57" aria-valuemin="0" aria-valuemax="100" aria-label="Sieve"><i style="width:57%"></i></div>
+  </div>
+
+  <div class="panel">
+    <h3>How a failed check is shown <span class="ex">example</span></h3>
+    <div class="note" role="alert"><b>A check found a calculation error.</b> The number was tested again with exact arithmetic, so no result is affected. One error can be chance. More than one means this device is not calculating reliably: it may be too hot, overclocked, or need a new driver.
+      <div style="margin-top:8px"><button class="btn out sm" type="button">What should I do?</button></div></div>
+  </div>
+</section>
+
+<!-- ================= A FIND ================= -->
+<section id="find" class="screen" aria-labelledby="h-find">
+  <h1 id="h-find"><span class="ok">&#10003; Proved:</span> twin primes, 9,999 digits <span class="ex">example</span></h1>
+  <p class="muted">Found 9 Dec 2026, 17:21, by hunt first-10k.</p>
+  <div class="panel">
+    <div class="member">903674398635 · 2<sup>33176</sup> − 1<small>9,999 digits · proved prime by the Lucas–Lehmer–Riesel test</small></div>
+    <div class="member">903674398635 · 2<sup>33176</sup> + 1<small>9,999 digits · proved prime by Proth's test</small></div>
+  </div>
+  <div class="panel">
+    <h3>Certificate</h3>
+    <p class="small">certs/first-10k_903674398635_33176.cert<br><span class="muted">Written and checked again by kt.</span></p>
+    <div class="actions" style="margin-top:8px">
+      <button class="btn out sm" type="button">Show certificate</button>
+      <button class="btn sm" type="button">Check it again with the separate checker</button>
+      <button class="btn out sm" type="button">Open the results folder</button>
+      <button class="btn out sm" type="button">Copy the numbers</button>
+    </div>
+    <p class="small muted" style="margin-top:10px">The separate checker is a small program that shares no code with kt. It repeats both proofs. It needs Python 3 and gmpy2.</p>
+  </div>
+  <div class="panel">
+    <h3>Text for reporting this find</h3>
+    <textarea readonly aria-label="Text for reporting this find">Twin primes 903674398635*2^33176-1 and 903674398635*2^33176+1
+Digits: 9,999 each
+Proofs: 903674398635*2^33176-1 by the Lucas-Lehmer-Riesel test;
+        903674398635*2^33176+1 by Proth's test
+Program: kt 0.2.0 (sieve, tests and proofs)
+Certificate: first-10k_903674398635_33176.cert
+Re-check with PFGW:
+  pfgw64 -f0 -tp -q"903674398635*2^33176-1"
+  pfgw64 -f0 -t -q"903674398635*2^33176+1"</textarea>
+    <div class="actions" style="margin-top:8px"><button class="btn out sm" type="button">Copy text</button></div>
+    <div class="info small">Nothing has been sent anywhere. kt makes no network connections. Whether and where you announce this find is your choice.</div>
+  </div>
+</section>
+
+<!-- ================= HUNTS ================= -->
+<section id="hunts" class="screen" aria-labelledby="h-hunts">
+  <h1 id="h-hunts">Hunts and finds</h1>
+  <div class="tabs2" role="group" aria-label="View"><button class="btn sm" type="button" aria-pressed="true">Hunts</button><button class="btn out sm" type="button" aria-pressed="false">Finds</button></div>
+  <p class="small muted">In Documents\kt-results <span class="ex">example</span></p>
+  <div class="panel" style="padding:8px 12px">
+  <table class="cards">
+    <thead><tr><th>Name</th><th>Kind and size</th><th>Finds</th><th class="hide-s">Tests done</th><th class="hide-s">Time</th><th>State</th><th></th></tr></thead>
+    <tbody>
+      <tr><td>twin-10000-a3f9</td><td>Twin primes, 10,000 digits</td><td>1 of 3</td><td class="hide-s">382,140</td><td class="hide-s">52 min</td>
+        <td><span class="state run">Running</span></td><td><button class="btn out sm" type="button" data-go="running">Show</button></td></tr>
+      <tr><td>twin-200000-b812</td><td>Twin primes, 200,000 digits</td><td>0</td><td class="hide-s">61,904</td><td class="hide-s">68 days</td>
+        <td><span class="state run">Running in another kt (process 5120)</span></td><td><button class="btn out sm" type="button">Show</button></td></tr>
+      <tr><td>sophie-5000-71c2</td><td>Sophie Germain pairs, 5,000 digits</td><td>2 of 5</td><td class="hide-s">1,208,377</td><td class="hide-s">6 h 10 min</td>
+        <td><span class="state idle">Stopped</span></td><td><button class="btn sm" type="button">Continue</button></td></tr>
+      <tr><td>riesel-50000-0d4e</td><td>Riesel primes, 50,000 digits</td><td>4</td><td class="hide-s">9,880</td><td class="hide-s">3 days</td>
+        <td><span class="state idle">Range used up</span></td><td><button class="btn out sm" type="button">New range</button></td></tr>
+      <tr><td>chain3-3000-9a10</td><td>Cunningham chains, first kind, 3,000 digits</td><td>1 of 1</td><td class="hide-s">5,412,006</td><td class="hide-s">2 days</td>
+        <td><span class="state idle">Finished</span></td><td><button class="btn out sm" type="button">Show</button></td></tr>
+      <tr><td>twin-50000-c3d1</td><td>Twin primes, 50,000 digits</td><td>0</td><td class="hide-s">220,512</td><td class="hide-s">14 h</td>
+        <td><span class="state warn">Stopped: the disk was full</span></td><td><button class="btn sm" type="button">Continue</button></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <h2 style="margin-top:24px">Finds <span class="ex">example</span></h2>
+  <div class="panel" style="padding:8px 12px">
+  <table class="cards">
+    <thead><tr><th>Find</th><th>Kind</th><th>Digits</th><th>Date</th><th>Checks</th></tr></thead>
+    <tbody>
+      <tr><td><a href="#" data-go="find">903674398635·2^33176 ± 1</a></td><td>Twin primes</td><td>9,999</td><td>9 Dec 2026</td><td><span class="ok">&#10003; proved</span> · separate checker: yes</td></tr>
+      <tr><td>…·2^16567 − 1, …·2^16568 − 1</td><td>Sophie Germain pair</td><td>5,000</td><td>10 Dec 2026</td><td><span class="ok">&#10003; proved</span> · separate checker: not yet</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<!-- ================= ADVANCED ================= -->
+<section id="advanced" class="screen" aria-labelledby="h-adv">
+  <h1 id="h-adv">More settings</h1>
+  <p class="muted">Every option of the command line. Leave them on automatic unless you have a reason. The command line below changes as you change them.</p>
+  <div class="panel">
+    <h2>Range</h2>
+    <div class="adv">
+      <div class="opt"><label class="f" style="margin:0" for="a1">Range shape</label><select id="a1"><option>K range</option><option>Family k·n² (twins only, processor only)</option></select><div class="h">Family: twins of the form k·n² ± 1 for one chosen k.</div><div class="o">hunt record / hunt family</div></div>
+      <div class="opt"><label class="f" style="margin:0" for="a2">Bits of K</label><input id="a2" type="number" value="40"><div class="h">How large K may be.</div><div class="o">--k-bits</div></div>
+      <div class="opt"><label class="f" style="margin:0" for="a3">How many values of K</label><input id="a3" type="text" value="Automatic"><div class="h">Automatic: enough for about 20 finds on average.</div><div class="o">--k-count</div></div>
+      <div class="opt"><label class="f" style="margin:0" for="a4">Starting point</label><input id="a4" type="number" value="48213"><div class="h">Picks where the search starts and its order. Each new hunt gets a random one, so two people do not search the same numbers. Any number works.</div><div class="o">--seed</div></div>
+      <div class="opt"><div class="check"><input type="checkbox" id="a5" checked><label for="a5"><b>Exactly this many digits</b></label></div><div class="h">Without it, some numbers may have one digit fewer.</div><div class="o">--exact-digits</div></div>
+      <div class="opt"><div class="check"><input type="checkbox" id="a6" checked><label for="a6"><b>When the range is used up, go on in the next range</b></label></div><div class="o">--next-window</div></div>
+    </div>
+  </div>
+  <div class="panel">
+    <h2>Sieve and tests</h2>
+    <div class="adv">
+      <div class="opt"><label class="f" style="margin:0" for="b1">Sieve depth</label><input id="b1" type="text" value="Automatic"><div class="h">Before testing, numbers with small factors are removed. Automatic stops when removing costs more time than testing.</div><div class="o">--depth</div></div>
+      <div class="opt"><label class="f" style="margin:0" for="b2">Arithmetic on the processor</label><select id="b2"><option>Automatic (fastest)</option><option>Own fast arithmetic, 8 or 4 numbers at once (vfft)</option><option>Own arithmetic, one number (fft)</option><option>Exact arithmetic, GMP with the form's reduction (special)</option><option>Exact arithmetic, GMP (generic)</option></select><div class="o">--reduce</div></div>
+      <div class="opt"><label class="f" style="margin:0" for="b3">Order of the tests</label><select id="b3"><option>Automatic (checked)</option><option>Checked: quick test with an error check first</option><option>Plain: proof test straight away, with spot checks</option></select><div class="h">The error check is the Gerbicz check.</div><div class="o">--chain</div></div>
+      <div class="opt"><label class="f" style="margin:0" for="b4">Spot checks, 1 in N</label><input id="b4" type="number" value="100"><div class="h">Plain order only. 0 turns them off.</div><div class="o">--spot-check</div></div>
+      <div class="opt"><div class="check"><input type="checkbox" id="b5" checked><label for="b5"><b>Speed trial at the start</b></label></div><div class="h">About four seconds to pick how many numbers each thread tests at once.</div><div class="o">--load-trial</div></div>
+      <div class="opt"><label class="f" style="margin:0" for="b6">Numbers per batch</label><input id="b6" type="text" value="Automatic"><div class="h">Automatic: about 10 seconds of work.</div><div class="o">--batch</div></div>
+      <div class="opt"><label class="f" style="margin:0" for="b7">Vector width of the processor</label><select id="b7"><option>Automatic</option><option>AVX-512</option><option>AVX2</option><option>None (scalar)</option></select><div class="o">KT_SIMD</div></div>
+    </div>
+  </div>
+  <div class="panel">
+    <h2>Device and stopping</h2>
+    <div class="adv">
+      <div class="opt"><label class="f" style="margin:0" for="c3">Graphics card number</label><select id="c3"><option>0: NVIDIA GeForce RTX 4070</option></select><div class="o">--card</div></div>
+      <div class="opt"><label class="f" style="margin:0" for="c4">Stop after this many tests</label><input id="c4" type="text" value="No limit"><div class="h">For timing runs.</div><div class="o">--max-tests</div></div>
+    </div>
+    <div class="actions"><button class="btn out sm" type="button">Reset all to automatic</button></div>
+  </div>
+  <div class="panel">
+    <h3>The same command in a terminal</h3>
+    <div class="cmd">kt hunt record --kind twin --digits 10000 --exact-digits --seed 48213 --k-bits 40 --chain checked --spot-check 100 --load-trial on --next-window auto --device auto --card 0 --finds 1 --minutes 60 --tag twin-10000-a3f9 --results "Documents\kt-results"</div>
+    <p class="small muted" style="margin:8px 0 0">Options left on automatic are shown here for clarity; the window leaves them out. <span class="ex">example</span></p>
+  </div>
+  <div class="panel">
+    <h2>Tools</h2>
+    <p class="small muted">These tools write no files, except a certificate if you ask for one.</p>
+    <div class="actions" style="margin-top:4px">
+      <button class="btn out sm" type="button">Test one number or pair</button>
+      <button class="btn out sm" type="button">Time one test</button>
+      <button class="btn out sm" type="button">Sieve only</button>
+      <button class="btn out sm" type="button">Card speed</button>
+      <button class="btn out sm" type="button">Processor speed on a file of numbers</button>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<script>
+var KINDS = {
+  1: [
+    {n:"Riesel prime", e:"K·2<sup>m</sup> − 1", d:"A prime just below K times a power of two.", p:"the Lucas–Lehmer–Riesel test", card:true, id:"riesel"},
+    {n:"Proth prime", e:"K·2<sup>m</sup> + 1", d:"A prime just above K times a power of two.", p:"Proth's test", card:false, id:"proth"},
+    {n:"Generalised Fermat prime", e:"b<sup>2<sup>n</sup></sup> + 1", d:"A prime one more than a number raised to a power of two.", p:"to be decided", planned:true}
+  ],
+  2: [
+    {n:"Twin primes", e:"K·2<sup>m</sup> − 1 and K·2<sup>m</sup> + 1", d:"Two primes that differ by 2.", p:"the Lucas–Lehmer–Riesel test and Proth's test", card:true, id:"twin"},
+    {n:"Sophie Germain pair", e:"p = K·2<sup>m</sup> − 1 and 2p + 1", d:"A prime p for which 2p + 1 is prime too.", p:"the Lucas–Lehmer–Riesel test, both", card:true, id:"sophie"},
+    {n:"Cunningham pair, second kind", e:"p = K·2<sup>m</sup> + 1 and 2p − 1", d:"A prime p for which 2p − 1 is prime too.", p:"Proth's test, both", card:false, id:"cunningham2"},
+    {n:"Cyclotomic twins", e:"b<sup>2<sup>n</sup></sup> − b<sup>2<sup>n−1</sup></sup> ± 1", d:"Twin primes of another form, set by b and n.", p:"to be decided", planned:true}
+  ],
+  3: [
+    {n:"Twin with a Sophie Germain prime", e:"K·2<sup>m</sup> − 1, K·2<sup>m</sup> + 1, K·2<sup>m+1</sup> − 1", d:"A twin pair whose lower prime p also has 2p + 1 prime.", p:"the Lucas–Lehmer–Riesel test and Proth's test", card:true, id:"twin-sophie"},
+    {n:"Cunningham chain, first kind", e:"p, 2p + 1, 4p + 3 with p = K·2<sup>m</sup> − 1", d:"Three primes, each twice the one before plus 1.", p:"the Lucas–Lehmer–Riesel test", card:true, id:"chain3"},
+    {n:"Cunningham chain, second kind", e:"p, 2p − 1, 4p − 3 with p = K·2<sup>m</sup> + 1", d:"Three primes, each twice the one before minus 1.", p:"Proth's test", card:false, id:"chain3-2"}
+  ],
+  4: [
+    {n:"Bi-twin chain", e:"K·2<sup>m</sup> ± 1 and K·2<sup>m+1</sup> ± 1", d:"Two twin pairs, the second at twice the size of the first.", p:"the Lucas–Lehmer–Riesel test and Proth's test", card:true, id:"bitwin"}
+  ]
+};
+function showKinds(c){
+  var box = document.getElementById('kinds'), html = '';
+  KINDS[c].forEach(function(k, i){
+    var first = (i === 0);
+    html += '<label class="kind' + (k.planned ? ' planned' : '') + (first ? ' sel' : '') + '">' +
+      '<input type="radio" name="kind"' + (k.planned ? ' disabled' : '') + (first ? ' checked' : '') + '>' +
+      '<span class="name">' + k.n + '</span>' +
+      '<div class="eq">' + k.e + '</div>' +
+      '<div class="small">' + k.d + '</div>' +
+      '<div class="tags">' +
+        (k.planned ? '<span class="tag">Planned: not available yet</span>' :
+          '<span class="tag">Proved by ' + k.p + '</span>' +
+          (k.card ? '<span class="tag">Processor and graphics card</span>'
+                  : '<span class="tag cpu" title="The graphics card part of kt tests numbers of the form K·2^m − 1; this form starts with K·2^m + 1.">Processor only</span>')) +
+      '</div></label>';
+  });
+  box.innerHTML = html;
+  box.querySelectorAll('input[type=radio]').forEach(function(r){
+    r.addEventListener('change', function(){
+      box.querySelectorAll('.kind').forEach(function(l){ l.classList.remove('sel'); });
+      r.closest('.kind').classList.add('sel');
+    });
+  });
+}
+document.querySelectorAll('[data-count]').forEach(function(b){
+  b.addEventListener('click', function(){
+    document.querySelectorAll('[data-count]').forEach(function(x){ x.setAttribute('aria-pressed', 'false'); });
+    b.setAttribute('aria-pressed', 'true');
+    showKinds(b.getAttribute('data-count'));
+  });
+});
+function go(id){
+  document.querySelectorAll('.screen').forEach(function(s){ s.classList.toggle('on', s.id === id); });
+  document.querySelectorAll('nav button').forEach(function(n){
+    if (n.getAttribute('data-go') === id) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current');
+  });
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll('[data-go]').forEach(function(el){
+  el.addEventListener('click', function(e){ e.preventDefault(); go(el.getAttribute('data-go')); });
+});
+showKinds(2);
+</script>
+</body>
+</html>
