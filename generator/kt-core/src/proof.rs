@@ -1222,10 +1222,11 @@ fn fermat_special(form: &Form) -> bool {
 /// case, and `probable_prime == false` proves N composite. A residue wiped to zero stays zero and would give
 /// 0 = 0; a true chain never holds zero, so a zero product d_t counts as a failed check.
 ///
-/// A form the chain does not take ([`vfft_available`]) is tested with GMP. Errors as [`llr_batch`].
+/// A form the chain does not take ([`vfft_available`]) is tested with GMP; so where this CPU or `KT_SIMD` gives no
+/// vector level, every form is (the card's fallback at a size or on a PC the chain does not take). Error if a form
+/// is outside the range of the test.
 pub fn fermat_batch(forms: &[Form]) -> Result<Vec<(FermatResult, ArithStats)>> {
     let level = fftsq::simd_in_use();
-    let w = vsq::lanes(level).ok_or(NO_LANES)?;
     let mut out: Vec<Option<(FermatResult, ArithStats)>> = vec![None; forms.len()];
     let mut by_m: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
     for (i, f) in forms.iter().enumerate() {
@@ -1242,6 +1243,8 @@ pub fn fermat_batch(forms: &[Form]) -> Result<Vec<(FermatResult, ArithStats)>> {
         }
     }
     for members in by_m.into_values() {
+        // A form is in `by_m` only where the chain takes it, so only where this level has lanes.
+        let w = vsq::lanes(level).ok_or(NO_LANES)?;
         for group in members.chunks(w) {
             let fs: Vec<Form> = group.iter().map(|&i| forms[i].clone()).collect();
             for (&i, (probable_prime, stats)) in group.iter().zip(fermat_group(&fs, level)?) {

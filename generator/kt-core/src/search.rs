@@ -1337,8 +1337,9 @@ pub struct HuntConfig {
     /// Seconds each setting of the load trial runs.
     pub trial_secs: f64,
     /// The device the tests run on, as its trial found it: for a new tag the test time is 1 / its tests per second
-    /// (no test is timed on the processor and no load trial runs), and the report goes into the record. Not a
-    /// setting: a resume may run on another device.
+    /// (no test is timed on the processor and no load trial runs), and the report goes into the record. With the
+    /// device handed in, the checked order needs no processor vector chain for the size (a new tag, and its resume).
+    /// Not a setting: a resume may run on another device.
     pub device_report: Option<DeviceReport>,
     /// Test-only fault injected at one test position (`spot_check_disagreement_stops`,
     /// `plus_side_checked_with_special`, `test_error_records_session`).
@@ -1874,6 +1875,18 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             ));
         }
         need_lanes(&cfg.tag, resolved, true)?;
+        // The checked order without a device and its report runs on the processor's vector chain: where that chain
+        // does not take the size (a tag made on the card), it is refused before anything is written.
+        if chain == Chain::Checked
+            && !(device.is_some() && cfg.device_report.is_some())
+            && (plan.is_family() || !crate::proof::vfft_available(&plan.form_of(plan.candidate(0))?))
+        {
+            return Err(format!(
+                "tag {} uses the checked order, which at this size needs the graphics card (or a processor whose \
+                 vector chain takes the size): resume it with --device gpu (the record is unchanged)",
+                cfg.tag
+            ));
+        }
         let sieve = plan.load_sieve(&cfg.results.join(&rec.sieve_file))?;
         if sieve.depth() != rec.depth {
             return Err(format!("sieve file depth {} differs from the record's {}", sieve.depth(), rec.depth));
@@ -1910,10 +1923,13 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             Chain::Auto => Chain::Plain,
             c => c,
         };
-        if chain == Chain::Checked && resolved != Reduce::Vfft {
+        // A device handed in with its report (a card) runs the checked Fermat tests itself, so the processor's
+        // vector chain need not take the size; the record keeps the processor's resolved reduction.
+        let on_device = device.is_some() && cfg.device_report.is_some();
+        if chain == Chain::Checked && resolved != Reduce::Vfft && !on_device {
             return Err(format!("--chain checked needs --reduce vfft (the reduction here is {})", resolved.name()));
         }
-        if chain == Chain::Checked && !taken {
+        if chain == Chain::Checked && !taken && !on_device {
             return Err("--chain checked: the vfft chain does not take this size or K (use --chain plain)".into());
         }
         let mut settings = plan.settings(&cfg.depth, cfg.reduce, resolved);
@@ -3931,6 +3947,131 @@ mod tests {
         assert_eq!(names, ["slow", "cpu"]);
         assert_eq!(b.settings, a.settings);
         assert_eq!(read_record(&results.join("n.json")).unwrap().sessions[1].device, "cpu");
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    // -----------------------------------------------------------------------------------------------------
+    // The checked order on a device with a report where the processor's vector chain does not take the size.
+
+    /// A test device that answers the Fermat test to base 3 with GMP alone (`pow_mod`), so it needs no vector
+    /// chain: 3^(N+1) ≡ 9 (mod N) for N = K·2^m − 1.
+    struct Gmp;
+
+    impl FermatDevice for Gmp {
+        fn name(&self) -> String {
+            "gmp".into()
+        }
+        fn accepts(&self, form: &Form) -> bool {
+            form.check_proth_range().is_ok() && form.m >= 2
+        }
+        fn fermat(&self, forms: &[Form]) -> Result<Vec<(crate::proof::FermatResult, ArithStats)>> {
+            Ok(forms
+                .iter()
+                .map(|f| {
+                    let n = (Integer::from(&f.k) << f.m) - 1u32;
+                    let e = Integer::from(&n + 1u32);
+                    let x = Integer::from(3u32).pow_mod(&e, &n).expect("positive exponent");
+                    let probable_prime = x == Integer::from(9u32) % &n;
+                    (crate::proof::FermatResult { probable_prime, base: 3 }, ArithStats::default())
+                })
+                .collect())
+        }
+    }
+
+    /// A checked hunt of `record_target(1)` with the vector levels ruled out on this thread (the hunt's pool takes
+    /// its level), so that the processor's vector chain takes no size.
+    fn no_vfft_config(tag: &str, results: &Path) -> HuntConfig {
+        crate::fftsq::force_scalar(true);
+        let p = plan(&record_target(1)).unwrap();
+        assert!(!crate::proof::vfft_available(&p.form_of(p.candidate(0)).unwrap()));
+        let mut c = config(record_target(1), tag, results, 2);
+        c.chain = Chain::Checked;
+        c.batch = Some(16);
+        c
+    }
+
+    /// A new tag whose tests run on a device handed in with a report may use the checked order where the vector
+    /// chain does not take the size: the record keeps the processor's resolved reduction and the order "checked",
+    /// and its verdicts are the plain order's (a −1 prime followed up, the twin at position 26 proven).
+    #[test]
+    fn checked_on_device_without_vfft_runs() {
+        let results = temp_results("novfft_run");
+        let plain_dir = temp_results("novfft_plain");
+        let stop = AtomicBool::new(false);
+        let mut c = no_vfft_config("v", &results);
+        c.device_report = Some(report(50.0));
+        let got = hunt_with(&c, &stop, Some(&Gmp));
+        let mut p = config(record_target(1), "v", &plain_dir, 2);
+        p.chain = Chain::Plain;
+        p.batch = Some(16);
+        let plain = hunt(&p, &stop);
+        crate::fftsq::force_scalar(false);
+        let got = got.unwrap();
+        let plain = plain.unwrap();
+        assert_eq!(got.settings.chain, "checked");
+        assert_ne!(got.settings.reduce_resolved, "vfft");
+        assert_eq!(got.settings.reduce_resolved, plain.settings.reduce_resolved);
+        assert_eq!((got.tests_minus, got.minus_primes, got.tests_plus), (27, 3, 3));
+        assert_eq!(
+            (got.tests_minus, got.minus_primes, got.tests_plus, &got.twins.iter().map(|t| (&t.k, t.index)).collect::<Vec<_>>()),
+            (plain.tests_minus, plain.minus_primes, plain.tests_plus, &plain.twins.iter().map(|t| (&t.k, t.index)).collect())
+        );
+        assert_eq!((got.fermat_prp, got.fermat_pseudoprimes), (3, 0));
+        assert_eq!(got.sessions[0].device, "gmp");
+        assert_eq!(check_json_twins(&results, "v"), 1);
+        std::fs::remove_dir_all(&results).ok();
+        std::fs::remove_dir_all(&plain_dir).ok();
+    }
+
+    /// Without a device report the same hunt is refused as before, with the present message, before anything is
+    /// written; on the processor's own device as on one handed in.
+    #[test]
+    fn checked_without_vfft_and_report_refused() {
+        let results = temp_results("novfft_refused");
+        let stop = AtomicBool::new(false);
+        let c = no_vfft_config("w", &results);
+        let own = hunt(&c, &stop);
+        let given = hunt_with(&c, &stop, Some(&Gmp));
+        crate::fftsq::force_scalar(false);
+        for e in [own.unwrap_err(), given.unwrap_err()] {
+            assert!(e.starts_with("--chain checked needs --reduce vfft (the reduction here is "), "{e}");
+        }
+        assert!(!results.join("w.json").exists());
+        assert!(!results.join("sieve").join("w.sieve").exists());
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// Such a tag resumed on the processor is refused before anything is written, with a message that says the
+    /// checked order needs the graphics card at this size; the record file is unchanged. Resumed on the device with
+    /// its report, it goes on.
+    #[test]
+    fn checked_without_vfft_resume_on_processor_refused() {
+        let results = temp_results("novfft_resume");
+        let stop = AtomicBool::new(false);
+        let mut c = no_vfft_config("r", &results);
+        c.twins = None;
+        c.max_tests = Some(16);
+        c.device_report = Some(report(50.0));
+        let first = hunt_with(&c, &stop, Some(&Gmp));
+        let path = results.join("r.json");
+        let before = std::fs::read(&path);
+        let mut cpu = no_vfft_config("r", &results);
+        cpu.twins = None;
+        cpu.max_tests = Some(32);
+        let own = hunt(&cpu, &stop);
+        let given = hunt_with(&cpu, &stop, Some(&Gmp));
+        let after = std::fs::read(&path);
+        c.max_tests = Some(32);
+        let again = hunt_with(&c, &stop, Some(&Gmp));
+        crate::fftsq::force_scalar(false);
+        assert_eq!(first.unwrap().tests_minus, 16);
+        for e in [own.unwrap_err(), given.unwrap_err()] {
+            assert!(e.contains("tag r uses the checked order") && e.contains("graphics card"), "{e}");
+            assert!(e.contains("the record is unchanged"), "{e}");
+        }
+        assert_eq!(before.unwrap(), after.unwrap(), "the record file is unchanged");
+        let again = again.unwrap();
+        assert_eq!((again.tests_minus, again.sessions.len()), (32, 2));
         std::fs::remove_dir_all(&results).ok();
     }
 }

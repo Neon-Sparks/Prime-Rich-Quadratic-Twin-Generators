@@ -180,6 +180,28 @@ mod tests {
         assert_eq!(checks(&got), checks(&want));
     }
 
+    /// Where this CPU or `KT_SIMD` gives no vector level (the level of the pool here: scalar), the vertical chain
+    /// takes no form and every form is tested with GMP: the same verdicts as with the chain, no error. This is the
+    /// card's fallback at a size or on a PC the chain does not take.
+    #[test]
+    fn cpu_device_without_lanes_answers_with_gmp() {
+        let fs = forms();
+        let dev = CpuDevice::new(2, Simd::Scalar).unwrap();
+        let got = dev.fermat(&fs).unwrap();
+        assert_eq!(got.len(), fs.len());
+        for (f, (v, st)) in fs.iter().zip(&got) {
+            let n = (Integer::from(&f.k) << f.m) - 1u32;
+            let x = Integer::from(3u32).pow_mod(&(Integer::from(&n) + 1u32), &n).unwrap();
+            assert_eq!(v.probable_prime, x == 9u32, "K = {}", f.k);
+            assert_eq!((st.gerbicz_checks, st.fft_squarings), (0, 0), "no chain ran");
+        }
+        assert_eq!(got.iter().filter(|(f, _)| f.probable_prime).count(), 2);
+        crate::fftsq::force_scalar(true);
+        let direct = fermat_batch(&fs[..3]);
+        crate::fftsq::force_scalar(false);
+        assert_eq!(direct.unwrap().len(), 3);
+    }
+
     #[test]
     fn cpu_device_empty_batch_is_empty() {
         let dev = CpuDevice::new(1, level()).unwrap();

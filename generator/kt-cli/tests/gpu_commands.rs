@@ -229,6 +229,56 @@ fn hunt_gpu_small_runs() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// `kt` with `KT_SIMD=scalar`: the processor has no vector chain at any size, as at a size above its table or on a
+/// PC without AVX2 and FMA.
+fn kt_scalar(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_kt")).args(args).env("KT_SIMD", "scalar").output().expect("kt runs")
+}
+
+/// With a card, where the processor's vector chain does not take the size (`KT_SIMD=scalar` stands for it): a new
+/// hunt runs on the card in the checked order and ends with a record whose reduction is the processor's; resumed on
+/// the processor it is refused and the record is unchanged; resumed on the card it goes on.
+#[test]
+fn hunt_gpu_without_processor_vfft_runs() {
+    let cards = kt_gpu::devices();
+    if cards.is_empty() {
+        println!("skipped: no graphics card");
+        return;
+    }
+    let dir = results("novfft");
+    let r = dir.to_str().unwrap();
+    let args = |tests: &'static str, device: &'static str| {
+        ["hunt", "record", "--digits", "5000", "--k-count", "1e6", "--max-tests", tests, "--tag", "v", "--results", r, "--device", device]
+    };
+    let o = kt_scalar(&args("16", "gpu"));
+    let out = text(&o);
+    println!("{out}");
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    let rec = record(&dir, "v");
+    assert_eq!(rec["tests_minus"], 16);
+    assert_eq!(rec["settings"]["chain"], "checked");
+    assert_ne!(rec["settings"]["reduce_resolved"], "vfft");
+    assert_eq!(rec["sessions"][0]["device"], cards[0].name.as_str());
+    assert_eq!(rec["device"]["name"], cards[0].name.as_str());
+    // On the processor: refused, the record as it was.
+    let before = std::fs::read(dir.join("v.json")).unwrap();
+    let o = kt_scalar(&args("32", "cpu"));
+    let out = text(&o);
+    println!("{out}");
+    assert_eq!(o.status.code(), Some(1), "{out}");
+    assert!(out.contains("tag v uses the checked order") && out.contains("graphics card"), "{out}");
+    assert_eq!(std::fs::read(dir.join("v.json")).unwrap(), before, "the record is unchanged");
+    // On the card: it goes on.
+    let o = kt_scalar(&args("32", "gpu"));
+    let out = text(&o);
+    println!("{out}");
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    let rec = record(&dir, "v");
+    assert_eq!(rec["tests_minus"], 32);
+    assert_eq!(rec["sessions"].as_array().unwrap().len(), 2);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 #[test]
 fn selftest_gpu_passes() {
     if kt_gpu::devices().is_empty() {

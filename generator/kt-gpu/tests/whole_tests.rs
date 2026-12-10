@@ -162,6 +162,32 @@ fn changed_word_is_caught_and_verdict_right() {
     assert_eq!(failures(&dev.fermat(&fs).unwrap()), 0);
 }
 
+/// The fallback where the processor's vector chain takes no size (its level scalar, as at a size above the chain's
+/// table or on a PC without AVX2 and FMA): a lane whose check failed is tested again with GMP and its verdict is
+/// right, not an error.
+#[test]
+fn failed_check_without_processor_chain_is_tested_with_gmp() {
+    if devices().is_empty() {
+        println!("skipped: no graphics card");
+        return;
+    }
+    let fallback = CpuDevice::new(threads(), kt_core::fftsq::Simd::Scalar).unwrap();
+    let dev = CardDevice::new(Card::open(0).expect("a card was found, so it opens"), fallback);
+    // Lane 2: the −1 side of a 5,000-digit twin of T22, a prime.
+    let mut ks = card_ks(64, 8, M5K);
+    ks[2] = 1037982114183;
+    let fs = forms(&ks, M5K);
+    let want = verdicts(&cpu().fermat(&fs).unwrap());
+    let (_, t, _) = blocks(M5K);
+    for lane in [2, 5] {
+        dev.set_fault(Some(CardFault::Word { lane, block: t / 2 }));
+        let r = dev.fermat(&fs).unwrap();
+        assert_eq!(verdicts(&r), want, "fault in lane {lane}: verdicts as the processor's");
+        assert_eq!((r[lane].1.gerbicz_failures, r[lane].1.fft_fallbacks), (1, 1), "lane {lane} tested again");
+    }
+    assert!(want[2].probable_prime);
+}
+
 #[test]
 fn wrong_k_is_caught() {
     let Some(dev) = device() else { return };
