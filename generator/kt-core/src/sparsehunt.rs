@@ -1,4 +1,4 @@
-//! The hunt of the sparse family ([`crate::kind::sparse`]: `roof`, `gm-norm`): a window of candidates, sieved by
+//! The hunt of the sparse family ([`crate::kind::sparse`]: `roof`, `gm-norm`, `em-norm`): a window of candidates, sieved by
 //! the factor laws, each survivor tested once on the processor with GMP (the test is the proof, under the Gerbicz
 //! check: [`crate::kind::sparse_proof`]), every find written as a `kt-sparse-cert-1` certificate and re-checked, and
 //! the same resumable record (`<results>/<tag>.json`, format `kt-hunt-2`) as the other hunts. It runs inside
@@ -18,18 +18,19 @@
 //!   give about one expected prime by the heuristic (e^γ ≈ 1.78 per doubling of p: the window is a good part of a
 //!   doubling); the next windows are runs of as many odd p above it, up to p < 2^31. With `--p-lo` and `--p-hi`
 //!   the window is that range. The p that are not prime are removed before the sieve (a necessary condition).
+//! * em-norm: as gm-norm, with N ≈ 3^p (p ≈ D / log₁₀3) and p >= 5.
 //!
 //! **Sieve.** One bit per candidate of the window. Roof: every prime 5 <= q < B clears its one class of k
 //! (k ≡ 2^m + 2^(−m) mod q). gm-norm: each prime p's norm is trial-divided by q = 4jp + 1 < B only (its factor law),
-//! skipping q divisible by 3, 5 or 7. A candidate whose N equals the prime q is never cleared. **Depth rule:** as
+//! skipping q divisible by 3, 5 or 7; em-norm likewise by q = 6jp + 1 < B, skipping q divisible by 5 or 7. A candidate whose N equals the prime q is never cleared. **Depth rule:** as
 //! the base family's, `--depth auto` sieves to B = 2^20·(D/100)² within [2^20, 2^40] (D the digits of the window's
 //! first candidate), every window to the depth of the first; `--depth B` sieves to B.
 //!
 //! **Tests and counts.** The survivors in a seeded order, in batches on the hunt's threads, each tested by
 //! [`crate::kind::sparse_proof::test_member`]. Counts: `next_index` and `tests_plus` the tests, `fermat_prp` the
 //! primes (so `first_primes` is right; there are no pseudoprimes, the test being the proof), `gerbicz_checks` and
-//! `gerbicz_failures` the checks of the squarings and of the multiplication. A find's certificate
-//! `certs/<tag>_<k>_<m>.cert` (roof) or `certs/<tag>_<p>.cert` (gm-norm) is written, read back and re-checked before
+//! `gerbicz_failures` the checks of the squarings (cubings for em-norm) and of the multiplication. A find's
+//! certificate `certs/<tag>_<k>_<m>.cert` (roof) or `certs/<tag>_<p>.cert` (gm-norm, em-norm) is written, read back and re-checked before
 //! it is recorded (`twins`, with `k` holding k or p and `m` holding m or p). Results are applied in test order, so
 //! the record does not depend on the threads or the batch. A resume must give the same settings.
 
@@ -52,9 +53,9 @@ use std::time::Instant;
 #[derive(Clone, Copy, Debug)]
 pub struct SparseSpec {
     pub kind: &'static SparseKind,
-    /// The roof's level m (default: the size rule's); None for gm-norm.
+    /// The roof's level m (default: the size rule's); None for gm-norm and em-norm.
     pub m: Option<u32>,
-    /// The window [lo, hi) of k (roof) or p (gm-norm), both or neither.
+    /// The window [lo, hi) of k (roof) or p (gm-norm, em-norm), both or neither.
     pub lo: Option<u64>,
     pub hi: Option<u64>,
 }
@@ -63,7 +64,7 @@ pub struct SparseSpec {
 #[derive(Clone, Debug)]
 pub struct SparsePlan {
     pub kind: &'static SparseKind,
-    /// m for the roof, 0 for gm-norm.
+    /// m for the roof, 0 for gm-norm and em-norm.
     pub level: u32,
     pub digits: u64,
     pub seed: u64,
@@ -120,14 +121,14 @@ fn roof_band(kind: &SparseKind, m: u32, digits: u64) -> Result<(u64, u64)> {
     Ok((3, 3 + 3 * lo))
 }
 
-/// The smallest odd p >= 3 whose Gaussian Mersenne norm has at least `digits` digits.
-fn gm_first_p(kind: &SparseKind, digits: u64) -> Result<u64> {
-    let est = ((digits.saturating_sub(1)) as f64 / std::f64::consts::LOG10_2).floor() as u64;
-    let mut p = est.saturating_sub(10).max(3) | 1;
+/// The smallest odd p >= the kind's least whose norm (gm-norm, em-norm) has at least `digits` digits.
+fn first_p(kind: &SparseKind, digits: u64) -> Result<u64> {
+    let est = ((digits.saturating_sub(1)) as f64 / f64::from(kind.radix()).log10()).floor() as u64;
+    let mut p = est.saturating_sub(10).max(kind.least()) | 1;
     while kind.digits(0, p) < digits {
         p += 2;
         if p >= P_MAX {
-            return Err(format!("kind gm-norm: no p below 2^31 gives {digits} digits"));
+            return Err(format!("kind {}: no p below 2^31 gives {digits} digits", kind.name()));
         }
     }
     Ok(p)
@@ -139,7 +140,7 @@ pub fn plan_sparse(t: &Target, spec: &SparseSpec) -> Result<SparsePlan> {
     let s = kind.step();
     let roof = kind.form() == SparseForm::Roof;
     if !roof && spec.m.is_some() {
-        return Err("kind gm-norm has no level m: give --digits, or --p-lo and --p-hi".into());
+        return Err(format!("kind {} has no level m: give --digits, or --p-lo and --p-hi", kind.name()));
     }
     let (level, lo, hi, band, explicit, digits) = match (spec.lo, spec.hi) {
         (Some(lo), Some(hi)) => {
@@ -153,9 +154,10 @@ pub fn plan_sparse(t: &Target, spec: &SparseSpec) -> Result<SparsePlan> {
                 }
                 (m, lo, hi, (3, limit), true, kind.digits(m, lo))
             } else {
-                let lo = lo.max(3) | 1;
+                let least = kind.least();
+                let lo = lo.max(least) | 1;
                 if hi > P_MAX || lo >= hi {
-                    return Err("kind gm-norm: the range of p must hold an odd p >= 3 and end at most at 2^31".into());
+                    return Err(format!("kind {}: the range of p must hold an odd p >= {least} and end at most at 2^31", kind.name()));
                 }
                 (0, lo, hi, (3, P_MAX), true, kind.digits(0, lo))
             }
@@ -178,7 +180,7 @@ pub fn plan_sparse(t: &Target, spec: &SparseSpec) -> Result<SparsePlan> {
                 let lo = blo + s * offset;
                 (m, lo, lo + s * count, (blo, bhi), false, t.digits)
             } else {
-                let lo = gm_first_p(kind, t.digits)?;
+                let lo = first_p(kind, t.digits)?;
                 // About one expected prime: odd p from lo until the chances of the prime p add up to 1.
                 let (mut p, mut sum) = (lo, 0.0);
                 while sum < 1.0 && p + 2 < P_MAX {
@@ -250,7 +252,9 @@ impl SparsePlan {
     pub fn describe(&self) -> String {
         let at = match self.kind.form() {
             SparseForm::Roof => format!(" at m = {}; k in [{}, {}) ({} k, multiples of 3)", self.level, self.lo, self.hi, self.candidates),
-            SparseForm::GmNorm => format!("; p in [{}, {}) ({} odd p, the primes among them tested)", self.lo, self.hi, self.candidates),
+            SparseForm::GmNorm | SparseForm::EmNorm => {
+                format!("; p in [{}, {}) ({} odd p, the primes among them tested)", self.lo, self.hi, self.candidates)
+            }
         };
         format!(
             "kind {}: {}{at}, numbers of {}-{} digits",
@@ -318,12 +322,13 @@ fn checksum(bits: &[u64]) -> u64 {
 }
 
 impl SparseSieve {
-    /// The window's sieve before any prime: every candidate set, but for gm-norm the p that are not prime cleared.
+    /// The window's sieve before any prime: every candidate set, but for gm-norm and em-norm the p that are not
+    /// candidates (not prime; em-norm: also p = 3) cleared.
     pub fn new(plan: &SparsePlan) -> SparseSieve {
         let mut bits = full_bits(plan.candidates);
-        if plan.kind.form() == SparseForm::GmNorm {
+        if plan.kind.per_prime() {
             for i in 0..plan.candidates {
-                if !is_prime_u64(plan.c_of(i)) {
+                if plan.kind.check(0, plan.c_of(i)).is_err() {
                     bits[(i / 64) as usize] &= !(1u64 << (i % 64));
                 }
             }
@@ -404,22 +409,23 @@ impl SparseSieve {
                     }
                 })?;
             }
-            SparseForm::GmNorm => {
+            SparseForm::GmNorm | SparseForm::EmNorm => {
                 let pool =
                     rayon::ThreadPoolBuilder::new().num_threads(threads.max(1)).build().map_err(|e| format!("thread pool: {e}"))?;
                 let live: Vec<u64> = set_indices(&self.bits).collect();
                 pool.install(|| {
                     live.par_iter().for_each(|&i| {
                         let p = lo + i * step;
-                        let modulus = 4 * p;
+                        let modulus = kind.law_modulus(p);
                         let h = p.div_ceil(2);
-                        let sign = crate::kind::sparse::gm_sign(p);
-                        // q = 4jp + 1 from the first at or above `from`.
+                        let sign = kind.sign(p);
+                        let r = u64::from(kind.radix());
+                        // q = modulus·j + 1 from the first at or above `from`.
                         let mut q = (from.max(2) - 1).div_ceil(modulus).max(1) * modulus + 1;
                         while q < to {
-                            if q % 3 != 0 && q % 5 != 0 && q % 7 != 0 {
-                                let top = crate::modp::powmod(2, p, q);
-                                let mid = crate::modp::powmod(2, h, q);
+                            if !q.is_multiple_of(3) && !q.is_multiple_of(5) && !q.is_multiple_of(7) {
+                                let top = crate::modp::powmod(r, p, q);
+                                let mid = crate::modp::powmod(r, h, q);
                                 let v = if sign > 0 { (top + q - mid + 1) % q } else { (top + mid + 1) % q };
                                 if v == 0 && small(i) != Some(q) {
                                     atoms[(i / 64) as usize].fetch_and(!(1u64 << (i % 64)), Ordering::Relaxed);
@@ -547,10 +553,12 @@ pub fn count_text(kind: &SparseKind, n: u64) -> String {
 /// The line that says plainly where the tests run and how the finds are proved.
 pub fn path_line(kind: &SparseKind) -> String {
     format!(
-        "kind {} runs on the processor only, with GMP: one test per candidate, Proth's test, which is also the proof \
-         (every squaring under the Gerbicz check); every prime gets a certificate that is re-checked by a second \
+        "kind {} runs on the processor only, with GMP: one test per candidate, {}, which is also the proof \
+         (every {} under the Gerbicz check); every prime gets a certificate that is re-checked by a second \
          route. The graphics card does not take this kind",
-        kind.name()
+        kind.name(),
+        kind.proof_name(),
+        if kind.radix() == 3 { "cubing" } else { "squaring" }
     )
 }
 
@@ -558,7 +566,7 @@ pub fn path_line(kind: &SparseKind) -> String {
 fn cert_name(tag: &str, kind: &SparseKind, level: u32, c: u64) -> String {
     match kind.form() {
         SparseForm::Roof => format!("{tag}_{c}_{level}.cert"),
-        SparseForm::GmNorm => format!("{tag}_{c}.cert"),
+        SparseForm::GmNorm | SparseForm::EmNorm => format!("{tag}_{c}.cert"),
     }
 }
 
@@ -995,10 +1003,11 @@ pub(crate) fn hunt_sparse_locked(cfg: &HuntConfig, spec: &SparseSpec, stop: &Ato
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kind::sparse::{GM_NORM, ROOF};
+    use crate::kind::sparse::{EM_NORM, GM_NORM, ROOF};
     use crate::kind::sparse_proof::{verify_sparse_certificate, SparseCertificate};
     use crate::search::{hunt, ModeSpec};
     use rug::integer::IsPrime;
+    use rug::Integer;
     use std::path::PathBuf;
 
     fn temp_results(name: &str) -> PathBuf {
@@ -1060,8 +1069,8 @@ mod tests {
     /// accept; a spoiled certificate is refused by both.
     #[test]
     fn hunts_find_what_gmp_finds() {
-        let cases: [(&'static SparseKind, Option<u32>, u64, u64); 3] =
-            [(&ROOF, Some(40), 3, 6000), (&ROOF, Some(9), 3, 512), (&GM_NORM, None, 3, 1400)];
+        let cases: [(&'static SparseKind, Option<u32>, u64, u64); 4] =
+            [(&ROOF, Some(40), 3, 6000), (&ROOF, Some(9), 3, 512), (&GM_NORM, None, 3, 1400), (&EM_NORM, None, 3, 1300)];
         for (kind, m, lo, hi) in cases {
             let results = temp_results(&format!("{}_{}", kind.name(), m.unwrap_or(0)));
             let cfg = config(ranged(kind, m, lo, hi), "h", &results);
@@ -1100,14 +1109,61 @@ mod tests {
         }
     }
 
+    /// An em-norm certificate spoiled in each field that carries the proof (format, kind, p, the member line's sign,
+    /// words, e and a, digits) is refused by the Rust re-check and by the Python checker; the unspoiled one is accepted
+    /// by both. (found, seconds and program are records of the run, checked by neither.)
+    #[test]
+    fn em_norm_spoiled_fields_refused_by_both_checkers() {
+        use crate::kind::sparse::EM_NORM;
+        let results = temp_results("em_spoiled");
+        std::fs::create_dir_all(&results).unwrap();
+        let (v, _) = crate::kind::sparse_proof::test_member(&EM_NORM, 0, 239).unwrap();
+        let crate::kind::sparse_proof::Verdict::Prime { a } = v else { panic!("p = 239 gives a prime") };
+        let good = SparseCertificate::new(&EM_NORM, 0, 239, a, 0.0).to_text();
+        assert!(good.contains("member = 3^p-3^((p+1)/2)+1 prime by Pocklington, F = 3^120, a = "), "{good}");
+        let n = EM_NORM.value(0, 239);
+        let e = Integer::from(&n - 1u32) / 3u32;
+        let residue = (2u32..300).find(|&b| b != 3 && Integer::from(b).pow_mod(&e, &n).unwrap() == 1).expect("a cubic residue");
+        let ok_path = results.join("good.cert");
+        std::fs::write(&ok_path, &good).unwrap();
+        python_check(std::slice::from_ref(&ok_path)).unwrap();
+        let digits = EM_NORM.digits(0, 239);
+        let spoils: Vec<(&str, String)> = vec![
+            ("format", good.replace("kt-sparse-cert-1", "kt-sparse-cert-2")),
+            ("kind", good.replace("kind = em-norm", "kind = gm-norm")),
+            ("p", good.replace("p = 239\n", "p = 241\n")),
+            ("p not prime", good.replace("p = 239\n", "p = 237\n")),
+            ("sign", good.replace("3^p-3^((p+1)/2)+1", "3^p+3^((p+1)/2)+1")),
+            ("words", good.replace("prime by Pocklington, F = 3^", "prime by Proth, F = 3^")),
+            ("e", good.replace("F = 3^120,", "F = 3^119,")),
+            ("a", good.replace(&format!(", a = {a}\n"), &format!(", a = {residue}\n"))),
+            ("a = 3", good.replace(&format!(", a = {a}\n"), ", a = 3\n")),
+            ("digits", good.replace(&format!("digits = {digits}\n"), &format!("digits = {}\n", digits + 1))),
+        ];
+        for (what, text) in &spoils {
+            assert_ne!(text, &good, "{what}: nothing spoiled");
+            assert!(SparseCertificate::from_text(text).map_or(true, |c| !verify_sparse_certificate(&c)), "Rust accepted spoiled {what}");
+            let path = results.join(format!("spoiled_{}.cert", what.replace(' ', "_")));
+            std::fs::write(&path, text).unwrap();
+            let e = python_check(std::slice::from_ref(&path)).expect_err(&format!("Python accepted spoiled {what}"));
+            assert!(e.contains("FAIL"), "{what}: {e}");
+        }
+        std::fs::remove_dir_all(&results).ok();
+    }
+
     /// The sieve never removes a prime, removes a candidate only for a proper prime factor below the depth, and
     /// (where every number is at least the depth) removes every candidate with such a factor.
     #[test]
     fn sieve_removes_only_composites() {
         let depth = 1u64 << 16;
         let primes = crate::primes_in(3, depth);
-        let cases: [(&'static SparseKind, Option<u32>, u64, u64); 4] =
-            [(&ROOF, Some(9), 3, 512), (&ROOF, Some(14), 3, 9000), (&ROOF, Some(40), 3, 9000), (&GM_NORM, None, 3, 900)];
+        let cases: [(&'static SparseKind, Option<u32>, u64, u64); 5] = [
+            (&ROOF, Some(9), 3, 512),
+            (&ROOF, Some(14), 3, 9000),
+            (&ROOF, Some(40), 3, 9000),
+            (&GM_NORM, None, 3, 900),
+            (&EM_NORM, None, 3, 900),
+        ];
         for (kind, m, lo, hi) in cases {
             let plan = plan_sparse(&target(0, 0), &ranged(kind, m, lo, hi)).unwrap();
             let mut s = SparseSieve::new(&plan);
@@ -1158,6 +1214,15 @@ mod tests {
         let w1 = g.window(1).unwrap();
         assert_eq!((w1.lo, w1.hi - w1.lo), (g.hi, g.hi - g.lo));
         assert!(plan_sparse(&target(300, 0), &SparseSpec { kind: &GM_NORM, m: Some(4), lo: None, hi: None }).is_err());
+        let e = plan_sparse(&target(300, 0), &SparseSpec { kind: &EM_NORM, m: None, lo: None, hi: None }).unwrap();
+        assert_eq!(e.digit_range.0, 300);
+        assert!(EM_NORM.digits(0, e.lo - 2) < 300);
+        assert!(e.lo % 2 == 1 && e.hi > e.lo + 50);
+        let w1 = e.window(1).unwrap();
+        assert_eq!((w1.lo, w1.hi - w1.lo), (e.hi, e.hi - e.lo));
+        // A range that starts below 5 starts at 5 for em-norm.
+        assert_eq!(plan_sparse(&target(0, 0), &ranged(&EM_NORM, None, 1, 50)).unwrap().lo, 5);
+        assert!(plan_sparse(&target(0, 0), &ranged(&EM_NORM, None, 1, 5)).is_err());
         assert!(plan_sparse(&target(0, 0), &ranged(&ROOF, None, 3, 30)).is_err(), "a roof range needs --m");
         assert!(plan_sparse(&target(0, 0), &ranged(&ROOF, Some(4), 3, 30)).is_err(), "k must stay below 2^m");
     }
@@ -1200,7 +1265,7 @@ mod tests {
     #[test]
     fn sieve_file_round_trip() {
         let results = temp_results("sievefile");
-        for (kind, m) in [(&ROOF, Some(40)), (&GM_NORM, None)] {
+        for (kind, m) in [(&ROOF, Some(40)), (&GM_NORM, None), (&EM_NORM, None)] {
             let plan = plan_sparse(&target(0, 0), &ranged(kind, m, 3, 3000)).unwrap();
             let mut s = SparseSieve::new(&plan);
             s.sieve_to(kind, 1 << 12, 2).unwrap();

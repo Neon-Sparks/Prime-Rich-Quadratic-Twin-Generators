@@ -1,7 +1,7 @@
 """Independent re-check of kt twin-prime certificates (format kt-cert-1), of the certificates of the other
 kinds of K*2^m -/+ 1 (format kt-cert-2: kinds riesel, proth, sophie, cunningham2, twin-sophie, chain3, chain3-2 and
 bitwin), of the kinds built on powers of a base b (format kt-base-cert-1: gfermat, cyclo-plus, cyclo-minus,
-cyclo) and of the sparse kinds (format kt-sparse-cert-1: roof, gm-norm).
+cyclo) and of the sparse kinds (format kt-sparse-cert-1: roof, gm-norm, em-norm).
 
     python software/recheck_cert.py FILE...
 
@@ -30,13 +30,20 @@ the members are b^(2^n)+1, N+ = x^2 - x + 1 and N- = x^2 - x - 1. Everything is 
     D = P^2 - 4Q: Jacobi(D/N) = -1, gcd(QD, N) = 1, U_(N+1) = 0 (mod N) and gcd(U_((N+1)/q), N) = 1 for every
     prime q of b, b - 1 and b + 1. U_k is computed by powers of the 2x2 matrix [[P, -Q], [1, 0]].
 
-A kt-sparse-cert-1 certificate (kinds roof and gm-norm) gives the parameters and one member line:
+A kt-sparse-cert-1 certificate (kinds roof, gm-norm and em-norm) gives the parameters and one member line:
   * roof: m and k with m >= 2, k a multiple of 3, 3 <= k < 2^m and k < 2^62; N = 2^(2m) - k*2^m + 1;
   * gm-norm: p, an odd prime below 2^31 (checked here by trial division); N = 2^p - s*2^((p+1)/2) + 1 with
     s = +1 for p = 1 or 7 mod 8 and s = -1 for p = 3 or 5 mod 8 (the norm of (1+i)^p - 1); the member line must
     carry that sign;
 and for both: F = 2^e with e the exact power of 2 in N - 1 (the line's e must be it), F^2 > N, a >= 3 with
 Jacobi(a/N) = -1, and a^((N-1)/2) = -1 (mod N) (Proth's theorem); and the digit count of N.
+  * em-norm: p, a prime from 5 to below 2^31 (trial division); N is computed here as the norm x^2 - xy + y^2 of
+    (1 - w)^p - 1 = x + yw in the Eisenstein integers (w^2 = -1 - w; the power by repeated squaring), and must
+    equal 3^p - s*3^((p+1)/2) + 1 with s = +1 for p = 1 or 11 mod 12 and s = -1 for p = 5 or 7 mod 12; the member
+    line must carry that sign and read "prime by Pocklington, F = 3^e, a = A". Then (Pocklington's theorem with
+    the single prime 3): e is the exact power of 3 in N - 1, F = 3^e, F^2 > N, 3 does not divide N, A >= 2,
+    A != 3, A < N; c = A^((N-1)/3) mod N has c^2 + c + 1 = 0 (mod N), c^3 = 1 (mod N), i.e. A^(N-1) = 1, and
+    gcd(c - 1, N) = 1; and the digit count of N.
 """
 import sys
 
@@ -326,7 +333,71 @@ def check_base(text):
 
 
 SPARSE_KEYS = {"roof": ("format", "kind", "m", "k", "member", "digits", "found", "seconds", "program"),
-               "gm-norm": ("format", "kind", "p", "member", "digits", "found", "seconds", "program")}
+               "gm-norm": ("format", "kind", "p", "member", "digits", "found", "seconds", "program"),
+               "em-norm": ("format", "kind", "p", "member", "digits", "found", "seconds", "program")}
+
+
+def eisenstein_mul(u, v):
+    """(a + bw)(c + dw) with w^2 = -1 - w."""
+    a, b = u
+    c, d = v
+    return (a * c - b * d, a * d + b * c - b * d)
+
+
+def eisenstein_mersenne_norm(p):
+    """Norm((1 - w)^p - 1) = x^2 - xy + y^2 for (1 - w)^p - 1 = x + yw."""
+    result, base, e = (mpz(1), mpz(0)), (mpz(1), mpz(-1)), p
+    while e > 0:
+        if e & 1:
+            result = eisenstein_mul(result, base)
+        base = eisenstein_mul(base, base)
+        e >>= 1
+    x, y = result[0] - 1, result[1]
+    return x * x - x * y + y * y
+
+
+def is_small_prime(p):
+    return p >= 2 and all(p % d for d in range(2, int(p**0.5) + 1))
+
+
+def check_em_norm(vals, integer):
+    p = int(integer(vals["p"], "p"))
+    if p < 5 or p >= 2**31 or not is_small_prime(p):
+        raise Bad(f"p = {p} is not a prime from 5 to below 2^31")
+    s = 1 if p % 12 in (1, 11) else -1
+    h = (p + 1) // 2
+    N = mpz(3) ** p - s * mpz(3) ** h + 1
+    if eisenstein_mersenne_norm(p) != N:
+        raise Bad("3^p -/+ 3^((p+1)/2) + 1 with the sign of p is not the norm of (1 - w)^p - 1")
+    label = "3^p-3^((p+1)/2)+1" if s == 1 else "3^p+3^((p+1)/2)+1"
+    head = label + " prime by Pocklington, F = 3^"
+    member = vals["member"]
+    if not member.startswith(head) or ", a = " not in member:
+        raise Bad(f"member line {member!r} does not read {head!r}...")
+    e_text, a_text = member[len(head):].split(", a = ", 1)
+    e, a = int(integer(e_text, "e")), integer(a_text, "a")
+    t, v = N - 1, 0
+    while t % 3 == 0:
+        t //= 3
+        v += 1
+    if e != v:
+        raise Bad(f"F = 3^{e}, but the power of 3 in N - 1 is 3^{v}")
+    F = mpz(3) ** e
+    if F * F <= N:
+        raise Bad("F^2 <= N")
+    if N % 3 == 0:
+        raise Bad("3 divides N")
+    if a < 2 or a == 3 or a >= N:
+        raise Bad(f"a = {a} is not a base (2 <= a < N, a != 3)")
+    c = gmpy2.powmod(a, (N - 1) // 3, N)
+    if (c * c + c + 1) % N != 0:
+        raise Bad("c = a^((N-1)/3) does not have c^2 + c + 1 = 0 mod N")
+    if gmpy2.powmod(c, 3, N) != 1:
+        raise Bad("a^(N-1) is not 1 mod N")
+    if gmpy2.gcd(c - 1, N) != 1:
+        raise Bad("gcd(a^((N-1)/3) - 1, N) is not 1")
+    if len(str(N)) != int(integer(vals["digits"], "digits")):
+        raise Bad(f"digits = {vals['digits']} but N has {len(str(N))}")
 
 
 def check_sparse(text):
@@ -351,6 +422,10 @@ def check_sparse(text):
         raise Bad(f"unknown kind {kind!r}")
     if set(vals) != set(SPARSE_KEYS[kind]):
         raise Bad(f"the keys of a {kind} certificate are {', '.join(SPARSE_KEYS[kind])}")
+    if vals["format"] != "kt-sparse-cert-1":
+        raise Bad(f"format is {vals['format']!r}")
+    if kind == "em-norm":
+        return check_em_norm(vals, integer)
     if kind == "roof":
         m, k = int(integer(vals["m"], "m")), integer(vals["k"], "k")
         if m < 2 or m > 2**30 or k < 3 or k % 3 != 0 or k >= mpz(1) << m or k >= mpz(1) << 62:

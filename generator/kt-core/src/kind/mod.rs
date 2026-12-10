@@ -50,7 +50,7 @@ pub static KINDS: &[&dyn Kind] = &[&Twin, &Proth, &Riesel, &SOPHIE, &CUNNINGHAM2
 
 /// Any kind of search, of one of three families: the kinds of K·2^m ± 1 ([`Kind`], [`KINDS`]), the kinds built on
 /// powers of a base b ([`base::BaseKind`], [`base::BASE_KINDS`]), or the sparse kinds whose candidate is a k or p at a
-/// fixed level ([`sparse::SparseKind`], [`sparse::SPARSE_KINDS`]: roof and Gaussian Mersenne norms).
+/// fixed level ([`sparse::SparseKind`], [`sparse::SPARSE_KINDS`]: roof, Gaussian and Eisenstein Mersenne norms).
 ///
 /// **Why a second family and not a wider [`Kind`].** The [`Kind`] trait is written in terms of the candidate's form
 /// K·2^m: each member is K·2^(m+j) ± 1, a linear form in K (one sieve root per prime), tested by the vector chain, the
@@ -70,7 +70,26 @@ pub static KINDS: &[&dyn Kind] = &[&Twin, &Proth, &Riesel, &SOPHIE, &CUNNINGHAM2
 /// past the u64 K of [`Kind`], and its candidate is k at a fixed m (one sieve root per prime in k, not in K); a
 /// Gaussian Mersenne norm is one number per prime p. So they are a third small type with their own sieve, test (the
 /// test is Proth's proof, under the Gerbicz check), certificate (`kt-sparse-cert-1`) and driver
-/// ([`crate::sparsehunt`]), sharing the record and the hunt's machinery like the base family.
+/// ([`crate::sparsehunt`]), sharing the record and the hunt's machinery like the base family. The Eisenstein
+/// Mersenne norm 3^p ∓ 3^((p+1)/2) + 1 is the same shape in base 3 (Pocklington with F = 3^((p+1)/2) > √N, a
+/// cubing chain under the base-3 Gerbicz check), so it is a kind of this family, not a new one.
+///
+/// **The spiral forms over the Gaussian and Eisenstein integers: no proof route here** (10 Dec 2026). The roadmap's
+/// rows G1–G3: the spiral N = |z^L − i|² (z = a + bi, a ≡ b mod 2, L = 2^k), its mirror |z^L + i|², the spiral with
+/// a multiplier |c·z^L ∓ i|² (c = (1 + i)^j), the step-changing spiral |z(z+1)···(z+m−1) − i|² and the
+/// triangular-grid spiral Norm(z^L + ω) (L = 2^k or 3·2^k). Off the real axis none has a known factored part of
+/// N − 1 or N + 1: with z^L = A + Bi, N − 1 = Norm(z)^L − 2B and N + 1 = Norm(z)^L − 2B + 2 (Eisenstein:
+/// N − 1 = A² − AB + B² − A + 2B), with no algebraic factor; over 40 random primitive z of each form the part of
+/// N ∓ 1 below 10^6 was at most N^0.16, far from the N^(1/3) of Brillhart–Lehmer–Selfridge and the N^(1/2) of
+/// Pocklington. Their proof is by an elliptic curve with complex multiplication whose order is built factored
+/// (y² = x³ − x, order Norm(z)^L·|c|²), the Goldwasser–Kilian form of Pocklington on a curve: sound, special to
+/// these forms and not ECPP, but not one of the N ∓ 1 theorems this program uses, so none of these kinds is built.
+/// What does reduce: on the real axis (b = 0) the spiral and its mirror are b^(2^n) + 1 (kind `gfermat`) and the
+/// triangular-grid spiral is Φ6(a^L) (kind `cyclo-plus`, with b = a³ when L = 3·2^k); the multiplier on the axis,
+/// 2a^(2L) ∓ 2a^L + 1, has N − 1 = 2a^L·(a^L ∓ 1) with F = 2a^L > √N; the step-changing spiral at a real z is
+/// (z(z+1)···(z+m−1))² + 1 with N − 1 fully factored (z = 1: (m!)² + 1); on a ray z = g·w (w fixed, Norm(w) < g)
+/// F = g^L divides N − 1 with F³ > N (Brillhart–Lehmer–Selfridge). Those are one-parameter lines, not the planes
+/// that give the spiral forms their supply; they are left for a later decision.
 ///
 /// **Later forms.** A family over the Gaussian or Eisenstein integers, with candidates (a, b) and members that are
 /// norms of a + bω, is a third variant here with its own candidate index and sieve; nothing above it changes. The
@@ -166,7 +185,7 @@ impl AnyKind {
         match self {
             AnyKind::Power2(k) => proofs_text(*k),
             AnyKind::Base(k) => k.proofs_text(),
-            AnyKind::Sparse(k) => format!("{}: proved by Proth's test (F = 2^e > sqrt(N), a base with Jacobi -1)", k.label()),
+            AnyKind::Sparse(k) => k.proofs_text(),
         }
     }
 

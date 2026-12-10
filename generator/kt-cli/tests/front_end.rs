@@ -210,7 +210,7 @@ fn progress_json_of_every_kind() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// `kt kinds --json`: the fifteen kinds with their members' equations, the proof, the devices and a plain name.
+/// `kt kinds --json`: the sixteen kinds with their members' equations, the proof, the devices and a plain name.
 #[test]
 fn kinds_json() {
     let o = kt(&["kinds", "--json"]);
@@ -222,7 +222,7 @@ fn kinds_json() {
     assert_eq!(
         got,
         [("twin", 2), ("proth", 1), ("riesel", 1), ("sophie", 2), ("cunningham2", 2), ("twin-sophie", 3), ("chain3", 3), ("chain3-2", 3), ("bitwin", 4),
-         ("gfermat", 1), ("cyclo-plus", 1), ("cyclo-minus", 1), ("cyclo", 2), ("roof", 1), ("gm-norm", 1)]
+         ("gfermat", 1), ("cyclo-plus", 1), ("cyclo-minus", 1), ("cyclo", 2), ("roof", 1), ("gm-norm", 1), ("em-norm", 1)]
     );
     for k in kinds {
         let members = k["members"].as_array().unwrap();

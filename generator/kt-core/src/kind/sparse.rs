@@ -1,6 +1,7 @@
-//! The kinds of the *sparse family* (see the notes of [`crate::kind`]): numbers N = K·2^h + 1 whose K is about as
-//! large as 2^h and is two or three signed powers of 2, so that N − 1 has the factored part 2^h above √N and Proth's
-//! theorem proves a prime with one exponentiation.
+//! The kinds of the *sparse family* (see the notes of [`crate::kind`]): numbers N = K·r^h + 1 (r = 2 or 3) whose K
+//! is about as large as r^h and is two or three signed powers of r, so that N − 1 has the factored part r^h above √N
+//! and Pocklington's theorem with the single prime r (Proth's theorem for r = 2) proves a prime with one
+//! exponentiation.
 //!
 //! * `roof`: **N = 2^(2m) − k·2^m + 1**, m >= 2, k a multiple of 3 with 3 <= k < 2^m (and k < 2^62). The candidate
 //!   is k at a fixed level m. N − 1 = 2^m·(2^m − k): a Proth number with K = 2^m − k < 2^m, so N < 2^(2m).
@@ -13,6 +14,15 @@
 //!   for d > 1; and of the two signs only this one: the other, 2^p + s·2^((p+1)/2) + 1, is divisible by 5, because
 //!   the two multiply to 4^p + 1 (Aurifeuille) and 4^p + 1 ≡ 4 + 1 ≡ 0 (mod 5) for odd p, while this one is not
 //!   (checked below for p < 400). p = 2 (the norm 5) is outside the formula and the kind.
+//! * `em-norm`: the **Eisenstein Mersenne norm** N = Norm((1 − ω)^p − 1) = **3^p − s·3^((p+1)/2) + 1** for a prime
+//!   p >= 5, ω = (−1 + √−3)/2, with s = +1 when p ≡ ±1 (mod 12) and s = −1 when p ≡ ±5 (mod 12), that is s = (3/p)
+//!   (|1 − ω|² = 3 and arg(1 − ω) = −π/6, so 2·Re (1 − ω)^p = 2·3^(p/2)·cos(πp/6) = s·3^((p+1)/2)). The candidate is
+//!   p; with h = (p + 1)/2, N − 1 = 3^h·(3^(h−1) − s), and 3^(h−1) − s is prime to 3, so F = 3^h is exactly the
+//!   power of 3 in N − 1. *Necessary conditions:* p prime, since for d | p, (1 − ω)^d − 1 divides (1 − ω)^p − 1 (the
+//!   norm is composite for every composite p below 300, checked); p = 2 (norm 7) and p = 3 (norm 28, cos(π/2) = 0)
+//!   are outside the formula and the kind. The two signs multiply to Φ6(3^p) = 3^(2p) − 3^p + 1 (Aurifeuille), and
+//!   Φ6(3^p) = Φ6(3)·Φ_(6p)(3) with Φ6(3) = 7 for a prime p >= 5; 7 divides the other sign, never this one (checked
+//!   for p < 400).
 //!
 //! **Factor laws** (checked against trial division in the tests):
 //!
@@ -20,6 +30,11 @@
 //!   of k per prime, as for K·2^m ± 1; q = 2 and q = 3 never divide N.
 //! * gm-norm: a prime q | N divides 4^p + 1, so 2^(2p) ≡ −1 and 2 has order 4 or 4p mod q; order 4 means q = 5,
 //!   which does not divide N; so **q ≡ 1 (mod 4p)**. The sieve trial-divides by q = 4jp + 1 only.
+//! * em-norm: a prime q | N divides Φ6(3^p) = 7·Φ_(6p)(3), and 7 does not divide N, so q | Φ_(6p)(3). A prime
+//!   factor of Φ_(6p)(3) is 1 mod 6p or divides 6p; q = 2 and 3 do not divide N (N is odd and ≡ 1 mod 3), and q = p
+//!   would need 3 to have order 6 mod p, so p | 3^6 − 1 = 8·7·13, and for p = 7 and 13 it does not divide N
+//!   (checked). So 3 has order exactly 6p mod q and **q ≡ 1 (mod 6p)**. The sieve trial-divides by q = 6jp + 1
+//!   only.
 //!
 //! **Proof** (Proth's theorem, the case of Pocklington's with F = 2^e, e = v₂(N − 1)): if F² > N and some a has
 //! a^((N−1)/2) ≡ −1 (mod N), then for every prime r | N the order of a mod r divides N − 1 but not (N − 1)/2, so it
@@ -29,6 +44,17 @@
 //! Conversely, for a prime N and a with Jacobi (a/N) = −1, Euler's criterion gives a^((N−1)/2) ≡ −1: so with such an
 //! a the test decides, and "not −1" is a proof of compositeness. The roof takes a = 3 (above); gm-norm the least
 //! a >= 3 with (a/N) = −1.
+//!
+//! **Proof of em-norm** (Pocklington's theorem with F = 3^h, h = (p + 1)/2): if some a has a^(N−1) ≡ 1 and
+//! gcd(a^((N−1)/3) − 1, N) = 1, then for every prime r | N the order of a mod r divides N − 1 but not (N − 1)/3, so
+//! it holds 3^h, and r ≡ 1 (mod 3^h): r > F. The bound: F² = 3^(p+1) and F² − N = 2·3^p + s·3^h − 1 > 0, so F > √N
+//! and N is prime. Both conditions follow from one: with c = a^((N−1)/3) mod N, **c² + c + 1 ≡ 0 (mod N)** gives
+//! c³ ≡ 1 (so a^(N−1) ≡ 1) and (c − 1)² ≡ −3c, so gcd(c − 1, N) divides 3c, a unit times 3, and 3 ∤ N (N ≡ 1 mod
+//! 3): the gcd is 1. Conversely, for a prime N and a cubic non-residue a, c is a primitive cube root of 1 and
+//! c² + c + 1 ≡ 0. So the test takes a = 2, 5, 7, 11, … (primes other than 3; 3^p is a sixth root of 1 mod N, so 3
+//! is a poor base): c² + c + 1 ≡ 0 proves N prime; c³ ≢ 1 proves N composite (Fermat), and so does c ≠ 1 with
+//! c² + c + 1 ≢ 0 (in a field c³ = 1, c ≠ 1 forces c² + c + 1 = 0); c = 1 decides nothing (a is a cubic residue,
+//! chance 1/3 for a prime N) and the next base is tried. Checked against GMP for every prime p < 1200.
 //!
 //! **Heuristic** (`kt estimate`, the depth rule's tests per find; [`SparseKind::prime_chance`]): a survivor of a sieve
 //! to B is taken to be prime with chance (c/ln N)·∏_(q<B, q not excluded) (1 − 1/q)^(−1):
@@ -41,6 +67,9 @@
 //!   prime as a number with no factor below 4p: chance ∏_(q<y) (1 − 1/q)^(−1) / ln N, y = max(B, 4p + 1),
 //!   ≈ e^γ ln(4p) / (p ln 2) before a sieve (e^γ ≈ 1.78 primes per doubling of p). Checked against the 23 primes
 //!   with p < 3000 (22.9 expected); a weak check, as so few primes allow.
+//! * em-norm: the same heuristic with 6p in place of 4p (the allowed q ≡ 1 mod 6p): chance
+//!   ∏_(q<y) (1 − 1/q)^(−1) / ln N, y = max(B, 6p + 1), ln N ≈ p ln 3. Checked against the 17 primes with
+//!   5 <= p < 2100 (13.5 expected; to 4000, 14.8 against the same 17); a weak check, as for gm-norm.
 
 use crate::family::Result;
 use crate::kind::base::{digits_of, is_prime_u64};
@@ -51,7 +80,7 @@ use rug::Integer;
 pub const ROOF_K_LIMIT: u64 = 1 << 62;
 /// The largest level m of the roof (N has 2m bits).
 pub const ROOF_M_MAX: u32 = 1 << 30;
-/// p of a Gaussian Mersenne norm stays below this.
+/// p of a Gaussian or Eisenstein Mersenne norm stays below this.
 pub const P_MAX: u64 = 1 << 31;
 
 /// Which form a kind of the sparse family searches.
@@ -61,6 +90,8 @@ pub enum SparseForm {
     Roof,
     /// 2^p − s·2^((p+1)/2) + 1.
     GmNorm,
+    /// 3^p − s·3^((p+1)/2) + 1.
+    EmNorm,
 }
 
 /// A kind of the sparse family; see the module notes. Every kind here has one member.
@@ -89,8 +120,16 @@ pub static GM_NORM: SparseKind = SparseKind {
     form: SparseForm::GmNorm,
 };
 
+pub static EM_NORM: SparseKind = SparseKind {
+    name: "em-norm",
+    plain_name: "Eisenstein Mersenne norms",
+    description: "Eisenstein Mersenne norms 3^p+/-3^((p+1)/2)+1 (p prime), the norm of (1-w)^p-1",
+    plain_line: "One prime of the form 3^p ± 3^((p+1)/2) + 1, the norm of (1 − ω)^p − 1, p prime.",
+    form: SparseForm::EmNorm,
+};
+
 /// Every kind of the sparse family, in the order `kt kinds` lists them (after the kinds of a base b).
-pub static SPARSE_KINDS: &[&SparseKind] = &[&ROOF, &GM_NORM];
+pub static SPARSE_KINDS: &[&SparseKind] = &[&ROOF, &GM_NORM, &EM_NORM];
 
 /// The sparse kind of this name.
 pub fn sparse_by_name(name: &str) -> Option<&'static SparseKind> {
@@ -100,6 +139,16 @@ pub fn sparse_by_name(name: &str) -> Option<&'static SparseKind> {
 /// The sign s of the Gaussian Mersenne norm 2^p − s·2^((p+1)/2) + 1 for odd p: +1 when p ≡ ±1 (mod 8), else −1.
 pub fn gm_sign(p: u64) -> i32 {
     if matches!(p % 8, 1 | 7) {
+        1
+    } else {
+        -1
+    }
+}
+
+/// The sign s of the Eisenstein Mersenne norm 3^p − s·3^((p+1)/2) + 1 for a prime p >= 5: +1 when p ≡ ±1
+/// (mod 12), else −1.
+pub fn em_sign(p: u64) -> i32 {
+    if matches!(p % 12, 1 | 11) {
         1
     } else {
         -1
@@ -122,6 +171,29 @@ impl SparseKind {
     pub fn form(&self) -> SparseForm {
         self.form
     }
+    /// Whether the candidate is a prime p (one number per p, no level): gm-norm and em-norm.
+    pub fn per_prime(&self) -> bool {
+        self.form != SparseForm::Roof
+    }
+
+    /// The prime r of the factored part F = r^e of N − 1: 2, or 3 for em-norm.
+    pub fn radix(&self) -> u32 {
+        if self.form == SparseForm::EmNorm {
+            3
+        } else {
+            2
+        }
+    }
+
+    /// The sign s of a per-prime kind's number base^p − s·base^((p+1)/2) + 1; 0 for the roof.
+    pub fn sign(&self, p: u64) -> i32 {
+        match self.form {
+            SparseForm::Roof => 0,
+            SparseForm::GmNorm => gm_sign(p),
+            SparseForm::EmNorm => em_sign(p),
+        }
+    }
+
     /// What a find is called: a prime.
     pub fn words(&self) -> (&'static str, &'static str) {
         ("prime", "primes")
@@ -132,6 +204,7 @@ impl SparseKind {
         match self.form {
             SparseForm::Roof => "2^(2m)-k*2^m+1",
             SparseForm::GmNorm => "2^p+/-2^((p+1)/2)+1",
+            SparseForm::EmNorm => "3^p+/-3^((p+1)/2)+1",
         }
     }
 
@@ -140,6 +213,7 @@ impl SparseKind {
         match self.form {
             SparseForm::Roof => "2^(2m) − k·2^m + 1",
             SparseForm::GmNorm => "2^p ± 2^((p+1)/2) + 1",
+            SparseForm::EmNorm => "3^p ± 3^((p+1)/2) + 1",
         }
     }
 
@@ -149,28 +223,52 @@ impl SparseKind {
             SparseForm::Roof => "2^(2m)-k*2^m+1",
             SparseForm::GmNorm if gm_sign(c) > 0 => "2^p-2^((p+1)/2)+1",
             SparseForm::GmNorm => "2^p+2^((p+1)/2)+1",
+            SparseForm::EmNorm if em_sign(c) > 0 => "3^p-3^((p+1)/2)+1",
+            SparseForm::EmNorm => "3^p+3^((p+1)/2)+1",
         }
     }
 
     /// The candidate's parameter in words: "k" or "p".
     pub fn param(&self) -> &'static str {
-        match self.form {
-            SparseForm::Roof => "k",
-            SparseForm::GmNorm => "p",
+        if self.per_prime() {
+            "p"
+        } else {
+            "k"
         }
     }
 
-    /// The number with level and candidate filled in, in the syntax of PFGW: "2^200-9*2^100+1", "2^113-2^57+1".
+    /// The number with level and candidate filled in, in the syntax of PFGW: "2^200-9*2^100+1", "2^113-2^57+1",
+    /// "3^79-3^40+1".
     pub fn text(&self, level: u32, c: u64) -> String {
         match self.form {
             SparseForm::Roof => format!("2^{}-{c}*2^{level}+1", 2 * u64::from(level)),
-            SparseForm::GmNorm => format!("2^{c}{}2^{}+1", if gm_sign(c) > 0 { '-' } else { '+' }, c.div_ceil(2)),
+            _ => {
+                let r = self.radix();
+                format!("{r}^{c}{}{r}^{}+1", if self.sign(c) > 0 { '-' } else { '+' }, c.div_ceil(2))
+            }
         }
     }
 
     /// The proof in words.
     pub fn proof_name(&self) -> &'static str {
-        "Proth's test"
+        if self.form == SparseForm::EmNorm {
+            "Pocklington's test (F = 3^((p+1)/2))"
+        } else {
+            "Proth's test"
+        }
+    }
+
+    /// How a find is proved, in one line.
+    pub fn proofs_text(&self) -> String {
+        if self.form == SparseForm::EmNorm {
+            format!(
+                "{}: proved by Pocklington's test with the single prime 3 (F = 3^((p+1)/2) > sqrt(N), a base a with \
+                 c = a^((N-1)/3) and c^2 + c + 1 = 0 mod N)",
+                self.label()
+            )
+        } else {
+            format!("{}: proved by Proth's test (F = 2^e > sqrt(N), a base with Jacobi -1)", self.label())
+        }
     }
 
     /// The factor law in words.
@@ -178,20 +276,31 @@ impl SparseKind {
         match self.form {
             SparseForm::Roof => "a prime q >= 5 divides it exactly when k = 2^m + 2^(-m) mod q; 2 and 3 never".into(),
             SparseForm::GmNorm => format!("every prime factor is 1 mod 4p = {}", 4 * c),
+            SparseForm::EmNorm => format!("every prime factor is 1 mod 6p = {}", 6 * c),
         }
     }
 
-    /// The distance between two candidates of a window: 3 for the roof (k a multiple of 3), 2 for gm-norm (odd p;
-    /// the sieve removes the p that are not prime).
+    /// The distance between two candidates of a window: 3 for the roof (k a multiple of 3), 2 for gm-norm and
+    /// em-norm (odd p; the sieve removes the p that are not candidates).
     pub fn step(&self) -> u64 {
-        match self.form {
-            SparseForm::Roof => 3,
-            SparseForm::GmNorm => 2,
+        if self.per_prime() {
+            2
+        } else {
+            3
+        }
+    }
+
+    /// The least p of a per-prime kind: 3 for gm-norm, 5 for em-norm; 3 (the least k) for the roof.
+    pub fn least(&self) -> u64 {
+        if self.form == SparseForm::EmNorm {
+            5
+        } else {
+            3
         }
     }
 
     /// The necessary conditions of a candidate (see the module notes); `level` is m for the roof and unused (0) for
-    /// gm-norm.
+    /// gm-norm and em-norm.
     pub fn check(&self, level: u32, c: u64) -> Result<()> {
         match self.form {
             SparseForm::Roof => {
@@ -210,6 +319,12 @@ impl SparseKind {
                 }
                 Ok(())
             }
+            SparseForm::EmNorm => {
+                if !(5..P_MAX).contains(&c) || !is_prime_u64(c) {
+                    return Err(format!("kind em-norm: p must be a prime from 5 to below 2^31, got {c}"));
+                }
+                Ok(())
+            }
         }
     }
 
@@ -220,11 +335,12 @@ impl SparseKind {
                 let m = level;
                 (Integer::from(1) << (2 * m)) - (Integer::from(c) << m) + 1u32
             }
-            SparseForm::GmNorm => {
+            SparseForm::GmNorm | SparseForm::EmNorm => {
                 let h = c.div_ceil(2) as u32;
-                let top = Integer::from(1) << c as u32;
-                let mid = Integer::from(1) << h;
-                if gm_sign(c) > 0 {
+                let r = self.radix();
+                let top = Integer::from(Integer::u_pow_u(r, c as u32));
+                let mid = Integer::from(Integer::u_pow_u(r, h));
+                if self.sign(c) > 0 {
                     top - mid + 1u32
                 } else {
                     top + mid + 1u32
@@ -233,23 +349,24 @@ impl SparseKind {
         }
     }
 
-    /// (t, c₀, s) with (N − 1)/2 = 2^s·(2^t + c₀): roof (m, −k, m − 1); gm-norm (m, −s, m), m = (p − 1)/2. So
-    /// a^((N−1)/2) is t squarings from a, one multiplication by a^c₀, and s squarings.
+    /// (t, c₀, s) with (N − 1)/r = r^s·(r^t + c₀), r = [`SparseKind::radix`]: roof (m, −k, m − 1); gm-norm
+    /// (m, −s, m), m = (p − 1)/2; em-norm (h − 1, −s, h − 1), h = (p + 1)/2. So a^((N−1)/r) is t squarings (cubings
+    /// for r = 3) from a, one multiplication by a^c₀, and s more.
     pub fn shape(&self, level: u32, c: u64) -> (u32, i64, u32) {
         match self.form {
             SparseForm::Roof => (level, -(c as i64), level - 1),
-            SparseForm::GmNorm => {
+            SparseForm::GmNorm | SparseForm::EmNorm => {
                 let m = ((c - 1) / 2) as u32;
-                (m, -i64::from(gm_sign(c)), m)
+                (m, -i64::from(self.sign(c)), m)
             }
         }
     }
 
-    /// The exponent e of F = 2^e = the power of 2 in N − 1.
+    /// The exponent e of F = r^e = the power of r = [`SparseKind::radix`] in N − 1.
     pub fn f_exponent(&self, level: u32, c: u64) -> u32 {
         match self.form {
             SparseForm::Roof => level + c.trailing_zeros().min(level),
-            SparseForm::GmNorm => (c.div_ceil(2)) as u32,
+            SparseForm::GmNorm | SparseForm::EmNorm => (c.div_ceil(2)) as u32,
         }
     }
 
@@ -265,12 +382,22 @@ impl SparseKind {
         Some((up + down) % q)
     }
 
+    /// The modulus of the factor law of a per-prime kind: 4p for gm-norm, 6p for em-norm (every prime factor is 1
+    /// mod it); 0 for the roof.
+    pub fn law_modulus(&self, c: u64) -> u64 {
+        match self.form {
+            SparseForm::Roof => 0,
+            SparseForm::GmNorm => 4 * c,
+            SparseForm::EmNorm => 6 * c,
+        }
+    }
+
     /// Whether the prime q may divide the number of candidate c (the factor law): roof every q >= 5; gm-norm
-    /// q ≡ 1 (mod 4p).
+    /// q ≡ 1 (mod 4p); em-norm q ≡ 1 (mod 6p).
     pub fn admits(&self, q: u64, c: u64) -> bool {
         match self.form {
             SparseForm::Roof => q >= 5,
-            SparseForm::GmNorm => q > 1 && (q - 1).is_multiple_of(4 * c),
+            _ => q > 1 && (q - 1).is_multiple_of(self.law_modulus(c)),
         }
     }
 
@@ -284,6 +411,12 @@ impl SparseKind {
                 2.0 * m * ln2 + (-(c as f64) * (-m * ln2).exp() + (-2.0 * m * ln2).exp()).ln_1p()
             }
             SparseForm::GmNorm => c as f64 * ln2,
+            // N = 3^p·(1 − s·3^(−(p−1)/2) + 3^(−p)).
+            SparseForm::EmNorm => {
+                let ln3 = 3f64.ln();
+                let p = c as f64;
+                p * ln3 + (-f64::from(em_sign(c)) * (-(p - 1.0) / 2.0 * ln3).exp() + (-p * ln3).exp()).ln_1p()
+            }
         }
     }
 
@@ -293,6 +426,7 @@ impl SparseKind {
         let bits = match self.form {
             SparseForm::Roof => 2 * u64::from(level),
             SparseForm::GmNorm => c,
+            SparseForm::EmNorm => c.saturating_mul(3) / 2,
         };
         if bits > 200 {
             let t = self.ln_value(level, c) / std::f64::consts::LN_10;
@@ -311,7 +445,7 @@ impl SparseKind {
             // (3/ln N)·∏_(5<=q<B) (1 − 1/q)^(−1), and ∏_(q<5) (1 − 1/q)^(−1) = 3.
             SparseForm::Roof if depth <= 5 => 3.0 / ln_n,
             SparseForm::Roof => inverse_product(depth) / ln_n,
-            SparseForm::GmNorm => inverse_product(depth.max(4 * c + 1)) / ln_n,
+            SparseForm::GmNorm | SparseForm::EmNorm => inverse_product(depth.max(self.law_modulus(c) + 1)) / ln_n,
         }
     }
 
@@ -380,6 +514,84 @@ mod tests {
         assert_eq!(GM_NORM.value(0, 3), 13);
         assert_eq!(GM_NORM.value(0, 7), 113);
         assert!(GM_NORM.check(0, 1).is_err() && GM_NORM.check(0, 2).is_err() && GM_NORM.check(0, 113).is_ok());
+    }
+
+    /// (1 − ω)^p − 1 in the Eisenstein integers (x + yω with ω² = −1 − ω), by p multiplications, and its norm
+    /// x² − xy + y².
+    fn eisenstein_norm(p: u32) -> Integer {
+        let (mut x, mut y) = (Integer::from(1), Integer::from(0));
+        for _ in 0..p {
+            // (x + yω)(1 − ω) = x − xω + yω − yω² = (x + y) + (2y − x)ω.
+            let nx = Integer::from(&x + &y);
+            y = Integer::from(&y * 2u32) - &x;
+            x = nx;
+        }
+        x -= 1u32;
+        Integer::from(x.square_ref()) - Integer::from(&x * &y) + Integer::from(y.square_ref())
+    }
+
+    /// The Eisenstein Mersenne norm is the norm of (1 − ω)^p − 1 with the sign rule of [`em_sign`] (s = (3/p)); the
+    /// two signs multiply to Φ6(3^p) = 3^(2p) − 3^p + 1, 7 divides the other sign and never this one; the norm of a
+    /// composite p is composite; p = 2 and 3 are outside the formula.
+    #[test]
+    fn em_norm_definition() {
+        for p in 5..400u64 {
+            let norm = eisenstein_norm(p as u32);
+            if !is_prime_u64(p) {
+                assert_eq!(norm.is_probably_prime(30), IsPrime::No, "p = {p}");
+                assert!(EM_NORM.check(0, p).is_err());
+                continue;
+            }
+            let v = EM_NORM.value(0, p);
+            assert_eq!(v, norm, "p = {p}");
+            let legendre = Integer::from(3).legendre(&Integer::from(p));
+            assert_eq!(em_sign(p), legendre, "p = {p}: the sign is (3/p)");
+            let h = p.div_ceil(2) as u32;
+            let other = Integer::from(Integer::u_pow_u(3, p as u32)) + Integer::from(em_sign(p)) * Integer::from(Integer::u_pow_u(3, h)) + 1u32;
+            let x = Integer::from(Integer::u_pow_u(3, p as u32));
+            assert_eq!(Integer::from(&v * &other), Integer::from(x.square_ref()) - &x + 1u32, "p = {p}");
+            assert!(other.is_divisible_u(7) && !v.is_divisible_u(7), "p = {p}");
+            assert!(EM_NORM.check(0, p).is_ok());
+        }
+        assert_eq!(eisenstein_norm(2), 7);
+        assert_eq!(eisenstein_norm(3), 28);
+        assert_eq!(EM_NORM.value(0, 5), 271);
+        assert_eq!(EM_NORM.value(0, 7), 2269);
+        assert_eq!(EM_NORM.text(0, 79), "3^79+3^40+1");
+        assert_eq!(EM_NORM.text(0, 239), "3^239-3^120+1");
+        assert_eq!(EM_NORM.text(0, 5), "3^5+3^3+1");
+        for bad in [0u64, 1, 2, 3, 4, 9, 25, P_MAX] {
+            assert!(EM_NORM.check(0, bad).is_err(), "p = {bad}");
+        }
+    }
+
+    /// The exponents 5 <= p < 2100 whose Eisenstein Mersenne norm is prime, found here with GMP.
+    #[test]
+    fn em_norm_primes_below_2100() {
+        let got: Vec<u64> = (5..2100u64)
+            .filter(|&p| is_prime_u64(p) && EM_NORM.value(0, p).is_probably_prime(20) != IsPrime::No)
+            .collect();
+        assert_eq!(got, EM_PRIMES);
+    }
+
+    /// The p with 5 <= p < 2100 whose Eisenstein Mersenne norm is prime.
+    const EM_PRIMES: [u64; 17] = [5, 7, 11, 17, 19, 79, 163, 193, 239, 317, 353, 659, 709, 1049, 1103, 1759, 2029];
+
+    /// em-norm: (N − 1)/3 = 3^s·(3^t + c₀), F = 3^h is exactly the power of 3 in N − 1 and F² > N.
+    #[test]
+    fn em_norm_shape_and_bound() {
+        for p in (5..600u64).filter(|&p| is_prime_u64(p)) {
+            let v = EM_NORM.value(0, p);
+            let (t, c0, s) = EM_NORM.shape(0, p);
+            let want = (Integer::from(Integer::u_pow_u(3, t)) + c0) * Integer::from(Integer::u_pow_u(3, s));
+            assert_eq!(Integer::from(&v - 1u32) / 3u32, want, "p = {p}");
+            let e = EM_NORM.f_exponent(0, p);
+            let f = Integer::from(Integer::u_pow_u(3, e));
+            let n1 = Integer::from(&v - 1u32);
+            assert!(n1.is_divisible(&f) && !n1.is_divisible(&(Integer::from(&f * 3u32))), "p = {p}");
+            assert!(Integer::from(f.square_ref()) > v, "p = {p}");
+            assert_eq!(EM_NORM.radix(), 3);
+        }
     }
 
     /// The exponents p < 1500 whose norm is prime, found here with GMP, against the published start of the list
@@ -461,12 +673,26 @@ mod tests {
         }
         assert!(seen > 50, "{seen} factors is too few a sample");
         assert!(GM_NORM.admits(4 * 113 + 1, 113) && !GM_NORM.admits(4 * 113 + 3, 113));
+        // em-norm: every prime factor q < 10^6 with p < 300 is 1 mod 6p (p = 7 and 13, where q = p could in
+        // principle divide, included).
+        let mut seen = 0;
+        for p in (5..300u64).filter(|&p| is_prime_u64(p)) {
+            let v = EM_NORM.value(0, p);
+            for &q in &qs {
+                if v.is_divisible_u(q as u32) && v != q {
+                    assert!(EM_NORM.admits(q, p), "p = {p}: factor {q}");
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen > 40, "{seen} factors is too few a sample");
+        assert!(EM_NORM.admits(6 * 79 + 1, 79) && !EM_NORM.admits(4 * 79 + 1, 79));
     }
 
     /// Digits exactly against the decimal text.
     #[test]
     fn digits_exact() {
-        for (kind, level, c) in [(&ROOF, 2u32, 3u64), (&ROOF, 100, 9), (&ROOF, 100, 3 << 60), (&ROOF, 1000, 999), (&GM_NORM, 0, 3), (&GM_NORM, 0, 1367)] {
+        for (kind, level, c) in [(&ROOF, 2u32, 3u64), (&ROOF, 100, 9), (&ROOF, 100, 3 << 60), (&ROOF, 1000, 999), (&GM_NORM, 0, 3), (&GM_NORM, 0, 1367), (&EM_NORM, 0, 5), (&EM_NORM, 0, 79), (&EM_NORM, 0, 2029), (&EM_NORM, 0, 4423)] {
             assert_eq!(kind.digits(level, c), kind.value(level, c).to_string().len() as u64, "{} {level} {c}", kind.name());
         }
         // 2^(2m) just above a power of 10: 2^10 = 1024 (m = 5): k = 3 gives 1024 − 96 + 1 = 929, three digits.
@@ -525,6 +751,12 @@ mod tests {
             .sum();
         assert!((found - sieved).abs() < 4.0 * sieved.sqrt(), "{sieved:.1} expected after a sieve");
         // After a sieve the chance is that of the other single kinds, e^γ ln B / ln N, once B passes 4p.
+        // em-norm: the 17 primes with 5 <= p < 2100, before any sieve.
+        let ps: Vec<u64> = (5..2100u64).filter(|&p| is_prime_u64(p)).collect();
+        let all: f64 = ps.iter().map(|&p| EM_NORM.prime_chance(0, p, 3)).sum();
+        let found = EM_PRIMES.len() as f64;
+        assert!((found - all).abs() < 4.0 * all.sqrt(), "em-norm: {all:.1} expected before a sieve");
+        assert!(EM_NORM.prime_chance(0, 79, 3) > EM_NORM.prime_chance(0, 83, 3));
         let c = GM_NORM.prime_chance(0, 1009, 1 << 40);
         let want = crate::search::EULER_GAMMA.exp() * (2f64.powi(40)).ln() / (1009.0 * std::f64::consts::LN_2);
         assert!((c / want - 1.0).abs() < 0.01, "{c} {want}");

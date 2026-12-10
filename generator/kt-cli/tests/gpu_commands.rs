@@ -113,7 +113,7 @@ fn record(dir: &std::path::Path, tag: &str) -> serde_json::Value {
     serde_json::from_str(&std::fs::read_to_string(dir.join(format!("{tag}.json"))).unwrap()).unwrap()
 }
 
-/// `kt kinds` lists the fifteen kinds, one line each, with the number of members of each, and last lines that say
+/// `kt kinds` lists the sixteen kinds, one line each, with the number of members of each, and last lines that say
 /// the kinds of a base b and the sparse kinds run on the processor only.
 #[test]
 fn kinds_lists_the_kinds() {
@@ -146,7 +146,8 @@ fn kinds_lists_the_kinds() {
             ("cyclo-minus", "single"),
             ("cyclo", "double"),
             ("roof", "single"),
-            ("gm-norm", "single")
+            ("gm-norm", "single"),
+            ("em-norm", "single")
         ],
         "{out}"
     );

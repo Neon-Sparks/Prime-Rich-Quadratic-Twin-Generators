@@ -77,7 +77,7 @@ pub fn kinds_json() -> Value {
             },
         })
     });
-    // The sparse kinds (roof, gm-norm): one number per candidate, the processor only.
+    // The sparse kinds (roof, gm-norm, em-norm): one number per candidate, the processor only.
     let sparse = kt_core::kind::sparse::SPARSE_KINDS.iter().map(|&k| {
         let any = AnyKind::Sparse(k);
         json!({
@@ -592,7 +592,8 @@ pub struct SparseEstimateAsk {
 
 /// `kt estimate` for a kind of the sparse family: the tests per find of the heuristic
 /// ([`kt_core::kind::sparse::SparseKind::prime_chance`]: for the roof 3/ln N times the Mertens product over the
-/// sieving primes from 5; for gm-norm Wagstaff's heuristic for Mersenne numbers, the product to max(B, 4p + 1)) at the
+/// sieving primes from 5; for gm-norm and em-norm Wagstaff's heuristic for Mersenne numbers, the product to
+/// max(B, 4p + 1), max(B, 6p + 1)) at the
 /// window's middle candidate and the depth given or of the fixed rule, and with a rate (given, or threads / the GMP
 /// test time on one thread) the time per find and the chances. The processor only: --device gpu is refused.
 pub fn estimate_sparse(ask: &SparseEstimateAsk, say: &mut dyn FnMut(String)) -> Result<Value, String> {
@@ -610,7 +611,8 @@ pub fn estimate_sparse(ask: &SparseEstimateAsk, say: &mut dyn FnMut(String)) -> 
             let mut v = kt_core::sparsehunt::time_tests(&plan);
             v.sort_by(f64::total_cmp);
             let t = v[v.len() / 2].max(1e-9);
-            say(format!("processor: {t:.6} s per Proth test of {} on one thread (GMP, median of {v:?})", kind.label()));
+            let test = if kind.radix() == 3 { "Pocklington test" } else { "Proth test" };
+            say(format!("processor: {t:.6} s per {test} of {} on one thread (GMP, median of {v:?})", kind.label()));
             (Some(threads as f64 / t), Some("measured"), Some(t))
         }
     };
@@ -651,12 +653,20 @@ pub fn estimate_sparse(ask: &SparseEstimateAsk, say: &mut dyn FnMut(String)) -> 
         "tests_per_find": tpf,
         "seconds_per_find": rate.map(|r| tpf / r),
         "chance": chance,
-        "formula": if roof {
-            "roof: chance per sieved k = (3 / ln N) x prod over primes 5 <= q < B of (1 - 1/q)^-1 (2 and 3 never divide N; \
-             one class of k per prime q >= 5); checked against a direct count"
-        } else {
-            "gm-norm: chance per prime p = prod over primes q < max(B, 4p+1) of (1 - 1/q)^-1 / ln N (Wagstaff's heuristic \
-             for Mersenne numbers with factors q = 1 mod 4p); checked against the count of p < 3000"
+        "formula": match kind.form() {
+            kt_core::kind::sparse::SparseForm::Roof => {
+                "roof: chance per sieved k = (3 / ln N) x prod over primes 5 <= q < B of (1 - 1/q)^-1 (2 and 3 never divide \
+                 N; one class of k per prime q >= 5); checked against a direct count"
+            }
+            kt_core::kind::sparse::SparseForm::GmNorm => {
+                "gm-norm: chance per prime p = prod over primes q < max(B, 4p+1) of (1 - 1/q)^-1 / ln N (Wagstaff's heuristic \
+                 for Mersenne numbers with factors q = 1 mod 4p); checked against the count of p < 3000"
+            }
+            kt_core::kind::sparse::SparseForm::EmNorm => {
+                "em-norm: chance per prime p = prod over primes q < max(B, 6p+1) of (1 - 1/q)^-1 / ln N (Wagstaff's heuristic \
+                 for Mersenne numbers with factors q = 1 mod 6p); checked against the count of 5 <= p < 2100 (17 found, \
+                 13.5 expected): a weak check"
+            }
         },
         "note": "the time to start, to measure and to sieve is not included",
     }))

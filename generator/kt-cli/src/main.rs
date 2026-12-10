@@ -144,7 +144,8 @@ enum Cmd {
         /// roof: the level m of 2^(2m)-k*2^m+1.
         #[arg(long)]
         m: Option<u32>,
-        /// Kind gm-norm: the odd prime p of the Gaussian Mersenne norm 2^p -/+ 2^((p+1)/2) + 1 (p < 2^31).
+        /// Kinds gm-norm and em-norm: the prime p of the Gaussian Mersenne norm 2^p -/+ 2^((p+1)/2) + 1 (odd p) or of
+        /// the Eisenstein Mersenne norm 3^p -/+ 3^((p+1)/2) + 1 (p >= 5); p < 2^31.
         #[arg(long, conflicts_with_all = ["k", "m", "b", "n"])]
         p: Option<u64>,
         /// The base b of the kinds gfermat, cyclo-plus, cyclo-minus and cyclo (2 <= b < 2^32).
@@ -409,11 +410,11 @@ struct RecordArgs {
     /// Kind roof: the end of the range of k, not included (at most 2^m and 2^62).
     #[arg(long, value_parser = parse_u64, requires_all = ["k_lo", "m"])]
     k_hi: Option<u64>,
-    /// Kind gm-norm: the first p of the range (with --p-hi; default: the first odd p whose norm has --digits
-    /// digits, a window of about one expected find). Only prime p are candidates.
+    /// Kinds gm-norm and em-norm: the first p of the range (with --p-hi; default: the first odd p whose norm has
+    /// --digits digits, a window of about one expected find). Only prime p are candidates (em-norm: p >= 5).
     #[arg(long, value_parser = parse_u64, requires = "p_hi")]
     p_lo: Option<u64>,
-    /// Kind gm-norm: the end of the range of p, not included (at most 2^31).
+    /// Kinds gm-norm and em-norm: the end of the range of p, not included (at most 2^31).
     #[arg(long, value_parser = parse_u64, requires = "p_lo")]
     p_hi: Option<u64>,
 }
@@ -726,12 +727,13 @@ fn kinds_text() -> String {
     let mut s: String =
         kinds.iter().map(|k| format!("{:<w0$} {:<w1$} {:<w2$} {}\n", k.name(), size(k), forms(k), k.description())).collect();
     s.push_str(
-        "gfermat, cyclo-plus, cyclo-minus and cyclo run on the processor only, with GMP (no graphics card and no fast \
-         arithmetic yet)\n",
+        "gfermat, cyclo-plus, cyclo-minus and cyclo run on the processor only (no graphics card): b^(2^n)+1 and the +1 \
+         cyclotomic member have a checked fast chain (--reduce vfft, where it takes n and b), the rest GMP\n",
     );
     s.push_str(
-        "roof and gm-norm run on the processor only, with GMP: one Proth test per candidate, which is also the proof \
-         (no graphics card yet)\n",
+        "roof, gm-norm and em-norm run on the processor only, with GMP: one test per candidate, which is also the proof \
+         (Proth's test; for em-norm Pocklington's with F = 3^((p+1)/2), cubings under the Gerbicz check) (no graphics \
+         card yet)\n",
     );
     s
 }
@@ -779,7 +781,7 @@ fn threads_or_all(t: Option<usize>) -> usize {
 /// The refusal of the options of the sparse kinds for another kind.
 fn no_sparse_options(a: &RecordArgs) -> Result<(), String> {
     if a.m.is_some() || a.k_lo.is_some() || a.k_hi.is_some() || a.p_lo.is_some() || a.p_hi.is_some() {
-        return Err("--m, --k-lo and --k-hi are for kind roof, --p-lo and --p-hi for kind gm-norm".into());
+        return Err("--m, --k-lo and --k-hi are for kind roof, --p-lo and --p-hi for kinds gm-norm and em-norm".into());
     }
     Ok(())
 }
@@ -822,13 +824,13 @@ fn sparse_request(kind: &'static SparseKind, a: &RecordArgs) -> Result<(Target, 
     let (lo, hi) = match kind.form() {
         SparseForm::Roof => {
             if a.p_lo.is_some() || a.p_hi.is_some() {
-                return Err("kind roof: --p-lo and --p-hi are for kind gm-norm; use --m, --k-lo, --k-hi".into());
+                return Err("kind roof: --p-lo and --p-hi are for kinds gm-norm and em-norm; use --m, --k-lo, --k-hi".into());
             }
             (a.k_lo, a.k_hi)
         }
-        SparseForm::GmNorm => {
+        SparseForm::GmNorm | SparseForm::EmNorm => {
             if a.m.is_some() || a.k_lo.is_some() || a.k_hi.is_some() {
-                return Err("kind gm-norm: --m, --k-lo and --k-hi are for kind roof; use --p-lo, --p-hi".into());
+                return Err(format!("kind {name}: --m, --k-lo and --k-hi are for kind roof; use --p-lo, --p-hi"));
             }
             (a.p_lo, a.p_hi)
         }
@@ -1740,8 +1742,8 @@ fn cmd_hunt_base(t: Target, spec: BaseSpec, o: &HuntOpts, tag: String) -> Result
     Ok(())
 }
 
-/// `kt prove` for a kind of the sparse family: Proth's test (which is the proof), and for a prime the certificate
-/// written, read back and re-checked.
+/// `kt prove` for a kind of the sparse family: Proth's test (em-norm: Pocklington's), which is the proof, and for a
+/// prime the certificate written, read back and re-checked.
 fn cmd_prove_sparse(kind: &'static SparseKind, level: u32, c: u64, cert: Option<PathBuf>, results: Option<PathBuf>) -> Result<(), String> {
     for l in prove_sparse(kind, level, c, cert.as_deref(), &results.unwrap_or_else(default_results))? {
         println!("{l}");
@@ -1757,7 +1759,12 @@ fn prove_sparse(kind: &'static SparseKind, level: u32, c: u64, cert: Option<&Pat
     let text = kind.text(level, c);
     let digits = kind.digits(level, c);
     let Some(a) = out.prime else {
-        lines.push(format!("{text} ({digits} digits): composite (Proth's test with a base of Jacobi symbol -1)"));
+        let how = if kind.radix() == 3 {
+            "Pocklington's test: a^((N-1)/3) is neither 1 nor a cube root of 1"
+        } else {
+            "Proth's test with a base of Jacobi symbol -1"
+        };
+        lines.push(format!("{text} ({digits} digits): composite ({how})"));
         lines.push(format!("not a {}: {text}", kind.words().0));
         return Ok(lines);
     };
@@ -1766,7 +1773,7 @@ fn prove_sparse(kind: &'static SparseKind, level: u32, c: u64, cert: Option<&Pat
         Some(p) => p.to_path_buf(),
         None => default_dir.join("certs").join(match kind.form() {
             SparseForm::Roof => format!("prove_{}_{c}_{level}.cert", kind.name()),
-            SparseForm::GmNorm => format!("prove_{}_{c}.cert", kind.name()),
+            SparseForm::GmNorm | SparseForm::EmNorm => format!("prove_{}_{c}.cert", kind.name()),
         }),
     };
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
@@ -1889,13 +1896,13 @@ fn run() -> Result<(), String> {
                 let k: u64 = k.trim().parse().map_err(|_| format!("--k {k}: give a whole number below 2^62"))?;
                 cmd_prove_sparse(sk, m, k, cert, results)
             }
-            (AnyKind::Sparse(sk), None, None, None, None, Some(p)) if sk.form() == SparseForm::GmNorm => {
+            (AnyKind::Sparse(sk), None, None, None, None, Some(p)) if sk.per_prime() => {
                 cmd_prove_sparse(sk, 0, p, cert, results)
             }
             (AnyKind::Power2(pk), ..) => Err(format!("kind {}: give --k and --m (--b and --n are for the kinds of a base b)", pk.name())),
             (AnyKind::Base(bk), ..) => Err(format!("kind {}: give --b and --n (--k and --m are for the kinds of K*2^m)", bk.name())),
             (AnyKind::Sparse(sk), ..) if sk.form() == SparseForm::Roof => Err("kind roof: give --k and --m".into()),
-            (AnyKind::Sparse(_), ..) => Err("kind gm-norm: give --p".into()),
+            (AnyKind::Sparse(sk), ..) => Err(format!("kind {}: give --p", sk.name())),
         },
         Cmd::Bench { device, digits: Some(d), card, card_index, side, .. } if device == "gpu" => {
             cmd_bench_gpu(d, &card, card_index, matches!(side, Some(Side::Plus)))
@@ -2330,6 +2337,7 @@ mod tests {
             ("cyclo", 2),
             ("roof", 1),
             ("gm-norm", 1),
+            ("em-norm", 1),
         ];
         let v = front::kinds_json();
         let kinds = v["kinds"].as_array().unwrap();
@@ -2465,8 +2473,11 @@ mod tests {
             assert!(help.contains(k.name()), "the help names {}: {help}", k.name());
         }
         let list = kinds_text();
-        // Fifteen kinds and the lines on where the kinds of a base b and the sparse kinds run.
-        assert_eq!(list.lines().count(), 17, "{list}");
+        // Sixteen kinds and the lines on where the kinds of a base b and the sparse kinds run.
+        assert_eq!(list.lines().count(), 18, "{list}");
+        assert!(list.contains("em-norm     single    3^p+/-3^((p+1)/2)+1  "), "{list}");
+        assert!(list.contains("checked fast chain") && !list.contains("no fast arithmetic"), "{list}");
+        assert!(list.contains("roof, gm-norm and em-norm run on the processor only"), "{list}");
         assert!(list.contains("roof        single    2^(2m)-k*2^m+1  "), "{list}");
         assert!(list.contains("gm-norm     single    2^p+/-2^((p+1)/2)+1  "), "{list}");
         assert!(list.lines().next().unwrap().starts_with("twin        double    K*2^m-1, K*2^m+1  "), "{list}");
@@ -2644,6 +2655,65 @@ mod tests {
         let tpf = v["tests_per_find"].as_f64().unwrap();
         assert!(tpf > 10.0 && tpf < 1000.0, "{tpf}");
         assert!(front::estimate_text(&v).contains("roof at 200 digits on the processor"), "{}", front::estimate_text(&v));
+    }
+
+    /// The Eisenstein Mersenne norms on the command line: the range of p parsed, the options of the roof refused,
+    /// `kt prove` with a certificate that the re-check accepts and "not a prime" for a composite, p = 3 refused,
+    /// `--device gpu` refused for a hunt and an estimate, and an estimate by the heuristic of the kind.
+    #[test]
+    fn em_norm_on_the_command_line() {
+        use kt_core::kind::sparse::EM_NORM;
+        let j = front::kinds_json();
+        let em = j["kinds"].as_array().unwrap().iter().find(|k| k["name"] == "em-norm").unwrap().clone();
+        assert_eq!((em["count"].as_u64(), em["devices"].clone(), em["param"].as_str()), (Some(1), json!(["cpu"]), Some("p")));
+        assert!(em["proof"].as_str().unwrap().contains("Pocklington"), "{em}");
+        let parse = |a: &[&str]| Cli::try_parse_from(a.iter().copied());
+        let record = |a: &[&str]| match parse(a).unwrap().cmd {
+            Cmd::Hunt { mode: HuntMode::Record { a, o } } => (a, o),
+            _ => panic!("not a record hunt"),
+        };
+        let (a, o) = record(&["kt", "hunt", "record", "--kind", "em-norm", "--p-lo", "5", "--p-hi", "999"]);
+        let (_, spec) = sparse_request(o.kind.sparse().unwrap(), &a).unwrap();
+        assert_eq!((spec.kind.name(), spec.m, spec.lo, spec.hi), ("em-norm", None, Some(5), Some(999)));
+        let (a, o) = record(&["kt", "hunt", "record", "--kind", "em-norm", "--digits", "300", "--m", "4"]);
+        assert!(sparse_request(o.kind.sparse().unwrap(), &a).unwrap_err().contains("kind em-norm"));
+        assert!(matches!(parse(&["kt", "prove", "--kind", "em-norm", "--p", "79"]).unwrap().cmd, Cmd::Prove { p: Some(79), .. }));
+        let dir = std::env::temp_dir().join(format!("kt_prove_em_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let lines = prove_sparse(&EM_NORM, 0, 79, None, &dir).unwrap();
+        assert!(lines.iter().any(|l| l == "prime proven: 3^79+3^40+1 (38 digits)"), "{lines:?}");
+        assert!(lines[0].contains("Pocklington") && lines[0].contains("cubing"), "{lines:?}");
+        let cert = dir.join("certs").join("prove_em-norm_79.cert");
+        let c = kt_core::kind::sparse_proof::SparseCertificate::from_text(&std::fs::read_to_string(&cert).unwrap()).unwrap();
+        assert!(kt_core::kind::sparse_proof::verify_sparse_certificate(&c));
+        let lines = prove_sparse(&EM_NORM, 0, 83, None, &dir).unwrap();
+        assert!(lines.iter().any(|l| l == "not a prime: 3^83-3^42+1"), "{lines:?}");
+        assert!(prove_sparse(&EM_NORM, 0, 3, None, &dir).is_err(), "p = 3 is outside the kind");
+        std::fs::remove_dir_all(&dir).ok();
+        let (a, o) = record(&["kt", "hunt", "record", "--kind", "em-norm", "--digits", "300", "--device", "gpu"]);
+        let (t, spec) = sparse_request(&EM_NORM, &a).unwrap();
+        let e = cmd_hunt_sparse(t.clone(), spec, &o, "never_made".into()).unwrap_err();
+        assert!(e.contains("processor only") && e.contains("graphics card"), "{e}");
+        let ask = |device: &str| front::SparseEstimateAsk {
+            target: t.clone(),
+            spec,
+            device: device.into(),
+            threads: Some(4),
+            depth: None,
+            rate: Some(10.0),
+            trial: true,
+            hours: None,
+            finds: None,
+        };
+        assert!(front::estimate_sparse(&ask("gpu"), &mut |_| {}).unwrap_err().contains("processor only"));
+        let v = front::estimate_sparse(&ask("auto"), &mut |_| {}).unwrap();
+        assert_eq!((v["kind"].as_str(), v["digits"].as_u64()), (Some("em-norm"), Some(300)));
+        assert!(v["formula"].as_str().unwrap().starts_with("em-norm: ") && v["formula"].as_str().unwrap().contains("6p"), "{v}");
+        // The window's middle p, sieved to the fixed rule's depth: 1 / the heuristic's chance.
+        let p = kt_core::sparsehunt::plan_sparse(&t, &spec).unwrap();
+        let mid = p.c_of(p.candidates / 2);
+        let want = EM_NORM.tests_per_find(0, mid, v["depth"].as_u64().unwrap());
+        assert!((v["tests_per_find"].as_f64().unwrap() / want - 1.0).abs() < 1e-12);
     }
 
     /// `kt prove` of a kind of a base b proves and writes a certificate the re-check accepts, says "not a twin" for a
