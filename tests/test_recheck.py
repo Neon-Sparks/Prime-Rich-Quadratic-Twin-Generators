@@ -52,6 +52,66 @@ def cert_text(K, m, a, x, digits=None):
     )
 
 
+# The members of the kinds of two or more primes, as (shift j, sign), for kt-cert-2 certificates written here.
+KINDS2 = {
+    "sophie": [(0, -1), (1, -1)],
+    "cunningham2": [(0, 1), (1, 1)],
+    "twin-sophie": [(0, -1), (0, 1), (1, -1)],
+    "chain3": [(0, -1), (1, -1), (2, -1)],
+    "chain3-2": [(0, 1), (1, 1), (2, 1)],
+    "bitwin": [(0, -1), (0, 1), (1, -1), (1, 1)],
+}
+
+
+def cert2_text(kind, K, m, tags=None):
+    """A kt-cert-2 certificate of `kind` for K, m: each member's smallest x or a unless `tags` gives them."""
+    lines, largest = [], 0
+    for i, (j, sign) in enumerate(KINDS2[kind]):
+        n = (mpz(K) << (m + j)) + sign
+        largest = max(largest, n)
+        tag = tags[i] if tags else (smallest_x(n) if sign < 0 else smallest_a(n))
+        label = "K*2^" + ("m" if j == 0 else f"(m+{j})") + ("-1" if sign < 0 else "+1")
+        proof = "prime by LLR (Rodseth), x = " if sign < 0 else "prime by Proth, a = "
+        lines.append(f"member = {label} {proof}{tag}\n")
+    return (
+        f"format = kt-cert-2\nkind = {kind}\nK = {K}\nm = {m}\n"
+        + "".join(lines)
+        + f"digits = {len(str(largest))}\nfound = 2026-12-10T12:00:00Z\nseconds = 0.01\nprogram = kt 0.1.0\n"
+    )
+
+
+def first_find(kind, m, k=3):
+    """First odd K >= k below 2^m whose members of `kind` are all prime (gmpy2 BPSW)."""
+    for K in range(k, 1 << m, 2):
+        if all(gmpy2.is_prime((mpz(K) << (m + j)) + sign) for j, sign in KINDS2[kind]):
+            return K
+    raise AssertionError(f"no {kind} below 2^{m}")
+
+
+def test_kinds2(tmp):
+    """Good certificates of each kind of two or more primes pass (members at m + 1 and m + 2 included); a sophie
+    certificate whose second member is composite (K = 3, m = 4: 47 and 95 = 5*19) fails, and so does a bi-twin
+    certificate with its members out of order."""
+    files = []
+    for kind in KINDS2:
+        for m in (20, 64):
+            f = tmp / f"{kind}_{m}.txt"
+            f.write_text(cert2_text(kind, first_find(kind, m), m), encoding="utf-8")
+            files.append(f)
+    code, lines = run(*files)
+    assert code == 0, (code, lines)
+    assert lines == [f"OK {f}" for f in files], lines
+    p = mpz(3) << 4
+    x0 = smallest_x(p - 1)
+    composite = next(
+        x for x in range(3, 10 ** 6) if gmpy2.jacobi(x - 2, (p << 1) - 1) == 1 and gmpy2.jacobi(x + 2, (p << 1) - 1) == -1
+    )
+    expect_fail(tmp, "sophie_composite", cert2_text("sophie", 3, 4, [x0, composite]), "LLR")
+    good = cert2_text("bitwin", first_find("bitwin", 20), 20).splitlines(keepends=True)
+    swapped = good[:4] + [good[5], good[4]] + good[6:]
+    expect_fail(tmp, "bitwin_order", "".join(swapped), "does not read")
+
+
 def run(*files):
     r = subprocess.run([sys.executable, str(CHECKER), *map(str, files)], capture_output=True, text=True)
     return r.returncode, r.stdout.strip().splitlines()
@@ -158,7 +218,11 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as d:
         tmp = Path(d)
         test_good(tmp)
+        test_kinds2(tmp)
         reasons = test_bad(tmp)
     for k, v in reasons.items():
         print(f"  {k}: {v}")
-    print("PASS T11 recheck_cert: good certificates OK; changed K, wrong a, wrong x, K >= 2^m refused")
+    print(
+        "PASS T11 recheck_cert: good certificates OK (twin and the kinds of two or more primes); changed K, wrong a, "
+        "wrong x, K >= 2^m, a composite member and members out of order refused"
+    )

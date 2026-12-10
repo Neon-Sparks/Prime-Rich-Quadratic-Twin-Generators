@@ -408,6 +408,12 @@ impl Plan {
         if self.kind.record_kind().is_some() {
             let Shape::Record { m } = &self.shape else { unreachable!("family hunts are of twins only") };
             let members: Vec<String> = self.kind.members().iter().map(|mb| mb.label()).collect();
+            // Digits of the largest member, for the first and the last K (for riesel and proth those of K·2^m + 1).
+            let digits = |i: u64| self.form_of(self.candidate(i)).map(|f| self.kind.digits(&f));
+            let (d0, d1) = match (digits(0), digits(self.candidates - 1)) {
+                (Ok(a), Ok(b)) => (a, b),
+                _ => (d0, d1),
+            };
             return format!(
                 "kind {}: {}; record mode: K odd in [{}, {}) ({} odd K of {} bits), m = {m}, numbers of {d0}-{d1} digits",
                 self.kind.name(),
@@ -835,9 +841,20 @@ impl StageRec {
             thread_seconds_per_removed: (s.removed > 0).then(|| s.seconds * threads as f64 / s.removed as f64),
         }
     }
+    /// The stage's line for a twin hunt: what is removed is a pair (K·2^m ∓ 1).
     pub fn line(&self) -> String {
+        self.line_of("pair")
+    }
+
+    /// The stage's line for a hunt of `kind`: "per removed pair" for twins, as before kinds; "per removed
+    /// candidate" for the other kinds.
+    pub fn line_for(&self, kind: &dyn Kind) -> String {
+        self.line_of(if kind.record_kind().is_none() { "pair" } else { "candidate" })
+    }
+
+    fn line_of(&self, removed: &str) -> String {
         let cost = match self.thread_seconds_per_removed {
-            Some(c) => format!("{c:.3e} thread-s per removed pair"),
+            Some(c) => format!("{c:.3e} thread-s per removed {removed}"),
             None => "nothing removed".into(),
         };
         let f = match self.value_factor {
@@ -1225,7 +1242,8 @@ impl Chain {
 }
 
 /// A find of the hunt, proved: a twin pair for the twin kind, else the find of the record's kind (for `proth` and
-/// `riesel` a single prime). The record keeps the name `twins` for the list of finds of every kind.
+/// `riesel` a single prime, for `sophie` a pair, …). The record keeps the name `twins` for the list of finds of
+/// every kind.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Twin {
     /// Odd K (decimal) of the pair K·2^m ∓ 1 (of the find's members).
@@ -1233,6 +1251,7 @@ pub struct Twin {
     pub m: u32,
     /// Family mode: c.
     pub c: Option<u64>,
+    /// Decimal digits of the find's largest member ([`Kind::digits`]): of K·2^m + 1 for twin, riesel and proth.
     pub digits: u64,
     /// Certificate path relative to the results folder.
     pub cert: String,
@@ -2261,7 +2280,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
         let tag = cfg.tag.clone();
         let stages = run_sieve(&plan, &mut sieve, &cfg.depth, cfg.threads, t_test, need, &mut |s| {
             if cfg.verbose {
-                println!("[{tag}] {}", s.line());
+                println!("[{tag}] {}", s.line_for(plan.kind));
             }
         })?;
         let sieve_file = format!("sieve/{}.sieve", cfg.tag);
@@ -2493,17 +2512,14 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
                 }
                 match plan.kind.prove(&form, &tags[..tested.len()], out.seconds, &certs.join(&name)) {
                     Ok(_) => {
-                        say(&format!(
-                            "[{}] {one} proven: {} ({} digits)",
-                            cfg.tag,
-                            plan.kind.find_text(&form),
-                            form.digits()
-                        ));
+                        // The digits of the largest member: of K·2^m + 1 for twin, riesel and proth, as before.
+                        let digits = plan.kind.digits(&form);
+                        say(&format!("[{}] {one} proven: {} ({digits} digits)", cfg.tag, plan.kind.find_text(&form)));
                         rec.twins.push(Twin {
                             k: form.k.to_string(),
                             m: form.m,
                             c: plan.is_family().then_some(order[idx]),
-                            digits: form.digits(),
+                            digits,
                             cert: format!("certs/{name}"),
                             seconds: out.seconds,
                             index: idx as u64,
@@ -2548,7 +2564,8 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
     // Why the hunt stops before its next batch, if it does.
     let stop_now = |rec: &HuntRecord| -> Option<&'static str> {
         if twins_done(rec) {
-            Some("twins target reached")
+            // Twin records keep the words they always had; the other kinds' finds are not twins.
+            Some(if plan.kind.record_kind().is_none() { "twins target reached" } else { "target of finds reached" })
         } else if rec.next_index >= order.len() as u64 {
             Some("survivors exhausted")
         } else if cfg.max_tests.is_some_and(|mx| rec.first_tests() >= mx) {
@@ -2818,13 +2835,15 @@ mod tests {
         assert!(stdout.starts_with("OK "), "{stdout}");
     }
 
-    /// A hunt of a single-prime kind over a whole small range (about 300 digits, 3,000 odd K) finds exactly the K
-    /// whose member GMP's `is_probably_prime` calls prime, each proved, with a `kt-cert-2` certificate that the Rust
-    /// re-check and the Python checker accept; the record carries the kind.
-    fn single_kind_hunt_matches_gmp(name: &str) {
+    /// A hunt of a kind other than twin over a whole small range (`digits` digits, `count` odd K of 40 bits, sieved
+    /// to 2^16) finds exactly the K whose members GMP's `is_probably_prime` all call prime, each proved, with a
+    /// `kt-cert-2` certificate that the Rust re-check and the Python checker accept; the record carries the kind,
+    /// and each find's digits are those of its largest member.
+    fn kind_hunt_matches_gmp(name: &str, digits: u64, count: u64, seed: u64) {
+        use rayon::prelude::*;
         let kind = crate::kind::by_name(name).unwrap();
-        let target = Target { mode: ModeSpec::Record { k_bits: 40, k_count: Some(3000), exact: false }, digits: 300, seed: 3 };
-        let results = temp_results(&format!("single_{name}"));
+        let target = Target { mode: ModeSpec::Record { k_bits: 40, k_count: Some(count), exact: false }, digits, seed };
+        let results = temp_results(&format!("kind_{name}"));
         let mut cfg = config(target.clone(), name, &results, 4);
         cfg.kind = kind;
         cfg.twins = None;
@@ -2833,45 +2852,159 @@ mod tests {
         assert_eq!(rec.next_index, rec.survivors, "{name}: the whole range is tested");
         assert_eq!(rec.settings.kind.as_deref(), Some(name));
         assert_eq!(rec.format, "kt-hunt-2");
-        // The independent count: every odd K of the range, GMP's probable-prime test of the member.
+        // The independent count: every odd K of the range, GMP's probable-prime test of each member in turn.
         let p = plan_for(&target, kind).unwrap();
-        let mb = kind.members()[0];
-        let mut expected = std::collections::BTreeSet::new();
-        for i in 0..p.candidates {
-            let form = p.form_of(p.candidate(i)).unwrap();
-            if mb.value(&form).is_probably_prime(25) != rug::integer::IsPrime::No {
-                expected.insert(form.k.to_string());
-            }
-        }
+        let expected: std::collections::BTreeSet<String> = (0..p.candidates)
+            .into_par_iter()
+            .filter_map(|i| {
+                let form = p.form_of(p.candidate(i)).unwrap();
+                let all = kind.members().iter().all(|mb| mb.value(&form).is_probably_prime(25) != rug::integer::IsPrime::No);
+                all.then(|| form.k.to_string())
+            })
+            .collect();
         let found: std::collections::BTreeSet<String> = rec.twins.iter().map(|t| t.k.clone()).collect();
-        assert!(expected.len() >= 3, "{name}: the range should hold a few primes, has {}", expected.len());
-        assert_eq!(found, expected, "{name}: the hunt finds the primes GMP finds");
+        println!("{name}: {} finds among {} survivors of {} odd K", found.len(), rec.survivors, p.candidates);
+        assert!(expected.len() >= 3, "{name}: the range should hold a few finds, has {}", expected.len());
+        assert_eq!(found, expected, "{name}: the hunt finds what GMP finds");
         assert_eq!(rec.twins.len(), found.len());
         for t in &rec.twins {
             assert_eq!(t.status, "proven");
             let text = std::fs::read_to_string(results.join(&t.cert)).expect("certificate file exists");
             let c = crate::kind::KindCertificate::from_text(&text).unwrap();
             assert_eq!((c.kind.as_str(), c.k.to_string(), c.m), (name, t.k.clone(), t.m));
+            assert_eq!(c.members.len(), kind.members().len());
             assert!(crate::kind::verify_kind_certificate(&c), "certificate {} verifies", t.cert);
+            let form = Form { k: c.k.clone(), m: c.m };
+            let largest = kind.members().iter().map(|mb| mb.value(&form).to_string().len() as u64).max().unwrap();
+            assert_eq!((t.digits, c.digits), (largest, largest), "{name}: digits of the largest member");
             python_recheck(&results.join(&t.cert));
         }
-        // Counts by sign: a riesel hunt tests −1 members only, a proth hunt +1 members only.
-        if mb.is_minus() {
-            assert_eq!((rec.tests_minus, rec.tests_plus, rec.minus_primes), (rec.survivors, 0, found.len() as u64));
+        // Counts by sign. A single kind tests its one member at every position. A kind of more members tests its
+        // first member at every position, and each later one only after a prime before it, so a find adds a test
+        // of every member.
+        let (minus, plus) = kind.members().iter().fold((0, 0), |(a, b), mb| if mb.is_minus() { (a + 1, b) } else { (a, b + 1) });
+        let first_minus = kind.members()[0].is_minus();
+        let firsts = (if first_minus { rec.tests_minus } else { rec.tests_plus }, rec.survivors);
+        if kind.members().len() == 1 {
+            assert_eq!(firsts.0, firsts.1);
+            assert_eq!(rec.tests_minus + rec.tests_plus, rec.survivors);
+            assert_eq!(rec.minus_primes, if first_minus { found.len() as u64 } else { 0 });
         } else {
-            assert_eq!((rec.tests_minus, rec.tests_plus, rec.minus_primes), (0, rec.survivors, 0));
+            assert!(firsts.0 >= firsts.1, "{name}: {firsts:?}");
+            assert!(rec.tests_minus >= minus * found.len() as u64 && rec.tests_plus >= plus * found.len() as u64);
+        }
+        assert_eq!((rec.tests_minus > 0, rec.tests_plus > 0), (minus > 0, plus > 0), "{name}");
+        if first_minus {
+            assert!(rec.minus_primes >= minus * found.len() as u64, "{name}");
         }
         std::fs::remove_dir_all(&results).ok();
     }
 
     #[test]
     fn riesel_hunt_matches_gmp() {
-        single_kind_hunt_matches_gmp("riesel");
+        kind_hunt_matches_gmp("riesel", 300, 3000, 3);
     }
 
     #[test]
     fn proth_hunt_matches_gmp() {
-        single_kind_hunt_matches_gmp("proth");
+        kind_hunt_matches_gmp("proth", 300, 3000, 3);
+    }
+
+    // Pairs at 100 digits (about 20,000 odd K per pair), triples and chains at 60 digits (about 470,000), bi-twins
+    // at 40 digits (about 8.8 million): each range holds a few finds and is tested whole in seconds.
+    #[test]
+    fn sophie_hunt_matches_gmp() {
+        kind_hunt_matches_gmp("sophie", 100, 120_000, 3);
+    }
+
+    #[test]
+    fn cunningham2_hunt_matches_gmp() {
+        kind_hunt_matches_gmp("cunningham2", 100, 120_000, 3);
+    }
+
+    #[test]
+    fn twin_sophie_hunt_matches_gmp() {
+        kind_hunt_matches_gmp("twin-sophie", 60, 3_000_000, 3);
+    }
+
+    #[test]
+    fn chain3_hunt_matches_gmp() {
+        kind_hunt_matches_gmp("chain3", 60, 3_000_000, 3);
+    }
+
+    #[test]
+    fn chain3_2_hunt_matches_gmp() {
+        kind_hunt_matches_gmp("chain3-2", 60, 3_000_000, 3);
+    }
+
+    #[test]
+    fn bitwin_hunt_matches_gmp() {
+        kind_hunt_matches_gmp("bitwin", 40, 40_000_000, 3);
+    }
+
+    /// A sophie tag is resumed only as sophie: a twin tag refuses sophie, a sophie tag refuses twin and the other
+    /// pair kind (whose sieve and record differ), the record left unchanged; a sophie resume goes on.
+    #[test]
+    fn sophie_resume_and_wrong_kind() {
+        let results = temp_results("sophie_resume");
+        let stop = AtomicBool::new(false);
+        let sophie = crate::kind::by_name("sophie").unwrap();
+        let mut cfg = config(record_target(1), "tw", &results, 2);
+        cfg.max_tests = Some(2);
+        hunt(&cfg, &stop).unwrap();
+        let before = std::fs::read(results.join("tw.json")).unwrap();
+        cfg.kind = sophie;
+        cfg.max_tests = Some(4);
+        let err = hunt(&cfg, &stop).expect_err("a twin tag is not resumed as sophie");
+        assert!(err.contains("kind twin, not sophie"), "{err}");
+        assert_eq!(std::fs::read(results.join("tw.json")).unwrap(), before);
+
+        let mut cfg = config(record_target(1), "so", &results, 2);
+        cfg.kind = sophie;
+        cfg.max_tests = Some(2);
+        cfg.twins = None;
+        hunt(&cfg, &stop).unwrap();
+        let before = std::fs::read(results.join("so.json")).unwrap();
+        for other in ["twin", "cunningham2", "chain3"] {
+            cfg.kind = crate::kind::by_name(other).unwrap();
+            cfg.max_tests = Some(4);
+            let err = hunt(&cfg, &stop).expect_err("a sophie tag is not resumed as another kind");
+            assert!(err.contains(&format!("kind sophie, not {other}")), "{err}");
+        }
+        assert_eq!(std::fs::read(results.join("so.json")).unwrap(), before);
+        cfg.kind = sophie;
+        let rec = hunt(&cfg, &stop).unwrap();
+        assert_eq!((rec.next_index, rec.sessions.len()), (4, 2));
+        assert_eq!(rec.settings.kind.as_deref(), Some("sophie"));
+        assert!(rec.tests_minus >= 4);
+        assert_eq!(rec.status, "test cap");
+        // A target of one pair: the hunt stops at its find, in the words of finds rather than twins.
+        let mut cfg = config(record_target(2), "so1", &results, 4);
+        cfg.kind = sophie;
+        cfg.twins = Some(1);
+        let rec = hunt(&cfg, &stop).unwrap();
+        assert_eq!((rec.twins.len(), rec.status.as_str()), (1, "target of finds reached"));
+        assert_eq!(rec.twins[0].digits, Form { k: rec.twins[0].k.parse().unwrap(), m: rec.twins[0].m + 1 }.digits());
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// The sieve's progress line says "pair" for twins, as before kinds, and "candidate" for the other kinds.
+    #[test]
+    fn sieve_line_names_what_is_removed() {
+        let s = StageRec {
+            from_p: 3,
+            to_p: 1 << 16,
+            removed: 10,
+            seconds: 1.0,
+            threads: 2,
+            thread_seconds_per_removed: Some(0.2),
+            survivors: 5,
+            value_factor: None,
+        };
+        assert_eq!(s.line(), "sieve 3 .. 65536: removed 10 in 1.000 s (2.000e-1 thread-s per removed pair), 5 survivors");
+        assert_eq!(s.line_for(crate::kind::twin()), s.line());
+        let other = s.line_for(crate::kind::by_name("sophie").unwrap());
+        assert_eq!(other, s.line().replace("removed pair", "removed candidate"));
     }
 
     /// A tag is resumed only with its own kind: a twin tag refuses riesel, a riesel tag refuses twin and proth, and

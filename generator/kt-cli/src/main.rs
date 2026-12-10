@@ -252,6 +252,10 @@ struct SieveOpts {
     /// Under auto, for a kind of single primes: the primes the hunt will want (as --twins for twins).
     #[arg(long, value_parser = parse_primes, conflicts_with = "twins")]
     primes: Option<u64>,
+    /// Under auto, for any kind (the only target of the pair, triple, chain and bi-twin kinds): the finds the hunt
+    /// will want (as --twins for twins).
+    #[arg(long, value_parser = parse_finds, conflicts_with_all = ["twins", "primes"])]
+    finds: Option<u64>,
     /// Under auto, with no --twins: the hunt's time budget in minutes.
     #[arg(long)]
     minutes: Option<f64>,
@@ -295,6 +299,11 @@ struct HuntOpts {
     /// --twins does for twins. Default 1, or no target when --minutes or --max-tests is given.
     #[arg(long, value_parser = parse_primes, conflicts_with = "twins")]
     primes: Option<u64>,
+    /// For any kind (the only target of the pair, triple, chain and bi-twin kinds of `kt kinds`): stop when this
+    /// many proven finds are recorded, as --twins does for twins. Default 1, or no target when --minutes or
+    /// --max-tests is given.
+    #[arg(long, value_parser = parse_finds, conflicts_with_all = ["twins", "primes"])]
+    finds: Option<u64>,
     /// Stop after this many minutes of this session, counted from its start: the timing and sieve time of a new
     /// tag are included.
     #[arg(long)]
@@ -403,6 +412,14 @@ fn parse_primes(s: &str) -> Result<u64, String> {
     }
 }
 
+/// --finds: a target of at least 1, as --twins.
+fn parse_finds(s: &str) -> Result<u64, String> {
+    match parse_u64(s)? {
+        0 => Err("--finds must be at least 1; for a run with no target use --max-tests or --minutes".into()),
+        n => Ok(n),
+    }
+}
+
 /// --kind: a name from the registry ([`kt_core::kind::KINDS`]).
 fn parse_kind(s: &str) -> Result<&'static dyn Kind, String> {
     kt_core::kind::by_name(s.trim())
@@ -418,31 +435,33 @@ fn kind_help() -> String {
     )
 }
 
-/// The target of finds from --twins and --primes: --twins for a kind whose finds are twins, --primes for one whose
-/// finds are primes; the other option is refused.
-fn finds_target(kind: &dyn Kind, twins: Option<u64>, primes: Option<u64>) -> Result<Option<u64>, String> {
+/// The target of finds from --twins, --primes and --finds: --twins for a kind whose finds are twins, --primes for
+/// one whose finds are primes, --finds for any kind; --twins and --primes are refused for the other kinds.
+fn finds_target(kind: &dyn Kind, twins: Option<u64>, primes: Option<u64>, finds: Option<u64>) -> Result<Option<u64>, String> {
     let many = kind.words().1;
+    let own = match many {
+        "twins" => "--twins or --finds",
+        "primes" => "--primes or --finds",
+        _ => "--finds",
+    };
     match (twins, primes) {
-        (Some(_), _) if many != "twins" => Err(format!("kind {} finds {many}: use --primes, not --twins", kind.name())),
-        (_, Some(_)) if many != "primes" => Err(format!("kind {} finds {many}: use --twins, not --primes", kind.name())),
-        (t, p) => Ok(t.or(p)),
+        (Some(_), _) if many != "twins" => Err(format!("kind {} finds {many}: use {own}, not --twins", kind.name())),
+        (_, Some(_)) if many != "primes" => Err(format!("kind {} finds {many}: use {own}, not --primes", kind.name())),
+        (t, p) => Ok(t.or(p).or(finds)),
     }
 }
 
-/// The lines of `kt kinds`: name, members as a size word and as forms, and the description.
+/// The lines of `kt kinds`: name, members as a size word and as forms, and the description, in columns as wide
+/// as their longest entry.
 fn kinds_text() -> String {
-    kt_core::kind::KINDS
+    let kinds = kt_core::kind::KINDS;
+    let forms = |k: &dyn Kind| k.members().iter().map(|mb| mb.label()).collect::<Vec<_>>().join(", ");
+    let size = |k: &dyn Kind| kt_core::kind::size_word(k.members().len());
+    let wide = |f: &dyn Fn(&dyn Kind) -> usize| kinds.iter().map(|&k| f(k)).max().unwrap_or(0);
+    let (w0, w1, w2) = (wide(&|k| k.name().len()), wide(&|k| size(k).len()), wide(&|k| forms(k).len()));
+    kinds
         .iter()
-        .map(|k| {
-            let forms: Vec<String> = k.members().iter().map(|mb| mb.label()).collect();
-            format!(
-                "{:<7} {:<7} {:<18} {}\n",
-                k.name(),
-                kt_core::kind::size_word(k.members().len()),
-                forms.join(", "),
-                k.description()
-            )
-        })
+        .map(|&k| format!("{:<w0$} {:<w1$} {:<w2$} {}\n", k.name(), size(k), forms(k), k.description()))
         .collect()
 }
 
@@ -723,12 +742,12 @@ fn cmd_sieve(t: Target, o: &SieveOpts) -> Result<(), String> {
     let threads = threads_or_all(o.threads);
     let plan = search::plan_for(&t, o.kind)?;
     println!("{}", plan.describe());
-    let need = match (finds_target(o.kind, o.twins, o.primes)?, o.minutes) {
+    let need = match (finds_target(o.kind, o.twins, o.primes, o.finds)?, o.minutes) {
         (Some(n), _) => Need::Twins(n),
         (None, Some(x)) => Need::Seconds(x * 60.0),
         (None, None) => Need::All,
     };
-    let rep = search::sieve_only_for(&t, o.kind, o.to, threads, need, o.reduce, &mut |s| println!("{}", s.line()))?;
+    let rep = search::sieve_only_for(&t, o.kind, o.to, threads, need, o.reduce, &mut |s| println!("{}", s.line_for(o.kind)))?;
     if let Some(r) = rep.reduce {
         let how = if o.reduce == Reduce::Auto { format!("{} (auto)", r.name()) } else { r.name().to_string() };
         println!("t_test = {:.6} s with {how} reduction (median of {:?})", rep.t_test, rep.t_samples);
@@ -892,7 +911,7 @@ fn cmd_hunt(t: Target, o: &HuntOpts, default_tag: String) -> Result<(), String> 
     cfg.kind = o.kind;
     cfg.depth = o.depth;
     cfg.threads = threads_or_all(o.threads);
-    cfg.twins = match finds_target(o.kind, o.twins, o.primes)? {
+    cfg.twins = match finds_target(o.kind, o.twins, o.primes, o.finds)? {
         Some(n) => Some(n),
         None if o.minutes.is_some() || o.max_tests.is_some() => None,
         None => Some(1),
@@ -1222,7 +1241,7 @@ mod tests {
             args.extend_from_slice(extra);
             match Cli::try_parse_from(args).map_err(|e| e.to_string())?.cmd {
                 Cmd::Hunt { mode: HuntMode::Record { o, .. } } => {
-                    let finds = finds_target(o.kind, o.twins, o.primes)?;
+                    let finds = finds_target(o.kind, o.twins, o.primes, o.finds)?;
                     Ok((o.kind.name(), finds))
                 }
                 _ => unreachable!(),
@@ -1238,8 +1257,19 @@ mod tests {
         assert!(e.contains("--twins"), "{e}");
         assert!(kind_of(&["--kind", "riesel", "--primes", "0"]).is_err());
         assert!(kind_of(&["--twins", "1", "--primes", "1"]).is_err());
-        let e = kind_of(&["--kind", "sophie"]).unwrap_err();
-        assert!(e.contains("twin, proth, riesel"), "{e}");
+        // The kinds of two or more primes take --finds; every kind does.
+        assert_eq!(kind_of(&["--kind", "sophie", "--finds", "2"]), Ok(("sophie", Some(2))));
+        assert_eq!(kind_of(&["--kind", "chain3-2"]), Ok(("chain3-2", None)));
+        assert_eq!(kind_of(&["--finds", "3"]), Ok(("twin", Some(3))));
+        assert_eq!(kind_of(&["--kind", "proth", "--finds", "4"]), Ok(("proth", Some(4))));
+        for (kind, other) in [("bitwin", "--twins"), ("twin-sophie", "--primes")] {
+            let e = kind_of(&["--kind", kind, other, "1"]).unwrap_err();
+            assert!(e.contains("use --finds") && e.contains(other), "{e}");
+        }
+        assert!(kind_of(&["--kind", "sophie", "--finds", "0"]).is_err());
+        assert!(kind_of(&["--twins", "1", "--finds", "1"]).is_err());
+        let e = kind_of(&["--kind", "cousin"]).unwrap_err();
+        assert!(e.contains("twin, proth, riesel, sophie, cunningham2, twin-sophie, chain3, chain3-2, bitwin"), "{e}");
         let sieve = Cli::try_parse_from(["kt", "sieve", "record", "--digits", "300", "--to", "1e6", "--kind", "proth"]).unwrap();
         match sieve.cmd {
             Cmd::Sieve { mode: SieveMode::Record { o, .. } } => assert_eq!(o.kind.name(), "proth"),
@@ -1251,10 +1281,13 @@ mod tests {
             assert!(help.contains(k.name()), "the help names {}: {help}", k.name());
         }
         let list = kinds_text();
-        assert_eq!(list.lines().count(), 3, "{list}");
-        assert!(list.lines().next().unwrap().starts_with("twin    double  K*2^m-1, K*2^m+1"), "{list}");
-        assert!(list.contains("riesel  single  K*2^m-1"), "{list}");
-        assert!(list.contains("proth   single  K*2^m+1"), "{list}");
+        assert_eq!(list.lines().count(), 9, "{list}");
+        assert!(list.lines().next().unwrap().starts_with("twin        double    K*2^m-1, K*2^m+1  "), "{list}");
+        assert!(list.contains("riesel      single    K*2^m-1  "), "{list}");
+        assert!(list.contains("proth       single    K*2^m+1  "), "{list}");
+        assert!(list.contains("sophie      double    K*2^m-1, K*2^(m+1)-1  "), "{list}");
+        assert!(list.contains("chain3-2    triple    K*2^m+1, K*2^(m+1)+1, K*2^(m+2)+1  "), "{list}");
+        assert!(list.contains("bitwin      quadruple K*2^m-1, K*2^m+1, K*2^(m+1)-1, K*2^(m+1)+1 "), "{list}");
     }
 
     /// T16: `--reduce fft|auto` and `--spot-check N` parse (default 100).

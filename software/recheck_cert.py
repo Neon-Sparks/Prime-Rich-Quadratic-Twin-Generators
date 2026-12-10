@@ -1,5 +1,6 @@
 """Independent re-check of kt twin-prime certificates (format kt-cert-1) and of the certificates of the other
-kinds of search (format kt-cert-2: kinds riesel and proth).
+kinds of search (format kt-cert-2: kinds riesel, proth, sophie, cunningham2, twin-sophie, chain3, chain3-2 and
+bitwin).
 
     python software/recheck_cert.py FILE...
 
@@ -15,8 +16,9 @@ V_K is computed here by powers of the 2x2 matrix [[x, -1], [1, 0]] (V_{n+1} = x 
 written separately from the Lucas ladder in the Rust program.
 
 A kt-cert-2 certificate names its kind and has one `member` line per member, K*2^m-1 (LLR, x) or K*2^m+1
-(Proth, a); the members must be the kind's, each is checked as above on its own number, and `digits` is the
-digit count of the largest member.
+(Proth, a), or K*2^(m+j)-1 or K*2^(m+j)+1 for a member at m + j; the members must be the kind's, in its order,
+each is checked as above on its own number K*2^(m+j) -/+ 1 (with m + j in place of m), and `digits` is the digit
+count of the largest member.
 """
 import sys
 
@@ -93,7 +95,16 @@ def lucas_v(k, x, n):
 
 
 # The members of each kind with kt-cert-2 certificates, as (exponent label, sign).
-KINDS2 = {"riesel": [("m", "-")], "proth": [("m", "+")]}
+KINDS2 = {
+    "riesel": [("m", "-")],
+    "proth": [("m", "+")],
+    "sophie": [("m", "-"), ("(m+1)", "-")],
+    "cunningham2": [("m", "+"), ("(m+1)", "+")],
+    "twin-sophie": [("m", "-"), ("m", "+"), ("(m+1)", "-")],
+    "chain3": [("m", "-"), ("(m+1)", "-"), ("(m+2)", "-")],
+    "chain3-2": [("m", "+"), ("(m+1)", "+"), ("(m+2)", "+")],
+    "bitwin": [("m", "-"), ("m", "+"), ("(m+1)", "-"), ("(m+1)", "+")],
+}
 KEYS2 = ("format", "kind", "K", "m", "digits", "found", "seconds", "program")
 PROOF = {"-": "prime by LLR (Rodseth), x = ", "+": "prime by Proth, a = "}
 

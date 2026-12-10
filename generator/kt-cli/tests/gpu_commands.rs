@@ -113,14 +113,34 @@ fn record(dir: &std::path::Path, tag: &str) -> serde_json::Value {
     serde_json::from_str(&std::fs::read_to_string(dir.join(format!("{tag}.json"))).unwrap()).unwrap()
 }
 
-/// `kt kinds` lists the three kinds, one line each.
+/// `kt kinds` lists the nine kinds, one line each, with the number of members of each.
 #[test]
 fn kinds_lists_the_kinds() {
     let o = kt(&["kinds"], true);
     let out = text(&o);
     assert_eq!(o.status.code(), Some(0), "{out}");
-    let names: Vec<&str> = out.lines().map(|l| l.split_whitespace().next().unwrap()).collect();
-    assert_eq!(names, ["twin", "proth", "riesel"], "{out}");
+    let rows: Vec<(&str, &str)> = out
+        .lines()
+        .map(|l| {
+            let mut w = l.split_whitespace();
+            (w.next().unwrap(), w.next().unwrap())
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("twin", "double"),
+            ("proth", "single"),
+            ("riesel", "single"),
+            ("sophie", "double"),
+            ("cunningham2", "double"),
+            ("twin-sophie", "triple"),
+            ("chain3", "triple"),
+            ("chain3-2", "triple"),
+            ("bitwin", "quadruple")
+        ],
+        "{out}"
+    );
 }
 
 /// A riesel hunt from the command line says among its first lines where its tests run and how its primes are
