@@ -1,6 +1,6 @@
 [package]
 name = "kt-gpu"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.89"
 description = "The card path of kt: the checked Fermat test of K*2^m-1 and K*2^m+1 on a graphics card (OpenCL, loaded at run time)"

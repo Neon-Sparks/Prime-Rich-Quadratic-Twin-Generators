@@ -212,6 +212,20 @@ fn clear_progression(bits: &[AtomicU64], n: u64, i0: u64, p: u64) {
     }
 }
 
+/// The pieces the primes of [lo, hi) are cut into for `threads` workers: one per 2^18 numbers of the span, at least
+/// 1 and at most 16 per worker.
+fn pieces_of(lo: u64, hi: u64, threads: usize) -> u64 {
+    (hi.saturating_sub(lo) >> 18).clamp(1, threads.max(1) as u64 * 16)
+}
+
+/// How many of `threads` workers a stage over the primes of [lo, hi) keeps busy on average, taking its pieces as
+/// equal: pieces / ⌈pieces / threads⌉. A stage of a short span runs on fewer workers than it is given (the first,
+/// 3 to 2^16, is one piece), and 15 pieces on 12 workers take two rounds, so 7.5 workers are busy on average.
+pub fn stage_workers(lo: u64, hi: u64, threads: usize) -> f64 {
+    let pieces = pieces_of(lo, hi, threads);
+    pieces as f64 / pieces.div_ceil(threads.max(1) as u64) as f64
+}
+
 /// Run `f(p)` for every prime p in [lo, hi) (lo >= 3) on a local pool of `threads` workers, the range cut
 /// into pieces that each worker sieves for itself.
 fn for_each_prime<F: Fn(u64) + Sync>(lo: u64, hi: u64, threads: usize, f: F) -> Result<()> {
@@ -224,7 +238,7 @@ fn for_each_prime<F: Fn(u64) + Sync>(lo: u64, hi: u64, threads: usize, f: F) -> 
         .build()
         .map_err(|e| format!("thread pool: {e}"))?;
     let span = hi - lo;
-    let n_pieces = (span >> 18).clamp(1, threads as u64 * 16);
+    let n_pieces = pieces_of(lo, hi, threads);
     let width = span.div_ceil(n_pieces);
     let pieces: Vec<(u64, u64)> = (0..n_pieces)
         .map(|j| (lo + j * width, (lo + (j + 1) * width).min(hi)))

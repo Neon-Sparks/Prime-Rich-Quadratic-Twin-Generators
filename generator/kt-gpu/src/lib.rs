@@ -1,5 +1,5 @@
-//! The card path of `kt`: the checked Fermat test of K·2^m − 1 for a batch of candidates on a graphics card
-//! (design: `docs/superpowers/specs/2026-12-08-card-path-design.md`; measured basis: T45, T49, T50, T51).
+//! The card path of `kt`: the checked Fermat test of K·2^m − 1 or K·2^m + 1 for a batch of candidates on a graphics
+//! card (design: `docs/superpowers/specs/2026-12-08-card-path-design.md`; measured basis: T45, T49, T50, T51).
 //!
 //! So far: the card's arithmetic and its size table ([`arith`]), the plain-Rust model of the card's step and
 //! product ([`model`]), checked against GMP, and the card itself ([`card`]): OpenCL loaded when the program

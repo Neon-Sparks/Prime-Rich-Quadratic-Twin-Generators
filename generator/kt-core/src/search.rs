@@ -1135,10 +1135,11 @@ pub const PREDICT_SAMPLE: u64 = 1 << 22;
 /// thread-seconds (k members; Σ 1/p ≈ ln(ln B / ln(B/2)) over the stage's primes, π(stage) ≈ B / (2 ln(0.75 B)) of
 /// them), and leaves S(B) = S(2^16) · (ln 2^16 / ln B)^k survivors (Mertens's theorem for k classes per prime). The
 /// first sample (at most [`PREDICT_SAMPLE`] candidates of the range, sieved to 2^16) gives S(2^16) per candidate and,
-/// with c_root, c_mark; the second (4,096 candidates sieved from 2^16 to 2^20, where the roots dominate) gives
-/// c_root. The rule then stops after the first stage whose thread-seconds per removed candidate exceed t·f, as the
-/// hunt does, f from `need`. The real sieve's depth may differ by a stage or so; a hunt's own figure is the one
-/// its record keeps.
+/// with c_root, c_mark; the second (4,096 candidates sieved from 2^16 to 2^22, where the roots dominate) gives
+/// c_root. Each sample's thread-seconds are its wall seconds times the workers it kept busy
+/// ([`crate::sieve::stage_workers`]). The rule then stops after the first stage whose thread-seconds per removed
+/// candidate (counted as the hunt counts them: wall seconds times all threads) exceed t·f, as the hunt does, f from
+/// `need`. The real sieve's depth may differ by a stage or so; a hunt's own figure is the one its record keeps.
 pub fn predict_depth(t: &Target, kind: &'static dyn Kind, threads: usize, t_test: f64, need: Need) -> Result<DepthPrediction> {
     let started = Instant::now();
     let plan = plan_for(t, kind)?;
@@ -1158,15 +1159,20 @@ pub fn predict_depth(t: &Target, kind: &'static dyn Kind, threads: usize, t_test
     if plan.n_min_minus_1 <= first {
         return Ok(DepthPrediction { depth: 0, survivors: plan.candidates as f64, mark_cost: 0.0, root_cost: 0.0, seconds: 0.0 });
     }
-    // The roots: 4,096 candidates from 2^16 to 2^20.
+    // The thread-seconds of a stage over the primes of [lo, hi) that took `secs` of wall time: the workers it kept
+    // busy times the time. (Until 0.3.0 every sample was counted as `threads` workers busy, though the root sample
+    // of 2^16 to 2^20 is cut into 3 pieces and the marking sample into 1: the costs came out 4 and 12 times too
+    // high on 12 threads, and the predicted depth one or two stages short of the hunt's.)
+    let busy = |lo: u64, hi: u64, secs: f64| secs * crate::sieve::stage_workers(lo, hi, threads);
+    // The roots: 4,096 candidates from 2^16 to 2^22.
     let small = sample(4096.min(plan.candidates))?;
     let mut s = small.new_sieve()?;
     s.sieve_to(first, threads)?;
-    let to = (first << 4).min(AUTO_CAP);
+    let to = (first << 6).min(AUTO_CAP);
     let root_cost = if small.n_min_minus_1 > to {
         let st = s.sieve_to(to, threads)?;
         let primes = (crate::primes_in(3, to).len() - crate::primes_in(3, first).len()) as f64;
-        st.seconds * threads as f64 / (k * primes)
+        busy(first, to, st.seconds) / (k * primes)
     } else {
         0.0
     };
@@ -1179,7 +1185,7 @@ pub fn predict_depth(t: &Target, kind: &'static dyn Kind, threads: usize, t_test
     let first_primes = crate::primes_in(3, first);
     let inv: f64 = first_primes.iter().map(|&p| 1.0 / p as f64).sum();
     let mark_cost =
-        ((st.seconds * threads as f64 - root_cost * k * first_primes.len() as f64) / (n_a as f64 * k * inv)).max(0.0);
+        ((busy(3, first, st.seconds) - root_cost * k * first_primes.len() as f64) / (n_a as f64 * k * inv)).max(0.0);
     // The stages of the rule on the whole range.
     let n = plan.candidates as f64;
     let s16 = n * surv_a / n_a as f64;
@@ -1195,7 +1201,11 @@ pub fn predict_depth(t: &Target, kind: &'static dyn Kind, threads: usize, t_test
         } else {
             ((hi.ln() / lo.ln()).ln(), hi / (2.0 * (0.75 * hi).ln()))
         };
-        let cost_thread_s = mark_cost * n * k * sum_inv + root_cost * k * count;
+        // The hunt counts a stage's wall seconds times all its threads, so a stage that keeps fewer of them busy
+        // (the first) is counted as the hunt counts it.
+        let (lo_p, hi_p) = if b == first { (3, b) } else { (b / 2, b) };
+        let work = mark_cost * n * k * sum_inv + root_cost * k * count;
+        let cost_thread_s = work * threads as f64 / crate::sieve::stage_workers(lo_p, hi_p, threads);
         left = if b == first { s16 } else { survivors_at(b) };
         let removed = prev - left;
         depth = b;
@@ -1650,6 +1660,54 @@ impl HuntRecord {
         } else {
             self.next_index
         }
+    }
+
+    /// Tests of the kind's later members over all sessions (each only after the members before it were found
+    /// prime): the +1 tests of a twin record; none in a record of a single kind. `--max-tests` does not count them.
+    pub fn later_tests(&self) -> u64 {
+        (self.tests_minus + self.tests_plus).saturating_sub(self.first_tests())
+    }
+
+    /// The kind's first member found prime over all sessions: `minus_primes` in a twin record; in the others (which
+    /// run the checked order) the probable primes of the first member less those its proof found composite.
+    pub fn first_primes(&self) -> u64 {
+        if self.settings.kind.is_none() {
+            self.minus_primes
+        } else {
+            self.fermat_prp.saturating_sub(self.fermat_pseudoprimes)
+        }
+    }
+}
+
+/// The counters a position adds to a record as its results are applied, so that a position applied in part (its
+/// certificate could not be written on a full disk) can be taken back whole: it is then not counted as tested, and
+/// a resume tests it again and counts it once.
+#[derive(Clone, Copy)]
+struct PositionCounts {
+    next_index: u64,
+    tests: [u64; 3],
+    checks: [u64; 4],
+    fft: (u64, f64),
+    checked: [u64; 4],
+}
+
+impl PositionCounts {
+    fn of(r: &HuntRecord) -> PositionCounts {
+        PositionCounts {
+            next_index: r.next_index,
+            tests: [r.tests_minus, r.tests_plus, r.minus_primes],
+            checks: [r.spot_checks, r.spot_disagreements, r.plus_checks, r.plus_disagreements],
+            fft: (r.fft_fallbacks, r.max_fft_error),
+            checked: [r.gerbicz_checks, r.gerbicz_failures, r.fermat_prp, r.fermat_pseudoprimes],
+        }
+    }
+
+    fn restore(self, r: &mut HuntRecord) {
+        r.next_index = self.next_index;
+        [r.tests_minus, r.tests_plus, r.minus_primes] = self.tests;
+        [r.spot_checks, r.spot_disagreements, r.plus_checks, r.plus_disagreements] = self.checks;
+        (r.fft_fallbacks, r.max_fft_error) = self.fft;
+        [r.gerbicz_checks, r.gerbicz_failures, r.fermat_prp, r.fermat_pseudoprimes] = self.checked;
     }
 }
 
@@ -2447,6 +2505,8 @@ fn progress_fields(rec: &HuntRecord, session_tests: u64, secs: f64, total_secs: 
     let made = rec.gerbicz_checks + rec.spot_checks + rec.plus_checks;
     serde_json::json!({
         "tests_first": rec.first_tests(),
+        "tests_later": rec.later_tests(),
+        "first_primes": rec.first_primes(),
         "tests_minus": rec.tests_minus,
         "tests_plus": rec.tests_plus,
         "session_tests": session_tests,
@@ -2540,6 +2600,9 @@ fn progress_line(kind: &dyn Kind, rec: &HuntRecord, session_tests: u64, secs: f6
             rec.window_survivors()
         ),
     };
+    if kind.record_kind().is_some() {
+        return other_kind_progress_line(kind, rec, rate, &window, eta);
+    }
     format!(
         "[{}] {window}tests {} (-1) / {} (+1), {:.1} tests/s, -1 primes {}, {many} {}, {left}",
         rec.tag,
@@ -2549,6 +2612,32 @@ fn progress_line(kind: &dyn Kind, rec: &HuntRecord, session_tests: u64, secs: f6
         rec.minus_primes,
         rec.twins.len()
     )
+}
+
+/// [`progress_line`] for a kind other than twin: the tests of the first member (one per candidate, what
+/// `--max-tests` counts) and, for a kind of two or more members, the tests of the later members and the first
+/// members found prime; the finds counted in the kind's own word ("1 pair", "2 pairs").
+fn other_kind_progress_line(kind: &dyn Kind, rec: &HuntRecord, rate: f64, window: &str, eta: impl Fn(f64) -> String) -> String {
+    let one = kind.words().0;
+    let mut left = format!("expected time to next {one} {}", eta(1.0));
+    if let Some(t) = rec.twins_target {
+        let rem = t.saturating_sub(rec.twins.len() as u64);
+        left.push_str(&format!(", to the target of {} {}", crate::kind::count_text(kind, t), eta(rem as f64)));
+    }
+    let finds = crate::kind::count_text(kind, rec.twins.len() as u64);
+    let first = kind.members()[0].label();
+    if kind.members().len() == 1 {
+        format!("[{}] {window}tests {}, {rate:.1} tests/s, {finds}, {left}", rec.tag, rec.first_tests())
+    } else {
+        format!(
+            "[{}] {window}tests {} of {first} and {} of later members, {rate:.1} tests/s of {first}, {} of them prime, \
+             {finds}, {left}",
+            rec.tag,
+            rec.first_tests(),
+            rec.later_tests(),
+            rec.first_primes()
+        )
+    }
 }
 
 /// Run (or resume) a hunt; see the module notes. `stop` is checked at batch boundaries (Ctrl+C).
@@ -2755,16 +2844,21 @@ fn hunt_locked(
         if sieve.depth() != rec.window_depth() {
             return Err(format!("sieve file depth {} differs from the record's {}", sieve.depth(), rec.window_depth()));
         }
-        let tests = if plan.kind.record_kind().is_none() { "-1 tests" } else { "tests" };
+        // Twin records keep their words; the other kinds count their first member's tests and their finds in the
+        // kind's own word ("1 pair").
+        let (tests, so_far) = if plan.kind.record_kind().is_none() {
+            ("-1 tests", format!("{} {many}", rec.twins.len()))
+        } else {
+            ("tests of the first member", crate::kind::count_text(plan.kind, rec.twins.len() as u64))
+        };
         let w = rec.window();
         if w == 0 {
             say(&format!(
-                "[{}] resuming at position {} of {} ({} {tests}, {} {many} so far)",
+                "[{}] resuming at position {} of {} ({} {tests}, {so_far} so far)",
                 cfg.tag,
                 rec.next_index,
                 rec.survivors,
                 rec.first_tests(),
-                rec.twins.len()
             ));
         } else {
             // A stop between the record naming this window's file and the removal of the last window's file left
@@ -2772,12 +2866,11 @@ fn hunt_locked(
             let before = rec.windows.len().checked_sub(2).map_or(&rec.sieve_file, |i| &rec.windows[i].sieve_file);
             remove_if_there(&cfg.results.join(before))?;
             say(&format!(
-                "[{}] resuming in window {w} at its survivor {} of {} ({} {tests}, {} {many} so far)",
+                "[{}] resuming in window {w} at its survivor {} of {} ({} {tests}, {so_far} so far)",
                 cfg.tag,
                 rec.next_index - rec.window_start(),
                 rec.window_survivors(),
                 rec.first_tests(),
-                rec.twins.len()
             ));
         }
         emit(
@@ -2809,7 +2902,11 @@ fn hunt_locked(
         let resolved = match cfg.reduce {
             Reduce::Auto => {
                 let r = resolve_for_hunt(&plan)?;
-                say(&format!("[{}] reduce auto resolved to {}", cfg.tag, r.name()));
+                // On a device with its report (a card) the processor's reduction is only stored for a later
+                // session on the processor; the line would say the tests run with it, so it is left out there.
+                if cfg.device_report.is_none() {
+                    say(&format!("[{}] reduce auto resolved to {}", cfg.tag, r.name()));
+                }
                 r
             }
             r => r,
@@ -3041,6 +3138,10 @@ fn hunt_locked(
     let prior_test = rec.test_seconds;
     let tests0 = rec.first_tests();
     let (mut last_ckpt, mut last_prog) = (Instant::now(), Instant::now());
+    // The first-member tests when the last progress line was printed: the closing line is left out when no test has
+    // been applied since (it would repeat that line; T56 saw it printed twice when the target was reached in the
+    // batch right after a progress line).
+    let printed_at: std::cell::Cell<Option<u64>> = std::cell::Cell::new(None);
     let save = |rec: &mut HuntRecord, status: &str| -> Result<()> {
         rec.status = status.to_string();
         rec.test_seconds = prior_test + tl0.elapsed().as_secs_f64();
@@ -3122,6 +3223,7 @@ fn hunt_locked(
                     Ok(o) => o,
                     Err(e) => return Ok(Err(e)),
                 };
+                let before = PositionCounts::of(rec);
                 if let Some((f, sp)) = out.spot {
                     rec.spot_checks += 1;
                     if f != sp {
@@ -3238,9 +3340,10 @@ fn hunt_locked(
                             });
                         }
                         Err(e) if e.contains(crate::progress::DISK_FULL) => {
-                            // Not a failed proof: the certificate could not be written. The position is tested again
-                            // on resume.
-                            rec.next_index = idx as u64;
+                            // Not a failed proof: the certificate could not be written. The position is taken back
+                            // whole (its tests and checks too, not only next_index), so the record saved with the
+                            // error counts it as untested and a resume tests and counts it once.
+                            before.restore(rec);
                             return Ok(Err(e));
                         }
                         Err(e) => {
@@ -3275,6 +3378,7 @@ fn hunt_locked(
             if last_prog.elapsed().as_secs_f64() >= cfg.progress_secs {
                 say(&progress_line(plan.kind, rec, rec.first_tests() - tests0, tl0.elapsed().as_secs_f64()));
                 last_prog = Instant::now();
+                printed_at.set(Some(rec.first_tests()));
             }
             if let Some(p) = cfg.progress.as_deref().filter(|p| p.progress_due()) {
                 let secs = tl0.elapsed().as_secs_f64();
@@ -3530,7 +3634,9 @@ fn hunt_locked(
         device: device_name,
     });
     save(&mut rec, reason)?;
-    say(&progress_line(plan.kind, &rec, rec.first_tests() - tests0, tl0.elapsed().as_secs_f64()));
+    if printed_at.get() != Some(rec.first_tests()) {
+        say(&progress_line(plan.kind, &rec, rec.first_tests() - tests0, tl0.elapsed().as_secs_f64()));
+    }
     if let Some(p) = &cfg.progress {
         // The last progress event holds the counts as saved.
         p.progress(progress_fields(&rec, rec.first_tests() - tests0, tl0.elapsed().as_secs_f64(), rec.total_seconds));
@@ -3824,6 +3930,47 @@ mod tests {
         assert_eq!((rec.twins.len(), rec.status.as_str()), (1, "target of finds reached"));
         assert_eq!(rec.twins[0].digits, Form { k: rec.twins[0].k.parse().unwrap(), m: rec.twins[0].m + 1 }.digits());
         std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// The workers a sieve stage keeps busy: one piece per 2^18 of the span, pieces in whole rounds.
+    #[test]
+    fn stage_workers_count_the_pieces() {
+        use crate::sieve::stage_workers;
+        assert_eq!(stage_workers(3, 1 << 16, 12), 1.0);
+        assert_eq!(stage_workers(1 << 16, 1 << 20, 12), 3.0);
+        assert_eq!(stage_workers(1 << 16, 1 << 22, 12), 7.5);
+        assert_eq!(stage_workers(1 << 29, 1 << 30, 12), 12.0);
+        assert_eq!(stage_workers(1 << 29, 1 << 30, 1), 1.0);
+    }
+
+    /// 0.3.0: the costs `predict_depth` measures on its samples give the thread-seconds of a deep stage as the hunt
+    /// counts them, within a factor 2: a stage from 2^27 to 2^28 on 4,096 candidates at 2,000 digits (where the
+    /// roots dominate), its wall seconds times the threads. Before the samples were counted by the workers they
+    /// kept busy, the root cost came out about 4 times too high on 12 threads (the root sample is 3 pieces), and the
+    /// predicted depth was 2^30 where the rule reaches 2^32 at this size. A timing on the whole processor: it is run
+    /// alone (`cargo test -p kt-core --lib -- --ignored predicted_stage_cost`), since the other tests of this binary
+    /// run beside it and slow the short samples far more than the long stage (in the suite it saw 4 to 50 times).
+    /// The counting itself is checked in every run by `stage_workers_count_the_pieces`.
+    #[test]
+    #[ignore = "a timing on the whole processor; run alone"]
+    fn predicted_stage_cost_meets_a_real_stage() {
+        let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+        let t = Target { mode: ModeSpec::Record { k_bits: 40, k_count: None, exact: false }, digits: 2000, seed: 0 };
+        let small = plan(&Target { mode: ModeSpec::Record { k_bits: 40, k_count: Some(4096), exact: false }, ..t.clone() }).unwrap();
+        let hi = (1u64 << 28) as f64;
+        // The least of three of each, taken in turn: the other tests of the suite run at the same time and load
+        // the processor, which slows the short samples far more than the long stage.
+        let (mut model, mut real) = (f64::INFINITY, f64::INFINITY);
+        for _ in 0..3 {
+            let p = predict_depth(&t, crate::kind::twin(), threads, 0.009, Need::Twins(1)).unwrap();
+            let m = 2.0 * (p.root_cost * hi / (2.0 * (0.75 * hi).ln()) + p.mark_cost * 4096.0 * (hi.ln() / (hi / 2.0).ln()).ln());
+            let mut s = small.new_sieve().unwrap();
+            s.sieve_to(1 << 27, threads).unwrap();
+            let st = s.sieve_to(1 << 28, threads).unwrap();
+            (model, real) = (model.min(m), real.min(st.seconds * threads as f64));
+        }
+        println!("stage 2^27 to 2^28: {real:.3} thread-s, the model {model:.3} ({threads} threads)");
+        assert!(model / real < 2.0 && real / model < 2.0, "model {model:.3} thread-s, real {real:.3}");
     }
 
     /// The sieve's progress line says "pair" for twins, as before kinds, and "candidate" for the other kinds.

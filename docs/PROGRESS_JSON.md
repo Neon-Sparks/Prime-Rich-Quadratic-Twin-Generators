@@ -25,7 +25,7 @@ Every event has these fields:
 | `resumed` | a record is read again | `next_index`, `tests_first`, `finds`, `window`, `depth`, `survivors`, `expected_tests_per_find` |
 | `sieve` | during the sieve, at each stage | `stage` (counted from 1), `from_p`, `bound`, `removed`, `survivors`, `seconds`, `value_factor`, `share_done` (0 to 1 for a fixed depth; null under the automatic rule), `window` |
 | `sieve_done` | the sieve is finished (or read back) | `window`, `depth`, `survivors`, `candidates`, `expected_tests_per_find`, `t_test`, `seconds` |
-| `progress` | about every 2 s while testing, and once at the end | `tests_first` (tests of the first member), `tests_minus`, `tests_plus`, `session_tests`, `rate` (tests per second in this session), `finds`, `target` (null when there is none), `expected_tests_per_find`, `expected_seconds_to_next_find`, `expected_seconds_to_target`, `next_index`, `window`, `window_survivor`, `window_survivors`, `session_seconds`, `total_seconds`, `checks` (`passed`, `failed` and the separate counts) |
+| `progress` | about every 2 s while testing, and once at the end | `tests_first` (tests of the first member, one per candidate tested; what `--max-tests` counts), `tests_later` (tests of the later members, made only after the first is prime; 0 for single kinds; for twin the +1 tests), `first_primes` (first members found prime: for twin the -1 primes, for the other kinds the probable primes that were not pseudoprimes), `tests_minus`, `tests_plus`, `session_tests`, `rate` (tests per second in this session), `finds`, `target` (null when there is none), `expected_tests_per_find`, `expected_seconds_to_next_find`, `expected_seconds_to_target`, `next_index`, `window`, `window_survivor`, `window_survivors`, `session_seconds`, `total_seconds`, `checks` (`passed`, `failed` and the separate counts) |
 | `proving` | a member of a candidate is being proved | `k`, `m`, `index`, `member`, `member_index`, `members`, `digits` |
 | `find` | a find is proved and its certificate written | `kind`, `k`, `m`, `c`, `digits`, `index`, `text`, `members` (each with `label`, `text`, `digits`, `proof`), `certificate` (file name), `certificate_path`, `rechecked`, `seconds`, `finds` |
 | `check_failed` | a checked test failed its check and the number was tested again | `what` (`gerbicz`), `count`, `k`, `m`, `index`, `device`, `action`, `failed_total` |
@@ -136,7 +136,7 @@ The time taken to start, to measure and to sieve is not included.
 This command lists every hunt record in the folder, the one with the newest activity first. Each hunt gives:
 
 - `tag`, `kind`, `mode`, `digits`;
-- `tests` (tests of the first member at the last checkpoint), `finds`, `target`;
+- `tests` (tests of the first member at the last checkpoint), `tests_later` (tests of the later members), `finds`, `target`;
 - `record_status`, `seconds`, `device`, `sessions`;
 - `last_activity` (UTC) and `last_activity_unix`;
 - `record`, `status` (the contents of the status file, or null), `stale_lock`;
@@ -157,7 +157,15 @@ The value of `state` is one of these:
 
 ## A hook for tests
 
-When the environment variable `KT_TEST_DISK_FULL` is set to a file name, such as `d.json` or `d.sieve`, every write of a file with that name fails as a full disk would. A temporary `.tmp` name counts as the same file. This hook lets the tests provoke the `disk_full` error. It has no other use.
+When the environment variable `KT_TEST_DISK_FULL` is set to a file name, such as `d.json`, `d.sieve` or a certificate's `d_<K>_<m>.cert`, every write of a file with that name fails as a full disk would. A temporary `.tmp` name counts as the same file. This hook lets the tests provoke the `disk_full` error. It has no other use. When a certificate cannot be written, the record saved with the error counts the find's position as untested in every counter, so a resume tests it and counts it once.
+
+## Names kept from the first record format
+
+The hunt record (`<results>/<tag>.json`, format `kt-hunt-1` for twins and `kt-hunt-2` for the other kinds) was first made for twins, and three of its field names are kept for every kind so that older records still read: `twins` is the list of finds of the hunt's kind, `pair_digits` the digits of its first and last member, and `expected_tests_per_twin` the expected tests of the first member per find. `twins_target` is the target of finds and `minus_primes` the -1 primes of a twin hunt. The events and the `kt hunts` and `kt estimate` output use the general names (`finds`, `target`, `expected_tests_per_find`).
+
+## `kt prove --kind NAME --k K --m M`
+
+This command proves or disproves every member of the kind for one K and m, a line per member, and with every member prime writes the certificate (`kt-cert-1` for kind twin, `kt-cert-2` for the others) to `--cert FILE` or to `certs/prove_<kind>_<K>_<m>.cert` in the results folder, reads it back and re-checks it with GMP. The last line begins `verdict: `. It exits with 0 whether the number is prime or not, and with 1 on an error (such as K not below 2^m).
 
 ## Files the window adds (`kt gui`)
 

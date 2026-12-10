@@ -1,5 +1,6 @@
-//! `kt`: twin primes K·2^m ± 1, and the other kinds of search of `kt kinds`. Subcommands `time`, `test`, `bench`,
-//! `sieve`, `hunt`, `kinds`, `devices`, `selftest`, `estimate`, `hunts` and `gui` (see `kt --help`). What a window front
+//! `kt`: primes of the form K·2^m ± 1 of the kinds of `kt kinds` (twins, single primes, pairs, triples, chains and
+//! bi-twins). Subcommands `time`, `test`, `prove`, `bench`, `sieve`, `hunt`, `kinds`, `devices`, `selftest`,
+//! `estimate`, `hunts` and `gui` (see `kt --help`). What a window front
 //! end reads (`kt hunt --progress json`, the `--json` forms, `kt estimate`, `kt hunts`) is described in
 //! docs/PROGRESS_JSON.md.
 
@@ -81,7 +82,12 @@ fn default_results() -> PathBuf {
 const TABLE_FILE: &str = include_str!("../../../results/kt_record.json");
 
 #[derive(Parser)]
-#[command(name = "kt", version, about = "Twin primes K*2^m -/+ 1: sieve, LLR and Proth tests, certificates")]
+#[command(
+    name = "kt",
+    version,
+    about = "Primes of the form K*2^m -/+ 1 (twins, single primes, pairs, triples, chains, bi-twins; `kt kinds`): sieve, \
+             LLR and Proth tests, certificates"
+)]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -103,7 +109,7 @@ enum Cmd {
         #[arg(long, value_parser = parse_reduce, default_value = "auto")]
         reduce: Reduce,
     },
-    /// Prove or disprove one pair K*2^M -/+ 1.
+    /// Prove or disprove one pair K*2^M -/+ 1 (the twin kind; `kt prove` takes every kind).
     Test {
         #[arg(long)]
         k: String,
@@ -114,6 +120,33 @@ enum Cmd {
         cert: Option<PathBuf>,
         /// Squaring and reduction: special, generic, fft, vfft or auto (default; see `kt time --help`). Without --cert,
         /// a twin found with fft or vfft is re-checked with GMP (certificate checked in memory) before it is reported.
+        #[arg(long, value_parser = parse_reduce, default_value = "auto")]
+        reduce: Reduce,
+    },
+    /// Prove or disprove every member of a kind for one K and m, with a certificate when all are prime.
+    ///
+    /// A verdict per member (LLR for a -1 member, Proth's test for a +1 member), and with every member prime the
+    /// certificate written (kt-cert-1 for kind twin, as `kt
+    /// test --cert` writes it; kt-cert-2 for the other kinds), read back and re-checked with GMP. K = 1 is taken
+    /// (2^19937 - 1 is kind riesel, K 1, m 19937). An even K is written K'*2^e with K' odd and e added to m.
+    Prove {
+        #[arg(long, value_parser = parse_kind, help = prove_kind_help())]
+        kind: &'static dyn Kind,
+        /// The multiplier K of the first member K*2^m -/+ 1 (a whole number, 1 or more).
+        #[arg(long)]
+        k: String,
+        /// The exponent m of the first member; a member at m + j has exponent m + j.
+        #[arg(long)]
+        m: u32,
+        /// Where the certificate is written (default: certs/prove_<kind>_<K>_<m>.cert in the results folder).
+        #[arg(long)]
+        cert: Option<PathBuf>,
+        /// Results folder for the certificate when --cert is not given (default as for `kt hunt`).
+        #[arg(long)]
+        results: Option<PathBuf>,
+        /// Squaring and reduction: special, generic, fft, vfft or auto (default; see `kt time --help`). Whatever it
+        /// is, a certificate is re-checked with plain GMP before the find is called proven; a composite verdict is
+        /// not tested again.
         #[arg(long, value_parser = parse_reduce, default_value = "auto")]
         reduce: Reduce,
     },
@@ -152,7 +185,8 @@ enum Cmd {
         #[command(subcommand)]
         mode: SieveMode,
     },
-    /// Search for twins: sieve, test in seeded order, certificates, results JSON; the same --tag resumes.
+    /// Search for finds of a kind (twins by default; `kt kinds` lists them): sieve, test in seeded order, certificates,
+    /// results JSON; the same --tag resumes.
     Hunt {
         #[command(subcommand)]
         mode: HuntMode,
@@ -164,7 +198,7 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// List the kinds of search that --kind takes: name, members (single, double, triple) and what is searched for.
+    /// List the kinds of search that --kind takes: name, members (single, double, triple or quadruple) and what is searched for.
     Kinds {
         /// One JSON document instead of the lines: each kind's plain name, members and their equations, proofs,
         /// devices and size limits.
@@ -317,7 +351,7 @@ struct RecordArgs {
     /// Bits of the odd K.
     #[arg(long, default_value_t = 40)]
     k_bits: u32,
-    /// Number of odd K in the range (default: about 20 expected twins, at most 10^9).
+    /// Number of odd K in the range (default: about 20 expected finds of the kind, at most 10^9).
     #[arg(long, value_parser = parse_u64)]
     k_count: Option<u64>,
     #[arg(long, default_value_t = 0)]
@@ -356,7 +390,8 @@ struct SieveOpts {
     threads: Option<usize>,
     #[arg(long, value_parser = parse_kind, default_value = "twin", help = kind_help())]
     kind: &'static dyn Kind,
-    /// Under auto: the twins the hunt will want (a removed pair is worth a test only if it would be tested).
+    /// Under auto, for kind twin: the twins the hunt will want (a removed candidate is worth a test only if it would
+    /// be tested).
     #[arg(long, value_parser = parse_twins)]
     twins: Option<u64>,
     /// Under auto, for a kind of single primes: the primes the hunt will want (as --twins for twins).
@@ -366,7 +401,7 @@ struct SieveOpts {
     /// will want (as --twins for twins).
     #[arg(long, value_parser = parse_finds, conflicts_with_all = ["twins", "primes"])]
     finds: Option<Finds>,
-    /// Under auto, with no --twins: the hunt's time budget in minutes.
+    /// Under auto, with no target of finds (--twins, --primes or --finds): the hunt's time budget in minutes.
     #[arg(long)]
     minutes: Option<f64>,
     /// Under auto: the reduction the test time is measured with, as in `kt hunt --reduce` (default auto, resolved
@@ -401,8 +436,8 @@ struct HuntOpts {
     threads: Option<usize>,
     #[arg(long, value_parser = parse_kind, default_value = "twin", help = kind_help())]
     kind: &'static dyn Kind,
-    /// Stop when this many proven twins are recorded (all sessions of the tag). Default 1, or no twin target
-    /// when --minutes or --max-tests is given. Must be at least 1.
+    /// For kind twin: stop when this many proven twins are recorded (all sessions of the tag). Default 1, or no
+    /// target when --minutes or --max-tests is given. Must be at least 1.
     #[arg(long, value_parser = parse_twins)]
     twins: Option<u64>,
     /// For a kind of single primes (--kind riesel or proth): stop when this many proven primes are recorded, as
@@ -419,7 +454,8 @@ struct HuntOpts {
     /// tag are included.
     #[arg(long)]
     minutes: Option<f64>,
-    /// Stop after exactly this many -1 tests in total (for another kind than twin: tests of its first member).
+    /// Stop after exactly this many tests of the first member in total, all sessions (one per candidate tested; for
+    /// kind twin the -1 tests). The rarer tests of later members, made only after the first is prime, are not counted.
     #[arg(long, value_parser = parse_u64)]
     max_tests: Option<u64>,
     /// Name of the record (<results folder>/<tag>.json); an existing tag is resumed.
@@ -440,11 +476,11 @@ struct HuntOpts {
     /// record; a resumed tag must use the same method (auto keeps the stored one without timing again).
     #[arg(long, value_parser = parse_reduce, default_value = "auto")]
     reduce: Reduce,
-    /// The order of the tests: plain (the LLR test on the -1 side, with spot checks for fft and vfft), checked
-    /// (with vfft on the processor, or on the graphics card: first a Fermat test whose every squaring is covered
-    /// by the Gerbicz check, the LLR test only for probable primes; no spot checks) or auto (default: the stored
-    /// order of an existing tag; for a new one checked with vfft and plain otherwise). Stored in the record; a
-    /// resumed tag must use the same order.
+    /// The order of the tests: plain (kind twin only: the LLR test on the -1 side, with spot checks for fft and
+    /// vfft), checked (with vfft on the processor, or on the graphics card: first a Fermat test whose every
+    /// squaring is covered by the Gerbicz check, the LLR or Proth test only for probable primes; no spot checks) or
+    /// auto (default: the stored order of an existing tag; for a new twin tag checked with vfft and plain
+    /// otherwise; the other kinds always checked). Stored in the record; a resumed tag must use the same order.
     #[arg(long, value_parser = parse_chain, default_value = "auto")]
     chain: Chain,
     /// Plain order with fft or vfft: test again with special about 1 in N of the -1 composites (those at test positions divisible by
@@ -459,9 +495,10 @@ struct HuntOpts {
     /// on is the default (T48). off: all threads test at the level of KT_SIMD.
     #[arg(long, value_parser = ["on", "off"], default_value = "on")]
     load_trial: String,
-    /// Where the -1 tests run. auto (default): the graphics card where one is found, the hunt is one it can run (as
-    /// for gpu), it passes its check and it makes more tests per second in its batch trial than the processor in
-    /// its load trial; otherwise the processor, and one line says why. cpu: the processor. gpu: the graphics card
+    /// Where the tests of the first member run (the checked tests; the proofs of probable primes and the tests of
+    /// later members run on the processor). auto (default): the graphics card where one is found, the hunt is one
+    /// it can run (as for gpu), it passes its check and it makes more tests per second in its batch trial than the
+    /// processor in its load trial; otherwise the processor, and one line says why. cpu: the processor. gpu: the graphics card
     /// that --card names, for record hunts in the checked order inside the card's table (5000 to about 75,700,000
     /// digits, K below 2^47); the card's kernels are checked at the hunt's size and a short batch trial picks the
     /// batch and gives the test time the sieve depth is set by; no card, or a failed check, is an error. The device
@@ -577,6 +614,15 @@ fn kind_help() -> String {
          is resumed only with its own kind",
         names.join(", ")
     )
+}
+
+/// The help of `kt prove --kind`: every kind's name and its members.
+fn prove_kind_help() -> String {
+    let kinds: Vec<String> = kt_core::kind::KINDS
+        .iter()
+        .map(|k| format!("{} ({})", k.name(), k.members().iter().map(|mb| mb.label()).collect::<Vec<_>>().join(", ")))
+        .collect();
+    format!("The kind whose members are proved: {}", kinds.join("; "))
 }
 
 /// The target of finds from --twins, --primes and --finds: --twins for a kind whose finds are twins, --primes for
@@ -908,6 +954,93 @@ fn pair_verdict(
     })
 }
 
+/// What `kt prove` found: its lines for people, and the certificate's path when every member is prime.
+#[derive(Debug)]
+struct Proved {
+    lines: Vec<String>,
+    /// Each member's verdict, in the kind's order (read by the tests; the lines say the same).
+    #[cfg_attr(not(test), allow(dead_code))]
+    primes: Vec<bool>,
+    /// The certificate written, when every member is prime (read by the tests; the last line names it).
+    #[cfg_attr(not(test), allow(dead_code))]
+    cert: Option<PathBuf>,
+}
+
+/// `kt prove`: each member of `kind` for K and m tested (LLR or Proth on its own form K*2^(m+j)), a line per member,
+/// and with every member prime the certificate written to `cert` (made from `default_dir` when None), read back and
+/// re-checked with GMP. Every member is tested, so the verdict names each composite one.
+fn prove_kind(kind: &'static dyn Kind, k: &str, m: u32, reduce: Reduce, cert: Option<&Path>, default_dir: &Path) -> Result<Proved, String> {
+    let given = parse_int(k)?;
+    let form = Form::normalise(given.clone(), m)?;
+    let mut lines = Vec::new();
+    if form.k != given {
+        lines.push(format!("K = {given} is even: taken as K = {}, m = {}", form.k, form.m));
+    }
+    // Every member's form must have K odd, positive and below 2^(m+j), and m + j >= 2 for LLR; the first member has
+    // the smallest exponent, so it decides.
+    form.check_proth_range().map_err(|e| {
+        format!("{e} (the LLR and Proth tests take K*2^m -/+ 1 with K odd and 1 <= K < 2^m; here K has {} bits)", form.k.significant_bits())
+    })?;
+    if kind.members().iter().any(|mb| mb.is_minus()) && form.m < 2 {
+        return Err(format!("LLR needs m >= 2 (m = {}): K*2^m - 1 is then below 4", form.m));
+    }
+    let reduce = match reduce {
+        Reduce::Auto => {
+            let r = resolve_auto(&form);
+            lines.push(format!("reduce auto: {}", r.name()));
+            r
+        }
+        r => r,
+    };
+    lines.push(format!("kind {}, K = {}, m = {} ({} digits)", kind.name(), form.k, form.m, kind.digits(&form)));
+    let t = std::time::Instant::now();
+    let (mut primes, mut tags) = (Vec::new(), Vec::new());
+    for mb in kind.members() {
+        let f = mb.form(&form);
+        let (prime, tag, how) = if mb.is_minus() {
+            let r = llr_with(&f, reduce)?;
+            (r.prime, r.x, format!("LLR, x = {}", r.x))
+        } else {
+            let r = proth_with(&f, reduce)?;
+            (r.prime, r.base, format!("Proth, a = {}", r.base))
+        };
+        let verdict = if prime { format!("prime ({how})") } else { "composite".to_string() };
+        lines.push(format!("{} = {}: {verdict}", mb.label(), mb.text(&form)));
+        primes.push(prime);
+        tags.push(tag);
+    }
+    let secs = t.elapsed().as_secs_f64();
+    let (one, _) = kind.words();
+    let composite: Vec<String> = kind.members().iter().zip(&primes).filter(|(_, p)| !**p).map(|(mb, _)| mb.label()).collect();
+    if !composite.is_empty() {
+        let what = if kind.members().len() == 1 { "prime".to_string() } else { format!("{one}: {} composite", composite.join(", ")) };
+        lines.push(format!("verdict: not a {what} ({secs:.3} s)"));
+        return Ok(Proved { lines, primes, cert: None });
+    }
+    let path = match cert {
+        Some(p) => p.to_path_buf(),
+        None => {
+            let dir = default_dir.join("certs");
+            std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+            dir.join(format!("prove_{}_{}_{}.cert", kind.name(), form.k, form.m))
+        }
+    };
+    kind.prove(&form, &tags, secs, &path)?;
+    let format = if kind.record_kind().is_none() { "kt-cert-1" } else { "kt-cert-2" };
+    let what = if kind.members().len() == 1 { "prime, proven".to_string() } else { format!("a {one}, every member proven prime") };
+    lines.push(format!("verdict: {what} ({secs:.3} s); certificate {} ({format}) written and re-checked with GMP", path.display()));
+    Ok(Proved { lines, primes, cert: Some(path) })
+}
+
+fn cmd_prove(kind: &'static dyn Kind, k: &str, m: u32, reduce: Reduce, cert: Option<PathBuf>, results: Option<PathBuf>) -> Result<(), String> {
+    let dir = results.unwrap_or_else(default_results);
+    let p = prove_kind(kind, k, m, reduce, cert.as_deref(), &dir)?;
+    for l in &p.lines {
+        println!("{l}");
+    }
+    Ok(())
+}
+
 fn cmd_sieve(t: Target, o: &SieveOpts) -> Result<(), String> {
     let threads = threads_or_all(o.threads);
     let plan = search::plan_for(&t, o.kind)?;
@@ -1103,6 +1236,38 @@ fn card_for_hunt(cfg: &mut HuntConfig, required: bool, index: usize) -> Result<(
     Ok((Some(dev), why))
 }
 
+/// The closing count line of `kt hunt`. A twin hunt's is as it always was ("t: 1 twins, 120 -1 tests, 2 +1 tests, 2
+/// -1 primes, depth 100000, 0.50 s"). The other kinds count the tests of the first member (one per candidate tested,
+/// what `--max-tests` counts) apart from those of the later members, and name their finds in their own word.
+fn summary_line(kind: &dyn Kind, rec: &HuntRecord) -> String {
+    if kind.record_kind().is_none() {
+        return format!(
+            "{}: {} {}, {} -1 tests, {} +1 tests, {} -1 primes, depth {}, {:.2} s",
+            rec.tag,
+            rec.twins.len(),
+            kind.words().1,
+            rec.tests_minus,
+            rec.tests_plus,
+            rec.minus_primes,
+            rec.depth,
+            rec.total_seconds
+        );
+    }
+    let finds = kt_core::kind::count_text(kind, rec.twins.len() as u64);
+    let tests = if kind.members().len() == 1 {
+        format!("{} tests", rec.first_tests())
+    } else {
+        format!(
+            "{} tests of the first member {} ({} prime), {} tests of later members",
+            rec.first_tests(),
+            kind.members()[0].label(),
+            rec.first_primes(),
+            rec.later_tests()
+        )
+    };
+    format!("{}: {finds}, {tests}, depth {}, {:.2} s", rec.tag, rec.depth, rec.total_seconds)
+}
+
 /// The settings of a hunt as the `started` event gives them.
 fn started_settings(t: &Target, o: &HuntOpts, threads: usize) -> serde_json::Value {
     let mut v = json!({
@@ -1234,44 +1399,57 @@ fn cmd_hunt(t: Target, o: &HuntOpts, tag: String) -> Result<(), String> {
     });
     cfg.progress = PROGRESS.get().cloned();
     let rec = search::hunt_with(&cfg, &stop, card.as_ref().map(|c| c as &dyn FermatDevice))?;
-    human(&format!(
-        "{}: {} {}, {} -1 tests, {} +1 tests, {} -1 primes, depth {}, {:.2} s",
-        rec.tag,
-        rec.twins.len(),
-        o.kind.words().1,
-        rec.tests_minus,
-        rec.tests_plus,
-        rec.minus_primes,
-        rec.depth,
-        rec.total_seconds
-    ));
+    human(&summary_line(o.kind, &rec));
     if let Some(w) = rec.windows.last() {
         human(&format!(
             "{}: in window {} of K (odd K in [{}, {}), {} survivors), the first window [{}, {})",
             rec.tag, w.window, w.range_lo, w.range_hi, w.survivors, rec.settings.range_lo, rec.settings.range_hi
         ));
     }
-    if [Reduce::Fft.name(), Reduce::Vfft.name()].contains(&rec.settings.reduce_resolved.as_str()) {
-        human(&format!(
-            "{}: {} fallbacks, largest error {:.4}, {} spot checks, {} disagreements, {} +1 checks, {} disagreements",
-            rec.settings.reduce_resolved,
-            rec.fft_fallbacks,
-            rec.max_fft_error,
-            rec.spot_checks,
-            rec.spot_disagreements,
-            rec.plus_checks,
-            rec.plus_disagreements
-        ));
+    match (&card, &cfg.device_report) {
+        // A session on the card: its own summary, not the processor's vector chain, which did not run.
+        (Some(_), Some(r)) => human(&format!(
+            "{}: batch {}, {:.3} tests/s in its batch trial, arithmetic {}",
+            r.name, r.batch, r.tests_per_second, r.arith
+        )),
+        _ if [Reduce::Fft.name(), Reduce::Vfft.name()].contains(&rec.settings.reduce_resolved.as_str()) => {
+            if o.kind.record_kind().is_none() {
+                human(&format!(
+                    "{}: {} fallbacks, largest error {:.4}, {} spot checks, {} disagreements, {} +1 checks, {} disagreements",
+                    rec.settings.reduce_resolved,
+                    rec.fft_fallbacks,
+                    rec.max_fft_error,
+                    rec.spot_checks,
+                    rec.spot_disagreements,
+                    rec.plus_checks,
+                    rec.plus_disagreements
+                ));
+            } else {
+                // The other kinds run the checked order only, which has no spot checks and no +1 checks.
+                human(&format!(
+                    "{}: {} fallbacks, largest error {:.4}",
+                    rec.settings.reduce_resolved, rec.fft_fallbacks, rec.max_fft_error
+                ));
+            }
+        }
+        _ => {}
     }
     if rec.settings.chain == Chain::Checked.name() {
-        human(&format!(
-            "checked: {} Gerbicz checks, {} failed, {} probable primes on the {} side, {} of them pseudoprimes",
-            rec.gerbicz_checks,
-            rec.gerbicz_failures,
-            rec.fermat_prp,
-            if o.kind.members()[0].is_minus() { "-1" } else { "+1" },
-            rec.fermat_pseudoprimes
-        ));
+        if o.kind.record_kind().is_none() {
+            human(&format!(
+                "checked: {} Gerbicz checks, {} failed, {} probable primes on the -1 side, {} of them pseudoprimes",
+                rec.gerbicz_checks, rec.gerbicz_failures, rec.fermat_prp, rec.fermat_pseudoprimes
+            ));
+        } else {
+            human(&format!(
+                "checked: {} Gerbicz checks, {} failed, {} probable primes of the first member {}, {} of them pseudoprimes",
+                rec.gerbicz_checks,
+                rec.gerbicz_failures,
+                rec.fermat_prp,
+                o.kind.members()[0].label(),
+                rec.fermat_pseudoprimes
+            ));
+        }
     }
     for tw in &rec.twins {
         let form = Form { k: parse_int(&tw.k)?, m: tw.m };
@@ -1287,6 +1465,7 @@ fn run() -> Result<(), String> {
     match cli.cmd {
         Cmd::Time { digits, k, reduce } => cmd_time(digits, k, reduce),
         Cmd::Test { k, m, cert, reduce } => cmd_test(&k, m, cert, reduce),
+        Cmd::Prove { kind, k, m, cert, results, reduce } => cmd_prove(kind, &k, m, reduce, cert, results),
         Cmd::Bench { device, digits: Some(d), card, card_index, side, .. } if device == "gpu" => {
             cmd_bench_gpu(d, &card, card_index, matches!(side, Some(Side::Plus)))
         }
@@ -1532,6 +1711,150 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
         assert_eq!(results_folder(None, Some(&inside), &root, &cwd), cwd.join("kt-results"));
         std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// The members' values of `kind` for K and m, and whether GMP calls each a probable prime.
+    fn gmp_verdicts(kind: &dyn Kind, k: u64, m: u32) -> Vec<bool> {
+        let f = Form { k: Integer::from(k), m };
+        kind.members().iter().map(|mb| mb.value(&f).is_probably_prime(30) != rug::integer::IsPrime::No).collect()
+    }
+
+    /// 0.3.0, `kt prove`: for every kind, at m = 24 and 30, the first odd K whose members are all prime and the first
+    /// whose first member is prime but not every member (the first composite K for a single kind), both found here
+    /// with GMP: the verdict of each member is GMP's, a find gets its certificate (kt-cert-1 for twin, kt-cert-2 for
+    /// the others) that reads back and verifies, and a non-find gets none. The find is proved again with fft.
+    #[test]
+    fn prove_every_kind_against_gmp() {
+        let dir = std::env::temp_dir().join(format!("kt_prove_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for &kind in kt_core::kind::KINDS {
+            for m in [24u32, 30] {
+                let odd = || (1u64..).step_by(2);
+                let yes = odd().find(|&k| gmp_verdicts(kind, k, m).iter().all(|&p| p)).unwrap();
+                let no = odd()
+                    .find(|&k| {
+                        let v = gmp_verdicts(kind, k, m);
+                        !v.iter().all(|&p| p) && (v.len() == 1 || v[0])
+                    })
+                    .unwrap();
+                for (k, reduce) in [(yes, Reduce::Special), (yes, Reduce::Fft), (no, Reduce::Special)] {
+                    let want = gmp_verdicts(kind, k, m);
+                    let cert = dir.join(format!("{}_{k}_{m}_{}.cert", kind.name(), reduce.name()));
+                    let p = prove_kind(kind, &k.to_string(), m, reduce, Some(&cert), &dir).unwrap();
+                    assert_eq!(p.primes, want, "{} K = {k} m = {m}: {:?}", kind.name(), p.lines);
+                    let last = p.lines.last().unwrap();
+                    if want.iter().all(|&x| x) {
+                        assert_eq!(p.cert.as_deref(), Some(cert.as_path()));
+                        let text = std::fs::read_to_string(&cert).unwrap();
+                        if kind.name() == "twin" {
+                            assert!(kt_core::proof::verify_certificate(&Certificate::from_text(&text).unwrap()), "{text}");
+                        } else {
+                            let c = kt_core::kind::KindCertificate::from_text(&text).unwrap();
+                            assert!(kt_core::kind::verify_kind_certificate(&c) && c.kind == kind.name(), "{text}");
+                        }
+                        assert!(last.starts_with("verdict: ") && last.contains("proven") && last.contains("re-checked"), "{last}");
+                    } else {
+                        assert!(p.cert.is_none() && !cert.exists(), "{} K = {k}", kind.name());
+                        assert!(last.starts_with("verdict: not a "), "{last}");
+                    }
+                    // One line per member, its label and its verdict.
+                    for (mb, &prime) in kind.members().iter().zip(&want) {
+                        let line = p.lines.iter().find(|l| l.starts_with(&format!("{} = ", mb.label()))).unwrap();
+                        assert_eq!(line.contains(": prime ("), prime, "{line}");
+                    }
+                }
+            }
+        }
+        // K = 1: Mersenne numbers as kind riesel, Fermat numbers as kind proth, and 3, 5 as a twin.
+        let riesel = kt_core::kind::by_name("riesel").unwrap();
+        let proth = kt_core::kind::by_name("proth").unwrap();
+        for (kind, m) in [(riesel, 127u32), (riesel, 67), (riesel, 521), (proth, 16), (proth, 32), (kt_core::kind::twin(), 2)] {
+            let p = prove_kind(kind, "1", m, Reduce::Auto, None, &dir).unwrap();
+            assert_eq!(p.primes, gmp_verdicts(kind, 1, m), "{} 2^{m}: {:?}", kind.name(), p.lines);
+            assert_eq!(p.cert.is_some(), p.primes.iter().all(|&x| x));
+        }
+        // An even K is written K'*2^e; forms the tests do not take are refused with the reason.
+        let p = prove_kind(riesel, "2", 126, Reduce::Special, None, &dir).unwrap();
+        assert!(p.lines[0].contains("taken as K = 1, m = 127") && p.primes == [true], "{:?}", p.lines);
+        let e = prove_kind(riesel, "9", 3, Reduce::Special, None, &dir).unwrap_err();
+        assert!(e.contains("not below 2^3") && e.contains("K < 2^m"), "{e}");
+        let e = prove_kind(riesel, "1", 1, Reduce::Special, None, &dir).unwrap_err();
+        assert!(e.contains("m >= 2"), "{e}");
+        assert!(prove_kind(riesel, "0", 5, Reduce::Special, None, &dir).is_err());
+        // The command line: --kind is required.
+        assert!(Cli::try_parse_from(["kt", "prove", "--k", "3", "--m", "4"]).is_err());
+        let c = Cli::try_parse_from(["kt", "prove", "--kind", "chain3", "--k", "3", "--m", "2", "--cert", "c.cert"]).unwrap();
+        assert!(matches!(c.cmd, Cmd::Prove { m: 2, reduce: Reduce::Auto, .. }));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// 0.3.0: the window's count step (Single, Double, Triple, Quadruple) lists a kind under the count `kt kinds
+    /// --json` gives it, its number of members: each kind is checked here under its right button, the chains of
+    /// three under Triple and the bi-twin under Quadruple.
+    #[test]
+    fn count_step_puts_each_kind_under_its_count() {
+        let html = include_str!("gui/page/index.html");
+        for (n, word) in [(1, "Single"), (2, "Double"), (3, "Triple"), (4, "Quadruple")] {
+            assert!(html.contains(&format!("data-count=\"{n}\" aria-pressed=\"{}\"><b>{word}</b>", n == 2)), "{word}");
+        }
+        let want = [
+            ("twin", 2),
+            ("proth", 1),
+            ("riesel", 1),
+            ("sophie", 2),
+            ("cunningham2", 2),
+            ("twin-sophie", 3),
+            ("chain3", 3),
+            ("chain3-2", 3),
+            ("bitwin", 4),
+        ];
+        let v = front::kinds_json();
+        let kinds = v["kinds"].as_array().unwrap();
+        assert_eq!(kinds.len(), want.len());
+        for (name, count) in want {
+            let k = kinds.iter().find(|k| k["name"] == name).unwrap();
+            assert_eq!(k["count"], count, "{name}");
+        }
+        // The page lists the kinds of the pressed count only.
+        assert!(include_str!("gui/page/app.js").contains("k.count === S.count"));
+    }
+
+    /// A twin record of tag "s" with one find, as a hunt writes it.
+    const SMALL_RECORD: &str = r#"{"candidates":3595368,"depth":100000,"depth_rule":"fixed: sieve straight to B = 100000","device":null,
+        "expected_tests_per_twin":1128.5,"fermat_prp":0,"fermat_pseudoprimes":0,"fft_fallbacks":0,"format":"kt-hunt-1","gerbicz_checks":0,
+        "gerbicz_failures":0,"k_label":null,"max_fft_error":0.0,"minus_primes":2,"next_index":120,"pair_digits":[300,300],"plus_checks":0,
+        "plus_disagreements":0,"rejected":[],"sessions":[],"settings":{"chain":"plain","depth":"100000","digits":300,"e":null,
+        "exact_digits":false,"k":null,"k_bits":40,"m":954,"mode":"record","range_hi":939698941344,"range_lo":939691750608,
+        "reduce":"special","reduce_resolved":"special","seed":3},"sieve_file":"sieve/s.sieve","sieve_seconds":0.1,"sieve_stages":[],
+        "spot_checks":0,"spot_disagreements":0,"status":"twins target reached","survivors":22507,"t_test":0.0003,"t_test_samples":[],
+        "tag":"s","test_seconds":0.4,"tests_minus":120,"tests_plus":2,"threads":12,"total_seconds":0.5,"trial":null,
+        "twins":[{"k":"939692670117","m":954,"c":null,"digits":300,"cert":"certs/s_939692670117_954.cert","seconds":0.01,"index":119,
+        "status":"proven"}],"twins_target":1}"#;
+
+    /// 0.3.0: the closing count line of a hunt. A twin record's line is the one twin hunts always printed; another
+    /// kind's names its finds in the singular or the plural and counts the tests of the first member apart from
+    /// those of the later members (no "-1 tests" for a kind whose first member is +1).
+    #[test]
+    fn summary_lines_of_the_kinds() {
+        let mut rec: HuntRecord = serde_json::from_str(SMALL_RECORD).unwrap();
+        let twin = kt_core::kind::twin();
+        assert_eq!(summary_line(twin, &rec), "s: 1 twins, 120 -1 tests, 2 +1 tests, 2 -1 primes, depth 100000, 0.50 s");
+        let c2 = kt_core::kind::by_name("cunningham2").unwrap();
+        rec.settings.kind = Some("cunningham2".into());
+        (rec.next_index, rec.tests_minus, rec.tests_plus, rec.fermat_prp, rec.fermat_pseudoprimes) = (4096, 0, 4109, 13, 0);
+        assert_eq!(
+            summary_line(c2, &rec),
+            "s: 1 pair, 4096 tests of the first member K*2^m+1 (13 prime), 13 tests of later members, depth 100000, 0.50 s"
+        );
+        rec.twins.push(rec.twins[0].clone());
+        assert!(summary_line(c2, &rec).starts_with("s: 2 pairs, "));
+        let riesel = kt_core::kind::by_name("riesel").unwrap();
+        rec.settings.kind = Some("riesel".into());
+        (rec.next_index, rec.tests_minus, rec.tests_plus) = (93, 93, 0);
+        assert_eq!(summary_line(riesel, &rec), "s: 2 primes, 93 tests, depth 100000, 0.50 s");
+        rec.twins.pop();
+        assert!(summary_line(riesel, &rec).starts_with("s: 1 prime, 93 tests,"));
     }
 
     /// T27: the bench file format and the side option.

@@ -2,7 +2,8 @@
 //! folder): tests per second by device, the sign of the kind's first number and size. The estimate panel uses the
 //! rate measured at the size asked for; else one measured at another size on the same device, scaled by how the
 //! time of one test grows (about as digits² × log digits); else it says "not measured yet". It never uses a rate
-//! from another computer.
+//! from another computer. A hunt that has ended also leaves its rate there ([`learned_rate`]), once per session, so
+//! the panel has a measured rate after any hunt on this computer.
 
 use serde_json::{json, Value};
 use std::path::Path;
@@ -104,11 +105,56 @@ pub fn load(path: &Path) -> Vec<Rate> {
         .unwrap_or_default()
 }
 
-/// The rate file written (through a temporary file and a rename, so a reader never sees half of it).
+/// The hunt sessions whose rate is in the file (see [`learn`]); an absent or unreadable file gives none.
+fn learned(path: &Path) -> Vec<String> {
+    let v: Value = std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+    v["learned"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()
+}
+
+/// The rate file written (through a temporary file and a rename, so a reader never sees half of it). The list of
+/// hunt sessions already learned is kept.
 pub fn save(path: &Path, rates: &[Rate]) -> Result<(), String> {
+    write(path, rates, &learned(path))
+}
+
+/// The rate of a hunt that has ended, as the estimate panel uses it: (the key of its last session, the rate). The
+/// tests of the first member over the seconds of testing, all sessions, at the record's size and on its device.
+/// None when the hunt is too short to say (under 20 tests or 1 s of testing), when its sessions ran on more than one
+/// device, or when a processor session used fewer than `all_threads` threads (the panel's rates are for the whole
+/// processor). `date` is the day it is learned on.
+pub fn learned_rate(rec: &kt_core::search::HuntRecord, all_threads: usize, date: &str) -> Option<(String, Rate)> {
+    let last = rec.sessions.last()?;
+    let device = if last.device == "gpu" { "gpu" } else { "cpu" };
+    let same = rec.sessions.iter().all(|s| (s.device == "gpu") == (device == "gpu") && (device == "gpu" || s.threads >= all_threads));
+    let tests = rec.first_tests();
+    if !same || tests < 20 || rec.test_seconds < 1.0 {
+        return None;
+    }
+    let kind = kt_core::kind::by_name(rec.settings.kind.as_deref().unwrap_or("twin")).ok()?;
+    let sign = if kind.members()[0].is_minus() { "-1" } else { "+1" };
+    let key = format!("{} {} {}", rec.tag, last.started_utc, tests);
+    let rate = Rate { device: device.into(), sign: sign.into(), digits: rec.settings.digits, rate: tests as f64 / rec.test_seconds, date: date.into() };
+    Some((key, rate))
+}
+
+/// A hunt's rate put in the file, unless the session `key` was learned before (a later measurement then keeps its
+/// place). True when the file changed.
+pub fn learn(path: &Path, key: &str, r: Rate) -> Result<bool, String> {
+    let mut keys = learned(path);
+    if keys.iter().any(|k| k == key) {
+        return Ok(false);
+    }
+    let mut all = load(path);
+    put(&mut all, r);
+    keys.push(key.to_string());
+    write(path, &all, &keys).map(|()| true)
+}
+
+fn write(path: &Path, rates: &[Rate], learned: &[String]) -> Result<(), String> {
     let v = json!({
         "v": 1,
         "rates": rates.iter().map(|r| json!({ "device": r.device, "sign": r.sign, "digits": r.digits, "rate": r.rate, "date": r.date })).collect::<Vec<_>>(),
+        "learned": learned,
     });
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -171,6 +217,47 @@ mod tests {
         assert_eq!(load(&path), rates);
         std::fs::write(&path, "not json").unwrap();
         assert!(load(&path).is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// 0.3.0: a hunt that has ended leaves its rate (first-member tests over test seconds, on its device, at its
+    /// size and sign) once per session; a measurement made later keeps its place; short hunts, hunts on fewer
+    /// threads than the processor has and hunts on two devices leave none.
+    #[test]
+    fn an_ended_hunt_leaves_its_rate_once() {
+        let dir = std::env::temp_dir().join(format!("kt_gui_learn_{}", std::process::id()));
+        let path = dir.join("rates.json");
+        let mut rec: kt_core::search::HuntRecord = serde_json::from_value(json!({
+            "candidates": 100, "depth": 100000, "depth_rule": "fixed", "device": null, "expected_tests_per_twin": 30.0,
+            "fermat_prp": 2, "fermat_pseudoprimes": 0, "fft_fallbacks": 0, "format": "kt-hunt-1", "gerbicz_checks": 93,
+            "gerbicz_failures": 0, "k_label": null, "max_fft_error": 0.0, "minus_primes": 2, "next_index": 93,
+            "pair_digits": [300, 300], "plus_checks": 0, "plus_disagreements": 0, "rejected": [],
+            "sessions": [{ "batch": 8, "device": "cpu", "seconds": 5.0, "simd": "avx2", "spot_check": 0,
+                           "started_utc": "2026-12-10T10:00:00Z", "stop": "target", "tests_minus": 93, "threads": 8 }],
+            "settings": { "chain": "checked", "depth": "100000", "digits": 300, "e": null, "exact_digits": false, "k": null,
+                          "k_bits": 40, "kind": "riesel", "m": 954, "mode": "record", "range_hi": 3, "range_lo": 1,
+                          "reduce": "auto", "reduce_resolved": "vfft", "seed": 3 },
+            "sieve_file": "sieve/r.sieve", "sieve_seconds": 0.1, "sieve_stages": [], "spot_checks": 0, "spot_disagreements": 0,
+            "status": "finished", "survivors": 100, "t_test": 0.001, "t_test_samples": [], "tag": "r", "test_seconds": 2.0,
+            "tests_minus": 93, "tests_plus": 0, "threads": 8, "total_seconds": 5.0, "trial": null, "twins": [], "twins_target": 2 }))
+        .unwrap();
+        let (key, rate) = learned_rate(&rec, 8, "2026-12-10").unwrap();
+        assert_eq!((rate.device.as_str(), rate.sign.as_str(), rate.digits, rate.rate), ("cpu", "-1", 300, 46.5));
+        assert!(learned_rate(&rec, 12, "2026-12-10").is_none(), "fewer threads than the processor has");
+        assert!(learn(&path, &key, rate.clone()).unwrap());
+        assert_eq!(pick(&load(&path), "cpu", "-1", 300, false).map(|b| b.rate), Some(46.5));
+        // A measurement after it replaces it, and the same session is not learned again.
+        let mut all = load(&path);
+        put(&mut all, r("cpu", "-1", 300, 50.0));
+        save(&path, &all).unwrap();
+        assert!(!learn(&path, &key, rate).unwrap());
+        assert_eq!(pick(&load(&path), "cpu", "-1", 300, false).map(|b| b.rate), Some(50.0));
+        rec.test_seconds = 0.5;
+        assert!(learned_rate(&rec, 8, "2026-12-10").is_none(), "too short");
+        rec.test_seconds = 2.0;
+        rec.sessions.push(rec.sessions[0].clone());
+        rec.sessions[1].device = "gpu".into();
+        assert!(learned_rate(&rec, 8, "2026-12-10").is_none(), "two devices");
         std::fs::remove_dir_all(&dir).ok();
     }
 }

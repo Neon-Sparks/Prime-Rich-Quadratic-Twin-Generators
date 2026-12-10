@@ -433,6 +433,96 @@ fn hunts_listing_and_stale_lock() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// 0.3.0: the words of a hunt of another kind than twin. A single-prime hunt says nothing of twins, pairs or -1
+/// tests; a kind whose first member is +1 prints no "-1" count; finds are named in the singular or the plural; the
+/// tests of the first member are counted apart from those of the later members, and the last progress line is not
+/// printed twice.
+#[test]
+fn words_of_the_other_kinds() {
+    let dir = results("words");
+    let r = dir.to_str().unwrap();
+    for (kind, finds) in [("riesel", "2"), ("cunningham2", "1")] {
+        let o = command(&[
+            "hunt", "record", "--kind", kind, "--digits", "300", "--depth", "1e5", "--seed", "3", "--finds", finds, "--tag", kind, "--results", r,
+            "--device", "cpu",
+        ])
+        .output()
+        .unwrap();
+        assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+        // The results folder's path is left out: it may hold any word.
+        let all = text(&o).replace(r, "<results>");
+        for bad in ["twin", "-1 tests", "-1 primes", "+1 tests"] {
+            assert!(!all.contains(bad), "{kind}: {bad:?} in\n{all}");
+        }
+        let out = String::from_utf8_lossy(&o.stdout);
+        if kind == "riesel" {
+            assert!(!all.contains("pair"), "{all}");
+            assert!(out.contains("riesel: 2 primes, ") && out.contains(" tests, depth 100000"), "{out}");
+        } else {
+            assert!(out.contains("cunningham2: 1 pair, ") && out.contains(" tests of the first member K*2^m+1 ("), "{out}");
+            assert!(out.contains(" tests of later members, depth 100000"), "{out}");
+        }
+        let progress: Vec<&str> = all.lines().filter(|l| l.starts_with(&format!("[{kind}] tests "))).collect();
+        assert!(!progress.is_empty(), "{all}");
+        assert!(progress.windows(2).all(|w| w[0] != w[1]), "a progress line printed twice:\n{all}");
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// 0.3.0: a full disk exactly while a find's certificate is written (the hook names that certificate's file). The
+/// hunt stops with the code `disk_full`; its record then counts the find's position as untested in every counter
+/// (before 0.3.0 only `next_index` went back, so its tests were counted again on resume), names no find and no
+/// certificate is left; resumed, the hunt finds it again and ends with the record of a hunt that never met the full
+/// disk, counter for counter, and the certificate on disk.
+#[test]
+fn full_disk_while_a_certificate_is_written() {
+    let dir = results("cert_full");
+    let r = dir.to_str().unwrap();
+    let counters = ["next_index", "tests_minus", "tests_plus", "minus_primes", "gerbicz_checks", "fermat_prp", "fermat_pseudoprimes"];
+    for kind in ["twin", "riesel"] {
+        let args = |tag: &str| -> Vec<String> {
+            ["hunt", "record", "--kind", kind, "--digits", "300", "--depth", "1e5", "--seed", "3", "--tag", tag, "--results", r, "--device", "cpu", "--progress", "json"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect()
+        };
+        let run = |tag: &str, hook: Option<&str>| {
+            let a = args(tag);
+            let a: Vec<&str> = a.iter().map(String::as_str).collect();
+            let mut c = command(&a);
+            if let Some(h) = hook {
+                c.env("KT_TEST_DISK_FULL", h);
+            }
+            c.output().unwrap()
+        };
+        let (clean, full) = (format!("{kind}_clean"), format!("{kind}_full"));
+        let o = run(&clean, None);
+        assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+        let want = record(&dir, &clean);
+        let find = &want["twins"][0];
+        let (k, m, index) = (find["k"].as_str().unwrap(), find["m"].as_u64().unwrap(), find["index"].as_u64().unwrap());
+        let cert = format!("{full}_{k}_{m}.cert");
+        let o = run(&full, Some(&cert));
+        assert_eq!(o.status.code(), Some(1), "{}", text(&o));
+        assert_eq!(events(&o.stdout).last().unwrap()["code"], "disk_full", "{kind}");
+        let rec = record(&dir, &full);
+        assert_eq!(rec["twins"].as_array().unwrap().len(), 0, "{kind}: {rec}");
+        assert_eq!(rec["next_index"].as_u64(), Some(index), "{kind}: the find's position is untested");
+        // One test of the first member (here K*2^m-1) per position tested: the find's own test is not counted.
+        assert_eq!(rec["tests_minus"].as_u64(), Some(index), "{kind}: {rec}");
+        assert!(!dir.join("certs").join(&cert).exists() && !dir.join("certs").join(format!("{cert}.tmp")).exists());
+        let o = run(&full, None);
+        assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+        let rec = record(&dir, &full);
+        for c in counters {
+            assert_eq!(rec[c], want[c], "{kind}: {c} after the resume");
+        }
+        assert_eq!(rec["twins"][0]["k"], find["k"], "{kind}");
+        assert!(dir.join("certs").join(&cert).exists(), "{kind}: {cert}");
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// The error codes a front end translates: no card, settings that differ, a full disk on writing the record or the
 /// sieve file (the record left as it was), each as the last JSON line with exit code 1.
 #[test]

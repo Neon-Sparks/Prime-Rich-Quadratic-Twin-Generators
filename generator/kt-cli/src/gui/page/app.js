@@ -202,7 +202,7 @@
   var S = {
     kinds: [], devices: null, count: 2, kind: 'twin', digits: 10000, other: false,
     tagEdited: false, suffix: hex4(), results: '',
-    watch: null,
+    watch: null, lastEst: null,
   };
 
   function kindOf(name) { for (var i = 0; i < S.kinds.length; i++) if (S.kinds[i].name === name) return S.kinds[i]; return null; }
@@ -425,6 +425,8 @@
       return;
     }
     var e = r.estimate;
+    // The predicted sieve depth, for the Running screen's "Stage i of about n".
+    S.lastEst = { kind: ask.kind, digits: ask.digits, depth: e.depth };
     var dl = el('dl');
     dl.appendChild(el('dt', { text: 'Expected time per find on this PC' }));
     dl.appendChild(el('dd', {}, el('span', { class: 'big', text: 'about ' + timeWords(e.seconds_per_find) })));
@@ -473,7 +475,14 @@
     $('measure-btn').disabled = true;
     try {
       var r = await api('/api/estimate', ask);
-      if (seq === estSeq) { renderEstimate(r, ask); announce('Measured. Expected time per find: about ' + timeWords(r.estimate && r.estimate.seconds_per_find) + '.'); }
+      if (seq === estSeq) {
+        renderEstimate(r, ask);
+        announce('Measured. Expected time per find: about ' + timeWords(r.estimate && r.estimate.seconds_per_find) + '.');
+        // Measured first: the hunt can be started from here with the form as it is.
+        if (r && r.estimate) {
+          $('est-body').appendChild(el('button', { type: 'button', class: 'btn sm', text: 'Start this hunt', onclick: function () { $('hunt-form').requestSubmit(); } }));
+        }
+      }
     } catch (e) {
       if (seq === estSeq) clear($('est-body')).appendChild(errorBox(e));
     }
@@ -540,7 +549,7 @@
 
   function newRun(tag) {
     return { tag: tag, stage: 0, kind: null, digits: null, device: null, why: null, pid: null, minutes: null, startMs: null,
-             sieve: null, sieveDone: null, p: null, finds: [], failed: null, stopping: false, ended: null, seenFinds: 0 };
+             sieve: null, sieveDone: null, p: null, finds: [], failed: null, stopping: false, ended: null, seenFinds: 0, depthSetting: null };
   }
 
   // Follows a hunt from byte `from` of its events file (null: from the start of its last session). `info` gives the
@@ -565,6 +574,7 @@
         var keep = R.minutes;
         Object.assign(R, newRun(R.tag));
         R.kind = e.kind; R.digits = e.settings ? e.settings.digits : null; R.pid = e.pid;
+        R.depthSetting = e.settings ? e.settings.depth : null;
         R.minutes = (e.settings && e.settings.minutes) || keep || null;
         R.startMs = Date.parse(e.time);
         break;
@@ -646,6 +656,21 @@
 
   function setTile(id, text) { $(id).textContent = text; }
 
+  // "i of n" when the number of sieve stages can be known: one stage for a fixed depth; under the automatic rule
+  // (stages to 2^16, 2^17, ...) about log2(depth) - 15 from the depth the estimate panel predicted for this kind
+  // and size; else only i.
+  function stageWords(R) {
+    var i = R.sieve ? R.sieve.stage : 1;
+    var fixed = R.depthSetting !== null && R.depthSetting !== undefined && R.depthSetting !== 'auto';
+    if (fixed || (R.sieve && R.sieve.share_done !== null && R.sieve.share_done !== undefined)) return i + ' of 1';
+    var e = S.lastEst;
+    if (e && e.depth > 1 && e.kind === R.kind && e.digits === R.digits) {
+      var n = Math.max(1, Math.round(Math.log(e.depth) / Math.LN2) - 15);
+      if (i <= n) return i + ' of about ' + n;
+    }
+    return String(i);
+  }
+
   function renderRun() {
     var w = S.watch;
     if (!w) return;
@@ -665,7 +690,7 @@
     else if (R.stage === 0) line = 'Checking the device…';
     else if (R.stage === 1) line = 'Measuring speed…';
     else if (R.stage === 2) {
-      line = 'Sieving: removing numbers with small factors before testing. Stage ' + (R.sieve ? R.sieve.stage : 1) + '.';
+      line = 'Sieving: removing numbers with small factors before testing. Stage ' + stageWords(R) + '.';
       if (R.sieve && R.sieve.share_done !== null && R.sieve.share_done !== undefined) {
         var pct = Math.round(R.sieve.share_done * 100);
         bar.hidden = false;

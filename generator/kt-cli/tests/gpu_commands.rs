@@ -156,7 +156,7 @@ fn riesel_hunt_from_the_command_line() {
     assert_eq!(o.status.code(), Some(0), "{out}");
     let first: Vec<&str> = out.lines().take(4).collect();
     assert!(first.iter().any(|l| l.contains("kind riesel: the checked Fermat test of K*2^m-1")), "{out}");
-    assert!(out.contains("prime proven: ") && out.contains("r: 1 primes"), "{out}");
+    assert!(out.contains("prime proven: ") && out.contains("r: 1 prime, "), "{out}");
     let rec = record(&dir, "r");
     assert_eq!((rec["settings"]["kind"].as_str(), rec["format"].as_str()), (Some("riesel"), Some("kt-hunt-2")));
     let o = kt(&["hunt", "record", "--kind", "proth", "--digits", "5000", "--tag", "p", "--results", r, "--device", "gpu"], true);

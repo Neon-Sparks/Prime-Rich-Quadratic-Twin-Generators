@@ -573,6 +573,10 @@ impl Gui {
             LockState::Stale(_) => json!({ "state": "stale" }),
             LockState::Free => json!({ "state": "free" }),
         };
+        // A hunt that has ended (no lock held, not our running process) leaves its rate for the estimate panel.
+        if ["free", "stale"].contains(&lock["state"].as_str().unwrap_or("")) && process.as_ref().is_none_or(|p| p["running"] != true) {
+            self.learn_rate(&results, tag);
+        }
         let log = if req.query("log") == Some("1") { Value::from(tail_lines(&log_file(&results, tag), 20)) } else { Value::Null };
         Response::json(
             200,
@@ -598,9 +602,23 @@ impl Gui {
                 let tag = h["tag"].as_str().unwrap_or("").to_string();
                 h["ours"] = Value::from(ours.get_mut(&tag).map(|x| x.poll().0).unwrap_or(false));
                 h["window"] = Value::from(events_file(&results, &tag).exists());
+                if !["running", "locked", "locked_elsewhere"].contains(&h["state"].as_str().unwrap_or("")) {
+                    self.learn_rate(&results, &tag);
+                }
             }
         }
         Response::json(200, &v)
+    }
+
+    /// The rate of an ended hunt put in the rate file (once per session; see [`rates::learned_rate`]), so the
+    /// estimate panel has a measured rate after any hunt on this computer. A record that cannot be read is passed
+    /// over.
+    fn learn_rate(&self, results: &Path, tag: &str) {
+        let Ok(rec) = kt_core::search::read_record(&results.join(format!("{tag}.json"))) else { return };
+        let all = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+        if let Some((key, rate)) = rates::learned_rate(&rec, all, &today()) {
+            let _ = rates::learn(&self.dir.join("rates.json"), &key, rate);
+        }
     }
 
     /// The finds of a hunt's record, each with its members (expression, digits, proof) and its certificate's path.

@@ -89,6 +89,7 @@ fn hunt_entry(dir: &Path, rec: &HuntRecord, modified: u64) -> Value {
         "mode": rec.settings.mode,
         "digits": rec.settings.digits,
         "tests": rec.first_tests(),
+        "tests_later": rec.later_tests(),
         "finds": rec.twins.len(),
         "target": rec.twins_target,
         "record_status": rec.status,
@@ -205,12 +206,24 @@ pub fn hunts_text(dir: &Path, list: &[Value]) -> String {
         .iter()
         .map(|h| {
             let target = h["target"].as_u64().map_or(String::new(), |t| format!(" of {t}"));
+            // The finds in the kind's own word; the tests of the first member (one per candidate), and those of the
+            // later members apart.
+            let kind = kt_core::kind::by_name(h["kind"].as_str().unwrap_or("")).ok();
+            let finds = h["finds"].as_u64().unwrap_or(0);
+            let finds = match kind {
+                Some(k) => kt_core::kind::count_text(k, finds),
+                None => format!("{finds} finds"),
+            };
+            let tests = match h["tests_later"].as_u64().filter(|_| kind.is_some_and(|k| k.members().len() > 1)) {
+                Some(later) => format!("{} tests, {later} of later members", h["tests"]),
+                None => format!("{} tests", h["tests"]),
+            };
             [
                 h["tag"].as_str().unwrap_or("").to_string(),
                 format!("{} {} digits", h["kind"].as_str().unwrap_or(""), h["digits"]),
                 state(h),
-                format!("{} tests", h["tests"]),
-                format!("{} finds{target}", h["finds"]),
+                tests,
+                format!("{finds}{target}"),
                 h["last_activity"].as_str().unwrap_or("").to_string(),
             ]
         })
@@ -444,8 +457,18 @@ pub fn time_words(secs: f64) -> String {
 
 /// The human form of `kt estimate`.
 pub fn estimate_text(v: &Value) -> String {
+    let kind = kt_core::kind::by_name(v["kind"].as_str().unwrap_or("")).ok();
+    // A find in the kind's own words: "a find is one pair", and the tests counted are those of the first member.
+    let what = match kind {
+        Some(k) => format!(" (tests of the first member {}; a find is one {})", k.members()[0].label(), k.words().0),
+        None => String::new(),
+    };
+    let finds = |n: u64| match kind {
+        Some(k) => kt_core::kind::count_text(k, n),
+        None => format!("{n} find(s)"),
+    };
     let mut s = format!(
-        "{} at {} digits on the {}: depth {} ({}), {:.1} tests per find\n",
+        "{} at {} digits on the {}: depth {} ({}), {:.1} tests per find{what}\n",
         v["kind"].as_str().unwrap_or(""),
         v["digits"],
         if v["device"] == "gpu" { "graphics card" } else { "processor" },
@@ -462,8 +485,8 @@ pub fn estimate_text(v: &Value) -> String {
             ));
             let one = |c: &Value| {
                 format!(
-                    "chance of at least {} find(s) in {}: {:.1}%\n",
-                    c["finds"],
+                    "chance of at least {} in {}: {:.1}%\n",
+                    finds(c["finds"].as_u64().unwrap_or(1)),
                     time_words(c["hours"].as_f64().unwrap_or(0.0) * 3600.0),
                     100.0 * c["probability"].as_f64().unwrap_or(0.0)
                 )

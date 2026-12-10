@@ -226,6 +226,12 @@ pub fn proofs_text(kind: &dyn Kind) -> String {
     names.join(" and ")
 }
 
+/// A number of finds of `kind` with its word in the singular or the plural: "1 pair", "2 pairs", "0 primes".
+pub fn count_text(kind: &dyn Kind, n: u64) -> String {
+    let (one, many) = kind.words();
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
 /// "single", "double", "triple", "quadruple" for a kind of 1, 2, 3, 4 members.
 pub fn size_word(members: usize) -> String {
     match members {

@@ -256,8 +256,10 @@ pub fn continue_args(started: &[String], c: &ContinueForm, results: &Path) -> Ve
 }
 
 /// The arguments that continue a record hunt made outside the window (no events file): built from the record's
-/// settings. Only record hunts are taken; the range of K is the one the program works out again from the size,
-/// so a hunt started with `--k-count` cannot be continued this way (the program then says the settings differ).
+/// settings. Only record hunts are taken. The range of K is the one the program works out again from the size and
+/// the seed, unless the record's first window holds another number of odd K: the hunt was started with
+/// `--k-count`, which is then given again (and `--next-window on` when the hunt has gone on to a next window, since
+/// a given `--k-count` turns that off by default), so the program finds the same settings.
 pub fn args_from_record(rec: &Value, c: &ContinueForm, results: &Path) -> Result<Vec<String>, String> {
     let s = &rec["settings"];
     if s["mode"] != "record" {
@@ -276,6 +278,23 @@ pub fn args_from_record(rec: &Value, c: &ContinueForm, results: &Path) -> Result
     }
     if let Some(d) = s["depth"].as_str().filter(|d| *d != "auto") {
         a.extend(["--depth".to_string(), d.to_string()]);
+    }
+    if let (Some(lo), Some(hi)) = (s["range_lo"].as_u64(), s["range_hi"].as_u64()) {
+        let count = hi.saturating_sub(lo) / 2;
+        let k_bits = s["k_bits"].as_u64().unwrap_or(40) as u32;
+        let kind_ref = kt_core::kind::by_name(kind)?;
+        let target = kt_core::search::Target {
+            mode: kt_core::search::ModeSpec::Record { k_bits, k_count: None, exact: s["exact_digits"].as_bool() == Some(true) },
+            digits,
+            seed: s["seed"].as_u64().unwrap_or(0),
+        };
+        let default = kt_core::search::plan_for(&target, kind_ref)?;
+        if default.candidates != count {
+            a.extend(["--k-count".to_string(), count.to_string()]);
+            if rec["windows"].as_array().is_some_and(|w| !w.is_empty()) {
+                a.extend(["--next-window".to_string(), "on".to_string()]);
+            }
+        }
     }
     a.extend(["--tag".to_string(), tag.to_string()]);
     Ok(continue_args(&a, c, results))
@@ -400,5 +419,36 @@ mod tests {
         );
         let fam = json!({ "tag": "f", "settings": { "mode": "family", "digits": 300 } });
         assert!(args_from_record(&fam, &c, Path::new("r")).is_err());
+    }
+
+    /// 0.3.0: a hunt started in a terminal with `--k-count` is continued with the same `--k-count` (the record's
+    /// first window holds that many odd K), and with `--next-window on` once it has gone on to a next window; a
+    /// record whose range is the program's own gets neither. Each set of arguments is checked against the program's
+    /// plan: the range of K it gives is the record's.
+    #[test]
+    fn continue_a_record_made_with_k_count() {
+        let c = ContinueForm { device: "cpu".into(), card: 0, threads: None, stop: StopRules::default() };
+        let range = |count: Option<u64>| {
+            let t = kt_core::search::Target {
+                mode: kt_core::search::ModeSpec::Record { k_bits: 40, k_count: count, exact: false },
+                digits: 300,
+                seed: 9,
+            };
+            let p = kt_core::search::plan_for(&t, kt_core::kind::by_name("sophie").unwrap()).unwrap();
+            (p.lo, p.hi)
+        };
+        let rec = |(lo, hi): (u64, u64), windows: Value| {
+            json!({ "tag": "x", "windows": windows, "settings": { "mode": "record", "kind": "sophie", "digits": 300, "k_bits": 40,
+                    "seed": 9, "exact_digits": false, "depth": "auto", "range_lo": lo, "range_hi": hi } })
+        };
+        let given = args_from_record(&rec(range(Some(5000)), json!(null)), &c, Path::new("r")).unwrap();
+        let at = given.iter().position(|a| a == "--k-count").expect("--k-count given again");
+        assert_eq!(given[at + 1], "5000");
+        assert!(!given.contains(&"--next-window".to_string()));
+        let on = args_from_record(&rec(range(Some(5000)), json!([{ "window": 1 }])), &c, Path::new("r")).unwrap();
+        let at = on.iter().position(|a| a == "--next-window").expect("--next-window on");
+        assert_eq!(on[at + 1], "on");
+        let own = args_from_record(&rec(range(None), json!(null)), &c, Path::new("r")).unwrap();
+        assert!(!own.contains(&"--k-count".to_string()) && !own.contains(&"--next-window".to_string()), "{own:?}");
     }
 }
