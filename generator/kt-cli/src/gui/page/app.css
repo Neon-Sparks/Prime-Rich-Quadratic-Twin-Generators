@@ -76,6 +76,9 @@ p{margin:0 0 12px}
 .kind input{margin-right:8px;accent-color:var(--blue);width:18px;height:18px;vertical-align:-3px}
 .kind.sel{border:2px solid var(--blue);padding:11px 13px;background:var(--accent-soft)}
 .kind .name{font-weight:600}
+/* The forms of one count, grouped by family under a quiet heading of their own. */
+.kgroup{font-size:14px;font-weight:600;color:var(--muted);margin:10px 0 0;padding-bottom:2px;border-bottom:1px solid var(--line)}
+.kgroup:first-child{margin-top:0}
 .eq{font-family:var(--mono);font-size:15px;margin:4px 0}
 .tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 .tag{font-size:14px;border:1px solid var(--grey);border-radius:4px;padding:0 6px;color:var(--muted)}
@@ -153,6 +156,9 @@ td .actions{margin-top:0;gap:8px}
 .opt label.f{margin:0 0 4px}
 .opt .o{font-family:var(--mono);font-size:14px;color:var(--muted)}
 .opt .h{font-size:14px;color:var(--muted)}
+.opt span.f{display:block;font-weight:600;margin:0 0 4px}
+.opt .pair{gap:8px;margin-bottom:4px}
+.opt .pair input{width:150px}
 .grid > *, .row > *, .adv > *{min-width:0}
 select{width:auto;max-width:100%;text-overflow:ellipsis}
 .sub{display:flex;gap:8px;margin:0 0 16px;flex-wrap:wrap}

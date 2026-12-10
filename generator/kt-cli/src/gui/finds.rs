@@ -78,6 +78,26 @@ pub fn finds_of(results: &Path, tag: &str) -> Result<(String, Vec<Value>), Refus
                     "proof": mb.proof_name(),
                 })).collect::<Vec<_>>(),
             })
+        } else if let Some(sk) = kt_core::kind::sparse::sparse_by_name(&kind) {
+            // A kind of the sparse family: k holds the candidate (k of the roof, p of the norms) and m the roof's
+            // level m (for the norms, p again).
+            let Ok(c) = t.k.parse::<u64>() else { continue };
+            let level = if sk.per_prime() { 0 } else { t.m };
+            if sk.check(level, c).is_err() {
+                continue;
+            }
+            let text = sk.text(level, c);
+            let mut f = json!({
+                "text": text,
+                "members": [json!({ "label": sk.member_label(c), "text": text, "digits": sk.digits(level, c), "proof": sk.proof_name() })],
+            });
+            if sk.per_prime() {
+                f["p"] = json!(c);
+            } else {
+                f["k"] = json!(t.k);
+                f["m"] = json!(t.m);
+            }
+            f
         } else {
             let Ok(pk) = kt_core::kind::by_name(&kind) else { return Err((500, "other", "unknown kind in the record".into())) };
             let Ok(k) = t.k.parse() else { continue };
@@ -149,6 +169,11 @@ pub fn recheck_text(text: &str) -> Result<(String, String, u64), String> {
         "kt-base-cert-1" => {
             let c = kt_core::kind::base_proof::BaseCertificate::from_text(text)?;
             let ok = kt_core::kind::base_proof::verify_base_certificate(&c);
+            (c.kind, c.digits, ok)
+        }
+        "kt-sparse-cert-1" => {
+            let c = kt_core::kind::sparse_proof::SparseCertificate::from_text(text)?;
+            let ok = kt_core::kind::sparse_proof::verify_sparse_certificate(&c);
             (c.kind, c.digits, ok)
         }
         f => return Err(format!("unknown format {f}")),
@@ -301,7 +326,7 @@ pub fn report_text(f: &Value) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn temp(name: &str) -> PathBuf {
@@ -309,6 +334,24 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("results").join("certs")).unwrap();
         d
+    }
+
+    /// A whole hunt record of `kind` with these finds, as a hunt of 0.3.0 writes it.
+    pub(crate) fn record(tag: &str, kind: &str, twins: Vec<Value>) -> Value {
+        json!({
+            "candidates": 100, "depth": 100000, "depth_rule": "fixed", "device": null, "expected_tests_per_twin": 30.0,
+            "fermat_prp": 2, "fermat_pseudoprimes": 0, "fft_fallbacks": 0, "format": "kt-hunt-2", "gerbicz_checks": 0,
+            "gerbicz_failures": 0, "k_label": null, "max_fft_error": 0.0, "minus_primes": 0, "next_index": 93,
+            "pair_digits": [300, 300], "plus_checks": 0, "plus_disagreements": 0, "rejected": [],
+            "sessions": [{ "batch": 8, "device": "cpu", "seconds": 5.0, "simd": "avx2", "spot_check": 0,
+                           "started_utc": "2026-12-10T10:00:00Z", "stop": "target", "tests_minus": 0, "threads": 8 }],
+            "settings": { "chain": "gmp", "depth": "100000", "digits": 300, "e": null, "exact_digits": false, "k": null,
+                          "k_bits": null, "kind": kind, "m": null, "mode": "record", "range_hi": 3, "range_lo": 1,
+                          "reduce": "generic", "reduce_resolved": "generic", "seed": 3 },
+            "sieve_file": "sieve/x.sieve", "sieve_seconds": 0.1, "sieve_stages": [], "spot_checks": 0, "spot_disagreements": 0,
+            "status": "finished", "survivors": 100, "t_test": 0.001, "t_test_samples": [], "tag": tag, "test_seconds": 2.0,
+            "tests_minus": 0, "tests_plus": 93, "threads": 8, "total_seconds": 5.0, "trial": null, "twins": twins, "twins_target": 1
+        })
     }
 
     #[test]
@@ -349,6 +392,67 @@ mod tests {
         assert!(recheck_text("format = kt-cert-9\n").unwrap_err().contains("unknown format"));
         let (v, ok) = recheck_file(&certs.join("none.cert"));
         assert!(!ok && v["ok"] == false, "{v}");
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    /// 0.4.0: the certificates of the base family (kt-base-cert-1) and of the sparse family (kt-sparse-cert-1) are
+    /// checked again too, each kind of the sparse family; a base a that meets no test's conditions fails.
+    #[test]
+    fn recheck_of_the_base_and_sparse_formats() {
+        use kt_core::kind::sparse::{EM_NORM, GM_NORM, ROOF};
+        use kt_core::kind::sparse_proof::prove_find;
+        let d = temp("recheck_families");
+        let certs = d.join("results").join("certs");
+        // 2^6 - 3*2^3 + 1 = 41 (roof, k 3, m 3), 2^113 - 2^57 + 1 (gm-norm, p 113), 3^79 + 3^40 + 1 (em-norm, p 79).
+        for (kind, level, c, digits) in [(&ROOF, 3u32, 3u64, 2u64), (&GM_NORM, 0, 113, 35), (&EM_NORM, 0, 79, 38)] {
+            let out = kt_core::sparsehunt::test_candidate(kind, level, c).unwrap();
+            let a = out.prime.expect("a prime");
+            let path = certs.join(format!("{}.cert", kind.name()));
+            prove_find(kind, level, c, a, 0.0, &path).unwrap();
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert_eq!(recheck_text(&text), Ok(("kt-sparse-cert-1".into(), kind.name().into(), digits)), "{text}");
+            let (v, ok) = recheck_file(&path);
+            assert!(ok && v["format"] == "kt-sparse-cert-1", "{v}");
+            // Another base that meets the test's conditions proves the same prime; a = 1 meets none.
+            let bad = text.replace(&format!(", a = {a}\n"), ", a = 1\n");
+            assert!(recheck_text(&bad).is_err(), "{bad}");
+        }
+        // 6^4 + 1 = 1297 (gfermat, b 6, n 2).
+        let gf = &kt_core::kind::base::GFERMAT;
+        let out = kt_core::basehunt::test_candidate(gf, 6, 2).unwrap();
+        let path = certs.join("gf.cert");
+        kt_core::kind::base_proof::prove_find(gf, 6, 2, &out.proofs, 0.0, &path).unwrap();
+        assert_eq!(recheck_text(&std::fs::read_to_string(&path).unwrap()), Ok(("kt-base-cert-1".into(), "gfermat".into(), 4)));
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    /// 0.4.0: the finds of a hunt of each family are listed with each member written in the kind's own form, its
+    /// digits and its proof.
+    #[test]
+    fn finds_of_each_family() {
+        let d = temp("finds_families");
+        let r = d.join("results");
+        let twin = |k: &str, m: u32, digits: u64, cert: &str| {
+            json!({ "k": k, "m": m, "c": null, "digits": digits, "cert": cert, "seconds": 0.1, "index": 0, "status": "proven" })
+        };
+        for (tag, kind, find) in [
+            ("r", "roof", twin("3", 3, 2, "certs/r_3_3.cert")),
+            ("g", "gm-norm", twin("113", 113, 35, "certs/g_113.cert")),
+            ("b", "gfermat", twin("6", 2, 4, "certs/b_6_2.cert")),
+        ] {
+            std::fs::write(r.join(format!("{tag}.json")), record(tag, kind, vec![find]).to_string()).unwrap();
+        }
+        let (kind, f) = finds_of(&r, "r").unwrap();
+        assert_eq!(kind, "roof");
+        assert_eq!((f[0]["text"].as_str(), f[0]["members"][0]["text"].as_str()), (Some("2^6-3*2^3+1"), Some("2^6-3*2^3+1")));
+        assert_eq!((f[0]["members"][0]["digits"].as_u64(), f[0]["members"][0]["proof"].as_str()), (Some(2), Some("Proth's test")));
+        assert_eq!((f[0]["k"].as_str(), f[0]["m"].as_u64()), (Some("3"), Some(3)));
+        let (_, f) = finds_of(&r, "g").unwrap();
+        assert_eq!((f[0]["members"][0]["text"].as_str(), f[0]["p"].as_u64()), (Some("2^113-2^57+1"), Some(113)));
+        assert_eq!(f[0]["members"][0]["digits"].as_u64(), Some(35));
+        let (_, f) = finds_of(&r, "b").unwrap();
+        assert_eq!(f[0]["members"][0]["text"].as_str(), Some("6^4+1"));
+        assert_eq!(all_finds(&r).len(), 3);
         std::fs::remove_dir_all(&d).ok();
     }
 

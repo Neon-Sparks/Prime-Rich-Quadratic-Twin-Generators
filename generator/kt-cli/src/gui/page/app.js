@@ -70,23 +70,52 @@
   function rand(n) { var a = new Uint32Array(1); window.crypto.getRandomValues(a); return a[0] % n; }
   function hex4() { return ('000' + rand(65536).toString(16)).slice(-4); }
 
-  // An expression with its powers of two raised: "K·2^(m+1) − 1" gives K·2, a raised "m+1", and " − 1".
+  // An expression with its powers raised: after a "^" the exponent is a bracketed group (the outer brackets dropped,
+  // brackets inside kept) or a run of letters and digits, and it is itself drawn the same way, so "b^(2^n)" gives b
+  // with a raised 2 that has a raised n. "K·2^(m+1) − 1" gives K·2, a raised "m+1", and " − 1".
   function eqNode(text) {
     var span = el('span');
-    var re = /2\^(\([^)]*\)|[A-Za-z0-9]+)/g;
-    var last = 0, m;
-    while ((m = re.exec(text)) !== null) {
-      span.appendChild(document.createTextNode(text.slice(last, m.index) + '2'));
-      span.appendChild(el('sup', { text: m[1].replace(/^\((.*)\)$/, '$1') }));
-      last = re.lastIndex;
+    var buf = '', i = 0;
+    while (i < text.length) {
+      var c = text.charAt(i);
+      if (c !== '^' || i + 1 >= text.length) { buf += c; i++; continue; }
+      var j = i + 1, exp;
+      if (text.charAt(j) === '(') {
+        var depth = 0, k = j;
+        for (; k < text.length; k++) {
+          if (text.charAt(k) === '(') depth++;
+          else if (text.charAt(k) === ')') { depth--; if (depth === 0) break; }
+        }
+        exp = text.slice(j + 1, k);
+        i = k + 1;
+      } else {
+        var m = /^[A-Za-z0-9]+/.exec(text.slice(j));
+        if (!m) { buf += c; i++; continue; }
+        exp = m[0];
+        i = j + exp.length;
+      }
+      if (buf) span.appendChild(document.createTextNode(buf));
+      buf = '';
+      span.appendChild(el('sup', {}, eqNode(exp)));
     }
-    span.appendChild(document.createTextNode(text.slice(last)));
+    if (buf) span.appendChild(document.createTextNode(buf));
     return span;
   }
 
-  // "903674398635*2^33176-1" as people write it: "903674398635 · 2^33176 − 1".
+  // A number as a program writes it, as people write it: "903674398635*2^33176-1" as "903674398635 · 2^33176 − 1",
+  // "6^8-6^4+1" as "6^8 − 6^4 + 1". Signs inside an exponent's brackets are left as they are.
   function exprText(t) {
-    return String(t).replace(/\*/g, ' · ').replace(/([0-9)])-(\d+)$/, '$1 − $2').replace(/([0-9)])\+(\d+)$/, '$1 + $2');
+    var out = '', depth = 0, s = String(t).split('-/+').join('∓').split('+/-').join('±');
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charAt(i), prev = s.charAt(i - 1), next = s.charAt(i + 1);
+      if (c === '(') depth++;
+      if (c === ')') depth--;
+      if (c === '*') { out += ' · '; continue; }
+      if (depth === 0 && (c === '-' || c === '+') && /[0-9)]/.test(prev) && /[0-9(]/.test(next)) { out += c === '-' ? ' − ' : ' + '; continue; }
+      if (depth === 0 && (c === '∓' || c === '±')) { out += ' ' + c + ' '; continue; }
+      out += c;
+    }
+    return out;
   }
 
   function announce(text) {
@@ -221,31 +250,92 @@
     });
   }
 
+  // What the letters of a family's equations mean, and why a form of it runs on the processor only.
+  var FAMILY = {
+    power2: { letters: 'K and m are whole numbers the program chooses. K is odd; 2^m means 2 multiplied by itself m times.',
+              cpu: 'Why only the processor? The graphics card part of kt tests numbers of the form K·2^m − 1; this form starts with K·2^m + 1.' },
+    base: { letters: 'b is the base, a whole number the program chooses; n is the level. b^(2^n) means b multiplied by itself 2^n times.',
+            cpu: 'Why only the processor? This form is built on powers of a base b; kt tests it with GMP on the processor, and the graphics card does not take it yet.' },
+    sparse: { letters: 'k, m and p are whole numbers the program chooses, p a prime. 3^p means 3 multiplied by itself p times; i is the square root of −1 and ω a complex cube root of 1.',
+              cpu: 'Why only the processor? This form is a sum of a few powers of 2 or 3; kt tests it with GMP on the processor, and the graphics card does not take it yet.' },
+  };
+  function familyOf(k) { return k && k.group ? k.group : 'power2'; }
+
+  // How a form's finds are proved, from its members' proofs: each test named once.
+  function proofLine(k) {
+    var seen = [];
+    (k.members || []).forEach(function (m) { if (seen.indexOf(m.proof) < 0) seen.push(m.proof); });
+    return seen.length ? seen.join(' and ') : k.proof;
+  }
+
   function renderKinds() {
     var box = clear($('kinds'));
     var list = S.kinds.filter(function (k) { return k.count === S.count; });
-    if (list.length === 0) { box.appendChild(el('p', { class: 'muted', text: 'No form of this count is built yet.' })); return; }
+    if (list.length === 0) { box.appendChild(el('p', { class: 'muted', text: 'No form of this count is built yet.' })); clear($('kinds-note')); return; }
     if (!list.some(function (k) { return k.name === S.kind; })) S.kind = list[0].name;
-    list.forEach(function (k) {
-      var gpu = k.devices.indexOf('gpu') >= 0;
-      var input = el('input', { type: 'radio', name: 'kind', value: k.name });
-      input.checked = k.name === S.kind;
-      input.addEventListener('change', function () { if (input.checked) { S.kind = k.name; kindChanged(); } });
-      var label = el('label', { class: 'kind' + (input.checked ? ' sel' : '') },
-        input,
-        el('span', { class: 'name', text: k.plain_name }),
-        el('div', { class: 'eq', title: 'K and m are whole numbers the program chooses. K is odd; 2^m means 2 multiplied by itself m times.' }, eqNode(k.equation)),
-        el('div', { class: 'small', text: k.line }),
-        el('div', { class: 'tags' },
-          el('span', { class: 'tag', text: 'Proved by ' + k.proof }),
-          gpu ? el('span', { class: 'tag', text: 'Runs on the processor and the graphics card' })
-              : el('span', { class: 'tag cpu', title: k.base ? 'Why only the processor? This form is built on powers of a base b; kt tests it with GMP on the processor, and the graphics card does not take it yet.' : 'Why only the processor? The graphics card part of kt tests numbers of the form K·2^m − 1; this form starts with K·2^m + 1.', text: 'Runs on the processor only' })));
-      box.appendChild(label);
+    var groups = [];
+    list.forEach(function (k) { if (groups.indexOf(familyOf(k)) < 0) groups.push(familyOf(k)); });
+    groups.forEach(function (g) {
+      var of = list.filter(function (k) { return familyOf(k) === g; });
+      if (groups.length > 1) box.appendChild(el('h3', { class: 'kgroup', text: of[0].group_name || g }));
+      of.forEach(function (k) {
+        var gpu = k.devices.indexOf('gpu') >= 0;
+        var input = el('input', { type: 'radio', name: 'kind', value: k.name });
+        input.checked = k.name === S.kind;
+        input.addEventListener('change', function () { if (input.checked) { S.kind = k.name; kindChanged(); } });
+        var label = el('label', { class: 'kind' + (input.checked ? ' sel' : '') },
+          input,
+          el('span', { class: 'name', text: k.plain_name }),
+          el('div', { class: 'eq', title: FAMILY[g].letters }, eqNode(k.equation)),
+          el('div', { class: 'small' }, eqNode(k.line)),
+          el('div', { class: 'tags' },
+            el('span', { class: 'tag' }, eqNode('Proved by ' + proofLine(k))),
+            gpu ? el('span', { class: 'tag', text: 'Runs on the processor and the graphics card' })
+                : el('span', { class: 'tag cpu', title: FAMILY[g].cpu, text: 'Runs on the processor only' })));
+        box.appendChild(label);
+      });
     });
+    var note = [];
+    groups.forEach(function (g) { note.push(FAMILY[g].letters); });
+    clear($('kinds-note')).appendChild(eqNode(note.join(' ')));
+  }
+
+  // The size fields of the kind's family under More settings: n and a range of b; m and a range of k (roof); a range
+  // of p (gm-norm, em-norm); bits of K and exact digits for the forms K·2^m ± 1 only.
+  function sizeFieldsShown() {
+    var k = kindOf(S.kind), g = familyOf(k);
+    var perPrime = !!(k && k.param === 'p');
+    $('opt-n').hidden = g !== 'base'; $('opt-b').hidden = g !== 'base';
+    $('opt-m').hidden = !(g === 'sparse' && !perPrime); $('opt-k').hidden = !(g === 'sparse' && !perPrime);
+    $('opt-p').hidden = !(g === 'sparse' && perPrime);
+    $('opt-kbits').hidden = g !== 'power2'; $('opt-exact').hidden = g !== 'power2';
+  }
+
+  function fieldNumber(id) { var v = $(id).value.trim(); return v === '' ? null : Number(v); }
+
+  // The size fields of the form, for the kind's family only (the others are sent empty).
+  function sizeJson() {
+    var r = { n: null, b_lo: null, b_hi: null, m: null, k_lo: null, k_hi: null, p_lo: null, p_hi: null };
+    var g = familyOf(kindOf(S.kind));
+    if (g === 'base') { r.n = fieldNumber('size-n'); r.b_lo = fieldNumber('size-b-lo'); r.b_hi = fieldNumber('size-b-hi'); }
+    if (g === 'sparse' && !$('opt-m').hidden) { r.m = fieldNumber('size-m'); r.k_lo = fieldNumber('size-k-lo'); r.k_hi = fieldNumber('size-k-hi'); }
+    if (g === 'sparse' && !$('opt-p').hidden) { r.p_lo = fieldNumber('size-p-lo'); r.p_hi = fieldNumber('size-p-hi'); }
+    return r;
+  }
+
+  // A range given sets the size: the digits are then not used, and the page says so.
+  function rangeGiven() {
+    var r = sizeJson();
+    var which = r.b_lo !== null && r.b_hi !== null ? 'b' : r.k_lo !== null && r.k_hi !== null ? 'k' : r.p_lo !== null && r.p_hi !== null ? 'p' : null;
+    var note = $('size-by-range');
+    note.textContent = which ? 'The range of ' + which + ' under More settings sets the size of this hunt, so the digits are not used.' : '';
+    note.hidden = !which;
+    return which;
   }
 
   function kindChanged() {
     document.querySelectorAll('#kinds .kind').forEach(function (l) { l.classList.toggle('sel', l.querySelector('input').checked); });
+    sizeFieldsShown();
     renderLimits();
     renderDevices();
     formChanged();
@@ -274,22 +364,29 @@
   // ---------------------------------------------------------------- devices
 
   // Why a card cannot run this hunt, or null.
-  function cardRefusal() {
-    var k = kindOf(S.kind), g = cardLimits(k);
-    if (!g) return k && k.base ? 'this form is built on powers of a base b, which the graphics card does not test yet' : 'this form starts with K·2^m + 1, which the graphics card does not test';
-    if (S.digits < g.digits_min) return 'the graphics card takes ' + num(g.digits_min) + ' digits and more';
-    if (S.digits > g.digits_max) return 'the graphics card takes up to about ' + num(g.digits_max) + ' digits';
+  // For the New hunt form, or for the hunt `kind` of `digits` being continued.
+  function cardRefusal(kind, digits) {
+    var k = kindOf(kind || S.kind), g = cardLimits(k);
+    var d = digits || S.digits;
+    if (!g) {
+      var fam = familyOf(k);
+      if (fam === 'base') return 'this form is built on powers of a base b, which the graphics card does not test yet';
+      if (fam === 'sparse') return 'this form is a sum of a few powers of 2 or 3, which the graphics card does not test yet';
+      return 'this form starts with K·2^m + 1, which the graphics card does not test';
+    }
+    if (d < g.digits_min) return 'the graphics card takes ' + num(g.digits_min) + ' digits and more';
+    if (d > g.digits_max) return 'the graphics card takes up to about ' + num(g.digits_max) + ' digits';
     return null;
   }
 
-  function deviceOptions(select, keep) {
+  function deviceOptions(select, keep, kind, digits) {
     var old = keep ? select.value : 'auto';
     clear(select);
     select.appendChild(el('option', { value: 'auto', text: 'Automatic (recommended)' }));
     var d = S.devices;
     var threads = d ? d.processor.threads : null;
     select.appendChild(el('option', { value: 'cpu', text: 'Processor' + (threads ? ', ' + threads + ' threads' : '') }));
-    var why = cardRefusal();
+    var why = cardRefusal(kind, digits);
     (d ? d.cards : []).forEach(function (c) {
       var o = el('option', { value: 'gpu:' + c.index, text: why ? 'Not for this hunt: ' + c.name + ' (' + why + ')' : 'Graphics card: ' + c.name + ', ' + num(c.memory_mb) + ' MB' });
       if (why) o.disabled = true;
@@ -373,7 +470,7 @@
     var r = stopRules('stop-time', 'stop-amount', 'stop-unit', 'stop-finds', 'stop-count');
     var seed = $('seed').value.trim();
     var kb = $('kbits').value.trim();
-    return {
+    var f = {
       kind: S.kind, digits: S.digits, device: dv.device, card: dv.card,
       stop_minutes: r.stop_minutes, stop_finds: r.stop_finds,
       tag: $('tag').value.trim(),
@@ -381,6 +478,9 @@
       exact_digits: $('exact').checked, threads: threadsValue($('threads')),
       low_priority: $('low-priority').checked,
     };
+    var size = sizeJson();
+    Object.keys(size).forEach(function (key) { f[key] = size[key]; });
+    return f;
   }
 
   function autoTag() {
@@ -390,11 +490,16 @@
   function showFieldErrors(errors) {
     var byField = {};
     (errors || []).forEach(function (e) { byField[e.field] = e.message; });
-    [['tag', 'err-tag'], ['digits', 'err-digits']].forEach(function (p) {
+    // A field's error under it; the two ends of a range share one line.
+    [['tag', 'err-tag'], ['digits', 'err-digits'], ['device', 'err-device'], ['n', 'err-n'], ['m', 'err-m'],
+     ['b_lo b_hi', 'err-b'], ['k_lo k_hi', 'err-k'], ['p_lo p_hi', 'err-p']].forEach(function (p) {
       var box = $(p[1]);
-      box.textContent = byField[p[0]] || '';
-      box.hidden = !byField[p[0]];
+      var msg = p[0].split(' ').map(function (f) { return byField[f]; }).filter(Boolean)[0] || '';
+      box.textContent = msg;
+      box.hidden = !msg;
     });
+    [['size-n', 'n'], ['size-m', 'm'], ['size-b-lo', 'b_lo'], ['size-b-hi', 'b_hi'], ['size-k-lo', 'k_lo'], ['size-k-hi', 'k_hi'],
+     ['size-p-lo', 'p_lo'], ['size-p-hi', 'p_hi']].forEach(function (p) { $(p[0]).setAttribute('aria-invalid', byField[p[1]] ? 'true' : 'false'); });
     $('tag').setAttribute('aria-invalid', byField.tag ? 'true' : 'false');
     return byField;
   }
@@ -414,8 +519,11 @@
   var estSeq = 0;
   function estimateAsk(measure) {
     var f = formJson();
-    return { kind: f.kind, digits: f.digits, device: f.device, card: f.card, stop_minutes: f.stop_minutes, stop_finds: f.stop_finds,
-             exact_digits: f.exact_digits, k_bits: f.k_bits, measure: !!measure };
+    var ask = { kind: f.kind, digits: f.digits, device: f.device, card: f.card, stop_minutes: f.stop_minutes, stop_finds: f.stop_finds,
+                exact_digits: f.exact_digits, k_bits: f.k_bits, measure: !!measure };
+    var size = sizeJson();
+    Object.keys(size).forEach(function (key) { ask[key] = size[key]; });
+    return ask;
   }
 
   function renderEstimate(r, ask) {
@@ -448,7 +556,7 @@
     dl.appendChild(el('dt', { text: 'Based on' }));
     var basis;
     if (r.basis === 'scaled') basis = 'Estimated from a measurement at ' + num(r.basis_digits) + ' digits on this PC (' + dev + ').';
-    else basis = 'Measured on this PC on ' + dateWords(r.basis_date) + ' (' + dev + ', ' + num(r.basis_digits || ask.digits) + ' digits).';
+    else basis = 'Measured on this PC on ' + dateWords(r.basis_date) + ' (' + dev + ', ' + (r.basis_digits ? num(r.basis_digits) + ' digits' : 'this range') + ').';
     dl.appendChild(el('dd', { class: 'small', text: basis }));
     box.appendChild(dl);
     box.appendChild(el('button', { type: 'button', class: 'btn out sm', text: 'Measure again (about 30 seconds)', onclick: function () { measure(); } }));
@@ -467,8 +575,16 @@
       var r = await api('/api/estimate', ask);
       if (seq === estSeq) renderEstimate(r, ask);
     } catch (e) {
-      if (seq === estSeq) clear($('est-body')).appendChild(errorBox(e));
+      if (seq === estSeq) notEstimated(e);
     }
+  }
+
+  // The engine could not estimate this hunt (a size it cannot plan, a field to correct): the panel says so plainly.
+  function notEstimated(e) {
+    var box = clear($('est-body'));
+    box.appendChild(el('dl', {},
+      el('dt', { text: 'Expected time per find on this PC' }),
+      el('dd', { text: 'Not estimated: ' + (e && e.message ? e.message : errorWords(e)) })));
   }
 
   async function measure() {
@@ -489,7 +605,7 @@
         }
       }
     } catch (e) {
-      if (seq === estSeq) clear($('est-body')).appendChild(errorBox(e));
+      if (seq === estSeq) notEstimated(e);
     }
     $('measure-btn').disabled = false;
   }
@@ -498,6 +614,7 @@
   var estimateSoon = debounce(refreshEstimate, 500);
 
   function formChanged() {
+    rangeGiven();
     autoTag();
     $('stop-summary').textContent = stopSummary(stopRules('stop-time', 'stop-amount', 'stop-unit', 'stop-finds', 'stop-count'));
     planSoon();
@@ -516,7 +633,8 @@
     var v = Number($('digits-other').value);
     if (v >= 2 && Math.floor(v) === v) { S.digits = v; sizeChanged(); }
   });
-  ['device', 'stop-time', 'stop-amount', 'stop-unit', 'stop-finds', 'stop-count', 'seed', 'kbits', 'exact', 'threads', 'low-priority'].forEach(function (id) {
+  ['device', 'stop-time', 'stop-amount', 'stop-unit', 'stop-finds', 'stop-count', 'seed', 'kbits', 'exact', 'threads', 'low-priority',
+   'size-n', 'size-b-lo', 'size-b-hi', 'size-m', 'size-k-lo', 'size-k-hi', 'size-p-lo', 'size-p-hi'].forEach(function (id) {
     $(id).addEventListener('input', formChanged);
     $(id).addEventListener('change', formChanged);
   });
@@ -807,7 +925,7 @@
     if (!S.watch) return;
     var R = S.watch.R;
     go('hunts', false);
-    openContinue(S.watch.tag, R.p ? R.p.finds : (R.ended && R.ended.finds) || R.finds.length);
+    openContinue(S.watch.tag, R.p ? R.p.finds : (R.ended && R.ended.finds) || R.finds.length, R.kind, R.digits);
   });
 
   // ---------------------------------------------------------------- Hunts and finds
@@ -854,14 +972,14 @@
       } else if (h.state === 'range_used_up') {
         acts.appendChild(el('button', { type: 'button', class: 'btn out sm', text: 'New range', 'aria-label': 'New range like ' + h.tag, onclick: function () { newRange(h); } }));
       } else if (['stopped', 'finished', 'error', 'ended_unexpectedly'].indexOf(h.state) >= 0) {
-        acts.appendChild(el('button', { type: 'button', class: 'btn sm', text: h.state === 'finished' ? 'Continue with a new target' : 'Continue', 'aria-label': 'Continue ' + h.tag, onclick: function () { openContinue(h.tag, finds); } }));
+        acts.appendChild(el('button', { type: 'button', class: 'btn sm', text: h.state === 'finished' ? 'Continue with a new target' : 'Continue', 'aria-label': 'Continue ' + h.tag, onclick: function () { openContinue(h.tag, finds, h.kind, h.digits); } }));
       } else if (h.state === 'locked_elsewhere') {
         acts.appendChild(el('span', { class: 'small muted', text: 'This hunt is locked by kt on another computer (' + h.host + '). It is not touched from here.' }));
       }
       if (finds > 0) acts.appendChild(el('button', { type: 'button', class: 'btn out sm', text: 'Finds', 'aria-label': 'Finds of ' + h.tag, onclick: function () { showFinds(h.tag); } }));
       body.appendChild(el('tr', {},
         el('td', { class: 'path', text: h.tag }),
-        el('td', { text: plainName(h.kind) + ', ' + num(h.digits) + ' digits' }),
+        el('td', { text: plainName(h.kind) + (h.digits ? ', ' + num(h.digits) + ' digits' : ', sized by a range') }),
         el('td', { text: num(finds) + (h.target ? ' of ' + num(h.target) : '') }),
         el('td', { text: num(tests) + ' tests' }),
         el('td', {}, el('span', { class: 'state ' + st[1], text: st[0] })),
@@ -873,10 +991,11 @@
     S.kind = h.kind;
     var k = kindOf(h.kind);
     if (k) S.count = k.count;
-    S.digits = h.digits;
-    S.other = PRESETS.indexOf(h.digits) < 0;
+    // A hunt sized by a range (digits 0) keeps the form's size.
+    if (h.digits) S.digits = h.digits;
+    S.other = PRESETS.indexOf(S.digits) < 0;
     $('other-row').hidden = !S.other;
-    $('digits-other').value = String(h.digits);
+    $('digits-other').value = String(S.digits);
     S.suffix = hex4();
     S.tagEdited = false;
     $('seed').value = String(rand(1000000));
@@ -885,10 +1004,10 @@
   }
 
   var contTag = null;
-  function openContinue(tag, finds) {
+  function openContinue(tag, finds, kind, digits) {
     contTag = tag;
     $('cont-tag').textContent = tag;
-    deviceOptions($('cont-device'), false);
+    deviceOptions($('cont-device'), false, kind, digits);
     threadOptions($('cont-threads'));
     $('cont-stop-time').checked = false;
     $('cont-stop-finds').checked = false;
@@ -1157,13 +1276,26 @@
     }
   }
 
+  // The numbers that name one candidate: K and m (the forms K·2^m ± 1), b and n (powers of a base b), k and m (roof),
+  // or p (the Gaussian and Eisenstein Mersenne norms).
+  function proveFields(k) {
+    var g = familyOf(k);
+    if (g === 'base') return 'bn';
+    if (g === 'sparse') return k.param === 'p' ? 'p' : 'km';
+    return 'km';
+  }
   function proveKindChanged() {
     var k = kindOf($('prove-kind').value);
-    var base = !!(k && k.base);
-    $('prove-km').hidden = base; $('prove-k-help').hidden = base;
-    $('prove-bn').hidden = !base; $('prove-b-help').hidden = !base;
+    var f = proveFields(k), roof = familyOf(k) === 'sparse' && f === 'km';
+    $('prove-km').hidden = f !== 'km'; $('prove-k-help').hidden = f !== 'km';
+    $('prove-bn').hidden = f !== 'bn'; $('prove-b-help').hidden = f !== 'bn';
+    $('prove-p-box').hidden = f !== 'p';
+    $('prove-k-label').textContent = roof ? 'k' : 'K';
+    clear($('prove-k-help')).appendChild(eqNode(roof
+      ? 'k: a whole number, a multiple of 3, from 3 and below 2^m. m: the level, from 2; the number is 2^(2m) − k·2^m + 1.'
+      : 'K: a whole number, 1 or more, below 2^m. m: the power of two; 2^m means 2 multiplied by itself m times.'));
     clear($('prove-eq'));
-    if (k) $('prove-eq').appendChild(el('span', {}, 'The numbers: ', eqNode(k.equation), '. ' + k.line));
+    if (k) $('prove-eq').appendChild(el('span', {}, 'The numbers: ', eqNode(k.equation), '. ', eqNode(k.line)));
   }
   $('prove-kind').addEventListener('change', proveKindChanged);
 
@@ -1171,7 +1303,9 @@
     var k = kindOf($('prove-kind').value);
     if (!k) return;
     var body = { kind: k.name };
-    if (k.base) { body.b = Number($('prove-b').value); body.n = Number($('prove-n').value); }
+    var f = proveFields(k);
+    if (f === 'bn') { body.b = Number($('prove-b').value); body.n = Number($('prove-n').value); }
+    else if (f === 'p') { body.p = Number($('prove-p').value); }
     else { body.k = $('prove-k').value.trim(); body.m = Number($('prove-m').value); }
     var out = clear($('prove-result'));
     var btn = $('prove-go');

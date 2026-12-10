@@ -81,14 +81,16 @@ This file holds one JSON object: `program`, `host` (the computer's name), `pid`,
 
 ## `kt kinds --json`
 
-The document has `v` and `kinds`. Each kind gives:
+The document has `v` and `kinds`: 16 kinds in three families. Each kind gives:
 
 - `name`, `plain_name` and `count` (the number of members);
-- `size_word` (single, double or triple);
-- `members`, each with `label`, `equation`, `sign`, `shift` and `proof`;
+- `size_word` (single, double, triple or quadruple);
+- `members`, each with `label`, `equation` and `proof` (and for the kinds of K·2^m ± 1 `sign` and `shift`);
 - `equation`, `description`, `line` (one plain sentence) and `proof` (how a find is proved);
 - `find_word` and `find_words`;
-- `devices` (`["cpu", "gpu"]`) and `family`;
+- `devices`: `["cpu", "gpu"]` for the kinds the card takes, else `["cpu"]`;
+- `group`, the family: `power2` (the 9 kinds of K·2^m ± 1: twin, proth, riesel, sophie, cunningham2, twin-sophie, chain3, chain3-2, bitwin), `base` (the 4 kinds built on powers of a base b: gfermat, cyclo-plus, cyclo-minus, cyclo) or `sparse` (the 3 kinds that are sums of a few powers of 2 or 3: roof, gm-norm, em-norm), and `group_name`, the family in plain words;
+- `family` (true when family hunts, K = k·c²·4^e, run the kind: twin only), `base` (true for the base family) and, for the sparse family, `sparse` (true) and `param` (`k` for roof, `p` for gm-norm and em-norm: the number a candidate is named by);
 - `limits`: the processor from 2 digits up with no upper limit, and for the card the digits of the first member from 5,000 up to the largest length the card's table holds, for K of 40 bits.
 
 ## `kt devices --json`
@@ -111,7 +113,7 @@ The exit code is 1 when the self-test fails.
 
 ## `kt estimate --kind K --digits N [--json]`
 
-This command writes no file. It works out the expected tests per find, `tests_per_find`, at the depth given with `--depth`. Without `--depth` it uses the depth that the automatic rule of a hunt is predicted to reach, from two small sieve samples and the test time.
+The size is given as for `kt hunt record`: by `--digits`, or for the base family with `--n` and `--b-lo`/`--b-hi`, for roof with `--m` and `--k-lo`/`--k-hi`, and for gm-norm and em-norm with `--p-lo`/`--p-hi`. This command writes no file. It works out the expected tests per find, `tests_per_find`, at the depth given with `--depth`. Without `--depth` it uses the depth that the automatic rule of a hunt is predicted to reach, from two small sieve samples and the test time.
 
 It then needs a rate, in tests per second. The rate is given with `--rate`, or measured by a short trial on the processor or the card unless `--no-trial` is given. With a rate, `seconds_per_find = tests_per_find / rate`, and the chance of at least one find in a time t is
 
@@ -121,8 +123,8 @@ For at least n finds (`--finds n`) it is 1 − Σ_{i<n} e^{−L} L^i / i!, with 
 
 The fields are:
 
-- `kind`, `digits`, `m`, `candidates`;
-- `device`, `device_name`, `why`, `threads`;
+- `kind`, `digits`, `m`, `candidates`; for the base family also `n`, `b_lo`, `b_hi` and `constant`; for the sparse family `range_lo`, `range_hi` and `param` (with `m` the level of roof, null for gm-norm and em-norm);
+- `device`, `device_name`, `why`, `threads` (the base and sparse families: always `cpu`);
 - `rate`, `rate_source` (`given` or `measured`), `t_test`;
 - `depth`, `depth_source` (`given` or `predicted`), `survivors_expected`;
 - `tests_per_find`, `seconds_per_find`;
@@ -151,7 +153,7 @@ The value of `state` is one of these:
 | `locked` | there is a lock file whose holder cannot be read |
 | `ended_unexpectedly` | no process holds it, but the record says it was running (a crash or a power cut); `stale_lock` is true when the lock file is still there |
 | `finished` | the target was reached |
-| `range_used_up` | the range of K was used up |
+| `range_used_up` | the range of candidates (K, b, k or p) was used up |
 | `stopped` | it was stopped; `reason` gives the reason |
 | `error` | an error ended it; `reason` gives the error |
 
@@ -163,16 +165,16 @@ When the environment variable `KT_TEST_DISK_FULL` is set to a file name, such as
 
 The hunt record (`<results>/<tag>.json`, format `kt-hunt-1` for twins and `kt-hunt-2` for the other kinds) was first made for twins, and three of its field names are kept for every kind so that older records still read: `twins` is the list of finds of the hunt's kind, `pair_digits` the digits of its first and last member, and `expected_tests_per_twin` the expected tests of the first member per find. `twins_target` is the target of finds and `minus_primes` the -1 primes of a twin hunt. The events and the `kt hunts` and `kt estimate` output use the general names (`finds`, `target`, `expected_tests_per_find`).
 
-## `kt prove --kind NAME --k K --m M`
+## `kt prove --kind NAME --k K --m M` (or `--b B --n N`, or `--p P`)
 
-This command proves or disproves every member of the kind for one K and m, a line per member, and with every member prime writes the certificate (`kt-cert-1` for kind twin, `kt-cert-2` for the others) to `--cert FILE` or to `certs/prove_<kind>_<K>_<m>.cert` in the results folder, reads it back and re-checks it with GMP. The last line begins `verdict: `. It exits with 0 whether the number is prime or not, and with 1 on an error (such as K not below 2^m).
+This command proves or disproves every member of the kind for one candidate, a line per member: K and m for the kinds of K·2^m ± 1, b and n for the base family, k and m for roof, p for gm-norm and em-norm. With every member prime it writes the certificate (`kt-cert-1` for kind twin, `kt-cert-2` for the other kinds of K·2^m ± 1, `kt-base-cert-1` for the base family, `kt-sparse-cert-1` for the sparse family) to `--cert FILE` or to `certs/prove_<kind>_<K>_<m>.cert` (`_<b>_<n>`, `_<k>_<m>`, `_<p>`) in the results folder, reads it back and re-checks it with GMP. The last line begins `verdict: `. It exits with 0 whether the number is prime or not, and with 1 on an error (such as K not below 2^m).
 
 ## Files the window adds (`kt gui`)
 
-A hunt started from the window is the command `kt hunt ... --progress json` run as a process of its own. Its events go to `<results>/<tag>.events.jsonl`, one JSON object per line, and its lines for people to `<results>/<tag>.gui.log`. Both files are appended to when the hunt is continued, so each session starts with its own `started` event. `kt hunts` passes over both files. The window keeps four files of its own in its settings folder (`%APPDATA%\kt` on Windows, `~/.config/kt` elsewhere, or the folder in `KT_GUI_DIR`): `gui.json`, the port and token of the running window; `rates.json`, the speeds it has measured on this computer; `settings.json`, its settings (`results`, `device`, `threads`, `theme`, `idle_minutes`, `low_priority`; written at the first save, so its absence means a first run); and `checks.json`, the results of "Check again" by find (`<tag>/<certificate>`: `date`, `kt`, `separate`, the last `null` when the separate checker could not run).
+A hunt started from the window is the command `kt hunt ... --progress json` run as a process of its own. Its events go to `<results>/<tag>.events.jsonl`, one JSON object per line, and its lines for people to `<results>/<tag>.gui.log`. Both files are appended to when the hunt is continued, so each session starts with its own `started` event. `kt hunts` passes over both files. The window keeps four files of its own in its settings folder (`%APPDATA%\kt` on Windows, `~/.config/kt` elsewhere, or the folder in `KT_GUI_DIR`): `gui.json`, the port and token of the running window; `rates.json`, the speeds it has measured on this computer and those its hunts have taught it (each with `device`, `sign`, `digits`, `rate` in tests per second and `date`; `sign` is `-1` or `+1` for the kinds of K·2^m ± 1, as in 0.3.0, and the first member's label for the other families, such as `b^(2^n)+1`, so kinds whose first number has the same form share a rate; a hunt sized by a range leaves none); `settings.json`, its settings (`results`, `device`, `threads`, `theme`, `idle_minutes`, `low_priority`; written at the first save, so its absence means a first run); and `checks.json`, the results of "Check again" by find (`<tag>/<certificate>`: `date`, `kt`, `separate`, the last `null` when the separate checker could not run).
 
 A hunt started from the window at low priority is the same command started with the priority class "below normal" on Windows, or with a nice value of 10 elsewhere; the command itself has no option for it.
 
 ## `kt recheck FILE [--json]`
 
-This command checks a certificate again with plain GMP: every member's proof is run again from the certificate's numbers (formats `kt-cert-1`, `kt-cert-2` and `kt-base-cert-1`). It prints `OK <file> (...)` or `FAIL <file>: <reason>` and exits with 1 when the check fails. With `--json` it prints one document: `v`, `ok`, `file`, `seconds`, and with `ok` true `format`, `kind` and `digits`, else `reason`. It writes no file.
+This command checks a certificate again with plain GMP: every member's proof is run again from the certificate's numbers (formats `kt-cert-1`, `kt-cert-2`, `kt-base-cert-1` and `kt-sparse-cert-1`). It prints `OK <file> (...)` or `FAIL <file>: <reason>` and exits with 1 when the check fails. With `--json` it prints one document: `v`, `ok`, `file`, `seconds`, and with `ok` true `format`, `kind` and `digits`, else `reason`. It writes no file.

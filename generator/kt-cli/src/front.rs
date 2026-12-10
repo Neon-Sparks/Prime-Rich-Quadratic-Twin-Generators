@@ -16,8 +16,13 @@ pub(crate) fn card_digits(k_bits: u32) -> (u64, u64) {
     (5000, kt_core::family::Form { k, m: kt_gpu::arith::largest_m() }.digits())
 }
 
+/// The three families of kinds in plain words, as `kt kinds --json` names them (`group_name`): the kinds of K·2^m ± 1,
+/// those built on powers of a base b, and the sparse forms of a few powers of 2 or 3.
+pub const GROUP_NAMES: [&str; 3] = ["Multiples of a power of two, plus or minus 1", "Powers of a base b", "Sums of a few powers of 2 or 3"];
+
 /// `kt kinds --json`: every kind with its plain name, the number of its members and each member's equation and
-/// proof, its description, one plain line, how a find is proved, the devices that take it and the card's size limits.
+/// proof, its description, one plain line, how a find is proved, the devices that take it, the card's size limits
+/// and its family (`group`: power2, base or sparse, and `group_name` in plain words).
 pub fn kinds_json() -> Value {
     let (lo, hi) = card_digits(40);
     let kinds: Vec<Value> = KINDS
@@ -43,6 +48,8 @@ pub fn kinds_json() -> Value {
                 "find_words": k.words().1,
                 "devices": ["cpu", "gpu"],
                 "family": k.family(),
+                "group": "power2",
+                "group_name": GROUP_NAMES[0],
                 "limits": {
                     "cpu": { "digits_min": 2, "digits_max": null },
                     "gpu": { "digits_min": lo, "digits_max": hi, "k_bits": 40, "applies_to": "the first member" },
@@ -71,6 +78,8 @@ pub fn kinds_json() -> Value {
             "find_words": k.words().1,
             "devices": any.devices(),
             "family": false,
+            "group": "base",
+            "group_name": GROUP_NAMES[1],
             "base": true,
             "limits": {
                 "cpu": { "digits_min": 2, "digits_max": null },
@@ -94,6 +103,8 @@ pub fn kinds_json() -> Value {
             "find_words": k.words().1,
             "devices": any.devices(),
             "family": false,
+            "group": "sparse",
+            "group_name": GROUP_NAMES[2],
             "base": false,
             "sparse": true,
             "param": k.param(),

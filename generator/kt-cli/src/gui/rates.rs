@@ -1,5 +1,5 @@
 //! The rates the window has measured on this computer (the front end's rate file, `rates.json` in its settings
-//! folder): tests per second by device, the sign of the kind's first number and size. The estimate panel uses the
+//! folder): tests per second by device, the form of the kind's first number ([`rate_key`]) and size. The estimate panel uses the
 //! rate measured at the size asked for; else one measured at another size on the same device, scaled by how the
 //! time of one test grows (about as digits² × log digits); else it says "not measured yet". It never uses a rate
 //! from another computer. A hunt that has ended also leaves its rate there ([`learned_rate`]), once per session, so
@@ -13,7 +13,8 @@ use std::path::Path;
 pub struct Rate {
     /// `cpu` or `gpu`.
     pub device: String,
-    /// The sign of the kind's first number: `-1` or `+1`.
+    /// The form of the kind's first number ([`rate_key`]): `-1` or `+1` for the kinds of K*2^m (the field's name and
+    /// these values are those of the rate files of 0.3.0), the first number's label for the other families.
     pub sign: String,
     pub digits: u64,
     /// Tests per second.
@@ -33,6 +34,18 @@ pub struct Basis {
     pub date: String,
     /// True when measured at the size asked for; false when scaled from another size.
     pub exact: bool,
+}
+
+/// The key of a kind's rates: the test a hunt makes of every candidate is that of the kind's first number, so kinds
+/// whose first number has the same form share their rates. For the kinds of K*2^m the sign of K*2^m -/+ 1 (`-1`,
+/// `+1`); for the base family the first member's label (cyclo tests b^(2^n)-b^(2^(n-1))+1 first, as cyclo-plus);
+/// for the sparse family the kind's label.
+pub fn rate_key(kind: kt_core::kind::AnyKind) -> String {
+    match kind.power2() {
+        Some(k) if k.members()[0].is_minus() => "-1".into(),
+        Some(_) => "+1".into(),
+        None => kind.labels()[0].clone(),
+    }
 }
 
 /// A rate measured at `from` digits, scaled to `to` digits: the time of one test grows about as d² · ln d.
@@ -120,20 +133,20 @@ pub fn save(path: &Path, rates: &[Rate]) -> Result<(), String> {
 /// The rate of a hunt that has ended, as the estimate panel uses it: (the key of its last session, the rate). The
 /// tests of the first member over the seconds of testing, all sessions, at the record's size and on its device.
 /// None when the hunt is too short to say (under 20 tests or 1 s of testing), when its sessions ran on more than one
-/// device, or when a processor session used fewer than `all_threads` threads (the panel's rates are for the whole
-/// processor). `date` is the day it is learned on.
+/// device, when a processor session used fewer than `all_threads` threads (the panel's rates are for the whole
+/// processor), or when it was sized by a range and not by digits (its record's digits are 0). `date` is the day it is learned on.
 pub fn learned_rate(rec: &kt_core::search::HuntRecord, all_threads: usize, date: &str) -> Option<(String, Rate)> {
     let last = rec.sessions.last()?;
     let device = if last.device == "gpu" { "gpu" } else { "cpu" };
     let same = rec.sessions.iter().all(|s| (s.device == "gpu") == (device == "gpu") && (device == "gpu" || s.threads >= all_threads));
     let tests = rec.first_tests();
-    if !same || tests < 20 || rec.test_seconds < 1.0 {
+    if !same || tests < 20 || rec.test_seconds < 1.0 || rec.settings.digits == 0 {
         return None;
     }
-    let kind = kt_core::kind::by_name(rec.settings.kind.as_deref().unwrap_or("twin")).ok()?;
-    let sign = if kind.members()[0].is_minus() { "-1" } else { "+1" };
+    let kind = kt_core::kind::any_by_name(rec.settings.kind.as_deref().unwrap_or("twin")).ok()?;
+    let sign = rate_key(kind);
     let key = format!("{} {} {}", rec.tag, last.started_utc, tests);
-    let rate = Rate { device: device.into(), sign: sign.into(), digits: rec.settings.digits, rate: tests as f64 / rec.test_seconds, date: date.into() };
+    let rate = Rate { device: device.into(), sign, digits: rec.settings.digits, rate: tests as f64 / rec.test_seconds, date: date.into() };
     Some((key, rate))
 }
 
@@ -259,5 +272,34 @@ mod tests {
         rec.sessions[1].device = "gpu".into();
         assert!(learned_rate(&rec, 8, "2026-12-10").is_none(), "two devices");
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// 0.4.0: the kinds of a base b and the sparse kinds have rates in the file too, kept by the first number's form
+    /// (the kinds whose first number is the same share it; the signs of K*2^m keep their keys), and a hunt of theirs
+    /// that has ended leaves its rate; one sized by a range (digits 0) leaves none.
+    #[test]
+    fn every_family_has_its_rates() {
+        let key = |name: &str| rate_key(kt_core::kind::any_by_name(name).unwrap());
+        assert_eq!((key("twin"), key("riesel"), key("proth"), key("cunningham2")), ("-1".into(), "-1".into(), "+1".into(), "+1".into()));
+        assert_eq!(key("gfermat"), "b^(2^n)+1");
+        assert_eq!(key("cyclo-plus"), key("cyclo"), "cyclo tests b^(2^n)-b^(2^(n-1))+1 first, as cyclo-plus");
+        assert_ne!(key("cyclo-minus"), key("cyclo-plus"));
+        assert_eq!((key("roof"), key("gm-norm"), key("em-norm")), ("2^(2m)-k*2^m+1".into(), "2^p+/-2^((p+1)/2)+1".into(), "3^p+/-3^((p+1)/2)+1".into()));
+        let rec = |kind: &str, digits: u64| -> kt_core::search::HuntRecord {
+            serde_json::from_value(crate::gui::finds::tests::record("g", kind, vec![]))
+                .map(|mut r: kt_core::search::HuntRecord| {
+                    r.settings.digits = digits;
+                    r
+                })
+                .unwrap()
+        };
+        let (_, r) = learned_rate(&rec("gfermat", 300), 8, "2026-12-10").unwrap();
+        assert_eq!((r.device.as_str(), r.sign.as_str(), r.digits, r.rate), ("cpu", "b^(2^n)+1", 300, 46.5));
+        let (_, r) = learned_rate(&rec("em-norm", 300), 8, "2026-12-10").unwrap();
+        assert_eq!(r.sign, "3^p+/-3^((p+1)/2)+1");
+        assert!(learned_rate(&rec("roof", 0), 8, "2026-12-10").is_none(), "a hunt sized by a range of k");
+        let rates = vec![r];
+        assert!(pick(&rates, "cpu", "3^p+/-3^((p+1)/2)+1", 300, false).is_some());
+        assert!(pick(&rates, "cpu", "-1", 300, false).is_none(), "a rate of em-norm is not one of K*2^m - 1");
     }
 }

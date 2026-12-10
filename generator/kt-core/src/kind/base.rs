@@ -660,6 +660,30 @@ mod tests {
         }
     }
 
+    /// 0.4.0, the prime 5 and N₋ = x² − x − 1: mod 5 that polynomial is (x − 3)², a double root at x ≡ 3. But
+    /// x = b^(2^(n−1)) is a square for every level the kind takes (n >= 2), and the squares mod 5 are 0, 1 and 4, so
+    /// x ≡ 3 never happens and 5 divides no N₋. The sieve therefore rightly has no root for 5 (it removes no b for
+    /// it), and none is to be added: here for every n from 2 to N_MAX and every b mod 5, against the value itself,
+    /// and the law's exclusion of 5. At x ≡ 3 itself the polynomial is 0 mod 5 (the root that is never reached).
+    #[test]
+    fn five_divides_no_cyclo_minus_member() {
+        assert_eq!((3u64 * 3 + 5 - 3 - 1) % 5, 0, "x = 3 is a root of x^2 - x - 1 mod 5");
+        assert!((0..5u64).all(|x| x * x % 5 != 3), "3 is no square mod 5");
+        for n in BaseMember::CycloMinus.min_n()..=N_MAX {
+            assert!(!BaseMember::CycloMinus.admits(5, n), "n = {n}");
+            assert!(BaseMember::CycloMinus.roots(5, n).is_empty(), "n = {n}");
+            for b in 0..5u64 {
+                assert_ne!(value_mod(BaseMember::CycloMinus, b, n, 5), 0, "b = {b}, n = {n}");
+            }
+        }
+        // And the members themselves, for b from 2 to 999 at n = 2 and 3.
+        for n in 2..=3 {
+            for b in 2..1000u64 {
+                assert!(!BaseMember::CycloMinus.value(b, n).is_divisible_u(5), "b = {b}, n = {n}");
+            }
+        }
+    }
+
     /// The factor laws hold for every prime factor found by trial division to 10^5 of the members for b in a sample
     /// (b < 400 at n = 2 to 5).
     #[test]

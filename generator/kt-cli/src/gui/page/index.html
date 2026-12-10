@@ -71,7 +71,7 @@
         <div class="step">Step 2</div>
         <h2 id="h-form">Which form?</h2>
         <div class="kinds" id="kinds" role="radiogroup" aria-labelledby="h-form"></div>
-        <p class="small muted gap-top">K and m are whole numbers the program chooses. K is odd; 2<sup>m</sup> means 2 multiplied by itself m times.</p>
+        <p class="small muted gap-top" id="kinds-note"></p>
       </div>
 
       <div class="panel">
@@ -84,6 +84,7 @@
         </div>
         <p class="field-error" id="err-digits" hidden></p>
         <p class="small muted" id="limits"></p>
+        <p class="small muted" id="size-by-range" hidden></p>
         <div class="note" id="size-note" hidden></div>
 
         <label class="f" for="device">Device</label>
@@ -93,6 +94,7 @@
         </div>
         <p class="small muted gap-top">Automatic uses the graphics card when it is faster for this hunt, and the processor otherwise.</p>
         <p class="small muted" id="device-note" hidden></p>
+        <p class="field-error" id="err-device" hidden></p>
         <div id="check-result" role="status"></div>
 
         <h3 class="gap-section">How long to run</h3>
@@ -139,13 +141,57 @@
               <div class="h">A number that picks where in the range the search starts and in which order it tests. Each new hunt gets a random one, so two people do not search the same numbers. Any number works.</div>
               <div class="o">--seed</div>
             </div>
-            <div class="opt">
+            <div class="opt" id="opt-n" hidden>
+              <label class="f" for="size-n">Level n</label>
+              <input id="size-n" type="number" min="1" max="24" step="1" aria-describedby="err-n">
+              <div class="h">The numbers are built on b<sup>2<sup>n</sup></sup>: b multiplied by itself 2<sup>n</sup> times. Leave it empty and kt takes the smallest n at which the size can be reached, so the bases b are as large as allowed.</div>
+              <p class="field-error" id="err-n" hidden></p>
+              <div class="o">--n</div>
+            </div>
+            <div class="opt" id="opt-b" hidden>
+              <span class="f" id="l-b">Range of b</span>
+              <div class="pair">
+                <input id="size-b-lo" type="number" min="2" step="1" aria-labelledby="l-b" aria-describedby="err-b" placeholder="from">
+                <input id="size-b-hi" type="number" min="3" step="1" aria-label="Range of b, up to (not included)" aria-describedby="err-b" placeholder="up to">
+              </div>
+              <div class="h">Search only the bases b from the first number up to the second (not included), below 2,147,483,648. The range then sets the size, so the digits above are not used. Needs the level n.</div>
+              <p class="field-error" id="err-b" hidden></p>
+              <div class="o">--b-lo, --b-hi</div>
+            </div>
+            <div class="opt" id="opt-m" hidden>
+              <label class="f" for="size-m">Level m</label>
+              <input id="size-m" type="number" min="2" step="1" aria-describedby="err-m">
+              <div class="h">The m of 2<sup>2m</sup> − k·2<sup>m</sup> + 1. Leave it empty and kt takes the smallest m at which k = 3 reaches the size.</div>
+              <p class="field-error" id="err-m" hidden></p>
+              <div class="o">--m</div>
+            </div>
+            <div class="opt" id="opt-k" hidden>
+              <span class="f" id="l-k">Range of k</span>
+              <div class="pair">
+                <input id="size-k-lo" type="number" min="3" step="3" aria-labelledby="l-k" aria-describedby="err-k" placeholder="from">
+                <input id="size-k-hi" type="number" min="4" step="1" aria-label="Range of k, up to (not included)" aria-describedby="err-k" placeholder="up to">
+              </div>
+              <div class="h">Search only the k (multiples of 3, below 2<sup>m</sup>) from the first number up to the second (not included). The range then sets the size, so the digits above are not used. Needs the level m.</div>
+              <p class="field-error" id="err-k" hidden></p>
+              <div class="o">--k-lo, --k-hi</div>
+            </div>
+            <div class="opt" id="opt-p" hidden>
+              <span class="f" id="l-p">Range of p</span>
+              <div class="pair">
+                <input id="size-p-lo" type="number" min="3" step="1" aria-labelledby="l-p" aria-describedby="err-p" placeholder="from">
+                <input id="size-p-hi" type="number" min="4" step="1" aria-label="Range of p, up to (not included)" aria-describedby="err-p" placeholder="up to">
+              </div>
+              <div class="h">Search only the primes p from the first number up to the second (not included), below 2,147,483,648. The range then sets the size, so the digits above are not used.</div>
+              <p class="field-error" id="err-p" hidden></p>
+              <div class="o">--p-lo, --p-hi</div>
+            </div>
+            <div class="opt" id="opt-kbits">
               <label class="f" for="kbits">Bits of K</label>
               <input id="kbits" type="number" min="2" max="62" step="1" value="40">
               <div class="h">How large K may be. More bits give a wider range at the same size.</div>
               <div class="o">--k-bits</div>
             </div>
-            <div class="opt">
+            <div class="opt" id="opt-exact">
               <div class="check"><input type="checkbox" id="exact" checked><label for="exact"><b>Exactly this many digits</b></label></div>
               <div class="h">Every number found has exactly the size asked for. Without it, some may have one digit fewer.</div>
               <div class="o">--exact-digits</div>
@@ -351,15 +397,19 @@
     <select id="prove-kind"></select>
     <p class="small muted gap-top" id="prove-eq"></p>
     <div class="pair" id="prove-km">
-      <div><label class="f" for="prove-k">K</label><input id="prove-k" type="text" inputmode="numeric" spellcheck="false" autocomplete="off" aria-describedby="prove-k-help"></div>
-      <div><label class="f" for="prove-m">m</label><input id="prove-m" type="number" min="1" step="1"></div>
+      <div><label class="f" for="prove-k" id="prove-k-label">K</label><input id="prove-k" type="text" inputmode="numeric" spellcheck="false" autocomplete="off" aria-describedby="prove-k-help"></div>
+      <div><label class="f" for="prove-m">m</label><input id="prove-m" type="number" min="1" step="1" aria-describedby="prove-k-help"></div>
     </div>
-    <p class="small muted gap-top" id="prove-k-help">K: a whole number, 1 or more, below 2<sup>m</sup>. m: the power of two.</p>
+    <p class="small muted gap-top" id="prove-k-help"></p>
+    <div id="prove-p-box" hidden>
+      <label class="f" for="prove-p">p</label><input id="prove-p" type="number" min="3" step="1" aria-describedby="prove-p-help">
+      <p class="small muted gap-top" id="prove-p-help">p: a prime, below 2,147,483,648 (from 5 for the Eisenstein Mersenne norms).</p>
+    </div>
     <div class="pair" id="prove-bn" hidden>
       <div><label class="f" for="prove-b">b</label><input id="prove-b" type="number" min="2" step="1" aria-describedby="prove-b-help"></div>
-      <div><label class="f" for="prove-n">n</label><input id="prove-n" type="number" min="0" step="1"></div>
+      <div><label class="f" for="prove-n">n</label><input id="prove-n" type="number" min="1" step="1" aria-describedby="prove-b-help"></div>
     </div>
-    <p class="small muted gap-top" id="prove-b-help" hidden>b: the base, a whole number from 2. n: the level; the numbers are built on b<sup>2<sup>n</sup></sup>.</p>
+    <p class="small muted gap-top" id="prove-b-help" hidden>b: the base, a whole number from 2 (even for the generalised Fermat primes). n: the level, from 1 (from 2 for the cyclotomic kinds) to 24; the numbers are built on b<sup>2<sup>n</sup></sup>, b multiplied by itself 2<sup>n</sup> times.</p>
     <div class="actions"><button class="btn" type="button" id="prove-go">Prove</button></div>
     <div class="result" id="prove-result" role="status"></div>
   </div>
@@ -437,7 +487,7 @@
   <div class="panel">
     <h2>First steps</h2>
     <ol class="steps">
-      <li>On <b>New hunt</b>, pick how many primes together (Single, Double, Triple or Quadruple) and then the form.</li>
+      <li>On <b>New hunt</b>, pick how many primes together (Single, Double, Triple or Quadruple) and then the form. The forms are grouped by family: multiples of a power of two plus or minus 1 (K·2<sup>m</sup> ± 1), powers of a base b, and sums of a few powers of 2 or 3.</li>
       <li>Pick a size. Small sizes give finds quickly; large ones take much longer. <b>Before you start</b> shows the expected time per find once the speed of this PC is measured.</li>
       <li>Leave the device on Automatic, choose when to stop, and press <b>Start hunt</b>.</li>
       <li><b>Running</b> shows the hunt. Every find is proved by the program and gets a certificate in the results folder.</li>

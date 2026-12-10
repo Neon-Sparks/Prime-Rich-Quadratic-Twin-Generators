@@ -1,6 +1,7 @@
-//! `kt`: primes of the form K·2^m ± 1 of the kinds of `kt kinds` (twins, single primes, pairs, triples, chains and
-//! bi-twins). Subcommands `time`, `test`, `prove`, `bench`, `sieve`, `hunt`, `kinds`, `devices`, `selftest`,
-//! `estimate`, `hunts` and `gui` (see `kt --help`). What a window front
+//! `kt`: large primes of the kinds of `kt kinds`, in three families: K·2^m ± 1 (twins, single primes, pairs, triples,
+//! chains and bi-twins), the kinds built on powers of a base b (generalised Fermat and cyclotomic) and the sparse kinds
+//! (roof, Gaussian and Eisenstein Mersenne norms). Subcommands `time`, `test`, `prove`, `bench`, `sieve`, `hunt`,
+//! `kinds`, `devices`, `selftest`, `estimate`, `hunts`, `recheck` and `gui` (see `kt --help`). What a window front
 //! end reads (`kt hunt --progress json`, the `--json` forms, `kt estimate`, `kt hunts`) is described in
 //! docs/PROGRESS_JSON.md.
 
@@ -89,8 +90,9 @@ const TABLE_FILE: &str = include_str!("../../../results/kt_record.json");
 #[command(
     name = "kt",
     version,
-    about = "Primes of the form K*2^m -/+ 1 (twins, single primes, pairs, triples, chains, bi-twins; `kt kinds`): sieve, \
-             LLR and Proth tests, certificates"
+    about = "Large primes of 16 kinds in three families (`kt kinds`): K*2^m -/+ 1 (twins, single primes, pairs, triples, \
+             chains, bi-twins), primes on powers of a base b (generalised Fermat, cyclotomic) and sparse forms (roof, \
+             Gaussian and Eisenstein Mersenne norms): sieve, tests, proofs and certificates"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -127,12 +129,16 @@ enum Cmd {
         #[arg(long, value_parser = parse_reduce, default_value = "auto")]
         reduce: Reduce,
     },
-    /// Prove or disprove every member of a kind for one K and m, with a certificate when all are prime.
+    /// Prove or disprove every member of a kind for one candidate, with a certificate when all are prime.
     ///
-    /// A verdict per member (LLR for a -1 member, Proth's test for a +1 member), and with every member prime the
-    /// certificate written (kt-cert-1 for kind twin, as `kt
-    /// test --cert` writes it; kt-cert-2 for the other kinds), read back and re-checked with GMP. K = 1 is taken
-    /// (2^19937 - 1 is kind riesel, K 1, m 19937). An even K is written K'*2^e with K' odd and e added to m.
+    /// The candidate: --k and --m for the kinds of K*2^m; --b and --n for the kinds of a base b (gfermat,
+    /// cyclo-plus, cyclo-minus, cyclo); --k and --m for kind roof; --p for kinds gm-norm and em-norm. A verdict per
+    /// member (K*2^m: LLR for a -1 member, Proth's test for a +1 member; base b: the N - 1 or N + 1 test; roof and
+    /// gm-norm: Proth's test; em-norm: Pocklington's test with the prime 3), and with every member prime the
+    /// certificate written (kt-cert-1 for kind twin, as `kt test --cert` writes it; kt-cert-2 for the other kinds of
+    /// K*2^m; kt-base-cert-1 for the base family; kt-sparse-cert-1 for the sparse family), read back and re-checked
+    /// with GMP. K = 1 is taken (2^19937 - 1 is kind riesel, K 1, m 19937). An even K is written K'*2^e with K' odd
+    /// and e added to m.
     Prove {
         #[arg(long, value_parser = parse_kind, help = prove_kind_help())]
         kind: AnyKind,
@@ -244,7 +250,7 @@ enum Cmd {
         a: RecordArgs,
         /// Where the rate is measured: cpu (the processor's load trial, or threads / its test time), gpu (the
         /// card's batch trial after its check at the size) or auto (default: the faster of the two; the processor
-        /// where no card is found).
+        /// where no card is found). The kinds of a base b and the sparse kinds: the processor only.
         #[arg(long, value_parser = ["cpu", "gpu", "auto"], default_value = "auto")]
         device: String,
         /// The graphics card's number in `kt devices`.
@@ -285,8 +291,8 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Check a certificate again with plain GMP (formats kt-cert-1, kt-cert-2 and kt-base-cert-1): every member's
-    /// proof is run again from the certificate's numbers. Prints `OK <file>` or `FAIL <file>: <reason>`; exit code
+    /// Check a certificate again with plain GMP (formats kt-cert-1, kt-cert-2, kt-base-cert-1 and kt-sparse-cert-1,
+    /// so every kind of `kt kinds`): every member's proof is run again from the certificate's numbers. Prints `OK <file>` or `FAIL <file>: <reason>`; exit code
     /// 1 when it fails. Writes no file.
     Recheck {
         /// The certificate file.
@@ -377,16 +383,18 @@ struct RecordArgs {
     /// given --n, --b-lo and --b-hi.
     #[arg(long)]
     digits: Option<u64>,
-    /// Bits of the odd K.
+    /// Bits of the odd K (the kinds of K*2^m only).
     #[arg(long, default_value_t = 40)]
     k_bits: u32,
-    /// Number of odd K in the range (default: about 20 expected finds of the kind, at most 10^9).
+    /// Number of odd K in the range (the kinds of K*2^m only; default: about 20 expected finds of the kind, at most
+    /// 10^9).
     #[arg(long, value_parser = parse_u64)]
     k_count: Option<u64>,
     #[arg(long, default_value_t = 0)]
     seed: u64,
     /// Size m so that every K of the range gives exactly --digits digits on both sides (without it, m is sized
-    /// for the largest K and smaller K can give one digit less). The kinds of a base b always give exactly --digits.
+    /// for the largest K and smaller K can give one digit less). The kinds of a base b always give exactly --digits;
+    /// the sparse kinds too, and refuse this option.
     #[arg(long)]
     exact_digits: bool,
     /// Kinds of a base b (gfermat, cyclo-plus, cyclo-minus, cyclo): the level n (default: the smallest n at which
@@ -497,8 +505,8 @@ struct HuntOpts {
     /// target when --minutes or --max-tests is given. Must be at least 1.
     #[arg(long, value_parser = parse_twins)]
     twins: Option<u64>,
-    /// For a kind of single primes (--kind riesel or proth): stop when this many proven primes are recorded, as
-    /// --twins does for twins. Default 1, or no target when --minutes or --max-tests is given.
+    /// For a kind of single primes (riesel, proth, gfermat, cyclo-plus, cyclo-minus, roof, gm-norm, em-norm): stop
+    /// when this many proven primes are recorded, as --twins does for twins. Default 1, or no target when --minutes or --max-tests is given.
     #[arg(long, value_parser = parse_primes, conflicts_with = "twins")]
     primes: Option<u64>,
     /// For any kind (the only target of the pair, triple, chain and bi-twin kinds of `kt kinds`): stop when this
@@ -561,7 +569,8 @@ struct HuntOpts {
     /// that --card names, for record hunts in the checked order inside the card's table (5000 to about 75,700,000
     /// digits, K below 2^47); the card's kernels are checked at the hunt's size and a short batch trial picks the
     /// batch and gives the test time the sieve depth is set by; no card, or a failed check, is an error. The device
-    /// may change when a tag is resumed.
+    /// may change when a tag is resumed. The kinds of a base b and the sparse kinds run on the processor only: auto
+    /// gives the processor and gpu is refused.
     #[arg(long, value_parser = ["cpu", "gpu", "auto"], default_value = "auto")]
     device: String,
     /// With --device gpu or auto: the graphics card's number in `kt devices`. A number with no card is an error.
@@ -571,7 +580,9 @@ struct HuntOpts {
     /// reached. on: it sieves the next window (as many odd K of --k-bits bits, next to the windows before it: first
     /// upwards, then downwards from the first window; to the first window's depth) and goes on with the same tag
     /// and record. off: it stops with "survivors exhausted". auto (default): on, unless --k-count is given. May
-    /// change when a tag is resumed. Family hunts have one range of c.
+    /// change when a tag is resumed. Family hunts have one range of c. The kinds of a base b and the sparse kinds go
+    /// on in the next window of b, k or p in the same way, inside the band of their size; on by default unless the
+    /// range was given (--b-lo/--b-hi, --k-lo/--k-hi, --p-lo/--p-hi).
     #[arg(long, value_parser = ["auto", "on", "off"], default_value = "auto")]
     next_window: String,
     /// text (default): the lines for people on standard output. json: one JSON object per line on standard output
@@ -2346,8 +2357,23 @@ mod tests {
             let k = kinds.iter().find(|k| k["name"] == name).unwrap();
             assert_eq!(k["count"], count, "{name}");
         }
+        // 0.4.0: each kind names its family, in plain words too: 9 of K*2^m, 4 of a base b, 3 sparse.
+        for (group, n) in [("power2", 9), ("base", 4), ("sparse", 3)] {
+            let of: Vec<&serde_json::Value> = kinds.iter().filter(|k| k["group"] == group).collect();
+            assert_eq!(of.len(), n, "{group}");
+            assert!(of.iter().all(|k| k["group_name"].as_str().is_some_and(|s| !s.is_empty())), "{group}");
+        }
         // The page lists the kinds of the pressed count only.
         assert!(include_str!("gui/page/app.js").contains("k.count === S.count"));
+        // 0.4.0: the New hunt form has the size fields of every family, each explained, and the prove tool takes
+        // K and m, b and n, k and m, or p; the page sends each under the name the server reads.
+        let (html, js) = (include_str!("gui/page/index.html"), include_str!("gui/page/app.js"));
+        for id in ["opt-n", "opt-b", "opt-m", "opt-k", "opt-p", "size-n", "size-b-lo", "size-b-hi", "size-m", "size-k-lo", "size-k-hi", "size-p-lo", "size-p-hi", "prove-p", "err-device"] {
+            assert!(html.contains(&format!("id=\"{id}\"")), "{id}");
+        }
+        for key in ["r.b_lo", "r.k_lo", "r.p_lo", "body.p =", "body.b =", "body.k =", "group_name"] {
+            assert!(js.contains(key), "{key}");
+        }
     }
 
     /// A twin record of tag "s" with one find, as a hunt writes it.

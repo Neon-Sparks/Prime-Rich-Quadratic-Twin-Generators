@@ -342,6 +342,84 @@ fn lock_refusal(results: &Path, tag: &str) -> Option<Response> {
     Some(error(409, "locked", msg))
 }
 
+/// What the estimate panel runs: the arguments of `kt estimate`, where its rate comes from (`given`, `measured` or
+/// `scaled`, with the size and day of the measurement), and the rate key and size a measured rate is kept under.
+#[derive(Debug, PartialEq)]
+pub(crate) struct EstimatePlan {
+    pub args: Vec<String>,
+    pub basis: &'static str,
+    pub basis_digits: Value,
+    pub basis_date: Value,
+    pub keep: Option<(String, u64)>,
+}
+
+/// The estimate panel's command for the form `v`: the kind and its size options as the hunt would have them
+/// ([`plan::size_args`]), the stop rules as `--finds` and `--hours`, and the rate: given (`rate`), measured now
+/// (`measure`), or the rate file's for this kind's first number ([`rates::rate_key`]) on the device asked for. A
+/// hunt sized by a range of b, k or p is only measured: it has no size in digits to keep a rate under or to scale
+/// one to. The kinds of a base b and the sparse kinds run on the processor only. `Ok(None)`: no rate yet ("not
+/// measured on this PC yet").
+pub(crate) fn estimate_plan(v: &Value, rates: &[rates::Rate], today: &str) -> Result<Option<EstimatePlan>, String> {
+    let kind = kt_core::kind::any_by_name(v["kind"].as_str().unwrap_or("")).map_err(|_| "Pick a form of prime.".to_string())?;
+    let digits = v["digits"].as_u64().filter(|&d| d >= 2).ok_or("Give a size in digits.")?;
+    let mut bad = Vec::new();
+    let stop = plan::stop_rules(v, &mut bad);
+    let size = plan::size_from_json(v, kind, digits, &mut bad);
+    if let Some(e) = bad.first() {
+        return Err(e.message.clone());
+    }
+    let power2 = kind.power2().is_some();
+    let device = if power2 { v["device"].as_str().unwrap_or("auto") } else { "cpu" };
+    let card = v["card"].as_u64().unwrap_or(0);
+    let key = rates::rate_key(kind);
+    let exact = v["exact_digits"].as_bool().unwrap_or(true);
+    let mut args: Vec<String> = vec!["estimate".into(), "--kind".into(), kind.name().into()];
+    args.extend(plan::size_args(kind, digits, exact, &size));
+    if let Some(b) = v["k_bits"].as_u64().filter(|&b| b != 40 && power2) {
+        args.extend(["--k-bits".into(), b.to_string()]);
+    }
+    match (stop.finds, stop.minutes) {
+        (Some(n), _) => args.extend(["--finds".into(), n.to_string()]),
+        (None, None) => args.extend(["--finds".into(), "none".into()]),
+        _ => {}
+    }
+    if let Some(m) = stop.minutes {
+        args.extend(["--hours".into(), (m / 60.0).to_string()]);
+    }
+    if let Some(d) = v["depth"].as_str() {
+        args.extend(["--depth".into(), d.into()]);
+    }
+    // A hunt sized by a range has no size in digits to keep its rate under or to scale one to.
+    let by_range = args.iter().any(|a| a.ends_with("-lo"));
+    let measure = v["measure"].as_bool().unwrap_or(false);
+    let plan = if let Some(r) = v["rate"].as_f64() {
+        let dev = if device == "gpu" { "gpu" } else { "cpu" };
+        args.extend(["--rate".into(), r.to_string(), "--device".into(), dev.into()]);
+        EstimatePlan { args, basis: "given", basis_digits: Value::Null, basis_date: Value::Null, keep: None }
+    } else if measure {
+        args.extend(["--device".into(), device.into()]);
+        if power2 && device != "cpu" && card > 0 {
+            args.extend(["--card".into(), card.to_string()]);
+        }
+        let keep = (!by_range).then_some((key, digits));
+        let basis_digits = if by_range { Value::Null } else { Value::from(digits) };
+        EstimatePlan { args, basis: "measured", basis_digits, basis_date: Value::from(today), keep }
+    } else if by_range {
+        return Ok(None);
+    } else {
+        // The card's table, as `kt kinds --json` gives it: 5,000 digits up, for K of 40 bits.
+        let (lo, hi) = crate::front::card_digits(40);
+        let card_takes = power2 && (lo..=hi).contains(&digits);
+        let Some(b) = rates::pick(rates, device, &key, digits, card_takes) else { return Ok(None) };
+        args.extend(["--rate".into(), b.rate.to_string(), "--device".into(), b.device.clone()]);
+        let basis = if b.exact { "measured" } else { "scaled" };
+        EstimatePlan { args, basis, basis_digits: Value::from(b.measured_digits), basis_date: Value::from(b.date), keep: None }
+    };
+    let mut plan = plan;
+    plan.args.push("--json".into());
+    Ok(Some(plan))
+}
+
 /// A hunt this server started.
 struct Hunt {
     child: Child,
@@ -483,67 +561,16 @@ impl Gui {
     }
 
     /// The estimate panel: `kt estimate --json` with the rate of the rate file (measured at this size, or scaled
-    /// from another), or measured now (`measure`: the rate is then kept in the rate file), or given (`rate`).
+    /// from another), or measured now (`measure`: the rate is then kept in the rate file), or given (`rate`); see
+    /// [`estimate_plan`].
     fn estimate(&self, v: &Value) -> Response {
-        let Ok(kind) = kt_core::kind::any_by_name(v["kind"].as_str().unwrap_or("")) else { return error(400, "bad_request", "Pick a form of prime.") };
-        let Some(digits) = v["digits"].as_u64().filter(|&d| d >= 2) else { return error(400, "bad_request", "Give a size in digits.") };
-        let mut bad = Vec::new();
-        let stop = plan::stop_rules(v, &mut bad);
-        if !bad.is_empty() {
-            return error(400, "bad_request", bad[0].message.clone());
-        }
-        let device = v["device"].as_str().unwrap_or("auto");
-        let card = v["card"].as_u64().unwrap_or(0);
-        // The rate file holds rates of K*2^m -/+ 1 by sign; a kind of a base b is measured each time (three GMP
-        // tests on the processor) and not kept there.
-        let sign = kind.power2().map(|k| if k.members()[0].is_minus() { "-1" } else { "+1" });
-        let mut args: Vec<String> = vec!["estimate".into(), "--kind".into(), kind.name().into(), "--digits".into(), digits.to_string()];
-        if v["exact_digits"].as_bool().unwrap_or(true) {
-            args.push("--exact-digits".into());
-        }
-        if let Some(b) = v["k_bits"].as_u64().filter(|&b| b != 40 && sign.is_some()) {
-            args.extend(["--k-bits".into(), b.to_string()]);
-        }
-        match (stop.finds, stop.minutes) {
-            (Some(n), _) => args.extend(["--finds".into(), n.to_string()]),
-            (None, None) => args.extend(["--finds".into(), "none".into()]),
-            _ => {}
-        }
-        if let Some(m) = stop.minutes {
-            args.extend(["--hours".into(), (m / 60.0).to_string()]);
-        }
-        if let Some(d) = v["depth"].as_str() {
-            args.extend(["--depth".into(), d.into()]);
-        }
-        let measure = v["measure"].as_bool().unwrap_or(false) || sign.is_none();
         let rates_path = self.dir.join("rates.json");
-        let (basis, basis_digits, basis_date) = if let Some(r) = v["rate"].as_f64() {
-            let dev = if device == "gpu" { "gpu" } else { "cpu" };
-            args.extend(["--rate".into(), r.to_string(), "--device".into(), dev.into()]);
-            ("given", Value::Null, Value::Null)
-        } else if let (true, None) = (measure, sign) {
-            args.extend(["--device".into(), "cpu".into()]);
-            ("measured", Value::from(digits), Value::from(today()))
-        } else if measure {
-            args.extend(["--device".into(), device.into()]);
-            if device != "cpu" && card > 0 {
-                args.extend(["--card".into(), card.to_string()]);
-            }
-            ("measured", Value::from(digits), Value::from(today()))
-        } else {
-            // The card's table, as `kt kinds --json` gives it: 5,000 digits up, for K of 40 bits.
-            let (lo, hi) = crate::front::card_digits(40);
-            let card_takes = (lo..=hi).contains(&digits);
-            match rates::pick(&rates::load(&rates_path), device, sign.unwrap_or("-1"), digits, card_takes) {
-                Some(b) => {
-                    args.extend(["--rate".into(), b.rate.to_string(), "--device".into(), b.device.clone()]);
-                    (if b.exact { "measured" } else { "scaled" }, Value::from(b.measured_digits), Value::from(b.date))
-                }
-                None => return Response::json(200, &json!({ "basis": "none", "estimate": null })),
-            }
+        let plan = match estimate_plan(v, &rates::load(&rates_path), &today()) {
+            Ok(Some(p)) => p,
+            Ok(None) => return Response::json(200, &json!({ "basis": "none", "estimate": null })),
+            Err(e) => return error(400, "bad_request", e),
         };
-        args.push("--json".into());
-        let (code, out, msg) = match self.kt(&args) {
+        let (code, out, msg) = match self.kt(&plan.args) {
             Ok(x) => x,
             Err(e) => return error(500, "other", e),
         };
@@ -551,14 +578,12 @@ impl Gui {
             Ok(e) if code == Some(0) => e,
             _ => return error(500, kt_core::progress::error_code(&msg), msg),
         };
-        if let (true, Some(sign)) = (measure, sign) {
-            if let (Some(dev), Some(r)) = (est["device"].as_str(), est["rate"].as_f64()) {
-                let mut all = rates::load(&rates_path);
-                rates::put(&mut all, rates::Rate { device: dev.into(), sign: sign.into(), digits, rate: r, date: today() });
-                let _ = rates::save(&rates_path, &all);
-            }
+        if let (Some((key, digits)), Some(dev), Some(r)) = (plan.keep, est["device"].as_str(), est["rate"].as_f64()) {
+            let mut all = rates::load(&rates_path);
+            rates::put(&mut all, rates::Rate { device: dev.into(), sign: key, digits, rate: r, date: today() });
+            let _ = rates::save(&rates_path, &all);
         }
-        Response::json(200, &json!({ "basis": basis, "basis_digits": basis_digits, "basis_date": basis_date, "estimate": est }))
+        Response::json(200, &json!({ "basis": plan.basis, "basis_digits": plan.basis_digits, "basis_date": plan.basis_date, "estimate": est }))
     }
 
     /// The form checked and its command: `{ok, errors, args, command}`. A name already used is an error (F5).
@@ -710,14 +735,29 @@ impl Gui {
         Response::json(200, &json!({ "kt": own, "separate": separate }))
     }
 
-    /// Tools: `kt prove` of one number or group, for every kind (K and m, or b and n), its certificate written to
+    /// Tools: `kt prove` of one number or group, for every kind (K and m; b and n; roof's k and m; p of gm-norm and
+    /// em-norm), its certificate written to
     /// the folder certs of the results folder when every member is prime.
     fn prove(&self, v: &Value) -> Response {
         let name = v["kind"].as_str().unwrap_or("");
         let Ok(kind) = kt_core::kind::any_by_name(name) else { return error(400, "bad_request", "Pick a form of prime.") };
         let whole = |key: &str, max: u64| v[key].as_u64().filter(|&x| x <= max);
         let mut args = vec!["prove".to_string(), "--kind".to_string(), kind.name().to_string()];
-        if kind.power2().is_some() {
+        if let Some(sk) = kind.sparse() {
+            if sk.per_prime() {
+                let Some(p) = whole("p", (1 << 31) - 1).filter(|&p| p >= 3) else {
+                    return error(400, "bad_request", "Give p as a prime number from 3 to 2,147,483,647.");
+                };
+                args.extend(["--p".into(), p.to_string()]);
+            } else {
+                let k = v["k"].as_str().map(str::trim).unwrap_or("");
+                let Some(k) = k.parse::<u64>().ok().filter(|&k| k >= 3 && k.is_multiple_of(3)) else {
+                    return error(400, "bad_request", "Give k as a whole number, a multiple of 3, 3 or more, in digits only.");
+                };
+                let Some(m) = whole("m", 1 << 30).filter(|&m| m >= 2) else { return error(400, "bad_request", "Give m as a whole number, 2 or more.") };
+                args.extend(["--k".into(), k.to_string(), "--m".into(), m.to_string()]);
+            }
+        } else if kind.power2().is_some() {
             let k = v["k"].as_str().map(str::trim).unwrap_or("");
             if k.is_empty() || k.len() > 10_000 || !k.bytes().all(|b| b.is_ascii_digit()) || k.bytes().all(|b| b == b'0') {
                 return error(400, "bad_request", "Give K as a whole number, 1 or more, in digits only.");
@@ -1168,6 +1208,58 @@ mod tests {
         assert_eq!((t.len(), t[0].as_str(), t[19].as_str()), (20, "line 11", "line 30"));
         assert!(tail_lines(&d.join("none"), 20).is_empty());
         std::fs::remove_dir_all(&d).ok();
+    }
+
+    /// 0.4.0: the estimate panel of the kinds of a base b and the sparse kinds uses the rate file like the kinds of
+    /// K*2^m: no rate yet gives "not measured"; a rate of the kind's first number is used (scaled from another size),
+    /// on the processor; measuring keeps the rate under the kind's key; a hunt sized by a range is measured each time
+    /// and nothing is kept. --exact-digits (for the kinds of K*2^m; the sparse kinds refuse it) is not given; each
+    /// command parses.
+    #[test]
+    fn the_estimate_panel_of_every_family() {
+        let ask = |kind: &str| json!({ "kind": kind, "digits": 1000, "device": "auto", "card": 0, "stop_minutes": null, "stop_finds": 1,
+                                       "exact_digits": true, "k_bits": 40, "measure": false });
+        let parses = |a: &[String]| {
+            let mut argv = vec!["kt".to_string()];
+            argv.extend(a.iter().cloned());
+            assert!(<crate::Cli as clap::Parser>::try_parse_from(argv).is_ok(), "{a:?}");
+        };
+        for kind in ["gfermat", "cyclo", "roof", "gm-norm", "em-norm"] {
+            assert_eq!(estimate_plan(&ask(kind), &[], "2026-12-11"), Ok(None), "{kind}: no rate yet");
+            let key = rates::rate_key(kt_core::kind::any_by_name(kind).unwrap());
+            let r = rates::Rate { device: "cpu".into(), sign: key.clone(), digits: 2000, rate: 4.0, date: "2026-12-10".into() };
+            let p = estimate_plan(&ask(kind), &[r], "2026-12-11").unwrap().unwrap();
+            assert_eq!((p.basis, p.basis_digits.as_u64(), p.keep.clone()), ("scaled", Some(2000), None), "{kind}");
+            let at = p.args.iter().position(|a| a == "--device").unwrap();
+            assert_eq!(p.args[at + 1], "cpu", "{kind}");
+            assert!(p.args.contains(&"--rate".to_string()) && p.args.ends_with(&["--json".to_string()]), "{kind}");
+            assert!(!p.args.contains(&"--exact-digits".to_string()), "{kind}: {:?}", p.args);
+            parses(&p.args);
+            let mut m = ask(kind);
+            m["measure"] = json!(true);
+            let p = estimate_plan(&m, &[], "2026-12-11").unwrap().unwrap();
+            assert_eq!((p.basis, p.keep), ("measured", Some((key, 1000))), "{kind}");
+            assert!(!p.args.contains(&"--rate".to_string()));
+            parses(&p.args);
+        }
+        // A range of p: not measured until asked, then measured with nothing kept (no size in digits to keep it
+        // under); the panel's own rates of K*2^m keep their keys.
+        let mut v = ask("gm-norm");
+        v["p_lo"] = json!(3001);
+        v["p_hi"] = json!(3500);
+        let r = rates::Rate { device: "cpu".into(), sign: "2^p+/-2^((p+1)/2)+1".into(), digits: 1000, rate: 9.0, date: "2026-12-10".into() };
+        assert_eq!(estimate_plan(&v, &[r], "2026-12-11"), Ok(None), "a range is not scaled from a rate at some digits");
+        v["measure"] = json!(true);
+        let p = estimate_plan(&v, &[], "2026-12-11").unwrap().unwrap();
+        assert_eq!((p.basis, p.keep, p.basis_digits), ("measured", None, Value::Null));
+        assert!(p.args.windows(2).any(|w| w == ["--p-lo", "3001"]), "{:?}", p.args);
+        parses(&p.args);
+        let r = rates::Rate { device: "cpu".into(), sign: "+1".into(), digits: 1000, rate: 9.0, date: "2026-12-10".into() };
+        let p = estimate_plan(&ask("proth"), &[r], "2026-12-11").unwrap().unwrap();
+        assert_eq!(p.basis, "measured");
+        // A wrong field is named.
+        v["p_hi"] = json!(5);
+        assert!(estimate_plan(&v, &[], "2026-12-11").unwrap_err().contains("range of p"));
     }
 
     #[test]
