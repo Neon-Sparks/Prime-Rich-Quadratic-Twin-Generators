@@ -1,6 +1,6 @@
-# kt user guide (version 0.5.0)
+# kt user guide (version 0.6.0)
 
-This guide is for someone who has never used `kt`. It matches version 0.5.0. Type `kt --version` to see which
+This guide is for someone who has never used `kt`. It matches version 0.6.0. Type `kt --version` to see which
 version you have.
 
 Contents: [What it does](#what-kt-does-and-what-it-does-not) ·
@@ -60,7 +60,7 @@ What it does not do:
   otherwise.
 - It does not promise a find. Large primes of these kinds are rare. At large sizes a search on one PC is
   expected to take years (see [Choosing a size](#choosing-a-size-and-what-to-expect)).
-- Version 0.5.0 is a pre-release. It is checked and tested, but it is still being developed.
+- Version 0.6.0 is a pre-release. It is checked and tested, but it is still being developed.
 
 ## Install
 
@@ -74,7 +74,7 @@ more slowly.
 
 ### Windows
 
-**With the installer** (`kt-0.5.0-windows-x86_64-setup.exe`):
+**With the installer** (`kt-0.6.0-windows-x86_64-setup.exe`):
 
 1. Run the installer. It does not need administrator rights. It installs for your user only, into
    `%LOCALAPPDATA%\Programs\kt`.
@@ -95,21 +95,21 @@ people who write their own front end), `CHANGELOG.md`, the licence (`LICENSE.txt
 To remove `kt`: Windows Settings → Apps, or the Start-menu entry "Uninstall kt". The uninstaller also takes
 `kt` off your PATH. It does not delete `kt-results`: your records and certificates stay.
 
-**Without the installer** (`kt-0.5.0-windows-x86_64.zip`): unpack the zip anywhere and run `kt.exe` from that
+**Without the installer** (`kt-0.6.0-windows-x86_64.zip`): unpack the zip anywhere and run `kt.exe` from that
 folder (`kt gui` for the window). Nothing is written to the registry, and nothing is added to the PATH.
 
 Windows may warn that the installer or `kt.exe` comes from an unknown publisher, because the files are not
 signed. Check the file's SHA-256 first if you want to be sure it is the published file:
-`certutil -hashfile kt-0.5.0-windows-x86_64-setup.exe SHA256`, and compare with the SHA-256 file.
+`certutil -hashfile kt-0.6.0-windows-x86_64-setup.exe SHA256`, and compare with the SHA-256 file.
 
 ### Linux
 
-Download `kt-0.5.0-linux-x86_64.tar.gz`, check it with `sha256sum -c kt-0.5.0-SHA256SUMS.txt
+Download `kt-0.6.0-linux-x86_64.tar.gz`, check it with `sha256sum -c kt-0.6.0-SHA256SUMS.txt
 --ignore-missing`, then:
 
 ```
-tar -xzf kt-0.5.0-linux-x86_64.tar.gz
-cd kt-0.5.0-linux-x86_64
+tar -xzf kt-0.6.0-linux-x86_64.tar.gz
+cd kt-0.6.0-linux-x86_64
 install -D -m 755 kt ~/.local/bin/kt   # makes the folder if needed
 kt --version
 ```
@@ -1237,7 +1237,7 @@ certificate. Please report failed checks and other problems there too, with the 
 
 ## Versions and updates
 
-- `kt --version` prints the version. Certificates name the version that wrote them (`program = kt 0.5.0`). The
+- `kt --version` prints the version. Certificates name the version that wrote them (`program = kt 0.6.0`). The
   window shows it on its Help screen.
 - What changed in each version is in `CHANGELOG.md` and on the Releases page.
 - Versions 0.x are pre-releases.

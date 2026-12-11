@@ -63,6 +63,31 @@ At 50,000 and 100,000 digits it did the multiplications of 4 and 6 times as many
 of the two other programs does on the whole processor. This is a timing trial, not yet a working part of `kt`; we had
 written down beforehand how fast it had to be for us to build it in, and it was.
 
+## Since then: twenty kinds of prime (11 December 2026)
+
+The rest of this page is about the twin search as it stood on 8 December. Since then `kt` has grown. It now looks
+for twenty kinds of prime in four families: numbers of the form K·2^m ± 1 (nine kinds, including twin primes),
+powers of a base b (four kinds, such as b^(2^n) + 1), sums of a few powers of 2 or 3 (three kinds), and numbers
+that come from a spiral of points on a grid (four kinds). Every prime it reports is proved, not just found very
+likely to be prime, and gets a certificate that a separate checking program can verify. The spiral primes are
+proved with an elliptic curve; on a few lines of the grid that proof cannot be made, and a prime found there is
+listed as "not proved" and is not counted as a find.
+
+Two short tests, T56 and T57, checked these kinds against known primes, against a count of every candidate in a
+range, and against other programs. They found 54 and 201 finds (102 and 212 primes), every one proved and every
+certificate accepted
+by the checker. T57 missed one of its predictions, and found small faults in the program's messages, which were
+mended. For 63 of the spiral primes no second proving program was available here: two other programs confirmed that
+they are very likely prime, and the checker confirmed the certificates.
+
+The graphics card can now test the first number of the powers of a base, with exact arithmetic and the same
+self-check as the processor. Whole tests were compared with a trusted method only up to level n = 16; above that
+only short pieces were, and no whole test above n = 16 has finished. The sieves that remove candidates were rebuilt
+to reach deeper with less memory, and checked to keep the same candidates. We have not yet timed the card for
+these kinds, the new sieves, or any of the new kinds in a recorded test, so we give no speeds. The card does not
+yet run the other kinds. Only small sizes (a few thousand digits) were tried. Section 5.10 of the paper has the
+details.
+
 ## How we kept ourselves honest
 
 Before every test we wrote down what we expected and what would count as a pass, and afterwards what happened,

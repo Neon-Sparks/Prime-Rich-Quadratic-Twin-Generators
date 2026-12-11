@@ -2,7 +2,10 @@
 
 Each version's section is also the text of its release on GitHub.
 
-## Unreleased
+## 0.6.0
+
+11 December 2026. A pre-release: it works and is checked, but it is still being developed. The user guide
+(`USER_GUIDE.md`) describes everything below.
 
 - **The graphics card for the powers of a base.** With `--device gpu`, hunts of `gfermat`, `cyclo-plus` and
   `cyclo` run the Fermat tests of their first number (b^(2^n) + 1, or b^(2^n) − b^(2^(n−1)) + 1) on the card,
@@ -45,8 +48,9 @@ Each version's section is also the text of its release on GitHub.
     The rule itself is unchanged.
   - New: candidates whose number has an algebraic factor are removed before the sieve. `gfermat`: b a perfect odd
     power. `cyclo-plus` and `cyclo`: b = c^k with k prime to 6. Roof: k = c² + 2 (m even) or k = 2d² − 2 (m odd),
-    where the number splits into two factors. These numbers are always composite; the other kinds have no such
-    factors (`research/sieve_techniques.md` says why).
+    where the number splits into two factors. These numbers are always composite. `cyclo-minus`, `gm-norm`
+    and `em-norm` have no such factors; the spiral kinds have some, which are not removed because the gain would
+    be negligible (`research/sieve_techniques.md` says why).
 
 ## 0.5.0
 

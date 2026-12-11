@@ -3318,7 +3318,8 @@ the same computer; this is a correctness session, so only times are affected and
 201 finds (212 members) in all; each "proven", each certificate accepted by `kt recheck` and by
 `software/recheck_cert.py`, each member called prime by gmpy2 (25 rounds).
 
-- **Prediction 1 (ranges used up, finds): held.** All 29 hunts ended "survivors exhausted" (the hunts list says
+- **Prediction 1 (ranges used up, finds): held.** All 24 (corrected 11 Dec 2026: first written as 29; the plan and
+the stored records hold 24) hunts ended "survivors exhausted" (the hunts list says
   "range used up") in 0.2 to 64 s; every A hunt except gm-norm and em-norm had at least 2 finds (fewest: gmult
   3, cyclo-minus 3).
 - **Prediction 2 (proven, both checkers, PFGW): held, after a fault in the test's own plan.** In the first pass
@@ -3326,7 +3327,8 @@ the same computer; this is a correctness session, so only times are affected and
   because PFGW's own trial factoring does not find a large prime of b (factored part 1.7 to 13.8%; e.g. b =
   64,700,268 = 2²·3·5,391,689, b = 104,933 prime). Both checkers and gmpy2 accepted them. The resume ran every
   find of the base kinds (83 finds, 94 members, A and B) again with the primes of b, b − 1 and b + 1 given to PFGW
-  as helper factors (`-h`): all 94 proved by PFGW. The spiral finds (77 in A and Cov) got PFGW's probable-prime
+  as helper factors (`-h`): all 94 proved by PFGW. The spiral finds (63 (corrected 11 Dec 2026: first written as 77,
+  a counting error; the stored certificates hold 63) in A and Cov) got PFGW's probable-prime
   test and gmpy2 only, as registered: no independent proof program is present.
 - **Prediction 3 (completeness): held** for all 16 hunts of A and Cov: the finds plus "not proved" equal gmpy2's
   set over every candidate, no other rejected entry. gm-norm found exactly the 26 published p, including p = 3 to
@@ -3353,7 +3355,8 @@ the same computer; this is a correctness session, so only times are affected and
   The check script also marked 9 spiral lines FAIL: their verdicts were right, but `kt prove` prints no
   "verdict:" line for the spiral kinds (see below); the gmult j = 1 certificate was then checked by hand (both
   checkers, PFGW PRP, gmpy2: OK).
-- **Prediction 8 (Gerbicz): held.** 0 failed in all 29 records (roof 6,061, gm-norm 10,904, em-norm 8,079
+- **Prediction 8 (Gerbicz): held.** 0 failed in all 24 (corrected 11 Dec 2026: first written as 29; the plan and the
+stored records hold 24) records (roof 6,061, gm-norm 10,904, em-norm 8,079
   checks; the GMP Fermat tests of the base kinds have none).
 - **Faults and oddities (no product code changed):**
   - `kt prove` for the spiral kinds ends without the "verdict: …" line the other families print (last line

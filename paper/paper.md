@@ -40,6 +40,10 @@ squaring loop, not a test in the program.
 Every test was written down with its prediction and pass mark before it ran. The paper lists the predictions that
 failed, most of them speed forecasts that were too optimistic, one pass mark that failed, and what is not known.
 
+Added on 11 December 2026: the program has since grown to twenty kinds of prime in four families, each find proved
+and certified, with a graphics-card test for the powers of a base and new sieves. Section 5.10 says what exists, what
+the recorded tests T56 and T57 show, and what is not yet measured.
+
 ---
 
 ## 1. Aim and scope
@@ -58,6 +62,9 @@ measured; no twin falsely claimed and none lost without notice; and records comp
 can repeat every step. **A record is not an aim.** The smallest pair on the Prime Pages' list of the twenty largest
 known twins has 71,298 digits and the largest 388,342 [1]; the largest pairs proven here have 10,000 digits, and
 Section 5.5 shows how far the program is from those sizes and why.
+
+Added on 11 December 2026: the program now also searches for 19 other kinds of prime. Section 5.10 describes them.
+The rest of this paper is about the twin search as it stood on 8 December 2026.
 
 Everything was measured on one desktop PC: Intel Core i5-11400F (6 cores, 12 threads, AVX-512 with one 512-bit FMA
 unit), held by the PC to 65 W, Windows 11. The graphics card of the PC (Nvidia RTX 4070) is not used by `kt`;
@@ -700,6 +707,119 @@ reported both members of that twin as probable primes, at 18.3 s each on one thr
 were not as registered and are listed in `TESTS.md`. Cyclo tests one member only; the −1 member, the proofs and
 a search were not part of this measurement.
 
+### 5.10 Since the twin search: twenty kinds of prime, their proofs, the graphics card and the sieves (T56, T57)
+
+Sections 1 to 5.9 describe the twin search as it stood on 8 December 2026. On 10 and 11 December 2026 the program
+went through versions 0.3.0 to 0.6.0 (`CHANGELOG.md`). This section says what exists now, which recorded tests cover
+it, and what is not measured. It adds to the sections above and changes none of their results. The statement in
+Section 1 that `kt` does not use the graphics card holds for 8 December only: the card now runs the tests of the
+K·2^m ± 1 hunts as well (`LOG.md`, T52 to T55), and tests of the powers of a base, below. This paper does not report
+T47 to T55.
+
+**Twenty kinds in four families** (`kt kinds`). Each kind sieves a range, tests the survivors and proves every find.
+
+| Family | Kinds | The numbers |
+|---|---|---|
+| K·2^m ± 1 (nine, 0.3.0) | `twin`, `riesel`, `proth`, `sophie`, `cunningham2`, `twin-sophie`, `chain3`, `chain3-2`, `bitwin` | K·2^m − 1 and K·2^m + 1, alone or in tuples (pairs, chains) |
+| Powers of a base b (four, 0.4.0) | `gfermat`, `cyclo-plus`, `cyclo-minus`, `cyclo` | b^(2^n) + 1; b^(2^n) − b^(2^(n−1)) + 1; b^(2^n) − b^(2^(n−1)) − 1; the last two together as a twin |
+| Sums of a few powers of 2 or 3 (three, 0.4.0) | `roof`, `gm-norm`, `em-norm` | 2^(2m) − k·2^m + 1; the norms of (1 + i)^p − 1 and of (1 − ω)^p − 1, p prime |
+| Spirals (four, 0.5.0) | `gspiral`, `gspiral-mirror`, `gmult`, `espiral` | \|z^L − i\|², \|z^L + i\|², \|(1 + i)^j·z^L − i\|², Norm(z^L + ω), with z = a + b·i or a + b·ω |
+
+(i is the square root of −1; ω is a cube root of 1 other than 1.)
+
+**Proofs and certificates.** Every find is proved, and gets a certificate. The first family keeps the proofs of
+Section 2.2. For the powers of a base, N − 1 proofs (Pocklington) and, for the −1 number, N + 1 proofs (Morrison).
+`roof`, `gm-norm` and `em-norm` have a test that is itself the proof. The spiral numbers have no N ± 1 proof; each
+probable prime is proved by a point of large known order on an elliptic curve with complex multiplication (the
+Goldwasser–Kilian criterion, `research/spiral_cm_proof.md`). On a few lines of the grid this proof cannot be made;
+a probable prime there is recorded and counted as "not proved", gets no certificate and is not a find. There are
+five certificate formats, and the separate checker `software/recheck_cert.py` reads all five with code of its own.
+
+**What T56 and T57 measured.** Both are correctness tests, all short, and no time in them is used as a result.
+
+- T56 (10 December 2026, the development code released as 0.3.0 (it still called itself 0.2.0)) took the nine kinds
+of the first family, on the processor and on the card. All
+  8 predictions held. The 54 finds (102 members) were all proved, their certificates accepted by the separate
+  checker, and each member proved again by PFGW. `kt` called 14 known primes prime (among them 2^19937 − 1) and
+  proved three known twins of 18,075 to 24,099 digits with certificates. A hunt that crossed three windows of K found
+  what a count over every K found in the two windows it tested to their end. The card ran
+  hunts of five of the kinds at 5,000 digits and gave equal records to the processor for the triples and `bitwin`.
+- T57 (11 December 2026, `kt` 0.4.0, processor only) took the eleven kinds added since: 24 hunts over given
+  ranges, each used up. 7 of 8 predictions held. The 201 finds (212 members) were all proved, and every certificate
+  was accepted by `kt recheck` and by the separate checker. Every member of the base kinds, `roof`, `gm-norm` and
+  `em-norm` was proved again by PFGW. In all 16 ranges the finds, with the spiral kinds' "not proved" numbers,
+  equalled the count of every candidate made with gmpy2. `gm-norm` found the 26 published p, `em-norm` 21 p below
+  11,000. "Not proved" was exactly the numbers on the lines the coverage rule names. The fast checked chain gave the
+  same records as GMP in four pairs of hunts, with no failed Gerbicz check. `kt prove` proved 62 primes (60 from
+  published lists; the largest of 36,725 digits) and refused or rejected what it should, except one number it should
+  have refused (below).
+- **The 63 spiral finds of T57 have no independent prover on this PC.** PFGW has no proof that applies to them. They
+  were confirmed as probable primes by PFGW and by gmpy2, and their certificates by the two checkers. They are not
+  confirmed by a second proof program.
+- **The prediction that failed (T57, number 7):** `kt prove --kind gfermat --b 3` was not refused; it answered "not
+  a prime". T57 also found oddities in exit codes, in the digits shown for some hunts, in the estimate of tests per
+  prime for `gm-norm` and `em-norm` (about 4.5 and 5.6 times too high) and in help texts. All but one field name were
+  mended in
+  version 0.5.0 (`CHANGELOG.md`; `LOG.md`, 11 December). T57 was not run again after the repair.
+- **Own mistakes in the plan of T57:** PFGW's N − 1 and N + 1 proofs needed the large prime factors of b,
+  b − 1 and b + 1 as helper factors, and the first pass left 6 finds at "probable prime". The run was repeated with them for the 83 finds of the base kinds,
+  and all 94 members were proved.
+- The sizes are small: the hunts of T57 span 2 to 5,248 digits, and one proof is of 36,725 digits.
+
+**The card for the powers of a base (version 0.6.0).** With `--device gpu`, a hunt of `gfermat`, `cyclo-plus` or
+`cyclo` runs the Fermat tests of its first number on the card, several numbers at once, at levels n = 11 to 23 and
+for every b below 2^31 (a few of the smallest b go to the processor). The numbers are held as digits in base b. The
+arithmetic is exact: a transform modulo two primes where a bound proved for each n (n up to 19) allows it; modulo
+three primes for larger b at n up to 19 and for every b at n = 20 to 23. The bounds are proofs by integer arithmetic,
+not measurements
+(`research/stage2_novel_ideas.md`). Every test runs under the same Gerbicz check as the processor's, and a number
+whose check fails goes to the processor. The proofs and the certificates are unchanged. Before a hunt the card's
+test is compared with GMP at the hunt's n and b.
+
+What is checked and what is not:
+
+- Whole tests on the card have been compared with GMP only up to n = 16.
+- Above n = 16 only short pieces have been compared: the first steps of tests, and the hardest starting values at
+  every n up to 23. A whole test at n = 20 was started and stopped unfinished. **No whole test above n = 16 has
+  finished.**
+- The sizes of the largest known primes of these forms (n = 21, read from the Prime Pages on 11 December 2026) fall
+  inside the card's range on paper; nothing was run on them here.
+- **No recorded test has timed the card on these kinds.** Short trials were made while building, on a PC shared with
+  other work. Their speeds are not reported here as results. Nor has a recorded test compared the card with the
+  processor for them.
+
+**The sieves (version 0.6.0).** The sieves of the eleven kinds added in 0.4.0 and 0.5.0 were rebuilt in two batches
+(`research/sieve_techniques.md`, sections 5 and 6). The aim was the same candidates in less work and at greater depth.
+
+- Only the primes that can divide the numbers are generated for `gfermat`, `cyclo-plus` and three of the spiral kinds
+  (p = 1 mod 2^(n+1), 3·2^n, 4L or 6L).
+- Roots and classes are found with Montgomery arithmetic, without building and sorting a list. For `gm-norm` and
+  `em-norm` one power is made per trial factor in place of two, and trial factors with a small prime factor are
+  skipped. `gmult` finds its classes from one root of each equation.
+- Every kind of these families sieves to 2^62 in bounded memory (about 150 MB shared by the threads and 8 MB for
+  each thread at 2^62). The spiral kinds stopped at 2^40 before.
+- Numbers with an algebraic factor are removed before the sieve: `gfermat` with b a perfect odd power, `cyclo-plus`
+  and `cyclo` with b = c^k and k prime to 6, `roof` with k = c² + 2 (m even) or k = 2d² − 2 (m odd). These are
+  always composite.
+- Square-root and root-of-unity searches can no longer loop forever on a composite modulus; they answer "no root".
+
+The new sieves were checked, not timed. Each was compared bit for bit with the old routine, kept for the purpose, on
+many levels, windows and depths; stages above 2^40 were compared with trial division by GMP or by the ring arithmetic;
+and each deliberate break of the code made a test fail. Two faults came to light that way: a test compared the
+progression generator with itself (it now compares it with every prime filtered by p mod m = 1), and the
+square-root searches looped forever on a composite modulus (now bounded). The sieves keep exactly the candidates the old ones kept,
+apart from the numbers with an algebraic factor. **How much faster they are is not measured in a recorded test.**
+
+**Not done, not measured.**
+
+- The card does not run `cyclo-minus`, the −1 number of `cyclo`, the sparse kinds or the spiral kinds. A design
+  exists (`research/card_all_kinds_design.md`); its costs are estimates, and it is being built.
+- The speed of the eleven kinds added since T56 on the processor has not been timed in a recorded test.
+- The cost of the spiral proof has not been measured in a recorded test. There is no checked rule for how often the
+spiral numbers are prime, and `kt estimate` gives none for them.
+- Larger sizes are untested: the eleven kinds were run in hunts only to a few thousand digits (T57).
+- b of 2^31 and more is not taken by the card.
+
 ---
 
 ## 6. Results
@@ -783,7 +903,15 @@ of arithmetic; the rates of Section 4 are.
   T18, T34, T35) and not above. Above about 20,000 digits the whole-PC rate of the fastest arithmetic falls off
   with the default settings (Section 5.5), and above about 281,000 digits its table of lengths ends.
 - **The card trial** (Section 5.9) times a squaring loop on one card model. It is not a test, it has no error
-  check built in, and its figures leave out everything a hunt does around the squarings.
+  check built in, and its figures leave out everything a hunt does around the squarings. Section 5.10 says what
+  has been built on the card since.
+- **The twenty kinds** (Section 5.10). T56 and T57 are correctness tests and all short; T57 ran the eleven newer
+  kinds on the processor only, to 5,248 digits in hunts and 36,725 in one proof. No recorded test has timed these
+  kinds, the card's test for the powers of a base, or the new sieves. Whole tests on the card are compared with GMP
+  up to n = 16 only; no whole test above n = 16 has finished. The 63 spiral finds of T57 have no independent proof
+  program on this PC: they are confirmed as probable primes by PFGW and gmpy2, and their certificates by the two
+  checkers. The spiral numbers have no checked rule for how often they are prime. The card does not yet run
+  `cyclo-minus`, the −1 number of `cyclo`, the sparse kinds or the spiral kinds.
 - **The model is a working assumption.** That a sieved candidate is prime with the probability the
   Bateman–Horn heuristic gives is not proven. The counts agree with it (pooled z = +0.02 for −1 primes in T34),
   which supports it at these sizes and does not prove it.
@@ -807,9 +935,13 @@ of arithmetic; the rates of Section 4 are.
 
 ### 7.2 What comes next
 
-Version 2 is not finished. None of the following is built; the order is the planned order, and each item will be
-measured against a prediction written down first (`research/stage2_novel_ideas.md` has the list with the
-expected gains).
+Version 2 is not finished. The list below was written on 8 December 2026, when none of it was built; the order is
+the planned order, and each item will be measured against a prediction written down first
+(`research/stage2_novel_ideas.md` has the list with the expected gains). By 11 December 2026 items 1, 2, 3, 4 and 7
+are built at least in part; this paper reports only on 2 and 3 (card tests for the K·2^m ± 1 hunts and, in 0.6.0, for
+the powers of a base; the second mode as the kinds
+`cyclo-plus`, `cyclo-minus` and `cyclo`, Section 5.10), and the program has a window (`kt gui`) and an installer.
+This paper does not report on items 1 and 4 to 7.
 
 1. **A rule for the whole PC at larger sizes** (Section 5.5): the number of lanes, the number of threads and
    the chain chosen from the transform length and the size of the cache, so that the gain measured in T43 and
@@ -833,7 +965,17 @@ expected gains).
 
 A sieve on the graphics card remains an estimate: the model of T34 gives 1.24 to 1.35 times at 10,000 digits at
 an estimated sieve rate, and nothing of it is measured. An installable version and searches for other kinds of
-primes are for after all of the above.
+primes were for after all of the above; both now exist (Section 5.10), ahead of that order.
+
+What comes next for the new kinds, in the order of `research/card_all_kinds_design.md` and not yet built:
+
+8. **The card for the other kinds:** `cyclo-minus` and the −1 number of `cyclo` first, then `roof`, `gm-norm` and
+   `em-norm`, a general exact engine, and the spiral kinds. The design's costs are estimates; a short measured trial
+   on each machine is to choose between the card and the processor.
+9. **Recorded tests that are missing:** the speed of the eleven kinds; the card's test for the powers of a base,
+   against the processor and with a whole test above n = 16; the new sieves; the cost of the spiral proof; and a
+   check of a rule for how often the spiral numbers are prime.
+10. **A second proof program for the spiral finds,** and the kinds at larger sizes.
 
 ---
 

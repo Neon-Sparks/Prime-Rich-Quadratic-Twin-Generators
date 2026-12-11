@@ -13,7 +13,7 @@ card; of the other three, the powers of a base can use a graphics card for the t
 line.
 
 **Status (11 Dec 2026): work in progress.** The first release (7 Dec 2026) reached 5,000 digits; version 2, in
-this repository, has proven twins of 10,000 digits and is not finished. Version 0.5.0, a pre-release, has
+this repository, has proven twins of 10,000 digits and is not finished. Version 0.6.0, a pre-release, has
 ready-made downloads for Windows and Linux (see [Install](#install)), 20 kinds of prime in four families, and a
 window front end, and runs the tests of the first family on a graphics card through OpenCL where one is found.
 It is written and measured
@@ -31,7 +31,7 @@ automatically on Windows and Linux, and its fastest arithmetic on the processor 
 
 ## Install
 
-Ready-made downloads, from version 0.2.0 (pre-releases; the newest is 0.5.0), are on the
+Ready-made downloads, from version 0.2.0 (pre-releases; the newest is 0.6.0), are on the
 [Releases page](https://github.com/Neon-Sparks/kt-twin-prime-search/releases): an installer and a zip for
 Windows, a tar.gz for Linux, and a file with the SHA-256 of each. The Windows installer adds a Start-menu entry
 **kt** that opens the window, and **kt command line** for typed commands. The
@@ -298,8 +298,9 @@ good k gives many more twins in a range of c, but not more twins per hour (test 
 
 Version 2 is not finished. Since this section was first written, the tests on the graphics card, ready-made
 downloads for Windows and Linux (0.2.0), nine kinds of prime and a first window (0.3.0), seven more kinds and
-the window's second stage (0.4.0), and the four spiral kinds with their elliptic-curve proof (0.5.0) have been
-built. Planned: more of the window; speed work. The ideas
+the window's second stage (0.4.0), the four spiral kinds with their elliptic-curve proof (0.5.0), and the card's
+test for the powers of a base with faster, deeper sieves for the eleven newer kinds (0.6.0) have been built.
+Planned: the card for the remaining kinds; more speed work; more of the window. The ideas
 considered, with their expected gains, are in `research/stage2_novel_ideas.md`, and the paper's Section 7 says
 what the work does not cover.
 
