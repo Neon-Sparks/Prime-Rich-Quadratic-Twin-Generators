@@ -245,6 +245,73 @@ the same time. Not measured: the base-b step of `gfermat` at the same sizes, so 
 3.5 is not yet checked. D is a power of two, so a number just above a limit pays for twice the digits (the
 1,000,000-digit case uses 84% of D = 2^17).
 
+### Ready for the hunts: any power, a base per number, programs kept, batch size
+
+Built so that the sparse and spiral hunts can use the engine once it is wired in (the wiring into kt-core and
+kt-cli is a later job). All in `general.rs` and `general.cl`; no shared file changed for this part.
+
+- **Any power.** `power_checked_general(card, &[PowerJob { n, a, e }], batch) -> Vec<Power { residue, stats }>`:
+  a^E mod N for any E ≥ 1, each job with its own base and exponent, under the same Gerbicz–Li check (exponents of
+  different lengths read from the top with the longest's blocks; shorter ones hold 1 in their leading steps).
+  `fermat_checked_general` is now the case E = N − 1 (signature and tests unchanged). The gcd(a, N) > 1 routing
+  stays (GMP before the chain, a fallback). Refused, nothing run: E = 0, a base below 2 or from 2^32, an N even,
+  below 3 or above the limit of the batch's largest base.
+- **Mixed bases: a factor per lane in the kernels**, not grouping on the host. `gtcar`'s factor became a buffer
+  of one word per number (`fas[nb]` in place of one `fa` for all), which is one line in the kernel and needs no
+  second chain per base. **The bound** is the one of the batch's largest base a_max: kt, the digit bounds and
+  `n_limit` are taken for a_max, and a value with a smaller factor is smaller, so every lane is inside the proof.
+  The price: a batch with a large base takes a smaller N limit (about R/(4·a_max)), so a number near a length's
+  limit for a = 3 may need the next D in a batch with a = 2^31 − 1.
+- **Programs kept per card.** The programs of one set of build options (the length's settings, the batch and the
+  digit size; the base and the exponent are not among them) are built once per card's context and kept (at most
+  24, the oldest dropped first); a kept program holds its context, so a context's handle is never reused while it
+  is listed. Test hook `general_compiles(card)`.
+- **Batch size.** `general_batch(card, bits, a)` (and `general_batch_for(bits, a, memory, max_alloc)` without a
+  card): the largest batch up to 32 (`BATCH_CAP`) whose `general_memory` with the product buffers fits the card's
+  reported memory and whose largest buffer fits its largest allocation, the same two checks a chain makes; at
+  least 1. On a card of 12 GB with 3 GB largest allocation: 32 up to 10,000,000 bits, 26 at 100,000,000, 12 at
+  250,000,000.
+- **The three uses**, each taking plain numbers, batching by `general_batch` at the largest size and base among
+  them, and returning `Outcome { result, residue, stats }` per number with flagged or failed lanes already GMP's:
+  - `fermat_batch(card, ns)`: Fermat to base 3, the verdict of `kt_core::kind::cm_proof::prp_checked` (the spiral
+    kinds' test); N below 5 or even decided on the processor as that function does (2 and 3 true).
+  - `half_power_batch(card, &[(n, a)])`: r = a^((N−1)/2), result r = N − 1 (roof, gm-norm; the Jacobi −1 base is
+    the caller's, as `proth_base` chooses it).
+  - `third_power_batch(card, &[(n, a)])`: c = a^((N−1)/3) and `Cubic::{Prime, NextBase, Composite}` (em-norm; the
+    caller tries the next base on `NextBase`); refused where 3 does not divide N − 1.
+
+**Tests added** (`general_card.rs`; each seen to fail with the code changed on purpose, then pass):
+
+- `power_against_gmp_exponents_and_bases`: one batch of 32 jobs at 40, 700, 5000 and 12,000 bits (mixed lengths),
+  bases 2, 3, 5, 65,537, 1,000,003, 2^31 − 1, 2^32 − 1, exponents 1, 2, 2^64, a power of two longer than N, all
+  ones longer than N, runs of 200 ones and zeros, short and long random: equal to GMP. With every lane given lane
+  0's factor it fails.
+- `mixed_bases_take_the_largest_bound`: an N at the a = 3 limit of D = 16 goes to D = 32 in a batch with
+  2^31 − 1, and D = 16 is refused; bases 3, 2^31 − 1 and 65,537 word for word against the model at D = 256 and
+  2^13; the power's refusals. Fails with lane 0's factor for all, and with the smallest base's bound.
+- `second_chain_builds_nothing`: a second chain of the same length and batch (other N, bases and block) builds no
+  program, another length does. Fails with the cache turned off.
+- `batch_fits_the_memory` (no timing): the cap, 1 without memory, never growing with size, the batch fits and the
+  next does not. Fails with the product buffers left out of the count.
+- `half_powers_of_roof_and_gm_norm`: roof primes and composites found by GMP at m = 300 and 1000, the gm-norm
+  primes of p = 1367, 3041, 10141, 27529 (up to 8,288 digits) and three gm-norm composites, roof numbers of about
+  10,000 digits; verdicts as GMP says. Fails comparing r with 1 in place of N − 1.
+- `third_powers_of_em_norm`: em-norm primes found by GMP up to p = 1500 with their first non-cubic base,
+  a cubic-residue case (`NextBase`), composites with base 2. Fails with (N − 1)/2 in place of (N − 1)/3.
+- `fermat_of_spiral_kinds`: gspiral, gspiral-mirror, gmult and espiral numbers built from their formulas, six
+  probable primes among them, up to 12,339 bits; N = 1, 2, 3, 4. Fails without the small-N rule (N = 1 gives
+  E = 0).
+- `power_faults_are_caught`: mixed bases, random 3000-bit exponents; a digit changed in the blocks and one in the
+  check's own steps are caught by the check, the top digit raised is flagged; each job then GMP's. Fails with the
+  check's comparison removed.
+- `power_first_steps_at_100k_digits`: 300 steps with bases 3, 2^31 − 1 and 7 at about 332,000 bits (D = 2^14),
+  including a roof number: equal to GMP.
+
+**Not covered:** the convenience functions choose no base themselves (the Jacobi −1 base and em-norm's next base
+stay the caller's, as in kt-core); one batch takes one D, so a batch mixing very different sizes pays for the
+largest; the cache's key includes the batch, so a new batch size builds again; nothing here is wired into kt-core
+or kt-cli; no new timing was taken (the card was shared).
+
 ### Left for later
 
 - Wiring into hunts, the trial and the command line (after the shared files are merged).

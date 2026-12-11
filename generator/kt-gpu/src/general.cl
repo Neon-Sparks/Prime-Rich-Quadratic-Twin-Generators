@@ -132,17 +132,18 @@ inline uint gover(const gu128 v, const int k)
     __global const uint* r2 = a + (size_t)(B + nb) * LEN;                       \
     __global const uint* r3 = a + (size_t)(2 * B + nb) * LEN;
 
-// T = f * (the product in a), places j0 .. j0 + GCNT - 1 of 2*GDN; f is fa where `sq` is 1 and the step's bit of
-// the number is 1, else 1. The low half goes to tl, the high half to th (GDN digits per number each).
+// T = f * (the product in a), places j0 .. j0 + GCNT - 1 of 2*GDN; f is the number's own factor fas[nb] (its base a)
+// where `sq` is 1 and the step's bit of the number is 1, else 1. The low half goes to tl, the high half to th (GDN
+// digits per number each).
 __kernel void gtcar(__global const uint* a, __global uint* tl, __global uint* th, __global const uint* bits,
-                    __global uint* flags, const uint bw, const uint step, const uint sq, const uint fa, const uint k)
+                    __global uint* flags, const uint bw, const uint step, const uint sq, __global const uint* fas, const uint k)
 {
     const size_t g = get_global_id(0);
     const uint per = LEN / GCNT;
     const uint nb = (uint)(g / per);
     const int j0 = (int)(g % per) * GCNT;
     GRES
-    const ulong f = (sq && ((bits[(size_t)nb * bw + (step >> 5)] >> (step & 31u)) & 1u)) ? (ulong)fa : 1UL;
+    const ulong f = (sq && ((bits[(size_t)nb * bw + (step >> 5)] >> (step & 31u)) & 1u)) ? (ulong)fas[nb] : 1UL;
 #define GT(i) gtimes(ggarner(r1, r2, r3, (i)), f)
     uint bad = 0u;
     ulong s[GCNT + 1];
