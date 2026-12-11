@@ -110,6 +110,13 @@ fn card_hunt_equals_processor_hunt() {
                 v["settings"].as_object_mut().unwrap().remove("chain");
             }
         }
+        if kind.members().len() == 2 {
+            // cyclo: the card's record also counts the checks of the -1 test on the card (b = 947).
+            assert!(on_card.gerbicz_checks > on_cpu.gerbicz_checks, "{} {}", on_card.gerbicz_checks, on_cpu.gerbicz_checks);
+            for v in [&mut a, &mut b] {
+                v.as_object_mut().unwrap().remove("gerbicz_checks");
+            }
+        }
         assert_eq!(a, b, "{}", kind.name());
         if minus {
             // 61932^2048 - 61932^1024 - 1 (9,814 digits), a prime of the form, found and proved by the card's hunt.
@@ -262,4 +269,25 @@ fn card_hunt_refusals() {
     let e = hunt_with(&config(&GFERMAT, 8, 2, 100, &r), &AtomicBool::new(false), Some(&dev)).unwrap_err();
     assert!(e.contains("does not take") && e.contains("--device cpu"), "{e}");
     std::fs::remove_dir_all(&r).ok();
+}
+
+/// The members of one b of cyclo at n = 11 with the card for the later member: b = 947, whose +1 number is prime,
+/// has its −1 number tested on the card. b = 3 is the b whose −1 number the card does not take while it takes the +1
+/// number, but that +1 number is only a base-3 probable prime (3^(3·2^n) = 1 modulo it), not a prime, so its −1 number
+/// is never tested; that branch is run in kt-core (`device_refusing_the_minus_member`). The verdicts are GMP's.
+#[test]
+fn minus_member_on_the_card() {
+    use kt_core::basehunt::{test_group_given, BasePath};
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(dev) = card() else { return };
+    let n = 11;
+    assert!(kt_gpu::base::card_takes(BaseMember::CycloPlus, 3, n) && !kt_gpu::base::card_takes(BaseMember::CycloMinus, 3, n));
+    let out = test_group_given(&CYCLO, &[3], n, BasePath::Gmp, &[None], 0.0, Some(&dev)).unwrap().pop().unwrap();
+    assert_eq!(out.tested, [(BaseMember::CycloPlus, false)]);
+    let b = 947;
+    let out = test_group_given(&CYCLO, &[b], n, BasePath::Gmp, &[None], 0.0, Some(&dev)).unwrap().pop().unwrap();
+    let minus = BaseMember::CycloMinus.value(b, n).is_probably_prime(30) != rug::integer::IsPrime::No;
+    assert_eq!(out.tested, [(BaseMember::CycloPlus, true), (BaseMember::CycloMinus, minus)]);
+    assert_eq!((out.later_on_device, out.later_to_processor), (1, 0));
+    assert!(out.later_stats.gerbicz_checks > 0 && out.later_stats.gerbicz_failures == 0);
 }

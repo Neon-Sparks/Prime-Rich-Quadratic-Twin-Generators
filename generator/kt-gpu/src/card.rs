@@ -1015,6 +1015,12 @@ impl Card {
         self.calls.get()
     }
 
+    /// Test hook: the batch (numbers side by side) of the base family's chain now loaded, if any.
+    #[doc(hidden)]
+    pub fn base_batch(&self) -> Option<usize> {
+        self.bset.as_ref().map(|s| s.batch)
+    }
+
     /// Test hook: the programs built from the kernels' source since the card was opened.
     #[doc(hidden)]
     pub fn compiles(&self) -> u64 {

@@ -369,7 +369,10 @@ every b. Whole tests on the card have been compared with GMP up to n = 16 (of th
 to 13); above that the card's arithmetic has been checked against GMP in short pieces (a few steps from the
 hardest starting values at every n up to 23), not by a whole test. At some levels the smallest b go to the
 processor: b = 4 at n = 23 for `gfermat`; b = 3 from n = 12 and b = 4 from n = 19 for the +1 cyclotomic number;
-b = 3 at every n, b = 4 from n = 19 and b = 5 at n = 23 for the −1 cyclotomic number. `kt estimate --kind gfermat … --device gpu` measures the card's rate with the same short trial,
+b = 3 at every n, b = 4 from n = 19 and b = 5 at n = 23 for the −1 cyclotomic number. Before a hunt the card
+is checked against GMP at its n and b for each number it will test (for `cyclo`, the +1 and the −1 number). If
+the card stops with an error on a test of the −1 number of `cyclo`, that number is tested on the processor and
+the hunt goes on. `kt estimate --kind gfermat … --device gpu` measures the card's rate with the same short trial,
 or with `--no-trial` and no `--rate` gives no estimate ("not estimated").
 
 `--finds N` sets the target for any kind; `--twins` (twin, cyclo) and `--primes` (the single-prime kinds) are
@@ -522,7 +525,7 @@ card, only on the processor, or only for some kinds):
 | `--device auto: …` | Where the tests run, and if not on the card, the reason in one line. |
 | `kind riesel: K*2^m-1; record mode: K odd in [A, B) (… odd K of 40 bits), m = …, numbers of D-D digits` | The kind and the range: which K, which m, and the size of the numbers. For twins the line begins `record mode:` and says `pairs of D-D digits`. |
 | `kind gfermat: b^(2^n)+1 at n = …; b in [A, B) (…), numbers of D-D digits` | The same for the powers of a base: the level n, the range of b and the size. roof names m and the range of k; gm-norm and em-norm the range of p. |
-| `kind …: the checked Fermat test of …`, `kind … runs on the processor only: …` | How the kind's numbers are tested and proved (kinds other than twin). |
+| `kind …: the checked Fermat test of …`, `kind …: a Fermat test to base 3 of … on the processor …`, `kind … runs on the processor only: …` | How the kind's numbers are tested and proved (kinds other than twin). For the powers of a base the line also says that with `--device gpu` the card makes the Fermat tests at n = 11 to 23; the sparse and spiral kinds run on the processor only. |
 | `Fermat tests of b^(2^n)+1: …` | Powers of a base: whether the program's own checked test or GMP is used, and why (see [Kinds of prime](#kinds-of-prime)). |
 | `reduce auto resolved to …` | The arithmetic chosen on the processor (`vfft`, `fft` or `special`). |
 | `t_test = … s` | The time of one test, measured. The sieve depth is set from it. |

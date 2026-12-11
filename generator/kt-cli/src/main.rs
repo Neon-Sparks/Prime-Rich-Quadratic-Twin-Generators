@@ -1813,9 +1813,17 @@ fn base_card_for_hunt(cfg: &mut HuntConfig, spec: &BaseSpec, index: usize) -> Re
     let b0 = if kt_gpu::base::card_takes(m, plan.lo, plan.n) { plan.lo } else { plan.b_of(plan.candidates - 1) };
     let mut card = kt_gpu::Card::open(index)?;
     let name = card.info().name.clone();
-    kt_gpu::base::check_at(&mut card, m, b0, plan.n, 64)
-        .map_err(|e| format!("--device gpu: the graphics card {name} failed its check at the hunt's size ({e}); use --device cpu"))?;
-    human(&format!("[{tag}] the graphics card {name} passed its check at n = {}, b = {b0} (64 steps against GMP)", plan.n));
+    // Every member the card will test is checked against GMP first: for cyclo the -1 number as well (its own fold).
+    for (j, &mj) in spec.kind.members().iter().enumerate() {
+        let bj = if j == 0 || kt_gpu::base::card_takes(mj, b0, plan.n) { b0 } else { plan.b_of(plan.candidates - 1) };
+        if j > 0 && !kt_gpu::base::card_takes(mj, bj, plan.n) {
+            continue;
+        }
+        kt_gpu::base::check_at(&mut card, mj, bj, plan.n, 64).map_err(|e| {
+            format!("--device gpu: the graphics card {name} failed its check of {} at the hunt's size ({e}); use --device cpu", mj.label())
+        })?;
+        human(&format!("[{tag}] the graphics card {name} passed its check of {} at n = {}, b = {bj} (64 steps against GMP)", mj.label(), plan.n));
+    }
     let report = kt_gpu::base::base_trial(&mut card, m, b0, plan.n, 1.0)?;
     human(&format!("[{tag}] the card's arithmetic at this size: {}", report.arith));
     for &(b, rate) in &report.trial {
@@ -3368,7 +3376,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("kt_prove_base_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let lines = prove_base(&CYCLO, 28, 5, None, &dir).unwrap();
-        assert!(lines[0].contains("runs on the processor only") && lines[0].contains("GMP"), "{lines:?}");
+        // The proof runs on the processor; the line says the card makes the Fermat tests in hunts with --device gpu.
+        assert!(!lines[0].contains("processor only") && !lines[0].contains("does not take"), "{lines:?}");
+        assert!(lines[0].contains("on the processor") && lines[0].contains("GMP") && lines[0].contains("--device gpu"), "{lines:?}");
+        assert!(lines[0].contains("n = 11 to 23"), "{lines:?}");
         assert!(lines.iter().any(|l| l.starts_with("twin proven: ")), "{lines:?}");
         let last = lines.last().unwrap();
         assert!(last.starts_with("verdict: a twin, every member proven prime") && last.contains("kt-base-cert-1"), "{last}");

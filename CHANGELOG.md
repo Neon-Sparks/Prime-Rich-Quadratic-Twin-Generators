@@ -17,7 +17,17 @@ In preparation. A pre-release: it works and is checked, but it is still being de
   n = 11 down to 3,063,074 at n = 19); above that it uses three primes. The bound is proved in the research notes.
   Whole tests of this number on the card have been compared with GMP at n = 11 to 13; above that only shorter
   pieces have been. The sessions' `card_tests` and `card_to_processor` now count the tests of every number, not
-  only the first. The proofs stay on the processor.
+  only the first. The proofs stay on the processor. Before a `cyclo` hunt the card is checked against GMP for both
+  numbers, and a test of one number alone uses a chain of one number.
+- **The −1 number's card tests are counted, and a card error on one does not stop a hunt.** In a `cyclo` hunt on the
+  card, the checks of the −1 number's tests (`gerbicz_checks`, `gerbicz_failures`, `fft_fallbacks`) are now added to
+  the record; an error of the card on such a test now has that number tested on the processor, counted as handed to
+  it, and the hunt goes on.
+- **Corrected: the line of the base kinds no longer says they run on the processor only.** Since 0.6.0 the card takes
+  `gfermat`, `cyclo-plus` and `cyclo` (and now `cyclo-minus`), but `kt prove` and hunts on the processor said the kind
+  "runs on the processor only". The line now says that the proofs run on the
+  processor and that with `--device gpu` the card makes the Fermat tests at n = 11 to 23; `kt estimate` and the
+  refusal of a device that cannot test these numbers say the same.
 
 ## 0.6.0
 

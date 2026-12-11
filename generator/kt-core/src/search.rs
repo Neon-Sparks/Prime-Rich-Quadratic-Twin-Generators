@@ -2775,7 +2775,8 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             Some(bd) => Some(bd),
             None => {
                 return Err(format!(
-                    "kind {} runs on the processor only, with GMP; the device {} does not take it",
+                    "kind {}: the device {} does not test the numbers of a base b (a graphics card opened for the \
+                     base family does, with --device gpu)",
                     spec.kind.name(),
                     d.name()
                 ))

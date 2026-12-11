@@ -617,6 +617,12 @@ impl BaseCardDevice {
         self.batches.lock().expect("lock").insert(n, batch.max(1));
         self
     }
+
+    /// Test hook: the batch of the chain the last call loaded on the card.
+    #[doc(hidden)]
+    pub fn chain_batch(&self) -> Option<usize> {
+        self.card.lock().ok().and_then(|c| c.base_batch())
+    }
 }
 
 impl FermatDevice for BaseCardDevice {
@@ -646,7 +652,9 @@ impl BaseDevice for BaseCardDevice {
         set.or_else(|| base_arith(n).map(|a| a.batch)).unwrap_or(1)
     }
     fn fermat(&self, member: BaseMember, bs: &[u64], n: u32) -> Result<Vec<(bool, ArithStats)>> {
-        let batch = self.batch(member, n);
+        // One number alone (the −1 member of cyclo after a proved +1 member) gets a chain of one lane, not a batch
+        // of copies of it.
+        let batch = if bs.len() == 1 { 1 } else { self.batch(member, n) };
         let mut card = self.card.lock().map_err(|_| "graphics card: lock poisoned".to_string())?;
         let mut out = Vec::with_capacity(bs.len());
         for chunk in bs.chunks(batch) {

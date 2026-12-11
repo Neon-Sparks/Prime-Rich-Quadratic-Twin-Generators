@@ -563,11 +563,26 @@ fn faults_are_caught() {
 /// to GMP.
 #[test]
 fn three_prime_faults_at_n20() {
+    three_prime_faults(GFermat, 20, [1_000_000, 2_524_190, 3_000_000]);
+}
+
+/// [`three_prime_faults_at_n20`] for the −1 member, at n = 20 (three primes only; about 12 s).
+#[test]
+fn three_prime_faults_minus_n20() {
+    three_prime_faults(CycloMinus, 20, [1_000_000, 2_524_190, 3_000_000]);
+}
+
+/// The same faults for the −1 member at n = 11 on three primes (b above the two-prime limit, up to 2^31 − 1);
+/// seconds.
+#[test]
+fn three_prime_faults_minus_n11() {
+    three_prime_faults(CycloMinus, 11, [60_000_000, 1_000_000_000, B_LIMIT - 1]);
+}
+
+fn three_prime_faults(member: BaseMember, n: u32, bs: [u64; 3]) {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(mut c) = card() else { return };
-    let n = 20;
-    let bs = [1_000_000u64, 2_524_190, 3_000_000];
-    let mut ch = CardChain::new(&mut c, GFermat, &bs, n, 3, 64).unwrap();
+    let mut ch = CardChain::new(&mut c, member, &bs, n, 3, 64).unwrap();
     assert_eq!(ch.primes(), 3);
     let mut xs: Vec<Integer> = (0..3).map(|l| Integer::from(ch.modulus(l) / 7u32) + 11u32).collect();
     for (l, x) in xs.iter().enumerate() {
@@ -586,8 +601,8 @@ fn three_prime_faults_at_n20() {
             *x = step_gmp(x, ch.modulus(l), step % 2 == 0);
         }
         for (l, x) in xs.iter().enumerate() {
-            assert!(!ch.failed(l).unwrap(), "lane {l}: no flag");
-            assert_eq!(ch.get(l).unwrap(), *x, "lane {l} after the fault in lane {lane}");
+            assert!(!ch.failed(l).unwrap(), "{member:?} lane {l}: no flag");
+            assert_eq!(ch.get(l).unwrap(), *x, "{member:?} lane {l} after the fault in lane {lane}");
         }
     }
 }
@@ -933,5 +948,20 @@ fn minus_steps_match_gmp_quick() {
                 }
             }
         }
+    }
+}
+
+/// A test of one number (the −1 member of cyclo after a proved +1 member) loads a chain of one lane, not a whole
+/// batch of copies of it; the verdict is GMP's.
+#[test]
+fn one_number_one_lane() {
+    use kt_core::device::BaseDevice;
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(c) = card() else { return };
+    let dev = kt_gpu::base::BaseCardDevice::new(c).with_batch(11, 64);
+    for (bs, lanes) in [(vec![947u64], 1), (vec![61_932, 61_933], 64)] {
+        let got = dev.fermat(CycloMinus, &bs, 11).unwrap();
+        assert_eq!(got.iter().map(|g| g.0).collect::<Vec<_>>(), gmp_verdicts(CycloMinus, 11, &bs), "{bs:?}");
+        assert_eq!(dev.chain_batch(), Some(lanes), "{bs:?}");
     }
 }

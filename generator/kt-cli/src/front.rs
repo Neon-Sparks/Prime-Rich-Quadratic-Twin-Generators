@@ -683,7 +683,7 @@ pub fn estimate_base(ask: &BaseEstimateAsk, say: &mut dyn FnMut(String)) -> Resu
         "constant": kind.constant(plan.n),
         "device": "cpu",
         "device_name": null,
-        "why": "this kind runs on the processor only (GMP, or the program's own checked test for its +1 members)",
+        "why": "the processor (GMP, or the program's own checked test for its +1 members): cpu and auto give it for this kind; with --device gpu the graphics card makes the Fermat tests of this kind at n = 11 to 23",
         "threads": threads,
         "rate": rate,
         "rate_source": rate_source,
