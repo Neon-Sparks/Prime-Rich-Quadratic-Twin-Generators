@@ -2,44 +2,72 @@
 
 Each version's section is also the text of its release on GitHub.
 
-## Unreleased
+## 0.7.0
+
+In preparation. A pre-release: it works and is checked, but it is still being developed. The user guide
+(`USER_GUIDE.md`) describes everything below.
 
 - **The card takes the −1 cyclotomic number.** With `--device gpu`, hunts of `cyclo-minus` now run the Fermat tests
   of b^(2^n) − b^(2^(n−1)) − 1 on the graphics card, and hunts of `cyclo` run both of their numbers there (the −1
-  number of each b whose +1 number is proved prime), at levels n from 11 to 23 and every b these kinds take up to
-  2,147,483,647, except the smallest few (b = 3, and 4 or 5 at the largest n). Before, these numbers ran on the
-  processor with GMP only. The card's exact arithmetic folds the square with a few additions (b^(2^n) is
-  b^(2^(n−1)) + 1 modulo this number), under the same Gerbicz check; a failed check is tested again with GMP. Its
-  two-prime arithmetic reaches about 0.37 bit less far in b than for the +1 number (49,009,372 at n = 11 down to
-  3,063,074 at n = 19); above that it uses three primes. The bound is proved in the research notes. The sessions'
-  `card_tests` and `card_to_processor` now count the tests of every number, not only the first. A first hunt of
-  `cyclo-minus` at n = 11 on the card found and proved 20165^2048 − 20165^1024 − 1, 57524^2048 − 57524^1024 − 1 and
-  61932^2048 − 61932^1024 − 1 (8,816 to 9,814 digits). A first timing on one machine, not registered: at b =
-  100,000 the card made 6.5 tests per second at n = 12 (20,480 digits) and 0.33 at n = 14 (81,920 digits), GMP on
-  12 threads 0.21 and 0.0084, about 31 and 39 times fewer.
-- **The card's test for the powers of a base reaches record sizes.** The card now takes `gfermat` and the +1
-  numbers of `cyclo-plus` and `cyclo` at levels n from 11 to 23 (was 11 to 19) and every b these kinds take, up
-  to 2,147,483,647, at every n (was 64,723,556 at n = 11 down to 4,045,218 at n = 19). Above the old limits, and
-  at every n from 20, its exact transform works modulo three primes (the old two-prime arithmetic stays where its
-  bound holds); the bound is proved in the research notes, and the chain is compared with GMP at the top of each
-  path at every n. `kt kinds --json` gives the new `limits.gpu`.
+  number of each b whose +1 number is proved prime), at levels n from 11 to 23 and for every b a hunt takes (below
+  2^31), except the smallest few (b = 3 at every n, b = 4 from n = 19 and b = 5 at n = 23), which go to the
+  processor. In 0.6.0 these numbers ran on the processor with GMP only. The card's exact arithmetic folds the square
+  with a few additions (b^(2^n) is b^(2^(n−1)) + 1 modulo this number), under the same Gerbicz check; a failed check
+  is tested again with GMP. Its two-prime arithmetic reaches less far in b than for the +1 number (49,009,372 at
+  n = 11 down to 3,063,074 at n = 19); above that it uses three primes. The bound is proved in the research notes.
+  Whole tests of this number on the card have been compared with GMP at n = 11 to 13; above that only shorter
+  pieces have been. The sessions' `card_tests` and `card_to_processor` now count the tests of every number, not
+  only the first. The proofs stay on the processor.
+
+## 0.6.0
+
+11 December 2026. A pre-release: it works and is checked, but it is still being developed. The user guide
+(`USER_GUIDE.md`) describes everything below.
+
 - **The graphics card for the powers of a base.** With `--device gpu`, hunts of `gfermat`, `cyclo-plus` and
-  `cyclo` make the Fermat tests of their first number (b^(2^n) + 1, or b^(2^n) − b^(2^(n−1)) + 1) on the card,
-  several numbers at once, at levels n from 11 to 19 and b up to a limit proved for each n (64,723,556 at n = 11
-  down to 4,045,218 at n = 19 for b^(2^n) + 1; `kt kinds --json` lists them). The card computes in the digits of
-  base b with exact whole-number arithmetic, under the same Gerbicz check as the processor's test; a failed check,
-  and every b the card does not take, is tested on the processor. The proofs, the −1 numbers of `cyclo` and
-  `cyclo-minus` stay on the processor, and the certificates do not change. Before a hunt the card's test is
+  `cyclo` run the Fermat tests of their first number (b^(2^n) + 1, or b^(2^n) − b^(2^(n−1)) + 1) on the card,
+  several numbers at once, at levels n from 11 to 23 and for every b a hunt takes (below 2^31), apart from a few
+  of the smallest b at some levels. Up to a proved limit per n (n up to 19) the card uses two primes, above it and
+  from n = 20 three. The arithmetic is exact and under the same Gerbicz check as the processor's test. A failed
+  check, and every b the card does not take, goes to the processor. Whole tests have been compared with GMP up to
+  n = 16; above that only short pieces have been (the hardest starting values at every n, n = 21 to 23 in a test
+  run by hand). `--device auto` still gives the processor for these kinds. The proofs, `cyclo-minus` and the −1
+  number of `cyclo` stay on the processor, and the certificates do not change. Before a hunt the card's test is
   compared with GMP at the hunt's n and b, and a short batch trial picks the batch. The record's
   `settings.reduce_resolved` says `card` when the card made a test in the last run (else `vfft`); its sessions
   name the card and count the tests the card made (`card_tests`) and those it handed to the processor
   (`card_to_processor`). A new tag on the card measures its test time (`t_test`) with one batch on the card, not
-  with three GMP tests, which at large n took minutes before the card started. If the card fails during a hunt,
-  the hunt stops with the error, as for the other kinds.
-  `--device auto` still gives the processor for these kinds.
+  with three GMP tests, which was slow at large n. If the card fails during a hunt, the hunt stops with the
+  error, as for the other kinds. `kt kinds --json` gives `limits.gpu`.
 - `kt estimate --device gpu` for these kinds measures the card with the same short trial, or gives no estimate
   with `--no-trial` and no `--rate`. `kt kinds` and `kt kinds --json` (`devices`, `limits.gpu`) and the window's
   device choice say which kinds take the card and where.
+- Square-root and root-of-unity searches in the sieves can no longer loop forever when a fault gives them a
+  composite modulus; they now answer 'no root'.
+- **Faster and deeper sieves for the powers of a base, roof, gm-norm, em-norm and the spiral kinds.** The sieve
+  keeps exactly the candidates it kept before at every depth, apart from the numbers with an algebraic factor
+  (last point below); it gets there with less work:
+  - `gfermat`, `cyclo-plus`, `gspiral`, `gspiral-mirror` and `espiral` generate only the primes that can divide
+    these numbers (p = 1 mod 2^(n+1), 3·2^n, 4L or 6L), not every prime.
+  - Roots and classes are found with the K·2^m sieve's arithmetic, without building and
+    sorting a list. Where the window holds few b against the roots of a prime, each b is tested against that
+    prime directly.
+  - gm-norm and em-norm: one power per trial factor instead of two, and trial factors with a small prime factor
+    are skipped before any power.
+  - `gmult` finds its classes with the same arithmetic: one root of each equation, then all the others
+    from it, instead of a tree of square roots.
+  - Every kind of these families now sieves to 2^62 in bounded memory (before, the spiral kinds stopped at 2^40,
+    and deep bounds of the others could not be reached in practice). The sieving primes are made once and shared
+    by all threads: those up to 2^26 as numbers, the larger ones as the gap to the one before, one byte each. At
+    2^62 that is about 150 MB in all, plus 8 MB for each thread. A bound above 2^62 is refused, with the reason
+    (the arithmetic needs primes below 2^63).
+  - `--depth auto` for these families now goes up to 2^62 (it stopped at 2^40, reached at about 102,000 digits).
+    The rule itself is unchanged.
+  - New: candidates whose number has an algebraic factor are removed before the sieve. `gfermat`: b a perfect odd
+    power. `cyclo-plus` and `cyclo`: b = c^k with k prime to 6. Roof: k = c² + 2 (m even) or k = 2d² − 2 (m odd),
+    where the number splits into two factors. These numbers are always composite. `cyclo-minus`, `gm-norm`
+    and `em-norm` have no such factors; the spiral kinds have some, which are not removed because the gain would
+    be negligible (`research/sieve_techniques.md` says why).
 
 ## 0.5.0
 

@@ -28,6 +28,7 @@
 
 use crate::family::Result;
 use crate::modp::{mulmod, powmod, sqrt_mod};
+use crate::sieve::Mont;
 use rug::ops::Pow;
 use rug::Integer;
 
@@ -178,6 +179,99 @@ impl BaseMember {
         out
     }
 
+    /// The modulus M of the member's factor law where it is a progression (every prime factor is 1 mod M): 2^(n+1)
+    /// for b^(2^n) + 1, 3·2^n for N₊; None for N₋ (p ≡ ±1 mod 10 is half of all primes).
+    pub fn law_modulus(self, n: u32) -> Option<u64> {
+        match self {
+            BaseMember::CycloMinus => None,
+            _ => Some(self.order(n).0),
+        }
+    }
+
+    /// Calls `f(b)` for every b mod p (0 <= b < p) for which the odd prime p (below 2^63) divides the member at level
+    /// n, each once, in no fixed order: the set of [`BaseMember::roots`], with Montgomery arithmetic and no list or
+    /// sort. Nothing when the factor law excludes p.
+    pub fn for_each_root(self, p: u64, n: u32, mut f: impl FnMut(u64)) {
+        if !self.admits(p, n) {
+            return;
+        }
+        let mt = Mont::new(p);
+        match self {
+            BaseMember::GFermat | BaseMember::CycloPlus => {
+                let (m, qs) = self.order(n);
+                let Some(c) = element_of_order_mont(&mt, p, m, qs) else { return };
+                let c = mt.to_m(c);
+                // b^(2^n) + 1: c^j, j odd < 2^(n+1). N₊: c^j, j < 3·2^n with j ≡ 1 or 5 (mod 6).
+                let (firsts, stride, count): (&[u64], u64, u64) = if self == BaseMember::GFermat {
+                    (&[1], 2, 1u64 << n)
+                } else {
+                    (&[1, 5], 6, 1u64 << (n - 1))
+                };
+                let step = mt.pow_m(c, stride);
+                for &j in firsts {
+                    let mut x = mt.pow_m(c, j);
+                    for _ in 0..count {
+                        f(mt.from_m(x));
+                        x = mt.mul(x, step);
+                    }
+                }
+            }
+            BaseMember::CycloMinus => {
+                // r = (1 ± √5)/2 must be a 2^(n−1)-th power: r^((p−1)/gcd(p−1, 2^(n−1))) = 1. Then n − 1 square roots.
+                let Some(s) = mt.sqrt_residue(5 % p) else { return };
+                let half = mt.to_m(p.div_ceil(2));
+                let one = mt.one();
+                let sm = mt.to_m(s);
+                let d = 1u64 << (n - 1).min((p - 1).trailing_zeros());
+                let e = (p - 1) / d;
+                let mut level: Vec<u64> = Vec::new();
+                for r in [mt.mul(mt.add(one, sm), half), mt.mul(mt.sub(one, sm), half)] {
+                    if r == 0 || mt.pow_m(r, e) == one {
+                        level.push(r);
+                    }
+                }
+                for _ in 1..n {
+                    if level.is_empty() {
+                        return;
+                    }
+                    let mut next = Vec::with_capacity(level.len() * 2);
+                    for &x in &level {
+                        if x == 0 {
+                            next.push(0);
+                        } else if mt.pow_m(x, (p - 1) / 2) == one {
+                            if let Some(y) = mt.sqrt_residue(mt.from_m(x)) {
+                                let y = mt.to_m(y);
+                                next.push(y);
+                                next.push(mt.sub(0, y));
+                            }
+                        }
+                    }
+                    level = next;
+                }
+                for x in level {
+                    f(mt.from_m(x));
+                }
+            }
+        }
+    }
+
+    /// Whether the odd prime p (below 2^63; `mt` its Montgomery context) divides the member at b and level n: the
+    /// member's value mod p from x = b^(2^(n−1)) by n − 1 squarings, the definition itself.
+    #[inline]
+    pub(crate) fn divides_at(self, mt: &Mont, b: u64, n: u32) -> bool {
+        let mut x = mt.to_m(b);
+        for _ in 1..n {
+            x = mt.mul(x, x);
+        }
+        let x2 = mt.mul(x, x);
+        let one = mt.one();
+        match self {
+            BaseMember::GFermat => mt.add(x2, one) == 0,
+            BaseMember::CycloPlus => mt.add(mt.sub(x2, x), one) == 0,
+            BaseMember::CycloMinus => mt.sub(mt.sub(x2, x), one) == 0,
+        }
+    }
+
     /// How many b mod p the odd prime p takes: the length of [`BaseMember::roots`], in closed form where there is
     /// one (2^n for an admitted p of the +1 forms).
     pub fn root_count(self, p: u64, n: u32) -> u64 {
@@ -196,6 +290,14 @@ fn element_of_order(p: u64, m: u64, qs: &[u64]) -> u64 {
         .map(|a| powmod(a, (p - 1) / m, p))
         .find(|&c| qs.iter().all(|&q| powmod(c, m / q, p) != 1))
         .expect("the multiplicative group mod p is cyclic of order p − 1, which m divides")
+}
+
+/// [`element_of_order`] with Montgomery arithmetic (the same element: the same a and the same power), plain result.
+/// The search stops at a = 2^16 (for a prime p the first a is far smaller): a composite p fed in by a fault gives
+/// None, not a hang.
+fn element_of_order_mont(mt: &Mont, p: u64, m: u64, qs: &[u64]) -> Option<u64> {
+    let one = mt.one();
+    (2..p.min(1 << 16)).map(|a| mt.pow_m(mt.to_m(a), (p - 1) / m)).find(|&c| qs.iter().all(|&q| mt.pow_m(c, m / q) != one)).map(|c| mt.from_m(c))
 }
 
 /// Every y with y² ≡ x (mod p): none, one (x = 0) or two.
@@ -670,6 +772,40 @@ mod tests {
                 assert_eq!(value_mod(m, r, n, p), 0, "{m:?} {p} {r}");
             }
         }
+    }
+
+    /// The sieve's Montgomery roots (no list, no sort) are the set of [`BaseMember::roots`], each once, for every
+    /// member at levels up to 9 over the odd primes below 20,000 and over primes of the law's progression up to
+    /// 2^40; and the per-candidate test [`BaseMember::divides_at`] agrees with the member's value mod p.
+    #[test]
+    fn montgomery_roots_and_direct_test_match() {
+        let mut compared = 0u64;
+        for m in [BaseMember::GFermat, BaseMember::CycloPlus, BaseMember::CycloMinus] {
+            for n in m.min_n()..=9 {
+                let mut ps = crate::primes_in(3, 20_000);
+                let lm = m.law_modulus(n).unwrap_or(2);
+                ps.extend(crate::primes::primes_1_mod(lm, (1 << 40) - (lm << 12), 1 << 40).into_iter().take(40));
+                ps.extend(crate::primes_in((1 << 33) + 1, (1 << 33) + 3000));
+                for p in ps {
+                    let want = m.roots(p, n);
+                    let mut got = Vec::new();
+                    m.for_each_root(p, n, |r| got.push(r));
+                    got.sort_unstable();
+                    assert_eq!(got, want, "{m:?} n={n} p={p}");
+                    compared += 1;
+                    if p < 3000 {
+                        let mt = Mont::new(p);
+                        for b in 0..p {
+                            assert_eq!(m.divides_at(&mt, b, n), value_mod(m, b, n, p) == 0, "{m:?} n={n} p={p} b={b}");
+                        }
+                    } else if let Some(&r) = want.first() {
+                        let mt = Mont::new(p);
+                        assert!(m.divides_at(&mt, r, n) && !m.divides_at(&mt, (r + 1) % p, n) || want.contains(&((r + 1) % p)));
+                    }
+                }
+            }
+        }
+        assert!(compared > 50_000, "{compared}");
     }
 
     /// 0.4.0, the prime 5 and N₋ = x² − x − 1: mod 5 that polynomial is (x − 3)², a double root at x ≡ 3. But

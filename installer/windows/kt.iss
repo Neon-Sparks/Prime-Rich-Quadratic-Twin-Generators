@@ -1,5 +1,5 @@
 ; Inno Setup script for the Windows installer of kt. Built by .github/workflows/build.yml:
-;   ISCC.exe /DAppVersion=0.5.0 /DNumVersion=0.5.0 /DSourceDir=<folder with kt.exe and the other files> /DOutputDir=<folder> kt.iss
+;   ISCC.exe /DAppVersion=0.6.0 /DNumVersion=0.6.0 /DSourceDir=<folder with kt.exe and the other files> /DOutputDir=<folder> kt.iss
 ; Per-user: no administrator rights. Installs to %LOCALAPPDATA%\Programs\kt, offers to add that folder to the
 ; user's PATH, makes a results folder in Documents, a Start-menu entry "kt" that opens the window (kt.exe gui)
 ; and an entry "kt command line" that opens a command window in the results folder.
@@ -14,7 +14,7 @@
 #ifndef OutputDir
   #define OutputDir "."
 #endif
-; The file version must be numbers only: 0.5.0-beta.1 gives 0.5.0.
+; The file version must be numbers only: 0.6.0-beta.1 gives 0.6.0.
 #ifndef NumVersion
   #define NumVersion AppVersion
 #endif

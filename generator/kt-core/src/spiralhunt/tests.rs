@@ -164,6 +164,119 @@ fn sieve_removes_only_composites() {
     }
 }
 
+/// Equality: for every row of the tests above (each kind, small and large numbers, a's of both signs) and several
+/// stage plans, the sieve leaves bit for bit what the reference sieve leaves (every prime filtered, u128 arithmetic,
+/// classes listed and sorted).
+#[test]
+fn sieve_equals_reference() {
+    let mut specs = rows();
+    specs.push(ranged(&GSPIRAL, 1, 2, None, 0, 600));
+    specs.push(ranged(&GSPIRAL_MIRROR, 2, 3, None, 1, 300));
+    specs.push(ranged(&GMULT, 1, 5, Some(1), 0, 600));
+    specs.push(ranged(&ESPIRAL, 1, 4, None, 2, 600));
+    specs.push(ranged(&ESPIRAL, 3, 7, None, 4, 300));
+    specs.push(ranged(&GSPIRAL, 64, 1001, None, 1, 20_001));
+    specs.push(ranged(&ESPIRAL, 96, 1000, None, 0, 10_000));
+    specs.push(ranged(&GMULT, 32, 999, Some(7), 0, 10_000));
+    let mut compared = 0;
+    let mut removed = 0;
+    for spec in specs {
+        let kind = spec.kind;
+        let plan = plan_spiral(&target(0, 0), &spec).unwrap();
+        for stages in [&[1u64 << 12][..], &[1 << 8, 1 << 11, (1 << 11) + 1, 1 << 15, 1 << 20][..], &[1 << 22][..]] {
+            let mut r = SpiralSieve::new(&plan);
+            let mut s = SpiralSieve::new(&plan);
+            for &d in stages {
+                r.sieve_to_reference(kind, d, 3).unwrap();
+                s.sieve_to(kind, d, 3).unwrap();
+            }
+            assert_eq!(s, r, "{} L = {} b = {} {stages:?}", kind.name(), plan.l, plan.b);
+            compared += 1;
+            removed += count_ones(&SpiralSieve::new(&plan).bits) - count_ones(&r.bits);
+        }
+    }
+    assert!(compared >= 36 && removed > 10_000, "{compared} {removed}");
+    eprintln!("spiral sieve_equals_reference: {compared} sieves equal, {removed} candidates removed by the references");
+}
+
+/// Deep stages, above 2^40 (the old limit), 2^56 and 2^61: a stage removes exactly the candidates that trial division
+/// by its primes removes (N mod q by the ring arithmetic of [`SpiralKind::value_mod`], for every split q of the stage
+/// found here by Miller–Rabin). Each window is centred on a class below 2^31 of the first prime above the depth that
+/// has one (searched among q ≡ 1 mod 4L or 6L, which have the most classes), and the stage is a span around that
+/// prime, so it removes something (gmult above 2^40: a fixed window, see below). The old sieve refused these bounds; above 2^62 is refused.
+#[test]
+fn deep_stages() {
+    use crate::kind::base::is_prime_u64;
+    use rayon::prelude::*;
+    let cases: [(u64, &'static SpiralKind, u32, i64, u32, u64, u64); 9] = [
+        (1 << 40, &GSPIRAL, 1 << 10, 118, 0, 400, 1 << 26),
+        (1 << 40, &ESPIRAL, 3 << 8, 1001, 0, 200, 1 << 26),
+        (1 << 40, &GMULT, 64, 1001, 3, 20, 1 << 22),
+        (1 << 56, &GSPIRAL, 1 << 16, 118, 0, 400, 1 << 30),
+        (1 << 56, &ESPIRAL, 3 << 14, 1001, 0, 200, 1 << 30),
+        (1 << 56, &GMULT, 1 << 16, 1001, 3, 20, 1 << 22),
+        (1 << 61, &GSPIRAL, 1 << 16, 118, 0, 400, 1 << 30),
+        (1 << 61, &ESPIRAL, 3 << 14, 1001, 0, 200, 1 << 30),
+        (1 << 61, &GMULT, 1 << 16, 1001, 3, 20, 1 << 22),
+    ];
+    for (from, kind, l, b, j, half, span) in cases {
+        let t0 = std::time::Instant::now();
+        let law = kind.law_modulus(l);
+        let m = law.unwrap_or(4 * u64::from(l));
+        let bq = b as u64;
+        let step = kind.step();
+        // gmult has no law: a prime has on average two classes, so one below 2^31 is about q/2^32 primes away, out of
+        // reach above 2^40; there the window is fixed and the stage only compared with trial division.
+        let centred = law.is_some() || from == 1 << 40;
+        let mut k = from.div_ceil(m);
+        let (q0, a0) = if !centred { (0, 1_000_000_000) } else { loop {
+            let found = (k..k + 4096).into_par_iter().map(|k| k * m + 1).filter(|&q| is_prime_u64(q)).find_map_first(|q| {
+                let mut hit = None;
+                kind.for_each_a_class(q, bq % q, l, j, |a| {
+                    if hit.is_none() && (a as i64 - b) % step as i64 == 0 && (1000..(1 << 31) - 1000).contains(&a) {
+                        hit = Some(a);
+                    }
+                });
+                hit.map(|a| (q, a))
+            });
+            if let Some(x) = found {
+                break x;
+            }
+            k += 4096;
+        } };
+        assert!(!centred || kind.value_mod(q0, a0 % q0, bq % q0, l, j) == 0, "{} the class found", kind.name());
+        let t_search = t0.elapsed().as_secs_f64();
+        let lo_q = from.max(q0.saturating_sub(span / 2));
+        let hi_q = lo_q + span;
+        let spec = ranged(kind, l, b, (j > 0).then_some(j), a0 - half * step, a0 + half * step);
+        let plan = plan_spiral(&target(0, 0), &spec).unwrap();
+        let mut s = SpiralSieve::new(&plan);
+        s.depth = lo_q;
+        if from == 1 << 40 {
+            let mut old = s.clone();
+            assert!(old.sieve_to_reference(kind, hi_q, 4).is_err(), "the old sieve refused bounds above 2^40");
+        }
+        let st = s.sieve_to(kind, hi_q, 4).unwrap();
+        let qs: Vec<u64> = match law {
+            Some(m) => (lo_q.div_ceil(m)..hi_q.div_ceil(m)).into_par_iter().map(|k| k * m + 1).filter(|&q| q >= lo_q && is_prime_u64(q)).collect(),
+            None => (0..span / 2).into_par_iter().map(|i| (lo_q | 1) + 2 * i).filter(|&q| q < hi_q && is_prime_u64(q) && kind.splits(q)).collect(),
+        };
+        assert!((!centred || qs.contains(&q0)) && qs.len() > 20, "{} {}", kind.name(), qs.len());
+        let want: Vec<u64> = (0..plan.candidates)
+            .into_par_iter()
+            .map(|i| plan.a_of(i))
+            .filter(|&a| plan.kind.check(&plan.params(a)).is_ok())
+            .filter(|&a| !qs.iter().any(|&q| kind.value_mod(q, a % q, bq % q, l, j) == 0))
+            .collect();
+        assert!(!centred || (st.removed > 0 && !s.survivors().contains(&a0)), "{} from {from}: the stage removed nothing", kind.name());
+        assert_eq!(s.survivors(), want, "{} from {from}", kind.name());
+        eprintln!("deep stage {} L = {l} at {q0}: {} primes, {} of {} removed; search {t_search:.1} s, stage {:.1} s, all {:.1} s", kind.name(), qs.len(), st.removed, plan.candidates, st.seconds, t0.elapsed().as_secs_f64());
+    }
+    let plan = plan_spiral(&target(0, 0), &ranged(&GMULT, 64, 1001, Some(3), 0, 400)).unwrap();
+    let e = SpiralSieve::new(&plan).sieve_to(&GMULT, (1 << 62) + 1, 2).unwrap_err();
+    assert!(e.contains("above 2^62"), "{e}");
+}
+
 /// Plans by digits: L and b by the size rule, a window whose ends have the digits, windows that never overlap, the
 /// seed moving the window; explicit ranges keep their parity; bad requests refused.
 #[test]
@@ -289,4 +402,20 @@ fn other_kind_only_for_its_form() {
     assert_eq!(other_kind(&Integer::from(43)), None);
     assert_eq!(other_kind(&Integer::from(101)), Some(("gfermat", 10, 1)));
     assert_eq!(other_kind(&Integer::from(103)), None);
+}
+
+/// Rough timing, not a test of speed: the sieve stage of one window against the reference, survivors compared.
+#[test]
+#[ignore = "timing: cargo test -p kt-core --release -- --ignored --nocapture sieve_timing"]
+fn sieve_timing_spiral() {
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let spec = ranged(&GSPIRAL, 1 << 16, 1000, None, 1_000_000, 1_004_000);
+    let depth = 1u64 << 34;
+    let plan = plan_spiral(&target(0, 0), &spec).unwrap();
+    let mut r = SpiralSieve::new(&plan);
+    let tr = r.sieve_to_reference(&GSPIRAL, depth, threads).unwrap().seconds;
+    let mut s = SpiralSieve::new(&plan);
+    let ts = s.sieve_to(&GSPIRAL, depth, threads).unwrap().seconds;
+    assert_eq!(s, r);
+    eprintln!("timing gspiral L=2^16 {} a to 2^34: reference {tr:.2} s, new {ts:.2} s, {threads} threads", plan.candidates);
 }

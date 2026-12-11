@@ -1,6 +1,6 @@
-# kt user guide (version 0.5.0)
+# kt user guide (version 0.6.0)
 
-This guide is for someone who has never used `kt`. It matches version 0.5.0. Type `kt --version` to see which
+This guide is for someone who has never used `kt`. It matches version 0.6.0. Type `kt --version` to see which
 version you have.
 
 Contents: [What it does](#what-kt-does-and-what-it-does-not) ·
@@ -60,7 +60,7 @@ What it does not do:
   otherwise.
 - It does not promise a find. Large primes of these kinds are rare. At large sizes a search on one PC is
   expected to take years (see [Choosing a size](#choosing-a-size-and-what-to-expect)).
-- Version 0.5.0 is a pre-release. It is checked and tested, but it is still being developed.
+- Version 0.6.0 is a pre-release. It is checked and tested, but it is still being developed.
 
 ## Install
 
@@ -74,7 +74,7 @@ more slowly.
 
 ### Windows
 
-**With the installer** (`kt-0.5.0-windows-x86_64-setup.exe`):
+**With the installer** (`kt-0.6.0-windows-x86_64-setup.exe`):
 
 1. Run the installer. It does not need administrator rights. It installs for your user only, into
    `%LOCALAPPDATA%\Programs\kt`.
@@ -95,21 +95,21 @@ people who write their own front end), `CHANGELOG.md`, the licence (`LICENSE.txt
 To remove `kt`: Windows Settings → Apps, or the Start-menu entry "Uninstall kt". The uninstaller also takes
 `kt` off your PATH. It does not delete `kt-results`: your records and certificates stay.
 
-**Without the installer** (`kt-0.5.0-windows-x86_64.zip`): unpack the zip anywhere and run `kt.exe` from that
+**Without the installer** (`kt-0.6.0-windows-x86_64.zip`): unpack the zip anywhere and run `kt.exe` from that
 folder (`kt gui` for the window). Nothing is written to the registry, and nothing is added to the PATH.
 
 Windows may warn that the installer or `kt.exe` comes from an unknown publisher, because the files are not
 signed. Check the file's SHA-256 first if you want to be sure it is the published file:
-`certutil -hashfile kt-0.5.0-windows-x86_64-setup.exe SHA256`, and compare with the SHA-256 file.
+`certutil -hashfile kt-0.6.0-windows-x86_64-setup.exe SHA256`, and compare with the SHA-256 file.
 
 ### Linux
 
-Download `kt-0.5.0-linux-x86_64.tar.gz`, check it with `sha256sum -c kt-0.5.0-SHA256SUMS.txt
+Download `kt-0.6.0-linux-x86_64.tar.gz`, check it with `sha256sum -c kt-0.6.0-SHA256SUMS.txt
 --ignore-missing`, then:
 
 ```
-tar -xzf kt-0.5.0-linux-x86_64.tar.gz
-cd kt-0.5.0-linux-x86_64
+tar -xzf kt-0.6.0-linux-x86_64.tar.gz
+cd kt-0.6.0-linux-x86_64
 install -D -m 755 kt ~/.local/bin/kt   # makes the folder if needed
 kt --version
 ```
@@ -340,8 +340,7 @@ With `--device gpu`, a hunt of `gfermat`, `cyclo-plus`, `cyclo-minus` or `cyclo`
 numbers on the graphics card (for `cyclo`, the +1 number of every b, several at once, and the −1 number of each
 b whose +1 number is proved prime), under the same Gerbicz check as the processor's test. The card works
 in the digits of base b with exact whole-number arithmetic (no rounding), so a test either gives the right
-answer or its check fails. It takes levels n from 11 to 23 and b from 3 up to a limit proved for each n, as
-below; `kt kinds --json` lists them (`limits.gpu`). Give `--n` and a range of b inside them (for example
+answer or its check fails. It takes levels n from 11 to 23 and the b in the table below; `kt kinds --json` lists them (`limits.gpu`). Give `--n` and a range of b inside them (for example
 `kt hunt record --kind gfermat --n 12 --b-lo 100000 --b-hi 101000 --device gpu`); a hunt whose range the card does
 not take is refused with the reason. A b of the range above the limit, and any test whose check fails, is tested
 on the processor. Before the hunt the card's test is compared with GMP for 64 steps at the hunt's n and b, and a
@@ -350,7 +349,7 @@ the record and certificates are the same apart from times and the device; the re
 says `card` when the card made a test in the last run, and each session counts the tests the card made
 (`card_tests`, every number's) and those it handed to the processor (`card_to_processor`).
 
-| n | every number: b up to | two primes up to (b^(2^n) + 1 / the +1 cyclotomic / the −1 cyclotomic) |
+| n | every number: b up to | faster arithmetic (two primes) up to (b^(2^n) + 1 / the +1 cyclotomic number / the −1 cyclotomic number) |
 |---|---|---|
 | 11 | 2,147,483,647 | 64,723,556 / 63,270,830 / 49,009,372 |
 | 12 | 2,147,483,647 | 45,766,464 / 44,739,230 / 34,654,856 |
@@ -363,14 +362,14 @@ says `card` when the card made a test in the last run, and each session counts t
 | 19 | 2,147,483,647 | 4,045,218 / 3,954,414 / 3,063,074 |
 | 20 to 23 | 2,147,483,647 | none: three primes only |
 
-2,147,483,647 is the largest b these kinds take at all. Up to the last column's limit (n up to 19) the card's
-transform works modulo two primes; above it, and at every n from 20, modulo three primes, which costs more per
-step but has room for every b. Whole tests on the card have been compared with GMP up to n = 16; above that
-the card's arithmetic has been checked against GMP in short pieces (a few steps from the bound's worst-case
-starts at every n up to 23), not by a whole test. At some levels the smallest b are not taken (3 from n = 16 for b^(2^n) + 1, and 4
-at n = 23; 3 from n = 12 and 4 from n = 19 for the +1 cyclotomic number; 3 at every n, 4 from n = 19 and 5 at
-n = 23 for the −1 cyclotomic number); those go to the processor. Whole tests of the −1 number on the card have
-been compared with GMP at n = 11 to 13. `kt estimate --kind gfermat … --device gpu` measures the card's rate with the same short trial,
+A hunt takes b below 2^31 (2,147,483,647; for `gfermat`, which takes even b only, 2,147,483,646). Up to the last
+column's limit (n up to 19) the card's transform works modulo two primes. Above that b, and at every n from 20,
+the card uses a second kind of exact arithmetic (three primes) that does more work per step but has room for
+every b. Whole tests on the card have been compared with GMP up to n = 16 (of the −1 cyclotomic number, at n = 11
+to 13); above that the card's arithmetic has been checked against GMP in short pieces (a few steps from the
+hardest starting values at every n up to 23), not by a whole test. At some levels the smallest b go to the
+processor: b = 4 at n = 23 for `gfermat`; b = 3 from n = 12 and b = 4 from n = 19 for the +1 cyclotomic number;
+b = 3 at every n, b = 4 from n = 19 and b = 5 at n = 23 for the −1 cyclotomic number. `kt estimate --kind gfermat … --device gpu` measures the card's rate with the same short trial,
 or with `--no-trial` and no `--rate` gives no estimate ("not estimated").
 
 `--finds N` sets the target for any kind; `--twins` (twin, cyclo) and `--primes` (the single-prime kinds) are
@@ -739,7 +738,7 @@ How the hunt runs (both modes):
 | `--device auto`, `cpu` or `gpu` | Where the tests of the first number run (the proofs, and except for the powers of a base the tests of the other numbers, run on the processor). **auto**: the graphics card where one is found, the hunt is one it can run, it passes its check and it makes more tests per second in its batch trial than the processor in its load trial; otherwise the processor, and one line says why. The two are compared only where the processor's load trial runs; where it does not (for example with `--threads` or `KT_SIMD` set), auto takes the card. **cpu**: the processor. **gpu**: the card `--card` names, for record hunts in the checked order inside the card's table (5,000 to about 75.7 million digits, K below 2^47); no card, or a failed check, is an error. The device may change when a tag is resumed. `gfermat`, `cyclo-plus`, `cyclo-minus` and `cyclo`: gpu runs the Fermat tests of their numbers on the card at n = 11 to 23 inside its limits on b ([the card's test for the powers of a base](#the-cards-test-for-the-powers-of-a-base)); auto gives the processor. The kinds of the other two families run on the processor only: auto gives the processor and gpu is refused. | auto |
 | `--card N` | With `--device gpu` or `auto`: the card's number in `kt devices`. A number with no card is an error. | 0 |
 | `--threads T` | Worker threads. Setting it switches the load trial off. | all logical processors |
-| `--depth` *n* or `auto` | Sieve bound. For K·2^m ± 1, `auto` stops when sieving costs more than testing, at most 2^40. For the other three families `auto` is a fixed rule: 2^20 × (D/100)², kept between 2^20 and 2^40. | auto |
+| `--depth` *n* or `auto` | Sieve bound. For K·2^m ± 1, `auto` stops when sieving costs more than testing, at most 2^40. For the other three families `auto` is a fixed rule: 2^20 × (D/100)², kept between 2^20 and 2^62. A bound you give is refused above 2^62 for these families: the arithmetic of the sieve needs primes below 2^63. At the deepest bound, 2^62, the sieve's shared list of primes takes about 150 MB, plus 8 MB for each thread. | auto |
 | `--batch N` | Candidates per batch. | about 10 s of work, between the threads and 4096 |
 | `--reduce M` | The arithmetic: `special` (GMP squaring with the form's own reduction), `generic` (GMP), `fft` (own transform, one number per thread), `vfft` (own transform, 8 numbers per thread with AVX-512, 4 with AVX2) or `auto` (chosen once for a new tag; stored, and a resumed tag must use the same). Powers of a base: `generic` (GMP), `vfft` (the program's own checked test where it takes n and b, else GMP) or `auto` (the faster of the two, timed at the start of each run); the record's `reduce_resolved` and `chain` say what the last run used (`vfft` and `checked`, or `generic` and `gmp`), and a resumed tag may use another. roof, gm-norm, em-norm and the spiral kinds always use GMP. | auto |
 | `--chain C` | The order of the tests: `plain` (twins only: the LLR test on the −1 side, with spot checks for fft and vfft), `checked` (vfft or the card: first a Fermat test whose every squaring is covered by the Gerbicz check, then the LLR or Proth test only for probable primes) or `auto` (the stored order of an existing tag; for a new twin tag checked with vfft and plain otherwise; the other kinds always checked). Stored; a resumed tag must use the same. | auto |
@@ -1240,7 +1239,7 @@ certificate. Please report failed checks and other problems there too, with the 
 
 ## Versions and updates
 
-- `kt --version` prints the version. Certificates name the version that wrote them (`program = kt 0.5.0`). The
+- `kt --version` prints the version. Certificates name the version that wrote them (`program = kt 0.6.0`). The
   window shows it on its Help screen.
 - What changed in each version is in `CHANGELOG.md` and on the Releases page.
 - Versions 0.x are pre-releases.

@@ -146,9 +146,10 @@ becomes the default; the longer table (T44), which is only worth its rows with t
 then the second mode for b^(2^n) − b^(2^(n−1)) ± 1, with a processor and a card back end. For the paper: the list of the largest known twins was read from the Prime Pages
 on 8 Dec 2026 (`research/prior_work.md`); the smallest twin on that list has 71,298 digits.
 
-## Kinds of prime, 10 to 11 Dec 2026 (versions 0.3.0 to 0.5.0)
+## Kinds of prime, 10 to 11 Dec 2026 (versions 0.3.0 to 0.6.0)
 
-Facts from `CHANGELOG.md`, `TESTS.md` and `research/spiral_cm_proof.md`.
+Facts from `CHANGELOG.md`, `TESTS.md`, `LOG.md`, `research/spiral_cm_proof.md`, `research/stage2_novel_ideas.md`,
+`research/sieve_techniques.md` and `research/card_all_kinds_design.md`.
 
 - **Kinds.** Nine kinds of K·2^m ± 1 in 0.3.0; sixteen in three families in 0.4.0 (adding the powers of a base b
   and the sums of a few powers of 2 or 3); twenty in four families in 0.5.0 (adding the spirals on the square and
@@ -161,13 +162,43 @@ Facts from `CHANGELOG.md`, `TESTS.md` and `research/spiral_cm_proof.md`.
 - **An independent checker for every certificate format:** `software/recheck_cert.py` reads all five formats
   with code of its own; the spiral certificates were also checked against a separate prototype.
 - **Tests:** T56 done (10 Dec 2026: the nine kinds of K·2^m ± 1 against their proofs, the checker and PFGW, on
-  processor and card; every find proved and confirmed).
-- **Releases:** 0.3.0 and 0.4.0 published on GitHub as pre-releases; 0.5.0 prepared.
-- **What a paper would need that is not yet measured:** the speed of the eleven kinds added in 0.4.0 and 0.5.0
-  (no recorded test has timed them); the cost of the spiral proof in a recorded test (about forty tests of the same
-  size in short trials; not yet measured in a recorded test); a checked rule for how often the spiral
-  numbers are prime (`kt estimate` gives none); any of these kinds at large sizes; the card for the kinds that run
-  on the processor only.
+  processor and card; every find proved and confirmed; 8 of 8 predictions held; 54 finds). T57 done (11 Dec 2026:
+  the eleven newer kinds, processor only; 7 of 8 predictions held; 201 finds, 212 members, every one proved, both
+  checkers accepting every certificate; counts equal to gmpy2's over every candidate in all 16 ranges; 62 known
+  primes proved; the failed prediction was `kt prove --kind gfermat --b 3` not refused). Both are correctness tests,
+  all short; no time from them is used. 63 spiral finds of T57 have no independent prover on this PC (PFGW and gmpy2
+  gave probable-prime verdicts only). Last registered test number: T57.
+- **Releases:** 0.3.0, 0.4.0 and 0.5.0 published on GitHub as pre-releases; 0.6.0 prepared (11 Dec 2026).
+- **0.6.0 (facts):**
+  - The card runs the first-number Fermat tests of `gfermat`, `cyclo-plus` and `cyclo` at n = 11 to 23 for b below
+    2^31: two primes (n up to 19, up to a proved limit per n) or three primes, under the Gerbicz check, a failed
+    check going to the processor. The bounds are proofs by integer arithmetic. Whole tests on the card have been
+    compared with GMP only up to n = 16; above that only short pieces (first steps; the hardest starting values at
+    every n to 23). A whole test at n = 20 was stopped unfinished. No whole test above n = 16 has finished.
+  - Sieves of the eleven newer kinds: only the primes that can divide the numbers, Montgomery arithmetic, depth to
+    2^62 in bounded memory (about 150 MB shared plus 8 MB per thread), numbers with an algebraic factor removed
+    before the sieve, square-root searches that cannot loop. The sieve keeps exactly the candidates the old one kept,
+    apart from the algebraic-factor numbers; checked bit for bit against the old routine, not timed.
+  - Not done: the card for `cyclo-minus`, the −1 number of `cyclo`, the sparse and spiral kinds (designed in
+    `research/card_all_kinds_design.md`, costs are estimates; `cyclo-minus` being built); larger sizes untested.
+- **In the paper:** Section 5.10 (added 11 Dec 2026, with Sections 7.1 and 7.2 and a note in the abstract and
+  Section 1 brought into line), and a paragraph in `paper/summary.md`. The paper's own text stops at T46 otherwise;
+  T47 to T55 (the rule for lanes and threads, the card path for K·2^m ± 1, the table to 500,000 digits) are in
+  `TESTS.md` and `LOG.md` and not in the paper yet.
+- **What a paper would still need measured (a recorded test, with a prediction written first):**
+  - the speed of the eleven kinds added in 0.4.0 and 0.5.0 on the processor (T57 timed none);
+  - the card's test for the powers of a base: its rate, against the processor and against a yardstick (Cyclo for
+    `cyclo-plus` and `cyclo`, T46), the choice of two or three primes, the batch, and a whole test above n = 16
+    (n = 20 needs about 6.2 million steps);
+  - the new sieves: the gain over the old ones at each depth (a unit test checks equality, none timed them);
+  - the cost of the spiral proof (about forty tests of the same size in short trials; not yet measured in a recorded
+    test);
+  - a checked rule for how often the spiral numbers are prime (`kt estimate` gives none);
+  - a second proof program for the spiral finds, or a statement that none is available;
+  - any of these kinds at large sizes (T57's hunts reach 5,248 digits, one proof 36,725 digits);
+  - the card for the kinds that still run on the processor only, once built.
+- **Small points:** the 0.6.0 CHANGELOG says "a few of the smallest b" go to the processor; the user guide names
+  them (b = 4 at n = 23 for `gfermat`; b = 3 from n = 12 and b = 4 from n = 19 for `cyclo-plus` and `cyclo`).
 
 ## Rules for the paper and GitHub
 

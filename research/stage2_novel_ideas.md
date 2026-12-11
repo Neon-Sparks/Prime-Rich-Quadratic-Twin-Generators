@@ -571,7 +571,7 @@ down to 4.05 million at n = 19 (`gfermat`; `cyclo-plus` about 2% lower), about 1
 chain's measured limit at n = 16. Levels n = 11 to 19 (LEN 2^12 to 2^20, the two-prime lengths built); every
 other n, every b outside the bound (b = 2 always; b = 3 at n ≥ 16 for `gfermat` and n ≥ 12 for `cyclo-plus`,
 and b = 4 at n = 19 for `cyclo-plus`, where the balanced digits of b = 2 cannot hold N − 1 or the carry bound
-fails), and `cyclo-minus` go to the processor, never to the card.
+fails), and `cyclo-minus` go to the processor, never to the card. (Levels and limits here are superseded by the three-prime section below.)
 
 **Check and verdicts.** The processor's Gerbicz–Li check of `vsq/base.rs` unchanged (blocks, products with
 GMP on the processor, the check's L steps on the card), written once for both devices; a failed check or a
@@ -615,7 +615,7 @@ paragraph.
 
 **Choice of path.** Two primes where n ≤ 19 and the two-prime bound holds (the same length, two transforms in
 place of three, and no 128-bit work; a short trial at n = 16 and 19 on either side of the two-prime limit
-found the two-prime step clearly the faster), else three. Levels: n from 11 to 23 (lengths 2^12 to 2^24; 2^24 is the
+found the two-prime step clearly the faster (unregistered; no test in TESTS.md)), else three. Levels: n from 11 to 23 (lengths 2^12 to 2^24; 2^24 is the
 longest the card's table builds).
 
 | n | b, two primes (`gfermat` / `cyclo-plus`) | b, three primes | largest number taken (digits) |
@@ -649,7 +649,7 @@ not by a whole test.
 program loading the processor) found the best batch at 32 for n = 14 and 8 for n = 16, the rate per number
 falling for larger batches. A probe that times the transform kernels alone, the carry kernel (`bstep`) alone and
 the whole steps with the flag read, per number per step, for batches 8 to 128 at n = 14 and 16, three times in
-alternating order and with timed parts of tens of thousands of steps, did not find that fall: the time per number
+alternating order and with timed parts of tens of thousands of steps, did not find that fall (unregistered; no test in TESTS.md): the time per number
 per step is nearly flat from batch 8 to 128 (at n = 14 batch 16 is a little the best; at n = 16 the batches lie
 within about a tenth of each other), and the readback is a small share of a block. The same probe with short timed
 parts (a few hundred steps after a short warm-up) gave times several times higher and erratic from one batch to

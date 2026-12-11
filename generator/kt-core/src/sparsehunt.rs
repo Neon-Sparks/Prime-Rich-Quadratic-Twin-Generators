@@ -21,9 +21,12 @@
 //! * em-norm: as gm-norm, with N ≈ 3^p (p ≈ D / log₁₀3) and p >= 5.
 //!
 //! **Sieve.** One bit per candidate of the window. Roof: every prime 5 <= q < B clears its one class of k
-//! (k ≡ 2^m + 2^(−m) mod q). gm-norm: each prime p's norm is trial-divided by q = 4jp + 1 < B only (its factor law),
-//! skipping q divisible by 3, 5 or 7; em-norm likewise by q = 6jp + 1 < B, skipping q divisible by 5 or 7. A candidate whose N equals the prime q is never cleared. **Depth rule:** as
-//! the base family's, `--depth auto` sieves to B = 2^20·(D/100)² within [2^20, 2^40] (D the digits of the window's
+//! (k ≡ 2^m + 2^(−m) mod q, by Montgomery arithmetic), B at most 2^62 (see [`crate::primes`]). gm-norm: each prime
+//! p's norm is trial-divided by q = 4jp + 1 < B only (its factor law); em-norm likewise by q = 6jp + 1 < B; B at most
+//! 2^62. The q with a prime factor below 2^16 other than themselves are struck first, and each q left costs one power
+//! ([`trial_factor`] says why neither changes what is removed). A candidate whose N equals the prime q is never
+//! cleared. **Depth rule:** as
+//! the base family's, `--depth auto` sieves to B = 2^20·(D/100)² within [2^20, 2^62] (D the digits of the window's
 //! first candidate), every window to the depth of the first; `--depth B` sieves to B.
 //!
 //! **Tests and counts.** The survivors in a seeded order, in batches on the hunt's threads, each tested by
@@ -43,7 +46,7 @@ use crate::search::{
     sieve_fields, window_seed, window_sieve_file, write_atomic, write_record, DepthRule, HuntConfig, HuntRecord, Rejected,
     Session, Settings, SplitMix64, StageRec, Target, Twin, WindowRec, RANGE_CAP, SEED_OFFSET, TWINS_IN_RANGE,
 };
-use crate::sieve::{clear_progression, count_ones, for_each_prime, full_bits, set_indices, StageStats};
+use crate::sieve::{clear_progression, count_ones, for_each_prime, full_bits, set_indices, Mont, StageStats};
 use rayon::prelude::*;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -211,13 +214,13 @@ pub fn plan_sparse(t: &Target, spec: &SparseSpec) -> Result<SparsePlan> {
     })
 }
 
-/// The depth of `--depth auto`: the base family's rule, 2^20·(D/100)² within [2^20, 2^40].
+/// The depth of `--depth auto`: the base family's rule, 2^20·(D/100)² within [2^20, 2^62].
 pub fn auto_depth(digits: u64) -> u64 {
     crate::basehunt::auto_depth(digits)
 }
 
 /// The rule of `--depth auto` in words, for the record.
-pub const AUTO_DEPTH_RULE: &str = "fixed rule of the sparse family: B = 2^20 x (D/100)^2 within [2^20, 2^40], D the \
+pub const AUTO_DEPTH_RULE: &str = "fixed rule of the sparse family: B = 2^20 x (D/100)^2 within [2^20, 2^62], D the \
 digits of the window's first candidate; every window sieved to the first window's depth";
 
 impl SparsePlan {
@@ -296,6 +299,68 @@ impl SparsePlan {
 // ---------------------------------------------------------------------------------------------------------
 // The sieve.
 
+/// The trial factors q of gm-norm and em-norm with a prime factor s below this (s ≠ q) are struck before any power.
+const PRESIEVE_BELOW: u64 = 1 << 16;
+/// Values of j of q = M·j + 1 per segment of the pre-sieve.
+const TRIAL_SEG: u64 = 1 << 16;
+
+/// Whether some q = M·j + 1 with from <= q < to (M = 4p for gm-norm, 6p for em-norm: the factor law) divides N of
+/// the prime p, `ok(q)` false for a q that must not count (N equal to q). Two cheapenings, each leaving the answer the
+/// same:
+///
+/// * **One power per q.** With h = (p + 1)/2 and r the radix, r^p = (r^h)²·r⁻¹, so N = r^p − s·r^h + 1 ≡ 0 exactly
+///   when y² − s·r·y + r ≡ 0 for y = r^h (multiply by r, a unit mod q: q is odd and ≡ 1 mod 3 for em-norm).
+/// * **A pre-sieve of the q.** A q with a prime factor s < q is struck: if s ≢ 1 (mod M), s divides no N (the law),
+///   so neither does q; if s ≡ 1 (mod M), then s is itself a trial factor below q, and any q it shares with N, s
+///   finds first (in this stage, or in an earlier one, which removed the candidate already). The primes s below
+///   2^16 (and below the count of j of the stage) strike their one class of j each, j ≡ −M⁻¹ (mod s).
+fn trial_factor(kind: &SparseKind, p: u64, from: u64, to: u64, small_primes: &[u64], mut ok: impl FnMut(u64) -> bool) -> bool {
+    let m = kind.law_modulus(p);
+    let j_lo = (from.max(2) - 1).div_ceil(m).max(1);
+    let j_hi = (to - 1).div_ceil(m);
+    if j_lo >= j_hi {
+        return false;
+    }
+    let classes: Vec<(u64, u64)> = small_primes
+        .iter()
+        .copied()
+        .take_while(|&s| s < PRESIEVE_BELOW && s <= j_hi - j_lo)
+        .filter(|&s| !m.is_multiple_of(s))
+        .map(|s| (s, s - crate::modp::inv(m % s, s).expect("s is a prime not dividing M")))
+        .collect();
+    let (r, sign, h) = (u64::from(kind.radix()), kind.sign(p), p.div_ceil(2));
+    let mut seg = vec![true; TRIAL_SEG.min(j_hi - j_lo) as usize];
+    let mut j0 = j_lo;
+    while j0 < j_hi {
+        let len = TRIAL_SEG.min(j_hi - j0) as usize;
+        let seg = &mut seg[..len];
+        seg.fill(true);
+        for &(s, t) in &classes {
+            let mut idx = ((t % s + s - j0 % s) % s) as usize;
+            while idx < len {
+                if (j0 + idx as u64) * m + 1 != s {
+                    seg[idx] = false;
+                }
+                idx += s as usize;
+            }
+        }
+        for (idx, _) in seg.iter().enumerate().filter(|(_, &live)| live) {
+            let q = (j0 + idx as u64) * m + 1;
+            let mt = Mont::new(q);
+            let rm = mt.to_m(r);
+            let y = mt.pow_m(rm, h);
+            let ry = mt.mul(rm, y);
+            let y2r = mt.add(mt.mul(y, y), rm);
+            let v = if sign > 0 { mt.sub(y2r, ry) } else { mt.add(y2r, ry) };
+            if v == 0 && ok(q) {
+                return true;
+            }
+        }
+        j0 += len as u64;
+    }
+    false
+}
+
 /// The sieve of a window: one bit per candidate, set while no prime below the depth is known to divide its number.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SparseSieve {
@@ -348,6 +413,51 @@ impl SparseSieve {
         (self.hi - self.lo).div_ceil(self.step)
     }
 
+    /// Clears the roof k whose N has an algebraic factor, and returns how many were still set (none for gm-norm and
+    /// em-norm: N is the norm of (1+i)^p − 1 or (1−ω)^p − 1 with p prime, and the only algebraic divisor, from d = 1,
+    /// is a unit). Roof N = x² − k·x + 1, x = 2^m: for even m, y = 2^(m/2) and k = c² + 2 (3 ∤ c, so 3 | k),
+    /// N = (y² + c·y − 1)(y² − c·y − 1); for odd m, y = 2^((m−1)/2) and k = 2d² − 2 (3 ∤ d),
+    /// N = (2y² + 2d·y + 1)(2y² − 2d·y + 1). Taken where the smaller factor exceeds 1 (c < y, d < y), so N is
+    /// composite. Done once per window before the sieve.
+    pub fn remove_algebraic(&mut self, kind: &SparseKind) -> u64 {
+        if kind.form() != SparseForm::Roof || self.level < 4 || self.level > 62 {
+            return 0;
+        }
+        let m = self.level;
+        let mut ks = Vec::new();
+        if m.is_multiple_of(2) {
+            let y = 1u64 << (m / 2);
+            let c0 = crate::primes::isqrt(self.lo.saturating_sub(2));
+            for c in (c0.max(1)..y).filter(|c| c % 3 != 0) {
+                let k = c * c + 2;
+                if k >= self.hi {
+                    break;
+                }
+                ks.push(k);
+            }
+        } else {
+            let y = 1u64 << ((m - 1) / 2);
+            let d0 = crate::primes::isqrt((self.lo + 2) / 2);
+            for d in (d0.max(2)..y).filter(|d| d % 3 != 0) {
+                let k = 2 * d * d - 2;
+                if k >= self.hi {
+                    break;
+                }
+                ks.push(k);
+            }
+        }
+        let mut removed = 0;
+        for k in ks.into_iter().filter(|&k| k >= self.lo && (k - self.lo).is_multiple_of(self.step)) {
+            let i = (k - self.lo) / self.step;
+            let w = &mut self.bits[(i / 64) as usize];
+            if *w >> (i % 64) & 1 == 1 {
+                *w &= !(1u64 << (i % 64));
+                removed += 1;
+            }
+        }
+        removed
+    }
+
     pub fn depth(&self) -> u64 {
         self.depth
     }
@@ -368,6 +478,77 @@ impl SparseSieve {
 
     /// Applies every prime depth <= q < `to` with `threads` workers (see the module notes), then depth = `to`.
     pub fn sieve_to(&mut self, kind: &SparseKind, to: u64, threads: usize) -> Result<StageStats> {
+        let t0 = Instant::now();
+        if to <= self.depth {
+            return Ok(StageStats { from_p: self.depth, to_p: self.depth, removed: 0, seconds: 0.0 });
+        }
+        if kind.name() != self.kind {
+            return Err(format!("the sieve is of kind {}, not {}", self.kind, kind.name()));
+        }
+        crate::sieve::check_bound(to)?;
+        let n_cand = self.candidates();
+        let before = count_ones(&self.bits);
+        let atoms: Vec<AtomicU64> = self.bits.iter().map(|&w| AtomicU64::new(w)).collect();
+        let (lo, step, level, from) = (self.lo, self.step, self.level, self.depth);
+        // A number below `to` may be a sieving prime itself: it is never cleared by its own value.
+        let small = |i: u64| -> Option<u64> {
+            let c = lo + i * step;
+            let v = kind.value(level, c);
+            (v < to).then(|| v.to_u64().unwrap_or(u64::MAX))
+        };
+        let clear = |i: u64| {
+            atoms[(i / 64) as usize].fetch_and(!(1u64 << (i % 64)), Ordering::Relaxed);
+        };
+        match kind.form() {
+            SparseForm::Roof => {
+                // The smallest N of the window is at its last k.
+                let any_small = kind.value(level, lo + (n_cand - 1) * step) < to;
+                for_each_prime(from.max(5), to, threads, |q| {
+                    // k ≡ 2^m + 2^(−m) (mod q) by Montgomery powers of 2 and of 2^(−1) = (q + 1)/2; then
+                    // k = lo + 3i: i ≡ (r − lo)·3^(−1), 3^(−1) = (2q + 1)/3 or (q + 1)/3.
+                    let mt = Mont::new(q);
+                    let e = u64::from(level) % (q - 1);
+                    let r = mt.add(mt.pow(2, e), mt.pow(q.div_ceil(2), e));
+                    let inv3 = if q % 3 == 1 { (2 * q + 1) / 3 } else { (q + 1) / 3 };
+                    let lq = lo % q;
+                    let i0 = mt.mul_plain(if r >= lq { r - lq } else { r + q - lq }, inv3);
+                    if any_small {
+                        let mut i = i0;
+                        while i < n_cand {
+                            if small(i) != Some(q) {
+                                clear(i);
+                            }
+                            i += q;
+                        }
+                    } else {
+                        clear_progression(&atoms, n_cand, i0, q);
+                    }
+                })?;
+            }
+            SparseForm::GmNorm | SparseForm::EmNorm => {
+                let pool =
+                    rayon::ThreadPoolBuilder::new().num_threads(threads.max(1)).build().map_err(|e| format!("thread pool: {e}"))?;
+                let live: Vec<u64> = set_indices(&self.bits).collect();
+                let small_primes = crate::primes_in(3, PRESIEVE_BELOW);
+                pool.install(|| {
+                    live.par_iter().for_each(|&i| {
+                        let p = lo + i * step;
+                        if trial_factor(kind, p, from, to, &small_primes, |q| small(i) != Some(q)) {
+                            clear(i);
+                        }
+                    })
+                });
+            }
+        }
+        self.bits = atoms.into_iter().map(AtomicU64::into_inner).collect();
+        self.depth = to;
+        Ok(StageStats { from_p: from, to_p: to, removed: before - count_ones(&self.bits), seconds: t0.elapsed().as_secs_f64() })
+    }
+
+    /// The sieve as it was before Montgomery arithmetic and the one-power trial factors (u128 powers, two per q, q
+    /// skipped only for a factor 3, 5 or 7): the reference of the equality tests.
+    #[cfg(test)]
+    fn sieve_to_reference(&mut self, kind: &SparseKind, to: u64, threads: usize) -> Result<StageStats> {
         let t0 = Instant::now();
         if to <= self.depth {
             return Ok(StageStats { from_p: self.depth, to_p: self.depth, removed: 0, seconds: 0.0 });
@@ -736,7 +917,9 @@ pub(crate) fn hunt_sparse_locked(cfg: &HuntConfig, spec: &SparseSpec, stop: &Ato
         }
         let ts = Instant::now();
         let mut sieve = SparseSieve::new(&plan);
-        let stats = sieve.sieve_to(kind, depth, cfg.threads)?;
+        let algebraic = sieve.remove_algebraic(kind);
+        let mut stats = sieve.sieve_to(kind, depth, cfg.threads)?;
+        stats.removed += algebraic;
         let stage = StageRec::of(&stats, cfg.threads, count_ones(sieve.bits()));
         say(&format!("[{}] {}", cfg.tag, stage.line_of(kind.param())));
         emit("sieve", sieve_fields(&stage, 1, &DepthRule::Fixed(depth), 0));
@@ -996,7 +1179,9 @@ pub(crate) fn hunt_sparse_locked(cfg: &HuntConfig, spec: &SparseSpec, stop: &Ato
         emit("window", serde_json::json!({ "window": next, "range_lo": np.lo, "range_hi": np.hi, "candidates": np.candidates, "depth": rec.depth }));
         let ts = Instant::now();
         let mut sieve = SparseSieve::new(&np);
-        let stats = sieve.sieve_to(kind, rec.depth, cfg.threads)?;
+        let algebraic = sieve.remove_algebraic(kind);
+        let mut stats = sieve.sieve_to(kind, rec.depth, cfg.threads)?;
+        stats.removed += algebraic;
         let stage = StageRec::of(&stats, cfg.threads, count_ones(sieve.bits()));
         say(&format!("[{}] {}", cfg.tag, stage.line_of(kind.param())));
         emit("sieve", sieve_fields(&stage, 1, &DepthRule::Fixed(rec.depth), next));
@@ -1276,6 +1461,177 @@ mod tests {
         }
     }
 
+    /// Equality: for each kind over several windows (small numbers, some prime themselves, and large) and stage plans,
+    /// the sieve leaves bit for bit what the reference sieve leaves (u128 powers, two per trial factor, no pre-sieve).
+    #[test]
+    fn sieve_equals_reference() {
+        let cases: [(&'static SparseKind, Option<u32>, u64, u64); 9] = [
+            (&ROOF, Some(9), 3, 512),
+            (&ROOF, Some(14), 3, 9000),
+            (&ROOF, Some(40), 3, 30_000),
+            (&ROOF, Some(3000), 3_000_000, 3_060_000),
+            (&GM_NORM, None, 3, 900),
+            (&GM_NORM, None, 5000, 9000),
+            (&EM_NORM, None, 3, 900),
+            (&EM_NORM, None, 5000, 9000),
+            (&GM_NORM, None, 1_000_000, 1_000_600),
+        ];
+        let mut compared = 0;
+        let mut removed = 0;
+        for (kind, m, lo, hi) in cases {
+            let plan = plan_sparse(&target(0, 0), &ranged(kind, m, lo, hi)).unwrap();
+            // Deeper stages only where the trial factors per p stay few (the reference does two u128 powers on each).
+            let deep: &[u64] = match (kind.form(), lo) {
+                (SparseForm::Roof, _) | (_, 5000) => &[1 << 22],
+                (_, 1_000_000) => &[1 << 26, 1 << 30],
+                _ => &[1 << 16],
+            };
+            for stages in [&[1u64 << 12][..], &[1 << 8, 1 << 14, (1 << 14) + 7, 1 << 19][..], deep] {
+                let mut r = SparseSieve::new(&plan);
+                let mut s = SparseSieve::new(&plan);
+                for &d in stages {
+                    r.sieve_to_reference(kind, d, 3).unwrap();
+                    s.sieve_to(kind, d, 3).unwrap();
+                }
+                assert_eq!(s, r, "{} [{lo}, {hi}) {stages:?}", kind.name());
+                compared += 1;
+                removed += count_ones(&SparseSieve::new(&plan).bits) - count_ones(&r.bits);
+            }
+        }
+        assert!(compared >= 27 && removed > 10_000, "{compared} {removed}");
+        eprintln!("sparse sieve_equals_reference: {compared} sieves equal, {removed} candidates removed by the references");
+    }
+
+    /// The trial factors' two cheapenings on their own: for many p of gm-norm and em-norm and every q = M·j + 1 below
+    /// 2^24 (prime or not), the one-power condition agrees with the two-power value; and the pre-sieve strikes only q
+    /// that are neither prime nor divide N without a smaller trial factor that also divides N.
+    #[test]
+    fn one_power_per_trial_factor() {
+        let small = crate::primes_in(3, PRESIEVE_BELOW);
+        for kind in [&GM_NORM, &EM_NORM] {
+            for p in crate::primes_in(kind.least(), 400) {
+                let m = kind.law_modulus(p);
+                let r = u64::from(kind.radix());
+                let (h, sign) = (p.div_ceil(2), kind.sign(p));
+                let mut first_old = None;
+                for q in (1..(1u64 << 22).div_ceil(m)).map(|j| j * m + 1) {
+                    let top = crate::modp::powmod(r, p, q);
+                    let mid = crate::modp::powmod(r, h, q);
+                    let v = if sign > 0 { (top + q - mid + 1) % q } else { (top + mid + 1) % q };
+                    if v == 0 && first_old.is_none() {
+                        first_old = Some(q);
+                    }
+                }
+                // The first q found is the same, and it is prime.
+                let mut first_new = None;
+                trial_factor(kind, p, 3, 1 << 22, &small, |q| {
+                    if first_new.is_none() {
+                        first_new = Some(q);
+                    }
+                    true
+                });
+                assert_eq!(first_new, first_old, "{} p = {p}", kind.name());
+                if let Some(q) = first_new {
+                    assert!(crate::kind::base::is_prime_u64(q) && kind.value(0, p).is_divisible(&rug::Integer::from(q)), "{} p = {p} q = {q}", kind.name());
+                }
+            }
+        }
+    }
+
+    /// Deep stages, above 2^40, 2^56 and 2^61. Roof: a stage removes exactly the k that trial division (GMP) by the
+    /// primes of the stage removes; the window is centred on the class of k of the first prime above the depth whose
+    /// class (with k ≡ 0 mod 3) lies below the k limit of m = 60 (2^60), and the stage is a span around it, so it removes
+    /// something. gm-norm and em-norm (no prime generator): a stage from each depth equals the reference. Above 2^62
+    /// is refused.
+    #[test]
+    fn deep_stages() {
+        use crate::kind::base::is_prime_u64;
+        let m = 60u32;
+        for from in [1u64 << 40, 1 << 56, 1 << 61] {
+            let (q0, k0) = (from..)
+                .filter(|&q| is_prime_u64(q))
+                .find_map(|q| {
+                    let r = ROOF.root(q, m)?;
+                    // k ≡ r (mod q) and k ≡ 0 (mod 3), with room below the limit.
+                    (0..3u64).map(|t| r + t * q).find(|k| k % 3 == 0).filter(|&k| k > 1000 && k < (1u64 << m).min(ROOF_K_LIMIT) - 1000).map(|k| (q, k))
+                })
+                .unwrap();
+            assert!(ROOF.value(m, k0).is_divisible(&rug::Integer::from(q0)));
+            let plan = plan_sparse(&target(0, 0), &ranged(&ROOF, Some(m), k0 - 900, k0 + 900)).unwrap();
+            let span = 1u64 << 20;
+            let lo_q = from.max(q0.saturating_sub(span / 2));
+            let mut s = SparseSieve::new(&plan);
+            s.depth = lo_q;
+            let st = s.sieve_to(&ROOF, lo_q + span, 4).unwrap();
+            let qs: Vec<u64> = (lo_q..lo_q + span).into_par_iter().filter(|&q| is_prime_u64(q)).collect();
+            assert!(qs.contains(&q0));
+            let want: Vec<u64> = (0..plan.candidates)
+                .into_par_iter()
+                .map(|i| plan.c_of(i))
+                .filter(|&k| {
+                    let v = ROOF.value(m, k);
+                    !qs.iter().any(|&q| v.is_divisible(&rug::Integer::from(q)))
+                })
+                .collect();
+            assert!(st.removed > 0 && !s.survivors().contains(&k0), "roof from {from}");
+            assert_eq!(s.survivors(), want, "roof from {from}");
+            eprintln!("deep stage roof at {q0}: {} primes, {} of {} removed", qs.len(), st.removed, plan.candidates);
+            for kind in [&GM_NORM, &EM_NORM] {
+                let plan = plan_sparse(&target(0, 0), &ranged(kind, None, 5000, 5400)).unwrap();
+                let mut s = SparseSieve::new(&plan);
+                s.depth = from;
+                let mut r = s.clone();
+                s.sieve_to(kind, from + (1 << 30), 4).unwrap();
+                r.sieve_to_reference(kind, from + (1 << 30), 4).unwrap();
+                assert_eq!(s, r, "{} from {from}", kind.name());
+            }
+        }
+        let plan = plan_sparse(&target(0, 0), &ranged(&ROOF, Some(m), 3000, 3900)).unwrap();
+        let e = SparseSieve::new(&plan).sieve_to(&ROOF, (1 << 62) + 1, 2).unwrap_err();
+        assert!(e.contains("above 2^62"), "{e}");
+    }
+
+    /// The roof k removed for algebraic factors: exactly the k of the window whose N has a factor by the identities
+    /// (found here by testing every k against both factorisations), each N composite by GMP; gm-norm and em-norm
+    /// lose nothing.
+    #[test]
+    fn algebraic_factors_removed() {
+        for (m, lo, hi) in [(20u32, 3u64, 1 << 20), (21, 3, 1 << 21), (40, 3, 3_000_000), (41, (1 << 30) - 3_000_000, 1 << 30)] {
+            let plan = plan_sparse(&target(0, 0), &ranged(&ROOF, Some(m), lo, hi)).unwrap();
+            let mut s = SparseSieve::new(&plan);
+            let removed = s.remove_algebraic(&ROOF);
+            let kept = s.survivors();
+            let gone: Vec<u64> = (0..plan.candidates).map(|i| plan.c_of(i)).filter(|k| kept.binary_search(k).is_err()).collect();
+            let want: Vec<u64> = (0..plan.candidates)
+                .map(|i| plan.c_of(i))
+                .filter(|&k| {
+                    let n = ROOF.value(m, k);
+                    let y = Integer::from(1) << (m / 2);
+                    let y2 = Integer::from(&y * &y);
+                    let pair = if m % 2 == 0 {
+                        let c = crate::primes::isqrt(k - 2);
+                        (c * c + 2 == k).then(|| (y2.clone() + c * y.clone() - 1u32, y2.clone() - c * y.clone() - 1u32))
+                    } else {
+                        let d = crate::primes::isqrt((k + 2) / 2);
+                        (2 * d * d - 2 == k).then(|| (2u32 * y2.clone() + 2 * d * y.clone() + 1u32, 2u32 * y2.clone() - 2 * d * y.clone() + 1u32))
+                    };
+                    pair.is_some_and(|(f1, f2)| f2 > 1u32 && Integer::from(&f1 * &f2) == n)
+                })
+                .collect();
+            assert_eq!(gone, want, "m = {m}");
+            assert_eq!(removed, want.len() as u64);
+            assert!(!want.is_empty(), "m = {m}: the window should hold such k");
+            for &k in &gone {
+                assert_eq!(ROOF.value(m, k).is_probably_prime(20), IsPrime::No, "m = {m} k = {k}");
+            }
+            eprintln!("roof m = {m}: {removed} of {} k removed for algebraic factors", plan.candidates);
+        }
+        for kind in [&GM_NORM, &EM_NORM] {
+            let plan = plan_sparse(&target(0, 0), &ranged(kind, None, 5, 3000)).unwrap();
+            assert_eq!(SparseSieve::new(&plan).remove_algebraic(kind), 0);
+        }
+    }
+
     /// Plans by digits: the roof's level and band, a window inside it whose ends have the digits, windows that never
     /// overlap; gm-norm's first p, a window of odd p upward, and its next windows above it.
     #[test]
@@ -1347,6 +1703,26 @@ mod tests {
         let other = config(ranged(&GM_NORM, None, lo, hi), "r", &results);
         assert!(hunt(&other, &AtomicBool::new(false)).unwrap_err().contains("is a hunt of kind roof"));
         std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// Rough timing, not a test of speed: the sieve stage of one window against the reference, survivors compared.
+    #[test]
+    #[ignore = "timing: cargo test -p kt-core --release -- --ignored --nocapture sieve_timing"]
+    fn sieve_timing_sparse() {
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+        for (kind, m, lo, hi, depth) in [
+            (&GM_NORM, None, 3_300_000u64, 3_340_000u64, 1u64 << 40),
+            (&EM_NORM, None, 2_100_000, 2_140_000, 1 << 40),
+            (&ROOF, Some(3000), 3_000_000, 3_300_000, 1 << 32),
+        ] {
+            let plan = plan_sparse(&target(0, 0), &ranged(kind, m, lo, hi)).unwrap();
+            let mut r = SparseSieve::new(&plan);
+            let tr = r.sieve_to_reference(kind, depth, threads).unwrap().seconds;
+            let mut s = SparseSieve::new(&plan);
+            let ts = s.sieve_to(kind, depth, threads).unwrap().seconds;
+            assert_eq!(s, r);
+            eprintln!("timing {} {} candidates to 2^{}: reference {tr:.2} s, new {ts:.2} s, {threads} threads", kind.name(), plan.candidates, depth.ilog2());
+        }
     }
 
     /// The sieve file round-trips, and a damaged one is refused.

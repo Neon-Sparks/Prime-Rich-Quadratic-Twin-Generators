@@ -14,6 +14,8 @@ pub mod base;
 pub mod batch;
 #[allow(unsafe_code)] // OpenCL buffers and kernel launches go through unsafe calls of opencl3.
 pub mod card;
+#[allow(unsafe_code)] // The general engine's buffers and kernel launches, as in `card`.
+pub mod general;
 pub mod model;
 pub mod selftest;
 pub mod trial;

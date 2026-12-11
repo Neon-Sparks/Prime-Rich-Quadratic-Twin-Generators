@@ -994,10 +994,11 @@ answer the author's question why they are faster. No release and no tag.
   resume` ran the cut part again whole, 02:52 to 03:31 (about 66 minutes in all, half of it one 36,725-digit
   proof and its gmpy2 check). Processor only; another agent's builds and tests ran on the same computer, so no
   time here is used.
-- **Result:** 7 of 8 predictions held. 29 hunts with given ranges, each used up: 201 finds (212 members), every
+- **Result:** 7 of 8 predictions held. 24 (corrected 11 Dec 2026: first written as 29; the plan and the stored
+records hold 24) hunts with given ranges, each used up: 201 finds (212 members), every
   one proven, every certificate accepted by `kt recheck` and `software/recheck_cert.py`; every member of the
-  N ± 1 kinds proved by PFGW (after helper factors were added for 6 whose b has a large prime), the 77 spiral
-  finds called probable primes by PFGW and gmpy2 (no independent proving program is present). In all 16 ranges
+  N ± 1 kinds proved by PFGW (after helper factors were added for 6 whose b has a large prime), the 63 (corrected 11 Dec 2026: first written as 77, a counting error; the stored certificates hold 63) spiral finds called probable
+  primes by PFGW and gmpy2 (no independent proving program is present). In all 16 ranges
   the finds (with the spiral kinds' "not proved") equal gmpy2's count over every candidate; gm-norm found the 26
   published p, em-norm 21 p below 11,000. "Not proved" was exactly the rule-line diagonals; vfft and GMP records
   equal; 0 failed Gerbicz checks. `kt prove` proved 62 known primes (generalised Fermat up to 30406^8192 + 1,
@@ -1037,3 +1038,84 @@ answer the author's question why they are faster. No release and no tag.
   longer names a kind.
 - **Help:** the spiral kinds under `--primes`; `kt prove --help` gives the exit codes and that gfermat's b is even.
 - Not changed: `sessions[].tests_minus` holding the test count of +1 kinds (a field name kept for old records).
+
+### 11 Dec 2026: the card's test for the powers of a base, n = 11 to 23, with the three-prime path
+
+- **Built:** with `--device gpu`, `gfermat`, `cyclo-plus` and the +1 number of `cyclo` make the Fermat tests of their
+  first number on the card, several numbers at once, as digits in base b under the Gerbicz check. First on two primes
+  (n = 11 to 19, b up to a proved limit per n: 64.7 million down to 4.05 million for `gfermat`, about 2% lower for
+  `cyclo-plus`), then on three primes (the card's transform of T49 and T55) for every b below 2^31 and every n from 11
+  to 23. Two primes are used where n is up to 19 and the limit holds, else three. A failed check, a flagged number
+  and every b the card does not take go to the processor with GMP. `cyclo-minus` and the −1 number of `cyclo` stay on
+  the processor.
+- **The bounds are proofs by integer arithmetic, not measurements** (`research/stage2_novel_ideas.md`): the largest
+  coefficient fits the product of the primes, and the carry's 64-bit values do not overflow. Only the smallest b fail
+  them (too many carry splits): b = 4 at n = 23 for `gfermat`; b = 3 from n = 12 and b = 4 from n = 19 for
+  `cyclo-plus`. The sizes of the largest known primes of these forms (n = 21) lie inside the range on paper.
+- **Checked (own tests, no registered test):** the chain against GMP after every step at the top of each path at every
+  n, both members, from the worst-case digit starts (n = 21 to 23 in a test run by hand); random residues at every n;
+  faults put in on purpose (the check catches every whole-number fault and the number is tested again with GMP;
+  at n = 20 a digit of 2^30 stays exact, unflagged and off the right value, so only the check catches it); whole
+  checked tests on three primes, forced, at n = 13 to 16, equal to GMP in residue and verdict; the first 2,000 steps of
+  real tests at n = 20 and 21 equal to GMP's value.
+- **Not checked:** **no whole test above n = 16 has finished.** A whole test at n = 20 (b = 38 and 58) needs about 6.2
+  million steps; it was stopped unfinished and is left for an overnight run.
+- **Unregistered, rough, on a shared PC:** a short trial at n = 16 and 19 on either side of the two-prime limit found
+  the two-prime step clearly the faster. Earlier batch trials had seemed to show the rate per number falling for
+  larger batches at n of 14 and above; a probe of the kernels alone, three times in alternating order with long timed
+  parts, found the time per number per step nearly flat from batch 8 to 128, so the fall was most likely a measuring
+  effect. The same probe found the carry kernel about as costly as the transform at n = 16 and more at n = 14 (each
+  place recomputes the digits of every value that reaches it): the next speed-up of this path. No figure is carried
+  into the paper; no test of TESTS.md has timed this path.
+- **Next:** a recorded test of the card against the processor for these kinds, and a whole test above n = 16.
+
+### 11 Dec 2026: the sieves of the eleven newer kinds, two batches
+
+- **Batch one** (`research/sieve_techniques.md`, section 5): only the primes that can divide the numbers are
+  generated for `gfermat`, `cyclo-plus`, `gspiral`, `gspiral-mirror` and `espiral` (p = 1 mod 2^(n+1), 3·2^n, 4L or
+  6L); roots and classes with Montgomery arithmetic, nothing listed or sorted; where the window holds few b, each b is
+  tested against the prime directly; `gm-norm` and `em-norm` make one power per trial factor and skip trial factors
+  with a small prime factor first. The measured cost rule for depth was not adopted (a window at record size holds
+  too few b to measure a cost per removed b).
+- **Batch two** (section 6): depth to 2^62 in bounded memory (the base primes made once and shared, those up to 2^26
+  as numbers, the larger ones as gaps of one byte; about 150 MB shared and 8 MB per thread at 2^62; above 2^62
+  refused); `gmult` classes from one root of each equation; numbers with an algebraic factor removed before the sieve
+  (`gfermat` with b a perfect odd power, `cyclo-plus` and `cyclo` with b = c^k and k prime to 6, `roof` with k = c² + 2
+  or 2d² − 2); none exists for `cyclo-minus`, `gm-norm` and `em-norm`; the spiral kinds have such factors, which are
+  not removed (negligible gain). Not built: a true bucket sieve, one pass for many windows,
+  the spiral kinds' own algebraic factors (negligible gain).
+- **Checked:** each new sieve against the old routine kept under `cfg(test)`, bit for bit, on many levels, windows
+  and stage plans; stages above 2^40 against trial division by GMP or by ring arithmetic; algebraic removals against a
+  direct test of every candidate. Each deliberate break of the code made a test fail.
+- **Faults found by those breaks:** a test compared the progression generator with itself (now with every prime
+  filtered by p mod m = 1); the square-root and root-of-unity searches looped forever on a composite modulus (now
+  bounded, a composite gives "no root"; a test with Carmichael numbers hung before the fix).
+- **Not timed:** no recorded test and no figure of the notes measures how much faster these sieves are.
+
+### 11 Dec 2026: design note for the card on every kind
+
+- **Written:** `research/card_all_kinds_design.md`, a design and not a result. Order: `cyclo-minus` and the −1 number of
+  `cyclo` (a third member code of the base kinds' step), then one shared change (a checked power x ← x²·g^bit for a
+  small base g), then `roof`, `gm-norm` and `em-norm` (a three-term modulus), a general Montgomery engine on three
+  primes (the fallback for every kind and the only card path for `gmult`), then `gspiral`, `gspiral-mirror` and
+  `espiral` (digits in base z, Gaussian or Eisenstein). The proofs' powerings last: low gain.
+- **Costs are estimates, none measured:** against `gfermat` about 1.0 for `cyclo-minus`, 1.2 to 1.5 for `roof`, about
+  1.2 for `gm-norm` and `em-norm` (batches of one or two numbers), 1.3 to 2 for `gspiral`, a third more for
+  `espiral`, 3 to 3.5 for `gmult`. The card may lose for `gm-norm` and `em-norm` below about 50,000 digits and for
+  `gmult` below about 20,000. A short measured trial on each machine is to decide between the card's path and the
+  processor.
+- **Checked in small arithmetic when it was written:** the `cyclo-minus` fold, the aligned multiples for the sparse
+  kinds, and base-z squaring for z = 3 + 5i, L = 8.
+- **Status:** `cyclo-minus` and the −1 number are being built; the rest is not.
+
+### 11 Dec 2026: version 0.6.0 prepared
+
+- **In it:** the card's test for the powers of a base (above); the faster and deeper sieves (above); square-root and
+  root-of-unity searches that cannot loop; `kt estimate --device gpu` for the base kinds (a short trial, or no estimate
+  with `--no-trial` and no `--rate`); the record's `reduce_resolved` says `card` when the card made a test, and the
+  sessions count `card_tests` and `card_to_processor`; `kt kinds --json` gives `limits.gpu`; the tag that measures the
+  test time (`t_test`) uses one batch on the card, not three GMP tests. `--device auto` still gives the processor for
+  these kinds. A pre-release, with the user guide updated.
+- **State of the releases:** 0.5.0 is published; 0.6.0 is prepared, not yet published.
+- **Not done:** the card for `cyclo-minus`, the −1 number of `cyclo`, the sparse and spiral kinds; a recorded test of
+  any 0.6.0 speed; whole card tests above n = 16; the 63 spiral finds of T57 still have no independent prover.

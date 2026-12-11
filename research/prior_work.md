@@ -254,3 +254,28 @@ Read for techniques that bear on the card path and on later kinds of primes; no 
   (idea P5) would need.
 - **A sieve over the exponent on the card** to 10^13 (Sections 7.7 and 7.8).
 - Ideas P1 to P6 in `research/stage2_novel_ideas.md` list what follows from this for later stages.
+
+## Sources of the work of 10 and 11 Dec 2026: proofs of the new kinds and the card's arithmetic
+
+Only sources already used by the notes of this repository; how far each was read is as the notes say, and none of
+them was read in full unless stated.
+
+- **Goldwasser–Kilian criterion** (elliptic-curve primality proving): S. Goldwasser, J. Kilian, "Almost all primes can
+  be quickly certified", STOC 1986, and "Primality testing using elliptic curves", J. ACM 46 (1999) 450–472. Not read
+  (the copy found online did not load). Relation: the proof of the spiral kinds (`research/spiral_cm_proof.md`).
+- **Atkin and Morain**: A. O. L. Atkin, F. Morain, "Elliptic curves and primality proving", Math. Comp. 61 (1993)
+  29–68. Not read (the publisher's copy refused the download). Relation: the form of the criterion used in
+  `research/spiral_cm_proof.md`, the form commonly attributed to their section 5 (the paper itself was not read); the
+  theorem number was not checked.
+- **Gerbicz's check** for chains of modular squarings (the Gerbicz–Li method as PRST uses it with the −1 side):
+  PRST's README, https://github.com/patnashev/prst, and Prime-Wiki, "Gerbicz error checking",
+  https://rieselprime.de/ziki/Gerbicz_error_checking (cited in `research/new_math_ideas.md`; no original text was
+  read). Relation: the check on the card's test for the powers of a base.
+- **Pocklington and Morrison tests** for the N − 1 and N + 1 proofs of the base kinds: listed above under search 4 and
+  in the sources there (summaries only).
+- **Montgomery's method in McLaughlin's form**: listed above (section on the author's earlier report on primes on a
+  graphics card).
+- **Integer transforms (number-theoretic transforms) on the card** with several primes: listed above ("Card
+  arithmetic, 9 Dec 2026") and in `research/stage2_speedups.md`.
+- **Left out for want of a reference I can vouch for:** Garner's rebuild of a number from its residues modulo several
+  primes (used by the card's step; the repository's notes give no source for it), and Montgomery's original paper.

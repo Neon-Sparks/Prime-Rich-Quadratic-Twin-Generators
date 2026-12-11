@@ -14,8 +14,14 @@
 //! **Sieve.** One bit per b of the window. For each prime 3 <= p < B and each member, the b with p | member are the
 //! member's roots mod p ([`crate::kind::base::BaseMember::roots`]; none unless p meets the factor law), and each root
 //! clears every p-th b. A b whose smallest member is below B is never cleared (the guard: no sieving prime may equal
-//! a member). **Depth rule** (a simple fixed rule, not the measured cost rule of K·2^m hunts, which needs the fast
-//! arithmetic's timing to be worth its while): `--depth auto` sieves to B = 2^20·(D/100)², kept within [2^20, 2^40]
+//! a member). For `gfermat` and `cyclo-plus` only the primes of the law's progression are generated
+//! ([`crate::primes::Progression`]); the roots come by Montgomery arithmetic without a list
+//! ([`crate::kind::base::BaseMember::for_each_root`]); and where the window above the guard is small against the
+//! roots, each of its b is tested against p directly instead ([`direct_is_cheaper`]). Bounds up to 2^62 are taken
+//! for every kind, in bounded memory (see [`crate::primes`]); deeper ones are refused (the trial factors' arithmetic
+//! needs primes below 2^63). **Depth rule** (a simple fixed rule, not the measured cost rule of K·2^m hunts: a window
+//! here may hold only a few hundred b, so a stage often removes none, and a cost per removed b cannot be measured):
+//! `--depth auto` sieves to B = 2^20·(D/100)², kept within [2^20, 2^62]
 //! (D the digits of the window's first b); GMP's test time grows about as D², and so does the depth at which a removed
 //! b saves what the sieve spends on it. `--depth B` sieves to B. Every window is sieved to the depth of the first.
 //!
@@ -141,14 +147,15 @@ pub fn plan_base(t: &Target, spec: &BaseSpec) -> Result<BasePlan> {
     })
 }
 
-/// The depth of `--depth auto`: 2^20·(D/100)², within [2^20, 2^40] (see the module notes).
+/// The depth of `--depth auto`: 2^20·(D/100)², within [2^20, 2^62] (see the module notes; 2^62 is the deepest bound
+/// the sieves take, [`crate::primes::SIEVE_LIMIT`]).
 pub fn auto_depth(digits: u64) -> u64 {
     let d = digits as f64 / 100.0;
-    ((1u64 << 20) as f64 * d * d).clamp((1u64 << 20) as f64, (1u64 << 40) as f64) as u64
+    ((1u64 << 20) as f64 * d * d).clamp((1u64 << 20) as f64, crate::primes::SIEVE_LIMIT as f64) as u64
 }
 
 /// The rule of `--depth auto` in words, for the record.
-pub const AUTO_DEPTH_RULE: &str = "fixed rule of the base family: B = 2^20 x (D/100)^2 within [2^20, 2^40], D the \
+pub const AUTO_DEPTH_RULE: &str = "fixed rule of the base family: B = 2^20 x (D/100)^2 within [2^20, 2^62], D the \
 digits of the window's first b; every window sieved to the first window's depth";
 
 impl BasePlan {
@@ -227,6 +234,36 @@ impl BasePlan {
 // ---------------------------------------------------------------------------------------------------------
 // The sieve.
 
+/// How an admitted prime finds the b it removes: by its roots mod p, or by testing each b of the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RootPath {
+    /// The cheaper of the two by [`direct_is_cheaper`].
+    Auto,
+    #[cfg_attr(not(test), allow(dead_code))]
+    Roots,
+    #[cfg_attr(not(test), allow(dead_code))]
+    Direct,
+}
+
+/// The cost rule (in multiplications mod p) between the two ways for one admitted prime and member, `live` the b of
+/// the window above the guard: testing each b costs about live·(n + 1); the roots of b^(2^n) + 1 and N₊ cost 2^n
+/// to list and 2^n to clear, plus about 300 to find an element of the right order; those of N₋ a square root of 5,
+/// a power test and about 200 per level for the square roots.
+fn direct_is_cheaper(m: BaseMember, n: u32, live: u64, path: RootPath) -> bool {
+    match path {
+        RootPath::Roots => false,
+        RootPath::Direct => true,
+        RootPath::Auto => {
+            let direct = live.saturating_mul(u64::from(n) + 1);
+            let roots = match m {
+                BaseMember::CycloMinus => 300 + 200 * u64::from(n),
+                _ => 300 + (2u64 << n),
+            };
+            direct < roots
+        }
+    }
+}
+
 /// The sieve of a window: one bit per b, set while no prime below the depth is known to divide a member.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BaseSieve {
@@ -269,6 +306,37 @@ impl BaseSieve {
         (self.hi - self.lo).div_ceil(self.step)
     }
 
+    /// Clears the b whose member has an algebraic factor, and returns how many were still set. b^(2^n) + 1 with
+    /// b = c^k, k odd >= 3, is divisible by c^(2^n) + 1 (y^k + 1 by y + 1); N₊ = Φ(3·2^n, b) with b = c^k, k prime to
+    /// 6 and >= 5, is divisible by Φ(3·2^n, c) (Φ(m, c^k) is the product of Φ(m·d, c) over d | k when k is prime to
+    /// m). Both factors lie strictly between 1 and the member (c >= 2), so the member is composite. N₋ = x² − x − 1
+    /// has none: y^(2k) − y^k − 1 is irreducible (checked for odd k up to 15), and b = c^2 is only the next level.
+    /// Done once per window before the sieve; the stages leave these b alone (they are composite either way).
+    pub fn remove_algebraic(&mut self, kind: &BaseKind) -> u64 {
+        let mut removed = 0;
+        for &m in kind.members() {
+            let takes = |k: u32| match m {
+                BaseMember::GFermat => k % 2 == 1,
+                BaseMember::CycloPlus => k % 2 == 1 && !k.is_multiple_of(3),
+                BaseMember::CycloMinus => false,
+            };
+            for k in (3..32u32).filter(|&k| takes(k)) {
+                for c in 2u64.. {
+                    let Some(b) = c.checked_pow(k).filter(|&b| b < self.hi) else { break };
+                    if b >= self.lo && (b - self.lo).is_multiple_of(self.step) {
+                        let i = (b - self.lo) / self.step;
+                        let w = &mut self.bits[(i / 64) as usize];
+                        if *w >> (i % 64) & 1 == 1 {
+                            *w &= !(1u64 << (i % 64));
+                            removed += 1;
+                        }
+                    }
+                }
+            }
+        }
+        removed
+    }
+
     pub fn depth(&self) -> u64 {
         self.depth
     }
@@ -285,18 +353,78 @@ impl BaseSieve {
 
     /// Applies every prime depth <= p < `to` with `threads` workers (see the module notes), then depth = `to`.
     pub fn sieve_to(&mut self, kind: &BaseKind, to: u64, threads: usize) -> Result<StageStats> {
+        self.sieve_with(kind, to, threads, RootPath::Auto)
+    }
+
+    /// [`BaseSieve::sieve_to`] with the way each admitted prime finds its b chosen (`Auto`: by the cost rule of the
+    /// module notes; the others force one way, for the tests).
+    fn sieve_with(&mut self, kind: &BaseKind, to: u64, threads: usize, path: RootPath) -> Result<StageStats> {
         let t0 = Instant::now();
         if to <= self.depth {
             return Ok(StageStats { from_p: self.depth, to_p: self.depth, removed: 0, seconds: 0.0 });
         }
-        if to > 1 << 62 {
-            return Err(format!("sieve bound {to} above 2^62"));
-        }
         if kind.name() != self.kind {
             return Err(format!("the sieve is of kind {}, not {}", self.kind, kind.name()));
         }
+        // One progression when every member has a law of the form p ≡ 1 (mod M) with the same M (a kind of one
+        // member, b^(2^n) + 1 or N₊), else every prime (N₋ admits half of all primes).
+        let law = kind.members()[0].law_modulus(self.n).filter(|&m| kind.members().iter().all(|x| x.law_modulus(self.n) == Some(m)));
+        crate::sieve::check_bound(to)?;
         let n_cand = self.candidates();
         // The guard: indices below g have a member below `to`, and are left alone.
+        let g = self.guard(kind, to);
+        let (lo, step, n) = (self.lo, self.step, self.n);
+        let before = count_ones(&self.bits);
+        let atoms: Vec<AtomicU64> = self.bits.iter().map(|&w| AtomicU64::new(w)).collect();
+        let live = n_cand.saturating_sub(g);
+        let per_prime = |p: u64| {
+            if live == 0 {
+                return;
+            }
+            for &m in kind.members() {
+                if !m.admits(p, n) {
+                    continue;
+                }
+                if direct_is_cheaper(m, n, live, path) {
+                    // Each b of the window above the guard, tested by the definition.
+                    let mt = crate::sieve::Mont::new(p);
+                    for i in g..n_cand {
+                        if m.divides_at(&mt, (lo + i * step) % p, n) {
+                            atoms[(i / 64) as usize].fetch_and(!(1u64 << (i % 64)), Ordering::Relaxed);
+                        }
+                    }
+                    continue;
+                }
+                let lp = lo % p;
+                m.for_each_root(p, n, |r| {
+                    // b = lo + step·i ≡ r (mod p): i ≡ (r − lo)·step^(−1), step 1 or 2 (2^(−1) = (p + 1)/2).
+                    let x = if r >= lp { r - lp } else { r + p - lp };
+                    let i0 = if step == 1 || x % 2 == 0 { x / step } else { (x + p) / 2 };
+                    let first = if i0 >= g { i0 } else { i0 + (g - i0).div_ceil(p) * p };
+                    clear_progression(&atoms, n_cand, first, p);
+                });
+            }
+        };
+        match law {
+            Some(m) => crate::sieve::for_each_prime_1_mod(m, self.depth.max(3), to, threads, per_prime)?,
+            None => for_each_prime(self.depth.max(3), to, threads, per_prime)?,
+        }
+        self.bits = atoms.into_iter().map(AtomicU64::into_inner).collect();
+        let from_p = self.depth;
+        self.depth = to;
+        Ok(StageStats { from_p, to_p: to, removed: before - count_ones(&self.bits), seconds: t0.elapsed().as_secs_f64() })
+    }
+
+    /// The sieve as it was before the progression generator, Montgomery roots and the per-candidate test (u128
+    /// arithmetic, every prime generated and filtered, the roots listed and sorted): the reference of the equality
+    /// tests.
+    #[cfg(test)]
+    fn sieve_to_reference(&mut self, kind: &BaseKind, to: u64, threads: usize) -> Result<StageStats> {
+        let t0 = Instant::now();
+        if to <= self.depth {
+            return Ok(StageStats { from_p: self.depth, to_p: self.depth, removed: 0, seconds: 0.0 });
+        }
+        let n_cand = self.candidates();
         let g = self.guard(kind, to);
         let (lo, step, n) = (self.lo, self.step, self.n);
         let before = count_ones(&self.bits);
@@ -306,7 +434,6 @@ impl BaseSieve {
                 if !m.admits(p, n) {
                     continue;
                 }
-                // b = lo + step·i ≡ r (mod p): i ≡ (r − lo)·step^(−1).
                 let inv_step = if step == 2 { p.div_ceil(2) } else { 1 };
                 for r in m.roots(p, n) {
                     let i0 = crate::modp::mulmod((r + p - lo % p) % p, inv_step, p);
@@ -793,7 +920,9 @@ pub(crate) fn hunt_base_locked(
         }
         let ts = Instant::now();
         let mut sieve = BaseSieve::new(&plan);
-        let stats = sieve.sieve_to(kind, depth, cfg.threads)?;
+        let algebraic = sieve.remove_algebraic(kind);
+        let mut stats = sieve.sieve_to(kind, depth, cfg.threads)?;
+        stats.removed += algebraic;
         let stage = StageRec::of(&stats, cfg.threads, count_ones(&sieve.bits));
         say(&format!("[{}] {}", cfg.tag, stage.line_of("b")));
         emit("sieve", sieve_fields(&stage, 1, &DepthRule::Fixed(depth), 0));
@@ -1160,7 +1289,9 @@ pub(crate) fn hunt_base_locked(
         );
         let ts = Instant::now();
         let mut sieve = BaseSieve::new(&np);
-        let stats = sieve.sieve_to(kind, rec.depth, cfg.threads)?;
+        let algebraic = sieve.remove_algebraic(kind);
+        let mut stats = sieve.sieve_to(kind, rec.depth, cfg.threads)?;
+        stats.removed += algebraic;
         let stage = StageRec::of(&stats, cfg.threads, count_ones(&sieve.bits));
         say(&format!("[{}] {}", cfg.tag, stage.line_of("b")));
         emit("sieve", sieve_fields(&stage, 1, &DepthRule::Fixed(rec.depth), next));
@@ -1366,6 +1497,207 @@ mod tests {
         }
     }
 
+    /// Equality: for every kind, several levels, windows (from b = 2, where the guard keeps small members, to the top
+    /// of the b range) and stage plans, the sieve leaves bit for bit the b the reference sieve leaves (u128
+    /// arithmetic, every prime filtered, roots listed and sorted), with each way of finding the b forced and with the
+    /// cost rule.
+    #[test]
+    fn sieve_equals_reference() {
+        let mut compared = 0;
+        let mut removed = 0;
+        for kind in BASE_KINDS {
+            let one_law = kind.members().iter().all(|m| m.law_modulus(3).is_some());
+            let mut levels = vec![kind.min_n(), 3, 6, 9];
+            if one_law {
+                levels.push(12);
+            }
+            levels.dedup();
+            for n in levels {
+                for (lo, hi) in [(2u64, 400u64), (2, 3000), (1_000_000, 1_002_000), (B_LIMIT - 1000, B_LIMIT)] {
+                    let plan = plan_base(&target(0, 0), &ranged(kind, n, lo, hi)).unwrap();
+                    let deep: &[u64] = if n >= 9 && one_law { &[1 << 26] } else { &[1 << 18] };
+                    for stages in [&[1u64 << 12][..], &[1 << 8, 1 << 14, 1 << 17][..], deep] {
+                        let mut r = BaseSieve::new(&plan);
+                        for &d in stages {
+                            r.sieve_to_reference(kind, d, 3).unwrap();
+                        }
+                        for path in [RootPath::Auto, RootPath::Roots, RootPath::Direct] {
+                            let mut s = BaseSieve::new(&plan);
+                            for &d in stages {
+                                s.sieve_with(kind, d, 3, path).unwrap();
+                            }
+                            assert_eq!(s, r, "{} n={n} [{lo}, {hi}) {stages:?} {path:?}", kind.name());
+                            compared += 1;
+                        }
+                        removed += plan.candidates - count_ones(&r.bits);
+                    }
+                }
+            }
+        }
+        assert!(compared >= 400 && removed > 100_000, "{compared} sieves, {removed} removed");
+        eprintln!("sieve_equals_reference: {compared} sieves equal, {removed} b removed by the references");
+    }
+
+    /// Known primes survive: in a window of each kind at n = 5 and 6, every b whose members GMP calls prime is kept by
+    /// a sieve far deeper than the members' small factors (2^30 where the law is one progression, else 2^24); and
+    /// with a window from b = 2 at depth 2^20, the members that are themselves primes below the depth (257, 65537,
+    /// 11 and 13, 239 and 241) keep their b.
+    #[test]
+    fn known_primes_survive() {
+        let mut seen = 0;
+        for kind in BASE_KINDS {
+            let one_law = kind.members().iter().all(|m| m.law_modulus(3).is_some());
+            for n in [5u32, 6] {
+                let plan = plan_base(&target(0, 0), &ranged(kind, n, 1_000_000, 1_006_000)).unwrap();
+                let mut s = BaseSieve::new(&plan);
+                s.sieve_to(kind, if one_law { 1 << 30 } else { 1 << 24 }, 4).unwrap();
+                let kept: std::collections::HashSet<u64> = s.survivors().into_iter().collect();
+                for b in gmp_finds(kind, n, plan.lo, plan.hi) {
+                    assert!(kept.contains(&b), "{} n={n} b={b} is a find and was removed", kind.name());
+                    seen += 1;
+                }
+            }
+            for n in kind.min_n()..=4 {
+                let plan = plan_base(&target(0, 0), &ranged(kind, n, 2, 40)).unwrap();
+                let mut s = BaseSieve::new(&plan);
+                s.sieve_to(kind, 1 << 20, 2).unwrap();
+                for b in gmp_finds(kind, n, 2, 40) {
+                    assert!(s.survivors().contains(&b), "{} n={n} b={b}", kind.name());
+                }
+            }
+        }
+        assert!(seen >= 20, "{seen} known primes is too few");
+        let plan = plan_base(&target(0, 0), &ranged(&GFERMAT, 3, 2, 10)).unwrap();
+        let mut s = BaseSieve::new(&plan);
+        s.sieve_to(&GFERMAT, 1 << 20, 2).unwrap();
+        assert!(s.survivors().contains(&2), "257 = 2^8 + 1 is its own factor and keeps b = 2");
+    }
+
+    /// Whether the prime p divides the member at b and n, by GMP: x = b^(2^(n−1)) mod p, then the member from x.
+    fn divides_by_gmp(m: BaseMember, b: u64, n: u32, p: u64) -> bool {
+        let pz = Integer::from(p);
+        let x = Integer::from(b).pow_mod(&(Integer::from(1) << (n - 1)), &pz).unwrap();
+        let x2 = Integer::from(x.square_ref());
+        let v = match m {
+            BaseMember::GFermat => x2 + 1u32,
+            BaseMember::CycloPlus => x2 - x + 1u32,
+            BaseMember::CycloMinus => x2 - x - 1u32,
+        };
+        v.is_divisible(&pz)
+    }
+
+    /// Deep stages, above 2^40, 2^56 and 2^61: a stage removes exactly the b that trial division (GMP's powers mod p)
+    /// by the primes of the stage removes; those primes are found here independently (every k·M + 1, or every odd
+    /// number for the cyclo twins, tested by Miller–Rabin). Each window is centred on a root below 2^31 of the first
+    /// prime of the law above the depth that has one (the roots of each prime listed by Montgomery arithmetic, the one
+    /// taken checked by GMP), and the stage is a span around that prime, so it has something to remove. The levels
+    /// above 2^40 are n = 20, whose primes have 2^20 roots or more, so such a prime is near. Above 2^62 is refused.
+    #[test]
+    fn deep_stages() {
+        use crate::kind::base::{is_prime_u64, CYCLO_PLUS};
+        let cases: [(u64, &'static BaseKind, u32, u64, u64); 9] = [
+            (1 << 40, &GFERMAT, 16, 3000, 1 << 30),
+            (1 << 40, &CYCLO_PLUS, 15, 1500, 1 << 30),
+            (1 << 40, &CYCLO, 9, 10, 1 << 22),
+            (1 << 56, &GFERMAT, 20, 3000, 1 << 32),
+            (1 << 56, &CYCLO_PLUS, 20, 1500, 1 << 32),
+            (1 << 56, &CYCLO, 20, 10, 1 << 22),
+            (1 << 61, &GFERMAT, 20, 3000, 1 << 32),
+            (1 << 61, &CYCLO_PLUS, 20, 1500, 1 << 32),
+            (1 << 61, &CYCLO, 20, 10, 1 << 22),
+        ];
+        for (from, kind, n, half, span) in cases {
+            let m0 = kind.members()[0];
+            let lm = m0.law_modulus(n).unwrap();
+            let step = kind.step();
+            // The first prime of the law above `from` with a root b of the kind in the b range.
+            let mut k = from.div_ceil(lm);
+            let (p0, r) = loop {
+                let found = (k..k + 4096).into_par_iter().map(|k| k * lm + 1).filter(|&p| is_prime_u64(p)).find_map_first(|p| {
+                    let mut hit = None;
+                    m0.for_each_root(p, n, |r| {
+                        if hit.is_none() && r % step == 0 && (4000..B_LIMIT - 4000).contains(&r) {
+                            hit = Some(r);
+                        }
+                    });
+                    hit.map(|r| (p, r))
+                });
+                if let Some(x) = found {
+                    break x;
+                }
+                k += 4096;
+            };
+            assert!(divides_by_gmp(m0, r, n, p0), "{} the root found", kind.name());
+            let lo_p = from.max(p0.saturating_sub(span / 2));
+            let hi_p = lo_p + span;
+            let (lo, hi) = (r - half * step, r + half * step);
+            let plan = plan_base(&target(0, 0), &ranged(kind, n, lo, hi)).unwrap();
+            let mut s = BaseSieve::new(&plan);
+            s.depth = lo_p;
+            let st = s.sieve_to(kind, hi_p, 4).unwrap();
+            let primes: Vec<u64> = if kind.members().len() == 1 {
+                (lo_p.div_ceil(lm)..hi_p.div_ceil(lm)).into_par_iter().map(|k| k * lm + 1).filter(|&p| p >= lo_p && is_prime_u64(p)).collect()
+            } else {
+                (0..span / 2).into_par_iter().map(|i| (lo_p | 1) + 2 * i).filter(|&p| p < hi_p && is_prime_u64(p)).collect()
+            };
+            assert!(primes.contains(&p0) && primes.len() > 20, "{} {}", kind.name(), primes.len());
+            let want: Vec<u64> = (0..plan.candidates)
+                .into_par_iter()
+                .map(|i| plan.b_of(i))
+                .filter(|&b| !kind.members().iter().any(|&m| primes.iter().any(|&p| divides_by_gmp(m, b, n, p))))
+                .collect();
+            assert!(st.removed > 0 && !s.survivors().contains(&r), "{} from {from}: the stage removed nothing", kind.name());
+            assert_eq!(s.survivors(), want, "{} from {from}", kind.name());
+            let mut by_roots = BaseSieve::new(&plan);
+            by_roots.depth = lo_p;
+            by_roots.sieve_with(kind, hi_p, 4, RootPath::Roots).unwrap();
+            assert_eq!(by_roots, s, "{} from {from}: the roots way", kind.name());
+            eprintln!("deep stage {} n = {n} at {p0}: {} primes, {} of {} b removed", kind.name(), primes.len(), st.removed, plan.candidates);
+        }
+        let plan = plan_base(&target(0, 0), &ranged(&CYCLO, 6, 1_000_000, 1_000_400)).unwrap();
+        let e = BaseSieve::new(&plan).sieve_to(&CYCLO, (1 << 62) + 1, 2).unwrap_err();
+        assert!(e.contains("above 2^62"), "{e}");
+    }
+
+    /// The b removed for algebraic factors are exactly the odd perfect powers (gfermat; for cyclo-plus and the twin,
+    /// powers c^k with k prime to 6), each member removed is composite by GMP, and a window without such b is
+    /// untouched; a window of N₋ alone loses nothing.
+    #[test]
+    fn algebraic_factors_removed() {
+        use crate::kind::base::{CYCLO_MINUS, CYCLO_PLUS};
+        let is_power = |b: u64, ok: &dyn Fn(u32) -> bool| {
+            (3..32u32).filter(|&k| ok(k)).any(|k| {
+                let r = (b as f64).powf(1.0 / f64::from(k)).round() as u64;
+                (r.saturating_sub(1)..=r + 1).any(|c| c >= 2 && c.checked_pow(k) == Some(b))
+            })
+        };
+        let odd = |k: u32| k % 2 == 1;
+        let prime6 = |k: u32| k % 2 == 1 && !k.is_multiple_of(3);
+        for (kind, n, ok, lo, hi) in [
+            (&GFERMAT, 3u32, &odd as &dyn Fn(u32) -> bool, 2u64, 400_000u64),
+            (&CYCLO_PLUS, 3, &prime6, 2, 400_000),
+            (&CYCLO, 3, &prime6, 2, 400_000),
+            (&GFERMAT, 5, &odd, (1 << 30) - 2_000_000, 1 << 30),
+        ] {
+            let plan = plan_base(&target(0, 0), &ranged(kind, n, lo, hi)).unwrap();
+            let mut s = BaseSieve::new(&plan);
+            let removed = s.remove_algebraic(kind);
+            let kept = s.survivors();
+            let gone: Vec<u64> = (0..plan.candidates).map(|i| plan.b_of(i)).filter(|b| kept.binary_search(b).is_err()).collect();
+            let want: Vec<u64> = (0..plan.candidates).map(|i| plan.b_of(i)).filter(|&b| is_power(b, ok)).collect();
+            assert_eq!(gone, want, "{}", kind.name());
+            assert_eq!(removed, want.len() as u64);
+            assert!(!want.is_empty() || lo > 2, "{}", kind.name());
+            for &b in &gone {
+                let v = kind.members()[0].value(b, n);
+                assert!(v.is_probably_prime(20) == rug::integer::IsPrime::No, "{} b = {b}", kind.name());
+            }
+            eprintln!("{} n = {n}: {} of {} b removed for algebraic factors", kind.name(), removed, plan.candidates);
+        }
+        let plan = plan_base(&target(0, 0), &ranged(&CYCLO_MINUS, 3, 2, 400_000)).unwrap();
+        assert_eq!(BaseSieve::new(&plan).remove_algebraic(&CYCLO_MINUS), 0);
+    }
+
     /// A sized plan: the level and band of a digit count, a window inside the band whose ends have those digits, and
     /// windows that never overlap and stay in the band.
     #[test]
@@ -1389,7 +1721,9 @@ mod tests {
         assert!(plan_base(&target(0, 0), &BaseSpec { kind: &CYCLO, n: Some(5), b_lo: Some(10), b_hi: None }).is_err());
         assert!(plan_base(&target(0, 0), &ranged(&CYCLO, 1, 10, 20)).is_err(), "n = 1 is below the cyclotomic forms' least");
         assert_eq!(auto_depth(100), 1 << 20);
-        assert_eq!(auto_depth(1_000_000_000), 1 << 40);
+        // The ceiling is the sieves' limit, 2^62 (it was 2^40, reached at 102,400 digits).
+        assert_eq!(auto_depth(204_800), 1 << 42);
+        assert_eq!(auto_depth(1_000_000_000), 1 << 62);
     }
 
     /// A hunt stopped by its test cap resumes to the same record as one run straight through, goes on into its next
@@ -1624,6 +1958,25 @@ mod tests {
         cfg.twins = Some(4);
         assert!(hunt(&cfg, &AtomicBool::new(false)).unwrap_err().contains("other settings"));
         std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// Rough timing, not a test of speed: the sieve stage of one window against the reference, survivors compared.
+    #[test]
+    #[ignore = "timing: cargo test -p kt-core --release -- --ignored --nocapture sieve_timing"]
+    fn sieve_timing_base() {
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+        for (kind, n, lo, hi, depth) in [
+            (&GFERMAT, 17u32, 43_000_000u64, 43_000_760u64, 1u64 << 34),
+            (&CYCLO, 13, 100_000_000, 100_002_000, 1 << 32),
+        ] {
+            let plan = plan_base(&target(0, 0), &ranged(kind, n, lo, hi)).unwrap();
+            let mut r = BaseSieve::new(&plan);
+            let tr = r.sieve_to_reference(kind, depth, threads).unwrap().seconds;
+            let mut s = BaseSieve::new(&plan);
+            let ts = s.sieve_to(kind, depth, threads).unwrap().seconds;
+            assert_eq!(s, r);
+            eprintln!("timing {} n={n} {} b to 2^{}: reference {tr:.2} s, new {ts:.2} s, {threads} threads", kind.name(), plan.candidates, depth.ilog2());
+        }
     }
 
     /// The sieve file round-trips, and a damaged one is refused.

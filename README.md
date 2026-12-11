@@ -13,7 +13,7 @@ card; of the other three, the powers of a base can use a graphics card for the t
 line.
 
 **Status (11 Dec 2026): work in progress.** The first release (7 Dec 2026) reached 5,000 digits; version 2, in
-this repository, has proven twins of 10,000 digits and is not finished. Version 0.5.0, a pre-release, has
+this repository, has proven twins of 10,000 digits and is not finished. Version 0.6.0, a pre-release, has
 ready-made downloads for Windows and Linux (see [Install](#install)), 20 kinds of prime in four families, and a
 window front end, and runs the tests of the first family on a graphics card through OpenCL where one is found.
 It is written and measured
@@ -31,7 +31,7 @@ automatically on Windows and Linux, and its fastest arithmetic on the processor 
 
 ## Install
 
-Ready-made downloads, from version 0.2.0 (pre-releases; the newest is 0.5.0), are on the
+Ready-made downloads, from version 0.2.0 (pre-releases; the newest is 0.6.0), are on the
 [Releases page](https://github.com/Neon-Sparks/kt-twin-prime-search/releases): an installer and a zip for
 Windows, a tar.gz for Linux, and a file with the SHA-256 of each. The Windows installer adds a Start-menu entry
 **kt** that opens the window, and **kt command line** for typed commands. The
@@ -70,9 +70,9 @@ criterion), and its certificate holds the curve, the point and the point's order
 The nine kinds of K·2^m ± 1 run on the processor, and on a graphics card from 5,000 digits up (the card tests the
 first number of each candidate; the other numbers are tested and every find is proved on the processor). The
 eleven newer kinds run on the processor, except that with `--device gpu` the card makes the Fermat tests of
-`gfermat`, `cyclo-plus`, `cyclo-minus` and of both numbers of `cyclo` at levels n from 11 to 23, for b up to a limit proved
-for each n (every b of these kinds, up to 2,147,483,647, at every n), with exact arithmetic under the
-Gerbicz check; the proofs run on the processor. On the processor `gfermat` and the +1 numbers of `cyclo-plus` and `cyclo` get the
+`gfermat`, `cyclo-plus`, `cyclo-minus` and both numbers of `cyclo` at levels n from 11 to 23, for every b below 2^31
+except a few of the smallest, with exact arithmetic under the Gerbicz check (whole tests on the card have been
+compared with GMP up to n = 16, and for the −1 numbers up to n = 13); the proofs run on the processor. On the processor `gfermat` and the +1 numbers of `cyclo-plus` and `cyclo` get the
 program's own checked test (several numbers at once), used up to a limit on b set in the program for each n (about
 5 million at n = 7 down to about 740,000 at n = 16); a failed check is repeated with GMP. Outside the limit, and
 off the card for `cyclo-minus` and the −1 numbers of `cyclo`, GMP is used; the other kinds use GMP. Family hunts (twins kn² ±
@@ -241,7 +241,7 @@ faster, otherwise on the processor), and stops when three pairs are proven. Add 
 | `--seed S` | fixes the window of K and the order of the tests |
 | `--threads T` | worker threads (default: all) |
 | `--load-trial on` or `off` | `on` (the default): a new `vfft` hunt on the processor picks the numbers per thread and the threads to test with from a trial of about four seconds; `--threads` or `KT_SIMD` switch it off |
-| `--depth auto` or `2^36`, `1e11` | sieve depth; `auto` stops when sieving costs more than testing, at most 2^40 |
+| `--depth auto` or `2^36`, `1e11` | sieve depth; `auto` stops when sieving costs more than testing, at most 2^40 for K·2^m ± 1; a fixed rule up to 2^62 for the other kinds |
 | `--reduce auto` | the arithmetic: `vfft` (own transform, 8 numbers per thread), `fft` (own squaring, one number per thread), `special` (GMP), `generic` (GMP, general reduction); `auto` picks |
 | `--chain checked` or `plain` | `checked` (the default for new `vfft` hunts): Fermat test with the Gerbicz check, then LLR and Proth with GMP for the probable primes. `plain`: LLR directly, with 1 test in 100 repeated with GMP |
 | `--device auto`, `cpu` or `gpu` | where the tests run. `auto` (the default) takes the graphics card if one is found, the hunt is one the card can run (a record hunt in the checked order, 5,000 digits or more), the card passes its check at the hunt's size and makes more tests per second in a short trial than the processor; otherwise the hunt runs on the processor and says why in one line. `gpu` asks for the card and stops with an error if it cannot be used; `cpu` keeps to the processor |
@@ -298,8 +298,9 @@ good k gives many more twins in a range of c, but not more twins per hour (test 
 
 Version 2 is not finished. Since this section was first written, the tests on the graphics card, ready-made
 downloads for Windows and Linux (0.2.0), nine kinds of prime and a first window (0.3.0), seven more kinds and
-the window's second stage (0.4.0), and the four spiral kinds with their elliptic-curve proof (0.5.0) have been
-built. Planned: more of the window; speed work. The ideas
+the window's second stage (0.4.0), the four spiral kinds with their elliptic-curve proof (0.5.0), and the card's
+test for the powers of a base with faster, deeper sieves for the eleven newer kinds (0.6.0) have been built.
+Planned: the card for the remaining kinds; more speed work; more of the window. The ideas
 considered, with their expected gains, are in `research/stage2_novel_ideas.md`, and the paper's Section 7 says
 what the work does not cover.
 

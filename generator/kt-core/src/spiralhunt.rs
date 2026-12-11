@@ -22,8 +22,11 @@
 //! computing N mod q for every a mod q (q = 2 and 3 included: they divide some Eisenstein numbers). Above 2^11 only
 //! the split primes the factor law allows: q ≡ 1 mod 4L (`gspiral`, mirror), q ≡ 1 mod 6L (`espiral`), q ≡ 1 mod 4
 //! (`gmult`), with the classes of [`SpiralKind::a_classes`] (inert primes divide N only squared and are left to the
-//! test). A candidate whose N equals q is never cleared. **Depth rule:** `--depth auto` is the base family's,
-//! 2^20·(D/100)² within [2^20, 2^40].
+//! test). A candidate whose N equals q is never cleared. Where the law is one progression (all but `gmult`) only its
+//! primes are generated ([`crate::primes::Progression`]), and the classes come by Montgomery arithmetic without a
+//! list ([`SpiralKind::for_each_a_class`]). Bounds up to 2^62 are taken, in bounded memory
+//! (see [`crate::primes`]); deeper ones are refused. **Depth rule:** `--depth auto` is the base family's,
+//! 2^20·(D/100)² within [2^20, 2^62].
 //!
 //! **Tests and counts.** The survivors in a seeded order, in batches on the hunt's threads. Each:
 //! [`crate::kind::cm_proof::prp_checked`] (Fermat base 3 under the Gerbicz–Li check, which guards every "composite"
@@ -324,13 +327,13 @@ pub fn plan_spiral(t: &Target, spec: &SpiralSpec) -> Result<SpiralPlan> {
     Ok(plan)
 }
 
-/// The depth of `--depth auto`: the base family's rule, 2^20·(D/100)² within [2^20, 2^40].
+/// The depth of `--depth auto`: the base family's rule, 2^20·(D/100)² within [2^20, 2^62].
 pub fn auto_depth(digits: u64) -> u64 {
     crate::basehunt::auto_depth(digits)
 }
 
 /// The rule of `--depth auto` in words, for the record.
-pub const AUTO_DEPTH_RULE: &str = "fixed rule of the spiral family: B = 2^20 x (D/100)^2 within [2^20, 2^40], D the \
+pub const AUTO_DEPTH_RULE: &str = "fixed rule of the spiral family: B = 2^20 x (D/100)^2 within [2^20, 2^62], D the \
 digits of the window's first candidate; every window sieved to the first window's depth";
 
 // ---------------------------------------------------------------------------------------------------------
@@ -414,11 +417,87 @@ impl SpiralSieve {
         if to <= self.depth {
             return Ok(StageStats { from_p: self.depth, to_p: self.depth, removed: 0, seconds: 0.0 });
         }
-        if to > 1 << 40 {
-            return Err(format!("sieve bound {to} above 2^40"));
-        }
         if kind.name() != self.kind {
             return Err(format!("the sieve is of kind {}, not {}", self.kind, kind.name()));
+        }
+        let law = kind.law_modulus(self.l);
+        crate::sieve::check_bound(to)?;
+        let n_cand = self.candidates();
+        let before = count_ones(&self.bits);
+        let atoms: Vec<AtomicU64> = self.bits.iter().map(|&w| AtomicU64::new(w)).collect();
+        let (lo, step, l, b, j, from) = (self.lo, self.step, self.l, self.b, self.j, self.depth);
+        let params = |i: u64| SpiralParams { l, a: (lo + i * step) as i64, b, j };
+        // N >= (|z|^L − 1)² grows with a: a candidate may equal a sieving prime only if the first one is small.
+        let any_small = kind.value(&params(0)) < Integer::from(to) * 2u32 + 64u32;
+        let clear_from = |q: u64, i0: u64| {
+            let mut i = i0;
+            while i < n_cand {
+                if !(any_small && kind.value(&params(i)) == q) {
+                    atoms[(i / 64) as usize].fetch_and(!(1u64 << (i % 64)), Ordering::Relaxed);
+                }
+                i += q;
+            }
+        };
+        let bq = b.rem_euclid(1 << 62) as u64;
+        // Below 2^11 every prime, every class by brute force (as before).
+        let brute_to = to.min(BRUTE_BELOW);
+        if from < brute_to {
+            for_each_prime(from.max(2), brute_to, threads, |q| {
+                let inv_step = if step == 1 { 1 } else { crate::modp::inv(step % q, q).unwrap_or(0) };
+                for cls in 0..q {
+                    if kind.value_mod(q, cls, bq % q, l, j) != 0 {
+                        continue;
+                    }
+                    if step != 1 && q == 2 {
+                        // a ≡ b mod 2 is fixed along the row: q = 2 divides every N of the row or none (those N are odd).
+                        if (lo % 2) == cls {
+                            for i in 0..n_cand {
+                                if !(any_small && kind.value(&params(i)) == q) {
+                                    atoms[(i / 64) as usize].fetch_and(!(1u64 << (i % 64)), Ordering::Relaxed);
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    clear_from(q, crate::modp::mulmod((cls + q - lo % q) % q, inv_step, q));
+                }
+            })?;
+        }
+        // From 2^11 the split primes of the law: one progression q ≡ 1 (mod 4L or 6L), or for the multiplier every
+        // q ≡ 1 (mod 4); each class of a by Montgomery arithmetic, its index i ≡ (cls − lo)·step⁻¹ (step 1 or 2).
+        let split = |q: u64| {
+            let lq = lo % q;
+            kind.for_each_a_class(q, bq % q, l, j, |cls| {
+                let x = if cls >= lq { cls - lq } else { cls + q - lq };
+                clear_from(q, if step == 1 || x % 2 == 0 { x / step } else { (x + q) / 2 });
+            });
+        };
+        let law_from = from.max(BRUTE_BELOW);
+        if law_from < to {
+            match law {
+                Some(m) => crate::sieve::for_each_prime_1_mod(m, law_from, to, threads, split)?,
+                None => for_each_prime(law_from, to, threads, |q| {
+                    if kind.splits(q) {
+                        split(q);
+                    }
+                })?,
+            }
+        }
+        self.bits = atoms.into_iter().map(AtomicU64::into_inner).collect();
+        self.depth = to;
+        Ok(StageStats { from_p: from, to_p: to, removed: before - count_ones(&self.bits), seconds: t0.elapsed().as_secs_f64() })
+    }
+
+    /// The sieve as it was before the progression generator and the Montgomery classes (every prime generated and
+    /// filtered, u128 arithmetic, classes listed and sorted, at most 2^40): the reference of the equality tests.
+    #[cfg(test)]
+    fn sieve_to_reference(&mut self, kind: &SpiralKind, to: u64, threads: usize) -> Result<StageStats> {
+        let t0 = Instant::now();
+        if to <= self.depth {
+            return Ok(StageStats { from_p: self.depth, to_p: self.depth, removed: 0, seconds: 0.0 });
+        }
+        if to > 1 << 40 {
+            return Err(format!("sieve bound {to} above 2^40"));
         }
         let n_cand = self.candidates();
         let before = count_ones(&self.bits);

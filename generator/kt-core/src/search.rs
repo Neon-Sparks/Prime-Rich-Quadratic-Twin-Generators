@@ -1521,11 +1521,11 @@ pub struct Session {
     /// existed ran on the processor.
     #[serde(default = "device_before_field")]
     pub device: String,
-    /// Hunts of the base family on a card (after 0.5.0): the Fermat tests of this session the card made and decided,
+    /// Hunts of the base family on a card (from 0.6.0): the Fermat tests of this session the card made and decided,
     /// and those it handed to the processor (a flagged digit or a failed check, tested again with GMP, or a b outside
-    /// the card's bound). Every member's tests count: the first member's of each survivor and, for `cyclo`, those of
-    /// its −1 member after a proved +1 member (before the card took the −1 member, the first member's only). Absent for every other
-    /// session.
+    /// the card's bound). From 0.7.0 every member's tests count: the first member's of each survivor and, for
+    /// `cyclo`, those of its −1 member after a proved +1 member; in 0.6.0 the first member's only. Absent for every
+    /// other session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card_tests: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
