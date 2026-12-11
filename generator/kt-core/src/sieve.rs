@@ -73,14 +73,14 @@ impl Mont {
         for _ in 0..5 {
             x = x.wrapping_mul(2u64.wrapping_sub(p.wrapping_mul(x)));
         }
-        let one = ((1u128 << 64) % p as u128) as u64;
+        let one = (u64::MAX % p + 1) % p;
         let r2 = ((one as u128 * one as u128) % p as u128) as u64;
         Mont { p, ninv: x.wrapping_neg(), one, r2 }
     }
 
     /// t·R^(−1) mod p for t < p·2^64. Since p < 2^63 the sum below fits in u128.
     #[inline(always)]
-    fn redc(&self, t: u128) -> u64 {
+    pub(crate) fn redc(&self, t: u128) -> u64 {
         let m = (t as u64).wrapping_mul(self.ninv);
         let u = ((t + m as u128 * self.p as u128) >> 64) as u64;
         if u >= self.p {
@@ -91,24 +91,24 @@ impl Mont {
     }
 
     #[inline(always)]
-    fn mul(&self, a: u64, b: u64) -> u64 {
+    pub(crate) fn mul(&self, a: u64, b: u64) -> u64 {
         self.redc(a as u128 * b as u128)
     }
 
     #[inline(always)]
-    fn to_m(&self, a: u64) -> u64 {
+    pub(crate) fn to_m(&self, a: u64) -> u64 {
         self.mul(a % self.p, self.r2)
     }
 
     #[inline(always)]
     #[allow(clippy::wrong_self_convention)]
-    fn from_m(&self, a: u64) -> u64 {
+    pub(crate) fn from_m(&self, a: u64) -> u64 {
         self.redc(a as u128)
     }
 
     /// a^e with a and the result in Montgomery form.
     #[inline]
-    fn pow_m(&self, a: u64, mut e: u64) -> u64 {
+    pub(crate) fn pow_m(&self, a: u64, mut e: u64) -> u64 {
         let (mut r, mut b) = (self.one, a);
         while e > 0 {
             if e & 1 == 1 {
@@ -118,6 +118,39 @@ impl Mont {
             e >>= 1;
         }
         r
+    }
+
+    /// 1 in Montgomery form.
+    #[inline(always)]
+    pub(crate) fn one(&self) -> u64 {
+        self.one
+    }
+
+    /// a + b mod p (both reduced; either form).
+    #[inline(always)]
+    pub(crate) fn add(&self, a: u64, b: u64) -> u64 {
+        let s = a + b; // p < 2^63: no overflow
+        if s >= self.p {
+            s - self.p
+        } else {
+            s
+        }
+    }
+
+    /// a − b mod p (both reduced; either form).
+    #[inline(always)]
+    pub(crate) fn sub(&self, a: u64, b: u64) -> u64 {
+        if a >= b {
+            a - b
+        } else {
+            a + self.p - b
+        }
+    }
+
+    /// a·b mod p on plain numbers (a, b < p).
+    #[inline(always)]
+    pub(crate) fn mul_plain(&self, a: u64, b: u64) -> u64 {
+        self.mul(self.mul(a, b), self.r2)
     }
 
     /// a^e mod p on plain numbers.
@@ -253,6 +286,46 @@ pub(crate) fn for_each_prime<F: Fn(u64) + Sync>(lo: u64, hi: u64, threads: usize
             }
         })
     });
+    Ok(())
+}
+
+/// Run `f(p)` for every prime p ≡ 1 (mod m) in [lo, hi) (m even) on a local pool of `threads` workers: one
+/// [`crate::primes::Progression`] (its base primes computed once), the k of p = k·m + 1 cut into pieces.
+pub(crate) fn for_each_prime_1_mod<F: Fn(u64) + Sync>(m: u64, lo: u64, hi: u64, threads: usize, f: F) -> Result<()> {
+    if lo >= hi {
+        return Ok(());
+    }
+    let threads = threads.max(1);
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .build()
+        .map_err(|e| format!("thread pool: {e}"))?;
+    let gen = crate::primes::Progression::new(m, hi);
+    let (k_lo, k_hi) = gen.k_range(lo, hi);
+    if k_lo >= k_hi {
+        return Ok(());
+    }
+    let span = k_hi - k_lo;
+    let n_pieces = (span >> 16).clamp(1, threads as u64 * 16);
+    let width = span.div_ceil(n_pieces);
+    let pieces: Vec<(u64, u64)> =
+        (0..n_pieces).map(|j| (k_lo + j * width, (k_lo + (j + 1) * width).min(k_hi))).filter(|(a, b)| a < b).collect();
+    pool.install(|| pieces.par_iter().for_each(|&(a, b)| gen.for_each(a, b, &f)));
+    Ok(())
+}
+
+/// Refuses a sieve bound deeper than the prime generator takes in sensible memory (see [`crate::primes`]):
+/// [`crate::primes::PROGRESSION_LIMIT`] where the sieve uses only the primes of one progression, else
+/// [`crate::primes::GENERIC_LIMIT`].
+pub(crate) fn check_bound(to: u64, progression: bool) -> Result<()> {
+    let (limit, bits) =
+        if progression { (crate::primes::PROGRESSION_LIMIT, 56) } else { (crate::primes::GENERIC_LIMIT, 52) };
+    if to > limit {
+        return Err(format!(
+            "sieve bound {to} above 2^{bits}: the prime generator keeps every prime up to the square root of the bound \
+             in memory, and above 2^{bits} that list is too large (a deeper sieve needs a bucket sieve, not built yet)"
+        ));
+    }
     Ok(())
 }
 

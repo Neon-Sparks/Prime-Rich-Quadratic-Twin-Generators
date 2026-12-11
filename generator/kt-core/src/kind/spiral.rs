@@ -47,6 +47,7 @@
 use crate::family::Result;
 use crate::kind::base::{digits_of, is_prime_u64};
 use crate::modp::{inv, mulmod, powmod, sqrt_mod};
+use crate::sieve::Mont;
 use rug::Integer;
 
 /// The largest L of every kind.
@@ -696,6 +697,59 @@ impl SpiralKind {
     }
 }
 
+impl SpiralKind {
+    /// Calls `f(a)` for every class of [`SpiralKind::a_classes`] (q odd, below 2^63), in no fixed order and perhaps
+    /// with a class more than once: for the spiral, its mirror and the Eisenstein form with Montgomery arithmetic and
+    /// no list or sort; for the multiplier through `a_classes` itself.
+    pub fn for_each_a_class(&self, q: u64, b: u64, l: u32, j: u32, mut f: impl FnMut(u64)) {
+        let l64 = u64::from(l);
+        let (order, primes, firsts): (u64, &[u64], [u64; 2]) = match self.form {
+            SpiralForm::Spiral => (4 * l64, &[2], [1, 3]),
+            SpiralForm::Mirror => (4 * l64, &[2], [3, 1]),
+            SpiralForm::Eisenstein => (6 * l64, &[2, 3], [5, 1]),
+            SpiralForm::Mult => {
+                for a in self.a_classes(q, b, l, j) {
+                    f(a);
+                }
+                return;
+            }
+        };
+        if !(q - 1).is_multiple_of(order) {
+            return;
+        }
+        let mt = Mont::new(q);
+        let one = mt.one();
+        // ζ = g^((q−1)/order) for the first g = 2, 3, … below 10^4 of exact order (as `root_of_unity`).
+        let Some(zeta) = (2..q.min(10_000))
+            .map(|g| mt.pow_m(mt.to_m(g), (q - 1) / order))
+            .find(|&z| primes.iter().all(|&p| mt.pow_m(z, order / p) != one))
+        else {
+            return;
+        };
+        let bm = mt.to_m(b % q);
+        // Gaussian: the embedding i ↦ r = ζ^L takes z^L = ±i to roots ζ^(1+4t) or ζ^(3+4t); the class of a is
+        // x − b·r, and under i ↦ −r it is x + b·r. Eisenstein: ω ↦ ρ = ζ^(2L) with roots ζ^(5+6t), ω ↦ ρ² with
+        // ζ^(1+6t); the class is x − b·ρ (resp. x − b·ρ²).
+        let (r1, r2) = if self.gaussian() {
+            let r = mt.pow_m(zeta, l64);
+            (r, mt.sub(0, r))
+        } else {
+            let rho = mt.pow_m(zeta, 2 * l64);
+            (rho, mt.mul(rho, rho))
+        };
+        let stride = if self.gaussian() { 4 } else { 6 };
+        let step = mt.pow_m(zeta, stride);
+        for (first, r) in [(firsts[0], r1), (firsts[1], r2)] {
+            let br = mt.mul(bm, r);
+            let mut x = mt.pow_m(zeta, first);
+            for _ in 0..l64 {
+                f(mt.from_m(mt.sub(x, br)));
+                x = mt.mul(x, step);
+            }
+        }
+    }
+}
+
 /// An element of order exactly n in F_q (n | q − 1, `primes` the primes of n): ζ = g^((q−1)/n) for g = 2, 3, … until
 /// ζ^(n/p) ≠ 1 for every p.
 fn root_of_unity(q: u64, n: u64, primes: &[u64]) -> Option<u64> {
@@ -855,6 +909,36 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The sieve's Montgomery classes are the set of [`SpiralKind::a_classes`], for every kind, several L, j and b,
+    /// over the split primes below 30,000 and primes of each law's progression near 2^40.
+    #[test]
+    fn montgomery_classes_match() {
+        let mut compared = 0;
+        for kind in SPIRAL_KINDS {
+            for (l, j) in [(1u32, 1u32), (2, 1), (4, 3), (8, 2), (6, 0), (12, 0), (64, 5), (3 << 6, 0), (1 << 10, 0)] {
+                if !kind.l_ok(l) {
+                    continue;
+                }
+                let j = if kind.has_j() { j } else { 0 };
+                let m = kind.law_modulus(l).unwrap_or(4);
+                let mut qs: Vec<u64> = (5..30_000u64).filter(|&q| is_prime_u64(q) && kind.splits(q)).collect();
+                qs.extend(crate::primes::primes_1_mod(m, (1 << 40) - (m << 10), 1 << 40).into_iter().take(10));
+                for q in qs {
+                    for b in [0u64, 1, 2, 5, 12, 1 << 30] {
+                        let want = kind.a_classes(q, b, l, j);
+                        let mut got = Vec::new();
+                        kind.for_each_a_class(q, b, l, j, |a| got.push(a));
+                        got.sort_unstable();
+                        got.dedup();
+                        assert_eq!(got, want, "{} q = {q} b = {b} L = {l} j = {j}", kind.name());
+                        compared += 1;
+                    }
+                }
+            }
+        }
+        assert!(compared > 20_000, "{compared}");
     }
 
     /// The exponent e(Λ) against the group itself: for primes N of each kind, e(Λ) divides m₀, e(Λ)² >= m₀, and

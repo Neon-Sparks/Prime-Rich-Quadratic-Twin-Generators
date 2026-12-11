@@ -164,6 +164,98 @@ fn sieve_removes_only_composites() {
     }
 }
 
+/// Equality: for every row of the tests above (each kind, small and large numbers, a's of both signs) and several
+/// stage plans, the sieve leaves bit for bit what the reference sieve leaves (every prime filtered, u128 arithmetic,
+/// classes listed and sorted).
+#[test]
+fn sieve_equals_reference() {
+    let mut specs = rows();
+    specs.push(ranged(&GSPIRAL, 1, 2, None, 0, 600));
+    specs.push(ranged(&GSPIRAL_MIRROR, 2, 3, None, 1, 300));
+    specs.push(ranged(&GMULT, 1, 5, Some(1), 0, 600));
+    specs.push(ranged(&ESPIRAL, 1, 4, None, 2, 600));
+    specs.push(ranged(&ESPIRAL, 3, 7, None, 4, 300));
+    specs.push(ranged(&GSPIRAL, 64, 1001, None, 1, 20_001));
+    specs.push(ranged(&ESPIRAL, 96, 1000, None, 0, 10_000));
+    specs.push(ranged(&GMULT, 32, 999, Some(7), 0, 10_000));
+    let mut compared = 0;
+    let mut removed = 0;
+    for spec in specs {
+        let kind = spec.kind;
+        let plan = plan_spiral(&target(0, 0), &spec).unwrap();
+        for stages in [&[1u64 << 12][..], &[1 << 8, 1 << 11, (1 << 11) + 1, 1 << 15, 1 << 20][..], &[1 << 22][..]] {
+            let mut r = SpiralSieve::new(&plan);
+            let mut s = SpiralSieve::new(&plan);
+            for &d in stages {
+                r.sieve_to_reference(kind, d, 3).unwrap();
+                s.sieve_to(kind, d, 3).unwrap();
+            }
+            assert_eq!(s, r, "{} L = {} b = {} {stages:?}", kind.name(), plan.l, plan.b);
+            compared += 1;
+            removed += count_ones(&SpiralSieve::new(&plan).bits) - count_ones(&r.bits);
+        }
+    }
+    assert!(compared >= 36 && removed > 10_000, "{compared} {removed}");
+    eprintln!("spiral sieve_equals_reference: {compared} sieves equal, {removed} candidates removed by the references");
+}
+
+/// Above 2^40 (the old limit): a stage from 2^40 removes exactly the candidates that trial division by its primes
+/// removes (N mod q by the ring arithmetic of [`SpiralKind::value_mod`], for every split q of the stage found here by
+/// Miller–Rabin). Each window is centred on a class of the first prime of the stage that has one below 2^31, so the
+/// stage removes something. The old sieve refused this bound; bounds above the generator's limit are refused.
+#[test]
+fn deep_stage_above_2_40() {
+    use crate::kind::base::is_prime_u64;
+    let from = 1u64 << 40;
+    for (kind, l, b, j, half, span) in [
+        (&GSPIRAL, 1u32 << 10, 118i64, 0u32, 400u64, 1u64 << 26),
+        (&ESPIRAL, 3 << 8, 1001, 0, 200, 1 << 26),
+        (&GMULT, 64, 1001, 3, 20, 1 << 22),
+    ] {
+        let m = kind.law_modulus(l).unwrap_or(4);
+        let bq = b as u64;
+        let (q0, a0) = (from.div_ceil(m)..)
+            .map(|k| k * m + 1)
+            .filter(|&q| is_prime_u64(q))
+            .find_map(|q| {
+                kind.a_classes(q, bq % q, l, j)
+                    .into_iter()
+                    .find(|&a| (a as i64 - b) % kind.step() as i64 == 0 && (1000..(1 << 31) - 1000).contains(&a))
+                    .map(|a| (q, a))
+            })
+            .unwrap();
+        assert!(q0 < from + span, "{}", kind.name());
+        let spec = ranged(kind, l, b, (j > 0).then_some(j), a0 - half * kind.step(), a0 + half * kind.step());
+        let plan = plan_spiral(&target(0, 0), &spec).unwrap();
+        let mut s = SpiralSieve::new(&plan);
+        s.depth = from;
+        let mut old = s.clone();
+        assert!(old.sieve_to_reference(kind, from + span, 4).is_err(), "the old sieve refused bounds above 2^40");
+        let st = s.sieve_to(kind, from + span, 4).unwrap();
+        let qs: Vec<u64> = (from.div_ceil(m)..(from + span).div_ceil(m))
+            .into_par_iter()
+            .map(|k| k * m + 1)
+            .filter(|&q| is_prime_u64(q) && kind.splits(q))
+            .collect();
+        assert!(qs.contains(&q0) && qs.len() > 50, "{}", qs.len());
+        let want: Vec<u64> = (0..plan.candidates)
+            .into_par_iter()
+            .map(|i| plan.a_of(i))
+            .filter(|&a| plan.kind.check(&plan.params(a)).is_ok())
+            .filter(|&a| !qs.iter().any(|&q| kind.value_mod(q, a % q, bq % q, l, j) == 0))
+            .collect();
+        assert!(st.removed > 0 && !s.survivors().contains(&a0), "{}: the stage removed nothing", kind.name());
+        assert_eq!(s.survivors(), want, "{}", kind.name());
+        eprintln!("deep stage {}: {} primes, {} of {} removed", kind.name(), qs.len(), st.removed, plan.candidates);
+    }
+    let plan = plan_spiral(&target(0, 0), &ranged(&GSPIRAL, 1 << 10, 118, None, 0, 400)).unwrap();
+    let e = SpiralSieve::new(&plan).sieve_to(&GSPIRAL, (1 << 56) + 1, 2).unwrap_err();
+    assert!(e.contains("above 2^56") && e.contains("bucket sieve"), "{e}");
+    let plan = plan_spiral(&target(0, 0), &ranged(&GMULT, 64, 1001, Some(3), 0, 400)).unwrap();
+    let e = SpiralSieve::new(&plan).sieve_to(&GMULT, (1 << 52) + 1, 2).unwrap_err();
+    assert!(e.contains("above 2^52"), "{e}");
+}
+
 /// Plans by digits: L and b by the size rule, a window whose ends have the digits, windows that never overlap, the
 /// seed moving the window; explicit ranges keep their parity; bad requests refused.
 #[test]
@@ -289,4 +381,20 @@ fn other_kind_only_for_its_form() {
     assert_eq!(other_kind(&Integer::from(43)), None);
     assert_eq!(other_kind(&Integer::from(101)), Some(("gfermat", 10, 1)));
     assert_eq!(other_kind(&Integer::from(103)), None);
+}
+
+/// Rough timing, not a test of speed: the sieve stage of one window against the reference, survivors compared.
+#[test]
+#[ignore = "timing: cargo test -p kt-core --release -- --ignored --nocapture sieve_timing"]
+fn sieve_timing_spiral() {
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let spec = ranged(&GSPIRAL, 1 << 16, 1000, None, 1_000_000, 1_004_000);
+    let depth = 1u64 << 34;
+    let plan = plan_spiral(&target(0, 0), &spec).unwrap();
+    let mut r = SpiralSieve::new(&plan);
+    let tr = r.sieve_to_reference(&GSPIRAL, depth, threads).unwrap().seconds;
+    let mut s = SpiralSieve::new(&plan);
+    let ts = s.sieve_to(&GSPIRAL, depth, threads).unwrap().seconds;
+    assert_eq!(s, r);
+    eprintln!("timing gspiral L=2^16 {} a to 2^34: reference {tr:.2} s, new {ts:.2} s, {threads} threads", plan.candidates);
 }

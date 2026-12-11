@@ -21,6 +21,23 @@ Each version's section is also the text of its release on GitHub.
 - `kt estimate --device gpu` for these kinds measures the card with the same short trial, or gives no estimate
   with `--no-trial` and no `--rate`. `kt kinds` and `kt kinds --json` (`devices`, `limits.gpu`) and the window's
   device choice say which kinds take the card and where.
+- **Faster and deeper sieves for the powers of a base, roof, gm-norm, em-norm and the spiral kinds.** The sieve
+  keeps exactly the candidates it kept before at every depth; it gets there with less work:
+  - `gfermat`, `cyclo-plus`, `gspiral`, `gspiral-mirror` and `espiral` generate only the primes their factor law
+    allows (p = 1 mod 2^(n+1), 3·2^n, 4L or 6L), not every prime.
+  - Roots and classes are found with the faster modular arithmetic of the K·2^m sieve, without building and
+    sorting a list. Where the window holds few b against the roots of a prime, each b is tested against that
+    prime directly.
+  - gm-norm and em-norm: one power per trial factor instead of two, and trial factors with a small prime factor
+    are skipped before any power.
+  - `--depth auto` for these families now goes up to 2^52 (it stopped at 2^40, reached at about 102,000 digits).
+    The rule itself is unchanged.
+  - The spiral kinds no longer refuse a bound above 2^40. A bound given with `--depth` is now refused above 2^56
+    (`gfermat`, `cyclo-plus`, `gspiral`, `gspiral-mirror`, `espiral`) or 2^52 (`cyclo-minus`, `cyclo`, roof,
+    `gmult`), with the reason: the list of sieving primes would be too large. Before, the base family and roof
+    allowed bounds to 2^62 that could not be reached in practice. gm-norm and em-norm keep 2^62.
+  - The prime generator no longer builds an array of one byte per number up to the square root of the bound for
+    each piece of work; it lists those primes with the segmented sieve itself.
 
 ## 0.5.0
 

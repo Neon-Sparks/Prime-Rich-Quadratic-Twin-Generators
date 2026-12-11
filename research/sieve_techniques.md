@@ -366,3 +366,43 @@ Later: 2.11 (import), 2.12 (P−1 for structured factors, after a Dickman estima
 
 Not reachable when this was written: mersenneforum.org (403) and rieselprime.de (503), so the srsieve and mtsieve
 documentation pages were not read. Claims about srsieve's internals are marked unverified.
+
+---
+
+## 5. Built (sieve batch, 11 Dec 2026): ranks 1 to 4
+
+What was built, and what the tests show. Timings are rough and are kept out of the user guide.
+
+- **Rank 1 (2.1 + 2.3).** `primes::Progression` sieves the k of p = k·M + 1 (each base prime strikes one class of
+  k, from k·M + 1 >= s²); `sieve::for_each_prime_1_mod` runs it on the workers with one shared list of base primes.
+  Used by `gfermat`, `cyclo-plus` (M = 2^(n+1), 3·2^n) and `gspiral`, `gspiral-mirror`, `espiral` above 2^11
+  (M = 4L, 6L). `cyclo-minus`, `cyclo`, `gmult` and roof still use every prime (their laws admit about half of
+  them). Roots and classes now use the `Mont` type: `BaseMember::for_each_root` (walks c^j over the j of full
+  order only: 2^n products, not 2^(n+1)) and `SpiralKind::for_each_a_class`; nothing is listed or sorted. For
+  N₋ the power test of 2.3 (r a 2^(n−1)-th power) runs before the square roots. `gmult` keeps the old
+  `a_classes` (its classes come from repeated square roots; not converted). The base primes of `PrimeChunks` are
+  now listed by the segmented sieve itself, 4 bytes each, not by an array of √hi bytes.
+- **Rank 2 (2.2).** For each admitted prime and member, `direct_is_cheaper` compares live·(n + 1) (each b above
+  the guard tested by n squarings) with the roots' cost (about 2^(n+1) + 300 for the +1 forms, 300 + 200·n for
+  N₋) and takes the cheaper.
+- **Rank 3 (2.6), partly.** The measured cost rule was **not** adopted: a window of the base family at record
+  size holds a few hundred b, so most stages remove none and a cost per removed b cannot be measured; it would
+  need a modelled removal count instead (a later job). The fixed rule stays; its ceiling is now 2^52. The hard
+  limits are now those of the generator: 2^56 where one progression is used, 2^52 where every prime is (the base
+  primes of each piece above that are too many), gm-norm and em-norm 2^62 (they generate no primes). Deeper bounds
+  are refused with the reason. The spiral family's 2^40 limit is gone.
+- **Rank 4 (2.4 a–c).** gm-norm and em-norm: one power per q (y = r^h, test y² − s·r·y + r ≡ 0), Montgomery,
+  and a pre-sieve of the q by the primes below 2^16 (or below the count of j of the stage). Why the removed set
+  does not change: a q with a prime factor s < q divides N only if s does (the law then puts s in the same
+  progression, below q, so s is tried first). 2.4(d) not studied.
+
+**Equality tests** (each new sieve against the old routine kept under `cfg(test)`, bit for bit): base family 4
+kinds × 4–5 levels × 4 windows × 3 stage plans × 3 ways (cost rule, roots forced, direct forced); spiral 15
+rows × 3 stage plans; sparse 9 windows × 3 stage plans; Montgomery roots and classes against the old lists on
+tens of thousands of primes; the progression generator against the filtered plain generator. Stages above 2^40
+are checked against trial division by GMP (base, roof) or by the ring arithmetic mod q (spiral), on windows
+centred on a root of a prime just above 2^40 so that the stage removes something. Mutating the code (guard
+ignored in the direct path, pre-sieve striking q = s, the mirror's roots swapped) makes these tests fail.
+
+**Not done:** bucket sieve (2.5), so depth stays below 2^52/2^56; measured depth rule; `gmult` classes in
+Montgomery form; 2.4(d); 2.7 to 2.16.
