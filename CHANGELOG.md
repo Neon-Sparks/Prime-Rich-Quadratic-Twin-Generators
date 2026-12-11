@@ -4,6 +4,12 @@ Each version's section is also the text of its release on GitHub.
 
 ## Unreleased
 
+- **The card's test for the powers of a base reaches record sizes.** The card now takes `gfermat` and the +1
+  numbers of `cyclo-plus` and `cyclo` at levels n from 11 to 23 (was 11 to 19) and every b these kinds take, up
+  to 2,147,483,647, at every n (was 64,723,556 at n = 11 down to 4,045,218 at n = 19). Above the old limits, and
+  at every n from 20, its exact transform works modulo three primes (the old two-prime arithmetic stays where its
+  bound holds); the bound is proved in the research notes, and the chain is compared with GMP at the top of each
+  path at every n. `kt kinds --json` gives the new `limits.gpu`.
 - **The graphics card for the powers of a base.** With `--device gpu`, hunts of `gfermat`, `cyclo-plus` and
   `cyclo` make the Fermat tests of their first number (b^(2^n) + 1, or b^(2^n) − b^(2^(n−1)) + 1) on the card,
   several numbers at once, at levels n from 11 to 19 and b up to a limit proved for each n (64,723,556 at n = 11

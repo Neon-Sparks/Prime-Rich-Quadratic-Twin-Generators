@@ -254,10 +254,11 @@ struct BaseSetup {
     _bufs: Vec<Buffer<cl_uint>>,
 }
 
-/// The card memory of the base family's chain for a batch of `b` numbers at length `len` with `bw` words of
-/// exponent bits per number, in bytes; an error naming the batch when the card's memory is too small.
-pub fn base_memory_check(len: usize, b: usize, bw: usize, memory_bytes: u64) -> Result<u64, String> {
-    let words = b * len / 2 + 2 * 2 * b * len + 2 * 2 * len + b * bw + 5 * b;
+/// The card memory of the base family's chain for a batch of `b` numbers at length `len` with `primes` primes and
+/// `bw` words of exponent bits per number, in bytes; an error naming the batch when the card's memory is too small.
+pub fn base_memory_check(len: usize, primes: u32, b: usize, bw: usize, memory_bytes: u64) -> Result<u64, String> {
+    let npr = primes as usize;
+    let words = b * len / 2 + 2 * npr * b * len + 2 * npr * len + b * bw + 5 * b;
     let need = 4 * words as u64;
     if need > memory_bytes {
         return Err(format!(
@@ -597,7 +598,7 @@ impl Card {
     }
 
     /// Builds the kernels of the base family's chain (`kernels.cl` built with BASE = `base`: 1 for b^(2^n) + 1, 2 for
-    /// Φ_(3·2^n)(b)) for the transform of the arithmetic `a` (two primes; its outer passes, local stages and work
+    /// Φ_(3·2^n)(b)) for the transform of the arithmetic `a` (two or three primes; its outer passes, local stages and work
     /// group; its digit size is not used) and a batch of `params.len()` numbers, each with its [b, K, ⌈b/2⌉, h]
     /// (`crate::base`), and `bw` words of exponent bits per number per call of [`Card::base_steps`]. Replaces an
     /// earlier batch of either chain.
@@ -610,9 +611,10 @@ impl Card {
         if b == 0 || bw == 0 {
             return Err("graphics card: an empty batch".into());
         }
-        if !(1..=2).contains(&base) || a.primes != 2 {
-            return Err("graphics card: the base family's chain takes b^(2^n)+1 or the +1 cyclotomic member, with two primes".into());
+        if !(1..=2).contains(&base) || !(2..=3).contains(&a.primes) {
+            return Err("graphics card: the base family's chain takes b^(2^n)+1 or the +1 cyclotomic member, with two or three primes".into());
         }
+        let npr = a.primes as usize;
         let len = a.len;
         let len_log = len.trailing_zeros();
         let lfirst = a.outer.is_empty();
@@ -626,13 +628,13 @@ impl Card {
             return Err(format!("graphics card: passes {:?} and {} local stages do not make length {len}", a.outer, a.local));
         }
         let half = len / 2;
-        let need = base_memory_check(len, b, bw, self.info.memory_bytes)?;
+        let need = base_memory_check(len, a.primes, b, bw, self.info.memory_bytes)?;
         let max_alloc = self.device.max_mem_alloc_size().map_err(cl_err("asking the largest allocation"))?;
-        if 4 * 2 * (b as u64) * (len as u64) > max_alloc {
+        if 4 * npr as u64 * (b as u64) * (len as u64) > max_alloc {
             return Err(format!(
                 "graphics card: a batch of {b} numbers at length {len} needs one buffer of {} MB; the card's largest \
                  allocation is {} MB (a smaller batch fits)",
-                (8 * (b as u64) * (len as u64)) >> 20,
+                (4 * npr as u64 * (b as u64) * (len as u64)) >> 20,
                 max_alloc >> 20
             ));
         }
@@ -654,7 +656,7 @@ impl Card {
         let sc = |p: u64| to_mont(to_mont(leninv(p), p) as u64, p);
         let g12 = to_mont(powmod(p1, p2 - 2, p2), p2);
         // The K·2^m numbers' options (NK, J2, D, Q0, LB) are needed by the source and not used by this chain.
-        let opts_base = format!(
+        let mut opts_base = format!(
             "-DP1={p1}u -DP2={p2}u -DNK={NK} -DJ2={J2} -DLEN_LOG={len_log} -DB={b} -DD=21 -DQ0={} -DLB={LB} \
              -DP1INV={}u -DP2INV={}u -DSC1={}u -DSC2={}u -DG12={g12}u -DBASE={base}",
             half / 21,
@@ -663,6 +665,13 @@ impl Card {
             sc(p1),
             sc(p2)
         );
+        // The third prime's options, as the K·2^m chain gives them (Garner's third step).
+        if npr == 3 {
+            let p3 = PRIMES[2];
+            let c13 = to_mont(p1 % p3, p3);
+            let g3 = to_mont(powmod(p1 % p3 * (p2 % p3) % p3, p3 - 2, p3), p3);
+            opts_base += &format!(" -DP3={p3}u -DP3INV={}u -DSC3={}u -DC13={c13}u -DG3={g3}u", inv32(p3 as u32), sc(p3));
+        }
         let local = format!("-DLOGM={s} -DLS={s} -DLWG={}{}", a.lwg, if lfirst { " -DLFIRST" } else { "" }, s = a.local);
         let mut opts = vec![format!("{opts_base} {local}")];
         if !lfirst {
@@ -694,11 +703,11 @@ impl Card {
             })
         };
         let digits = mk(b * half)?;
-        let abuf = mk(2 * b * len)?;
+        let abuf = mk(npr * b * len)?;
         let bits = mk(b * bw)?;
         let mut flags = mk(b)?;
         let mut bpb = mk(4 * b)?;
-        let (twf, twi) = twiddles(len, 2);
+        let (twf, twi) = twiddles(len, a.primes);
         let mut twfb = mk(twf.len())?;
         let mut twib = mk(twi.len())?;
         let bp: Vec<u32> = params.iter().flatten().copied().collect();
@@ -729,20 +738,20 @@ impl Card {
             Ok((k, gws, lws))
         };
         use Arg::{Mem, U};
-        let gloc = 2 * b * (len >> a.local) * a.lwg;
+        let gloc = npr * b * (len >> a.local) * a.lwg;
         let lsq = kern(main, "lsq", &[Mem(am), Mem(tfm), Mem(tim), Mem(zd)], gloc, Some(a.lwg))?;
         let square = if lfirst {
             vec![lsq]
         } else {
             let outer = &progs[&opts[1]];
-            let gouter = 2 * b * (len >> r);
+            let gouter = npr * b * (len >> r);
             let mut v = vec![kern(outer, "fwd0", &[Mem(zd), Mem(am), Mem(tfm)], gouter, None)?];
             if let Some(r2) = mid {
-                v.push(kern(&progs[&opts[2]], "fwd", &[Mem(am), Mem(tfm), U(a.local)], 2 * b * (len >> r2), None)?);
+                v.push(kern(&progs[&opts[2]], "fwd", &[Mem(am), Mem(tfm), U(a.local)], npr * b * (len >> r2), None)?);
             }
             v.push(lsq);
             if let Some(r2) = mid {
-                v.push(kern(&progs[&opts[2]], "inv", &[Mem(am), Mem(tim), U(a.local)], 2 * b * (len >> r2), None)?);
+                v.push(kern(&progs[&opts[2]], "inv", &[Mem(am), Mem(tim), U(a.local)], npr * b * (len >> r2), None)?);
             }
             v.push(kern(outer, "inv", &[Mem(am), Mem(tim), U(len_log - r)], gouter, None)?);
             v
@@ -825,6 +834,29 @@ impl Card {
             }
         }
         self.queue.flush().map_err(cl_err("flushing"))
+    }
+
+    /// Probe: seconds for `count` squarings of the loaded batch of the base family (its transform kernels alone),
+    /// then for `count` runs of `bstep` alone (rebuild, reduction and carries), each waited for. Leaves the batch's
+    /// digits meaningless; for timing only.
+    #[doc(hidden)]
+    pub fn base_parts_time(&mut self, count: u32) -> Result<(f64, f64), String> {
+        let set = self.base_setup()?;
+        self.queue.finish().map_err(cl_err("waiting"))?;
+        let t = std::time::Instant::now();
+        for _ in 0..count {
+            for k in &set.square {
+                self.run(k)?;
+            }
+        }
+        self.queue.finish().map_err(cl_err("waiting"))?;
+        let sq = t.elapsed().as_secs_f64();
+        let t = std::time::Instant::now();
+        for _ in 0..count {
+            self.run(&set.bstep)?;
+        }
+        self.queue.finish().map_err(cl_err("waiting"))?;
+        Ok((sq, t.elapsed().as_secs_f64()))
     }
 
     fn run(&self, k: &Kn) -> Result<(), String> {

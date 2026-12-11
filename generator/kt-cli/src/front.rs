@@ -704,7 +704,7 @@ pub fn estimate_base(ask: &BaseEstimateAsk, say: &mut dyn FnMut(String)) -> Resu
 
 /// Why the graphics card does not take a hunt of the base family (its first member, its level n and the b of its
 /// first window), or None where it takes it: the card runs the checked Fermat test of b^(2^n) + 1 and of the +1
-/// cyclotomic member at n = 11 to 19 for b up to its proved limit at that n.
+/// cyclotomic member at n = 11 to 23 for b up to its proved limit at that n.
 pub fn base_card_refusal(t: &Target, spec: &kt_core::basehunt::BaseSpec) -> Result<Option<String>, String> {
     use kt_gpu::base::{card_limit, card_takes, N_CARD_MAX, N_CARD_MIN};
     let kind = spec.kind;

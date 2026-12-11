@@ -581,3 +581,83 @@ flagged number is tested again on the processor with GMP. Proofs and certificate
 card's table of passes per length, the Gerbicz chain's logic. New: `bstep`, the signed digit read, the card
 chain and device (`kt-gpu/src/base.rs`), the bound, a short trial for the batch, the hunt's routing.
 Correctness first: products and conversions run on the processor between blocks; no speed work.
+
+### The card's test for `gfermat` and `cyclo-plus` at record sizes: three primes (design, 11 Dec 2026)
+
+**Aim.** Let the card take the sizes of the largest known primes of these forms, so that a stronger system can
+hunt there on the card. The largest known on the Prime Pages' list of the largest known primes (t5k.org, read
+11 Dec 2026): the generalised Fermat prime 2524190^2097152 + 1 (13,426,224 digits, 2025), that is
+b^(2^n) + 1 with n = 21, b = 2,524,190; and 516693^2097152 − 516693^1048576 + 1 (11,981,518 digits, 2023), the
+value Φ_(3·2^21)(516,693), that is `cyclo-plus` with n = 21, b = 516,693. The two-prime chain stopped at n = 19
+and at b = 4.05 million (n = 19); both records lie outside it (n = 21).
+
+**Method.** The same step as the two-prime design above, on the card's existing three-prime transform (P3 =
+1711276033, the arithmetic of T49's variant B and T55's rows, which already has lengths up to 2^24). The kernel
+`bstep` under BASE with P3: Garner's third step as the K·2^m rebuild makes it, but kept whole as a 128-bit
+integer c in [0, P1·P2·P3) (about 2^92.6) and centred (c − P1·P2·P3 where c > (P1·P2·P3 − 1)/2); the reduction
+modulo X^D + 1 or Φ(X) and the factor 3 in 128-bit additions; the first balanced split of each value by long
+division of its magnitude in 32-bit pieces (b < 2^31), after which the quotient and every later split, sum and
+carry are the two-prime code in 64 bits unchanged. The digits, their read into the transform, the transform
+kernels and the check are those of the two-prime path; the host builds the kernels with the third prime's
+constants. A batch runs on three primes when one of its b needs them.
+
+**Bound (a proof, not a measurement).** The carry's numbers K, ⌈b/2⌉ and h come from the same fixed point as on
+two primes (they do not depend on the primes). Three primes need: D·h² ≤ (P1·P2·P3 − 1)/2 (Garner's value is
+the coefficient itself); the first quotient of each split ⌊(3·T·h² + ⌈b/2⌉)/b⌋ < 2^62 (T = D or 3D/2 as before;
+the rest then fits 64 bits); h < P3 (a negative digit d is read as p + d for each prime, the smallest being P3,
+and the digit word is 32 bits); K ≤ 16; and b below the kinds' `B_LIMIT` = 2^31. At b = 2^31 − 1 and n = 23,
+h = 2^30 + 2 (`gfermat`) or 2^30 + 6 (`cyclo-plus`), K = 3, D·h² is below a sixteenth of (P1·P2·P3 − 1)/2 and
+the first quotient below 2^57 (test `three_prime_bound_margins`). So the three-prime bound holds for every b of
+the kinds at every n from 11 to 23; only the smallest b fail it, for K > 16 as on two primes: b = 3 from n = 16
+and b = 4 at n = 23 (`gfermat`), b = 3 from n = 12 and b = 4 from n = 19 (`cyclo-plus`); they go to the
+processor. The rule is pure integer arithmetic in `kt-gpu/src/base.rs` (`bound3`) and recomputable from this
+paragraph.
+
+**Choice of path.** Two primes where n ≤ 19 and the two-prime bound holds (the same length, two transforms in
+place of three, and no 128-bit work; a short trial at n = 16 and 19 on either side of the two-prime limit
+found the two-prime step clearly the faster), else three. Levels: n from 11 to 23 (lengths 2^12 to 2^24; 2^24 is the
+longest the card's table builds).
+
+| n | b, two primes (`gfermat` / `cyclo-plus`) | b, three primes | largest number taken (digits) |
+|---|---|---|---|
+| 11 to 19 | up to the two-prime limits above (64.7 million to 4.05 million) | above them, up to 2,147,483,647 | — |
+| 20 | — | up to 2,147,483,647 | 9,785,238 |
+| 21 | — | up to 2,147,483,647 | 19,570,476 |
+| 22 | — | up to 2,147,483,647 | 39,140,951 |
+| 23 | — | up to 2,147,483,647 | 78,281,902 |
+
+Both record forms above (n = 21) fall inside the three-prime path. The size not reached: b ≥ 2^31 (asked for,
+up to 2^32 and beyond). Two things stop it: the kinds' `B_LIMIT` = 2^31 (in `kind/base.rs`, outside this
+work), and the 32-bit digit word with |d| < P3, which allows b up to about 3.4·10^9 at most; b of 2^32 and more
+would need digits read into the transform from a wider word (each prime reducing the digit itself) or each
+base-b digit cut into two pieces. Neither is built.
+
+**Tests.** The chain against GMP after every step at the top of each path at every n (two-prime limit, and
+2^31 − 2 on three primes), both members, from the worst-case digit starts (every digit b/2, +h, −h,
+alternating; n = 21 to 23 in a test run by hand, run once at this design: equal at every n); random residues
+at every n with batches on two primes and mixed batches on three; faults on three
+primes (n = 11 in a batch forced onto three primes, the check catches every whole-number fault and the number
+is tested again with GMP; n = 20, a digit of 2^30 stays exact, unflagged, and off the right value, so only the
+check catches it); whole checked tests on three primes (forced, though two would do) at n = 13 to 16, both
+members, residue and verdict equal to GMP's; and the first 2,000 steps of real tests at n = 20 and 21 equal to
+GMP's value. A whole checked test at n = 20 (b = 38 and 58, whose b^(2^20) + 1 share the factor q = 11·2^21 + 1,
+so that the final residue can be checked modulo q) is written but takes about 6.2 million steps; it was stopped
+unfinished and is left for an overnight run. Above n = 16 the arithmetic is therefore checked in short pieces,
+not by a whole test.
+
+**The card's rate falling as the batch grows (n ≥ 14).** Earlier batch trials (short timed parts, with another
+program loading the processor) found the best batch at 32 for n = 14 and 8 for n = 16, the rate per number
+falling for larger batches. A probe that times the transform kernels alone, the carry kernel (`bstep`) alone and
+the whole steps with the flag read, per number per step, for batches 8 to 128 at n = 14 and 16, three times in
+alternating order and with timed parts of tens of thousands of steps, did not find that fall: the time per number
+per step is nearly flat from batch 8 to 128 (at n = 14 batch 16 is a little the best; at n = 16 the batches lie
+within about a tenth of each other), and the readback is a small share of a block. The same probe with short timed
+parts (a few hundred steps after a short warm-up) gave times several times higher and erratic from one batch to
+the next, larger batches included. So the fall seen before is most likely a measuring effect, not a cost of the
+batch: short timed parts while the card's clocks come up from idle, and processor load from other work slowing the
+host's kernel launches. The cache explanation considered first is not supported (the flat times run from a few MB
+to several hundred MB of buffers). Not changed: the trial's warm-up and timed part (a longer warm-up should make
+its batch choice steadier; not measured to a gain yet). What the probe does show: the carry kernel costs about as
+much as the transform at n = 16 and more at n = 14, because each place recomputes the K digits of every value that
+reaches it (Garner and the splits again for each place); computing each value's digits once per work item is the
+clear next speed-up of this path, and matters most for small b (large K) and for three primes.

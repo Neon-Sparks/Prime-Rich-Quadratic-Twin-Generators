@@ -70,8 +70,8 @@ criterion), and its certificate holds the curve, the point and the point's order
 The nine kinds of K·2^m ± 1 run on the processor, and on a graphics card from 5,000 digits up (the card tests the
 first number of each candidate; the other numbers are tested and every find is proved on the processor). The
 eleven newer kinds run on the processor, except that with `--device gpu` the card makes the Fermat tests of
-`gfermat` and of the +1 numbers of `cyclo-plus` and `cyclo` at levels n from 11 to 19, for b up to a limit proved
-for each n (about 64.7 million at n = 11 down to about 4 million at n = 19), with exact arithmetic under the
+`gfermat` and of the +1 numbers of `cyclo-plus` and `cyclo` at levels n from 11 to 23, for b up to a limit proved
+for each n (every b of these kinds, up to 2,147,483,647, at every n), with exact arithmetic under the
 Gerbicz check; the proofs run on the processor. On the processor `gfermat` and the +1 numbers of `cyclo-plus` and `cyclo` get the
 program's own checked test (several numbers at once), used up to a limit on b set in the program for each n (about
 5 million at n = 7 down to about 740,000 at n = 16); a failed check is repeated with GMP. Outside the limit, and

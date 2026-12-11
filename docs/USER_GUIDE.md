@@ -142,7 +142,7 @@ of a group are tested on the processor, and only for the few K whose first numbe
 and for family hunts, the processor is used.
 
 Hunts of `gfermat`, `cyclo-plus` and `cyclo` can also use the card, with `--device gpu`: the card makes the
-Fermat tests of the first number (b^(2^n) + 1, or b^(2^n) − b^(2^(n−1)) + 1) at levels n from 11 to 19, for b up
+Fermat tests of the first number (b^(2^n) + 1, or b^(2^n) − b^(2^(n−1)) + 1) at levels n from 11 to 23, for b up
 to a limit proved for each n (see [the card's test for the powers of a base](#the-cards-test-for-the-powers-of-a-base)).
 The proofs, the −1 numbers of `cyclo` and every b the card does not take run on the processor. With
 `--device auto` these hunts run on the processor. `cyclo-minus` and the kinds of the other two families run on
@@ -268,10 +268,10 @@ on whole numbers that the program uses on the processor.
 | `chain3-2` | K·2^m + 1, K·2^(m+1) + 1, K·2^(m+2) + 1 | A Cunningham chain of the second kind: three primes, each twice the one before minus 1. | odd K; m | Proth's test | processor, card | |
 | `bitwin` | K·2^m ± 1, K·2^(m+1) ± 1 | A bi-twin chain: two twin pairs, the second at twice the size of the first. | odd K; m | LLR and Proth's test | processor, card | |
 | **Powers of a base b** | | | | | | |
-| `gfermat` | b^(2^n) + 1 | A generalised Fermat prime (b even). | b; n from 1 (`--n`) | the N − 1 test | processor; card at n = 11 to 19 | `--primes` |
-| `cyclo-plus` | b^(2^n) − b^(2^(n−1)) + 1 | A cyclotomic prime (the value of the cyclotomic polynomial Φ of order 3·2^n at b). | b; n from 2 | the N − 1 test | processor; card at n = 11 to 19 | `--primes` |
+| `gfermat` | b^(2^n) + 1 | A generalised Fermat prime (b even). | b; n from 1 (`--n`) | the N − 1 test | processor; card at n = 11 to 23 | `--primes` |
+| `cyclo-plus` | b^(2^n) − b^(2^(n−1)) + 1 | A cyclotomic prime (the value of the cyclotomic polynomial Φ of order 3·2^n at b). | b; n from 2 | the N − 1 test | processor; card at n = 11 to 23 | `--primes` |
 | `cyclo-minus` | b^(2^n) − b^(2^(n−1)) − 1 | The same number minus 2. | b; n from 2 | the N + 1 test | processor | `--primes` |
-| `cyclo` | b^(2^n) − b^(2^(n−1)) ± 1 | Cyclotomic twins: both of the two above, two primes that differ by 2. | b; n from 2 | the N − 1 and N + 1 tests | processor; card for the +1 number at n = 11 to 19 | `--twins` |
+| `cyclo` | b^(2^n) − b^(2^(n−1)) ± 1 | Cyclotomic twins: both of the two above, two primes that differ by 2. | b; n from 2 | the N − 1 and N + 1 tests | processor; card for the +1 number at n = 11 to 23 | `--twins` |
 | **Sums of a few powers of 2 or 3** | | | | | | |
 | `roof` | 2^(2m) − k·2^m + 1 | A roof prime (k a multiple of 3, below 2^m and below 2^62). | k; m from 2 (`--m`) | Proth's test | processor | `--primes` |
 | `gm-norm` | 2^p ± 2^((p+1)/2) + 1 | A Gaussian Mersenne norm: the norm of (1 + i)^p − 1, p an odd prime. | p (prime) | Proth's test | processor | `--primes` |
@@ -339,7 +339,7 @@ which is used and why.
 With `--device gpu`, a hunt of `gfermat`, `cyclo-plus` or `cyclo` makes the Fermat tests of its first number on
 the graphics card, several numbers at once, under the same Gerbicz check as the processor's test. The card works
 in the digits of base b with exact whole-number arithmetic (no rounding), so a test either gives the right
-answer or its check fails. It takes levels n from 11 to 19 and b from 3 up to a limit proved for each n, as
+answer or its check fails. It takes levels n from 11 to 23 and b from 3 up to a limit proved for each n, as
 below; `kt kinds --json` lists them (`limits.gpu`). Give `--n` and a range of b inside them (for example
 `kt hunt record --kind gfermat --n 12 --b-lo 100000 --b-hi 101000 --device gpu`); a hunt whose range the card does
 not take is refused with the reason. A b of the range above the limit, and any test whose check fails, is tested
@@ -349,19 +349,25 @@ the record and certificates are the same apart from times and the device; the re
 says `card` when the card made a test in the last run, and each session counts the tests the card made
 (`card_tests`) and those it handed to the processor (`card_to_processor`).
 
-| n | b^(2^n) + 1: b up to | b^(2^n) − b^(2^(n−1)) + 1: b up to |
-|---|---|---|
-| 11 | 64,723,556 | 63,270,830 |
-| 12 | 45,766,464 | 44,739,230 |
-| 13 | 32,361,776 | 31,635,408 |
-| 14 | 22,883,230 | 22,369,608 |
-| 15 | 16,180,886 | 15,817,698 |
-| 16 | 11,441,612 | 11,184,798 |
-| 17 | 8,090,440 | 7,908,842 |
-| 18 | 5,720,804 | 5,592,392 |
-| 19 | 4,045,218 | 3,954,414 |
+| n | b^(2^n) + 1: b up to | b^(2^n) − b^(2^(n−1)) + 1: b up to | two primes up to (b^(2^n) + 1 / the other) |
+|---|---|---|---|
+| 11 | 2,147,483,647 | 2,147,483,647 | 64,723,556 / 63,270,830 |
+| 12 | 2,147,483,647 | 2,147,483,647 | 45,766,464 / 44,739,230 |
+| 13 | 2,147,483,647 | 2,147,483,647 | 32,361,776 / 31,635,408 |
+| 14 | 2,147,483,647 | 2,147,483,647 | 22,883,230 / 22,369,608 |
+| 15 | 2,147,483,647 | 2,147,483,647 | 16,180,886 / 15,817,698 |
+| 16 | 2,147,483,647 | 2,147,483,647 | 11,441,612 / 11,184,798 |
+| 17 | 2,147,483,647 | 2,147,483,647 | 8,090,440 / 7,908,842 |
+| 18 | 2,147,483,647 | 2,147,483,647 | 5,720,804 / 5,592,392 |
+| 19 | 2,147,483,647 | 2,147,483,647 | 4,045,218 / 3,954,414 |
+| 20 to 23 | 2,147,483,647 | 2,147,483,647 | none: three primes only |
 
-At some levels the smallest b (3, and 4 at n = 19 for the +1 cyclotomic number) is not taken either; those go to
+2,147,483,647 is the largest b these kinds take at all. Up to the last column's limit (n up to 19) the card's
+transform works modulo two primes; above it, and at every n from 20, modulo three primes, which costs more per
+step but has room for every b. Whole tests on the card have been compared with GMP up to n = 16; above that
+the card's arithmetic has been checked against GMP in short pieces (a few steps from the bound's worst-case
+starts at every n up to 23), not by a whole test. At some levels the smallest b are not taken (3 from n = 16 for b^(2^n) + 1, and 4
+at n = 23; 3 from n = 12 and 4 from n = 19 for the other); those go to
 the processor. `kt estimate --kind gfermat … --device gpu` measures the card's rate with the same short trial,
 or with `--no-trial` and no `--rate` gives no estimate ("not estimated").
 
@@ -728,7 +734,7 @@ How the hunt runs (both modes):
 | `--primes` *n* | For the kinds of single primes (riesel, proth, gfermat, cyclo-plus, cyclo-minus, roof, gm-norm, em-norm and the four spiral kinds): the same as `--finds`. | as `--finds` |
 | `--minutes M` | Stop after M minutes of this session, counted from its start; a new tag's timing and sieve are included. A begun batch is finished first; on the card from 200,000 digits it is saved at its next passed check instead. | none |
 | `--max-tests` *n* | Stop after exactly this many tests of the first number of each group, in total (for twins the −1 tests). The tests of the other numbers are not counted. | none |
-| `--device auto`, `cpu` or `gpu` | Where the tests of the first number run (the proofs, and the tests of the other numbers, run on the processor). **auto**: the graphics card where one is found, the hunt is one it can run, it passes its check and it makes more tests per second in its batch trial than the processor in its load trial; otherwise the processor, and one line says why. The two are compared only where the processor's load trial runs; where it does not (for example with `--threads` or `KT_SIMD` set), auto takes the card. **cpu**: the processor. **gpu**: the card `--card` names, for record hunts in the checked order inside the card's table (5,000 to about 75.7 million digits, K below 2^47); no card, or a failed check, is an error. The device may change when a tag is resumed. `gfermat`, `cyclo-plus` and `cyclo`: gpu runs the Fermat tests of the first number on the card at n = 11 to 19 inside its limits on b ([the card's test for the powers of a base](#the-cards-test-for-the-powers-of-a-base)); auto gives the processor. `cyclo-minus` and the kinds of the other two families run on the processor only: auto gives the processor and gpu is refused. | auto |
+| `--device auto`, `cpu` or `gpu` | Where the tests of the first number run (the proofs, and the tests of the other numbers, run on the processor). **auto**: the graphics card where one is found, the hunt is one it can run, it passes its check and it makes more tests per second in its batch trial than the processor in its load trial; otherwise the processor, and one line says why. The two are compared only where the processor's load trial runs; where it does not (for example with `--threads` or `KT_SIMD` set), auto takes the card. **cpu**: the processor. **gpu**: the card `--card` names, for record hunts in the checked order inside the card's table (5,000 to about 75.7 million digits, K below 2^47); no card, or a failed check, is an error. The device may change when a tag is resumed. `gfermat`, `cyclo-plus` and `cyclo`: gpu runs the Fermat tests of the first number on the card at n = 11 to 23 inside its limits on b ([the card's test for the powers of a base](#the-cards-test-for-the-powers-of-a-base)); auto gives the processor. `cyclo-minus` and the kinds of the other two families run on the processor only: auto gives the processor and gpu is refused. | auto |
 | `--card N` | With `--device gpu` or `auto`: the card's number in `kt devices`. A number with no card is an error. | 0 |
 | `--threads T` | Worker threads. Setting it switches the load trial off. | all logical processors |
 | `--depth` *n* or `auto` | Sieve bound. For K·2^m ± 1, `auto` stops when sieving costs more than testing, at most 2^40. For the other three families `auto` is a fixed rule: 2^20 × (D/100)², kept between 2^20 and 2^40. | auto |
@@ -753,7 +759,7 @@ repeats a test with another method.
 | `--digits D` | The size. Required, except where a range below sets the size. | |
 | `--kind NAME` | The kind. | twin |
 | `--k-bits`, `--k-count`, `--seed`, `--exact-digits`; `--n`, `--b-lo`, `--b-hi`; `--m`, `--k-lo`, `--k-hi`; `--p-lo`, `--p-hi`; `--l`, `--b`, `--j`, `--a-lo`, `--a-hi` | The range, as for a hunt. | as for a hunt |
-| `--device auto`, `cpu` or `gpu`; `--card N`; `--threads T` | Where the rate is measured (auto: the faster of the two; for the powers of a base, roof, gm-norm, em-norm and the spiral kinds the processor; gpu for `gfermat`, `cyclo-plus` and `cyclo` measures the card at n = 11 to 19, and with `--no-trial` and no `--rate` gives no estimate). | auto |
+| `--device auto`, `cpu` or `gpu`; `--card N`; `--threads T` | Where the rate is measured (auto: the faster of the two; for the powers of a base, roof, gm-norm, em-norm and the spiral kinds the processor; gpu for `gfermat`, `cyclo-plus` and `cyclo` measures the card at n = 11 to 23, and with `--no-trial` and no `--rate` gives no estimate). | auto |
 | `--rate R` | Tests per second to use instead of a trial. | |
 | `--no-trial` | Measure no rate; the time per find and the chances are then not given. | |
 | `--depth` *n* | The sieve depth to work at. | the depth a hunt's automatic rule would reach, predicted |
@@ -1202,7 +1208,7 @@ AVX-512, or AVX2 with FMA.
   memory, or this guide inside it; [The window](#the-window) lists what is missing.
 - **The eleven newer kinds** (powers of a base, roof, gm-norm, em-norm and the four spiral kinds) run on the
   processor, except the Fermat tests of the first number of `gfermat`, `cyclo-plus` and `cyclo` with
-  `--device gpu` at n = 11 to 19. `--device auto` does not choose the card for them. Their speed has not been measured in a recorded test, and they have been run at small sizes
+  `--device gpu` at n = 11 to 23. `--device auto` does not choose the card for them. Their speed has not been measured in a recorded test, and they have been run at small sizes
   only. Their sieve depth comes from a fixed rule, not from the measured cost of a test as for K·2^m ± 1. `kt
   sieve` and `kt hunt family` do not take them. `kt estimate` does not warn when the band of a size holds fewer
   candidates than one find needs on average, and gives no estimate for the spiral kinds. The cost of a spiral

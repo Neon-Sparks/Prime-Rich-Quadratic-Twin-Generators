@@ -25,11 +25,20 @@
 //! each split and each digit it writes against these bounds and flags the number if one is passed (a fault; the
 //! number is then tested with GMP).
 //!
-//! **Where the card is used** ([`card_takes`]): n from [`N_CARD_MIN`] to [`N_CARD_MAX`] (lengths 2^12 to 2^20, the
-//! two-prime lengths built), b from 3 up to [`card_limit`] with [`bound`] holding; every other b and n, and
-//! `cyclo-minus`, on the processor.
+//! **Three primes** ([`bound3`]). Above the two-prime bound, and at every n above [`N_TWO_MAX`] (the two-prime
+//! lengths end at 2^20), the step runs on the card's three-prime transform (P3 = 1711276033): Garner's value is kept
+//! whole in 128 bits and centred, the reduction and the factor 3 are 128-bit additions, and the first split of each
+//! value is a long division in 32-bit pieces; from its quotient on, the carries are the two-prime code. The carry's
+//! numbers K, hb and h are the same; the conditions are D·h² ≤ (P1·P2·P3 − 1)/2, the first quotient
+//! ⌊(3·T·h² + hb)/b⌋ < 2^62, h < P3 (a negative digit is read as p + d for each prime) and K ≤ [`K_MAX`]. They hold
+//! for every b below the kinds' `B_LIMIT` = 2^31 at every n the card takes; only the smallest b fail (K > 16).
+//!
+//! **Where the card is used** ([`card_takes`], [`card_primes`]): n from [`N_CARD_MIN`] to [`N_CARD_MAX`] (lengths
+//! 2^12 to 2^24), b from 3 up to [`card_limit`] with the bound of one path holding: two primes where n ≤
+//! [`N_TWO_MAX`] and [`bound`] holds (two transforms in place of three), else three; a batch runs on three primes when
+//! one of its b needs them. Every other b and n, and `cyclo-minus`, on the processor.
 
-use crate::arith::{prime_product, rows, Arith};
+use crate::arith::{prime_product, rows, Arith, PRIMES};
 use crate::card::{base_memory_check, Card};
 use kt_core::device::{BaseDevice, DeviceReport, FermatDevice};
 use kt_core::family::{Form, Result};
@@ -44,7 +53,9 @@ use std::time::Instant;
 
 /// The least and the largest level n the card takes.
 pub const N_CARD_MIN: u32 = 11;
-pub const N_CARD_MAX: u32 = 19;
+pub const N_CARD_MAX: u32 = 23;
+/// The largest level with a two-prime length (2^20); above it, and above the two-prime bound, three primes.
+pub const N_TWO_MAX: u32 = 19;
 /// The most digits a value splits into in `bstep`.
 pub const K_MAX: u32 = 16;
 /// The least b the card takes (with b = 2 the balanced digits 0 and 1 cannot hold every residue).
@@ -67,23 +78,44 @@ pub fn member_code(member: BaseMember) -> Option<u32> {
     }
 }
 
-/// The bound of the module notes for the member, b and n: Some where the card's step is exact for every residue
-/// in digits up to h, None where it is not proved (or the member has no chain). Pure integer arithmetic; does not
-/// look at the range of n the card has lengths for.
+/// The two-prime bound of the module notes for the member, b and n: Some where the card's two-prime step is exact
+/// for every residue in digits up to h, None where it is not proved (or the member has no chain). Pure integer
+/// arithmetic; does not look at the range of n the card has lengths for.
 pub fn bound(member: BaseMember, b: u64, n: u32) -> Option<Bound> {
+    bound_with(member, b, n, 2)
+}
+
+/// The three-prime bound of the module notes: Some where the card's three-prime step (128-bit rebuild and first
+/// split) is exact for every residue in digits up to h.
+pub fn bound3(member: BaseMember, b: u64, n: u32) -> Option<Bound> {
+    bound_with(member, b, n, 3)
+}
+
+/// The bound with `primes` primes (2 or 3). The carry's numbers (K, hb, h) are the same for both; the conditions
+/// differ: two primes need D·h² ≤ (P1·P2 − 1)/2 and every value below 2^63 (3·T·h² ≤ 2^63 − 1); three primes need
+/// D·h² ≤ (P1·P2·P3 − 1)/2 (values are held in 128 bits), the first quotient of each split below 2^62
+/// (⌊(3·T·h² + hb)/b⌋ < 2^62, so that the rest of the split and the sums run in 64 bits), and h below P3 (a
+/// negative digit d is read into the transform as p + d for every prime, and the smallest is P3).
+fn bound_with(member: BaseMember, b: u64, n: u32, primes: u32) -> Option<Bound> {
     let cyclo = member_code(member)? != 1;
-    if b < B_MIN || n == 0 || n > 30 {
+    if !(B_MIN..B_LIMIT).contains(&b) || n == 0 || n > 30 || !(2..=3).contains(&primes) {
         return None;
     }
     let d = 1u128 << n;
     let terms = if cyclo { 3 * d / 2 } else { d };
     let c: u128 = if cyclo { 2 } else { 1 };
-    let half_p = (prime_product(2) - 1) / 2;
+    let half_p = (prime_product(primes) - 1) / 2;
     let (b128, hb) = (u128::from(b), u128::from(b.div_ceil(2)));
     let mut h = hb;
     for _ in 0..64 {
         let h2 = h * h;
-        if d * h2 > half_p || 3 * terms * h2 > i64::MAX as u128 {
+        if d * h2 > half_p {
+            return None;
+        }
+        if primes == 2 && 3 * terms * h2 > i64::MAX as u128 {
+            return None;
+        }
+        if primes == 3 && ((3 * terms * h2 + hb) / b128 >= 1 << 62 || h >= u128::from(PRIMES[2])) {
             return None;
         }
         let mut x = 3 * terms * h2;
@@ -105,23 +137,42 @@ pub fn bound(member: BaseMember, b: u64, n: u32) -> Option<Bound> {
     None
 }
 
+/// The primes the card's step takes for the member, b and n: two where n has a two-prime length
+/// (up to [`N_TWO_MAX`]) and [`bound`] holds (two transforms in place of three at the same length), else three
+/// where [`bound3`] holds; None where neither is proved (the number goes to the processor).
+pub fn card_primes(member: BaseMember, b: u64, n: u32) -> Option<u32> {
+    if !level_taken(member, n) {
+        return None;
+    }
+    if n <= N_TWO_MAX && bound(member, b, n).is_some() {
+        return Some(2);
+    }
+    bound3(member, b, n).map(|_| 3)
+}
+
+/// The carry's numbers of the card's step for the member, b and n (the same with two primes and with three).
+pub fn card_bound(member: BaseMember, b: u64, n: u32) -> Option<Bound> {
+    match card_primes(member, b, n)? {
+        2 => bound(member, b, n),
+        _ => bound3(member, b, n),
+    }
+}
+
 /// Whether the level n has a length on the card and the member a chain.
 fn level_taken(member: BaseMember, n: u32) -> bool {
     member_code(member).is_some() && (N_CARD_MIN..=N_CARD_MAX).contains(&n)
 }
 
-/// The largest b at which the card takes the member at level n (the largest b below 2^31 whose [`bound`] holds,
-/// found by halving the interval from b = 1000, where it holds at every n of the range), or None where it does not
-/// take the member at that n.
-pub fn card_limit(member: BaseMember, n: u32) -> Option<u64> {
-    if !level_taken(member, n) {
+/// The largest b below `B_LIMIT` at which `holds` (the largest b whose bound holds, found by halving the interval
+/// from b = 1000, where it holds at every n of the range), or None where it does not hold at b = 1000.
+fn largest(holds: impl Fn(u64) -> bool) -> Option<u64> {
+    let (mut lo, mut hi) = (1000u64, B_LIMIT - 1);
+    if !holds(lo) {
         return None;
     }
-    let (mut lo, mut hi) = (1000u64, B_LIMIT - 1);
-    bound(member, lo, n)?;
     while lo < hi {
         let mid = lo + (hi - lo).div_ceil(2);
-        if bound(member, mid, n).is_some() {
+        if holds(mid) {
             lo = mid;
         } else {
             hi = mid - 1;
@@ -130,26 +181,50 @@ pub fn card_limit(member: BaseMember, n: u32) -> Option<u64> {
     Some(lo)
 }
 
-/// Whether the card takes the member, b and n: the level has a length, b is from [`B_MIN`] to [`card_limit`], and
-/// [`bound`] holds for this b itself.
-pub fn card_takes(member: BaseMember, b: u64, n: u32) -> bool {
-    level_taken(member, n) && card_limit(member, n).is_some_and(|l| b <= l) && bound(member, b, n).is_some()
+/// The largest b at which the card takes the member at level n with either path, or None where it does not take
+/// the member at that n.
+pub fn card_limit(member: BaseMember, n: u32) -> Option<u64> {
+    if !level_taken(member, n) {
+        return None;
+    }
+    largest(|b| card_primes(member, b, n).is_some())
 }
 
-/// The card's arithmetic for level n: the two-prime row of the table at length 2^(n+1) (its passes, local stages,
-/// work group and batch), or for length 2^13, where the table has none, one outer pass of 3 stages and 10 local
-/// stages (as the row of 2^14 with one stage fewer outside). None outside the card's levels.
-pub fn base_arith(n: u32) -> Option<Arith> {
-    if !(N_CARD_MIN..=N_CARD_MAX).contains(&n) {
+/// The largest b of the two-prime path at level n (None from n = [`N_TWO_MAX`] + 1, where only three primes have
+/// lengths): above it the card takes three primes.
+pub fn two_prime_limit(member: BaseMember, n: u32) -> Option<u64> {
+    if !level_taken(member, n) || n > N_TWO_MAX {
+        return None;
+    }
+    largest(|b| bound(member, b, n).is_some())
+}
+
+/// Whether the card takes the member, b and n: the level has a length, b is from [`B_MIN`] to [`card_limit`], and
+/// the bound of one of its paths holds for this b itself.
+pub fn card_takes(member: BaseMember, b: u64, n: u32) -> bool {
+    card_primes(member, b, n).is_some() && card_limit(member, n).is_some_and(|l| b <= l)
+}
+
+/// The card's arithmetic for level n with `primes` primes: the row of the table at length 2^(n+1) (its passes,
+/// local stages, work group and batch), or for length 2^13, where the table has none, one outer pass of 3 stages
+/// and 10 local stages (as the row of 2^14 with one stage fewer outside). None outside the card's levels, and for
+/// two primes above [`N_TWO_MAX`].
+pub fn base_arith_with(n: u32, primes: u32) -> Option<Arith> {
+    if !(N_CARD_MIN..=N_CARD_MAX).contains(&n) || (primes == 2 && n > N_TWO_MAX) || !(2..=3).contains(&primes) {
         return None;
     }
     let len = 1usize << (n + 1);
-    let all = rows(2);
+    let all = rows(primes);
     if let Some(a) = all.iter().find(|a| a.len == len) {
         return Some(a.clone());
     }
     let r14 = all.iter().find(|a| a.len == 1 << 14)?;
     Some(Arith { len, outer: vec![3], local: 10, lwg: 64, batch: 64, ..r14.clone() })
+}
+
+/// The two-prime arithmetic of level n ([`base_arith_with`]); from n = [`N_TWO_MAX`] + 1 the three-prime one.
+pub fn base_arith(n: u32) -> Option<Arith> {
+    base_arith_with(n, if n <= N_TWO_MAX { 2 } else { 3 })
 }
 
 /// What one checkpoint product (reading the batch back, its conversions and the GMP products of every number) costs
@@ -179,6 +254,7 @@ pub struct CardChain<'c> {
     card: &'c mut Card,
     member: BaseMember,
     n: u32,
+    primes: u32,
     used: usize,
     batch: usize,
     bw: usize,
@@ -201,6 +277,28 @@ impl<'c> CardChain<'c> {
     /// A chain for the member at level n with the given b (1 to `batch` of them, each taken by [`card_takes`]), on
     /// `card`, its kernels built for `batch` numbers and blocks of up to `block` steps.
     pub fn new(card: &'c mut Card, member: BaseMember, bs: &[u64], n: u32, batch: usize, block: u64) -> Result<CardChain<'c>> {
+        Self::new_with(card, member, bs, n, batch, block, None)
+    }
+
+    /// Test hook: [`CardChain::new`] on three primes even where every b would take two (each b's three-prime bound
+    /// must hold), so that small whole tests reach the three-prime path.
+    #[doc(hidden)]
+    pub fn new_three(card: &'c mut Card, member: BaseMember, bs: &[u64], n: u32, batch: usize, block: u64) -> Result<CardChain<'c>> {
+        if let Some(&b) = bs.iter().find(|&&b| bound3(member, b, n).is_none()) {
+            return Err(format!("graphics card: b = {b} at n = {n} is outside the three-prime bound"));
+        }
+        Self::new_with(card, member, bs, n, batch, block, Some(3))
+    }
+
+    fn new_with(
+        card: &'c mut Card,
+        member: BaseMember,
+        bs: &[u64],
+        n: u32,
+        batch: usize,
+        block: u64,
+        force: Option<u32>,
+    ) -> Result<CardChain<'c>> {
         if bs.is_empty() || bs.len() > batch {
             return Err(format!("graphics card: {} numbers in a batch of {batch}", bs.len()));
         }
@@ -212,13 +310,15 @@ impl<'c> CardChain<'c> {
                 card_limit(member, n)
             ));
         }
-        let a = base_arith(n).ok_or("graphics card: no length for this n")?;
+        // Three primes for the whole batch where one of its b needs them.
+        let primes = force.unwrap_or_else(|| bs.iter().filter_map(|&b| card_primes(member, b, n)).max().unwrap_or(2));
+        let a = base_arith_with(n, primes).ok_or("graphics card: no length for this n")?;
         let code = member_code(member).expect("taken members have a code");
         let lanes: Vec<u64> = (0..batch).map(|i| bs[if i < bs.len() { i } else { 0 }]).collect();
         let params: Vec<[u32; 4]> = lanes
             .iter()
             .map(|&b| {
-                let bd = bound(member, b, n).expect("taken");
+                let bd = card_bound(member, b, n).expect("taken");
                 [b as u32, bd.k, bd.hb as u32, bd.h as u32]
             })
             .collect();
@@ -241,6 +341,7 @@ impl<'c> CardChain<'c> {
             card,
             member,
             n,
+            primes,
             used: bs.len(),
             batch,
             bw,
@@ -269,7 +370,7 @@ impl<'c> CardChain<'c> {
     /// Σ d_j·b^j mod N.
     #[doc(hidden)]
     pub fn set_digits(&mut self, lane: usize, digits: &[i32]) -> Result<()> {
-        let h = bound(self.member, self.bs[lane], self.n).expect("taken").h;
+        let h = card_bound(self.member, self.bs[lane], self.n).expect("taken").h;
         if digits.len() != 1usize << self.n || digits.iter().any(|&d| i64::from(d).unsigned_abs() > h) {
             return Err(format!("graphics card: a start of {} digits outside ±{h}", digits.len()));
         }
@@ -279,6 +380,21 @@ impl<'c> CardChain<'c> {
         self.values[lane] = None;
         self.failed[lane] = false;
         Ok(())
+    }
+
+    /// The primes of the batch's transform: 2, or 3 where one of its b needs them ([`card_primes`]).
+    pub fn primes(&self) -> u32 {
+        self.primes
+    }
+
+    /// Probe: [`Card::base_parts_time`] on this chain's batch (the transform alone, then the carry kernel alone);
+    /// leaves the digits meaningless.
+    #[doc(hidden)]
+    pub fn parts_time(&mut self, count: u32) -> Result<(f64, f64)> {
+        self.sync_card()?;
+        self.host_fresh = false;
+        self.values.iter_mut().for_each(|v| *v = None);
+        self.card.base_parts_time(count)
     }
 
     /// The b of the group.
@@ -453,6 +569,15 @@ pub fn fermat_checked_card_with(
     fermat_with(&mut ch)
 }
 
+/// Test hook: [`fermat_checked_card`] on three primes even where two would do ([`CardChain::new_three`]).
+#[doc(hidden)]
+pub fn fermat_checked_card_three(card: &mut Card, member: BaseMember, bs: &[u64], n: u32, batch: usize) -> Result<Vec<(bool, ArithStats)>> {
+    let bits = bs.iter().map(|&b| u64::from(member.value(b, n).significant_bits())).max().unwrap_or(1);
+    let (_, l) = card_blocks(bits);
+    let mut ch = CardChain::new_three(card, member, bs, n, batch, l)?;
+    fermat_with(&mut ch)
+}
+
 /// The card behind `kt-core`'s [`BaseDevice`] for a hunt of the base family: the batch per level n (from the
 /// trial, or the table's row), the card behind a lock.
 pub struct BaseCardDevice {
@@ -573,15 +698,14 @@ pub fn check_at(card: &mut Card, member: BaseMember, b0: u64, n: u32, steps: u64
 /// residues; then two lanes of each against GMP. The fastest batch is taken; tests per second are its steps per
 /// second over the exponent's bits, times [`WHOLE_TEST_FACTOR`].
 pub fn base_trial(card: &mut Card, member: BaseMember, b0: u64, n: u32, secs: f64) -> Result<DeviceReport> {
-    let a = base_arith(n).ok_or_else(|| format!("the graphics card takes n from {N_CARD_MIN} to {N_CARD_MAX} for the base family"))?;
-    if !card_takes(member, b0, n) {
-        return Err(format!("graphics card: b = {b0} at n = {n} is outside the card's bound"));
-    }
+    let primes = card_primes(member, b0, n).ok_or_else(|| format!("graphics card: b = {b0} at n = {n} is outside the card's bound"))?;
+    let a = base_arith_with(n, primes)
+        .ok_or_else(|| format!("the graphics card takes n from {N_CARD_MIN} to {N_CARD_MAX} for the base family"))?;
     let bits = member.value(b0, n).significant_bits() as f64;
     let memory = card.info().memory_bytes;
     let s = if member == BaseMember::GFermat { 2 } else { 1 };
     let sizes: Vec<usize> =
-        [a.batch / 2, a.batch, 2 * a.batch].into_iter().filter(|&b| b >= 1 && base_memory_check(a.len, b, 64, memory).is_ok()).collect();
+        [a.batch / 2, a.batch, 2 * a.batch].into_iter().filter(|&b| b >= 1 && base_memory_check(a.len, a.primes, b, 64, memory).is_ok()).collect();
     let mut rows = Vec::new();
     for &batch in &sizes {
         let bs: Vec<u64> = (0..batch as u64).map(|i| b0 + s * i).filter(|&b| card_takes(member, b, n)).collect();
@@ -625,7 +749,8 @@ pub fn base_trial(card: &mut Card, member: BaseMember, b0: u64, n: u32, secs: f6
         name: card.info().name.clone(),
         batch,
         arith: format!(
-            "base b digits, two primes, length 2^{}, outer passes {:?}, {} local stages, work group {}",
+            "base b digits, {} primes, length 2^{}, outer passes {:?}, {} local stages, work group {}",
+            if a.primes == 3 { "three" } else { "two" },
             a.len.trailing_zeros(),
             a.outer,
             a.local,
