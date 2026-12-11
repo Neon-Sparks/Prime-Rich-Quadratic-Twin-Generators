@@ -1,0 +1,199 @@
+{
+  "format": "kt-hunt-2",
+  "tag": "t57_cyclo",
+  "settings": {
+    "mode": "record",
+    "k": null,
+    "k_bits": null,
+    "digits": 276,
+    "m": null,
+    "e": null,
+    "range_lo": 20000,
+    "range_hi": 120000,
+    "seed": 57,
+    "depth": "auto",
+    "reduce": "generic",
+    "reduce_resolved": "generic",
+    "exact_digits": false,
+    "chain": "gmp",
+    "kind": "cyclo",
+    "n": 6
+  },
+  "k_label": null,
+  "depth_rule": "fixed rule of the base family: B = 2^20 x (D/100)^2 within [2^20, 2^40], D the digits of the window's first b; every window sieved to the first window's depth",
+  "threads": 12,
+  "twins_target": null,
+  "pair_digits": [
+    276,
+    326
+  ],
+  "candidates": 100000,
+  "sieve_file": "sieve/t57_cyclo.sieve",
+  "sieve_stages": [
+    {
+      "from_p": 3,
+      "to_p": 7987632,
+      "removed": 95918,
+      "seconds": 0.2031348,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00002541355741362414,
+      "survivors": 4082,
+      "value_factor": null
+    }
+  ],
+  "depth": 7987632,
+  "sieve_seconds": 0.2068809,
+  "t_test": 0.0003139,
+  "t_test_samples": [
+    0.0003763,
+    0.0003139,
+    0.0003115
+  ],
+  "survivors": 4082,
+  "expected_tests_per_twin": 636.1766057373559,
+  "next_index": 4082,
+  "tests_minus": 155,
+  "tests_plus": 4082,
+  "minus_primes": 11,
+  "twins": [
+    {
+      "k": "94308",
+      "m": 6,
+      "c": null,
+      "digits": 319,
+      "cert": "certs/t57_cyclo_94308_6.cert",
+      "seconds": 0.0276168,
+      "index": 73,
+      "status": "proven"
+    },
+    {
+      "k": "88885",
+      "m": 6,
+      "c": null,
+      "digits": 317,
+      "cert": "certs/t57_cyclo_88885_6.cert",
+      "seconds": 0.0144549,
+      "index": 211,
+      "status": "proven"
+    },
+    {
+      "k": "73729",
+      "m": 6,
+      "c": null,
+      "digits": 312,
+      "cert": "certs/t57_cyclo_73729_6.cert",
+      "seconds": 0.0088624,
+      "index": 819,
+      "status": "proven"
+    },
+    {
+      "k": "82769",
+      "m": 6,
+      "c": null,
+      "digits": 315,
+      "cert": "certs/t57_cyclo_82769_6.cert",
+      "seconds": 0.0103403,
+      "index": 1443,
+      "status": "proven"
+    },
+    {
+      "k": "26262",
+      "m": 6,
+      "c": null,
+      "digits": 283,
+      "cert": "certs/t57_cyclo_26262_6.cert",
+      "seconds": 0.0113146,
+      "index": 1615,
+      "status": "proven"
+    },
+    {
+      "k": "26848",
+      "m": 6,
+      "c": null,
+      "digits": 284,
+      "cert": "certs/t57_cyclo_26848_6.cert",
+      "seconds": 0.0143701,
+      "index": 2249,
+      "status": "proven"
+    },
+    {
+      "k": "51329",
+      "m": 6,
+      "c": null,
+      "digits": 302,
+      "cert": "certs/t57_cyclo_51329_6.cert",
+      "seconds": 0.0087471,
+      "index": 2344,
+      "status": "proven"
+    },
+    {
+      "k": "104933",
+      "m": 6,
+      "c": null,
+      "digits": 322,
+      "cert": "certs/t57_cyclo_104933_6.cert",
+      "seconds": 0.0147056,
+      "index": 2779,
+      "status": "proven"
+    },
+    {
+      "k": "103991",
+      "m": 6,
+      "c": null,
+      "digits": 322,
+      "cert": "certs/t57_cyclo_103991_6.cert",
+      "seconds": 0.0100814,
+      "index": 2824,
+      "status": "proven"
+    },
+    {
+      "k": "55753",
+      "m": 6,
+      "c": null,
+      "digits": 304,
+      "cert": "certs/t57_cyclo_55753_6.cert",
+      "seconds": 0.0095281,
+      "index": 3724,
+      "status": "proven"
+    },
+    {
+      "k": "74355",
+      "m": 6,
+      "c": null,
+      "digits": 312,
+      "cert": "certs/t57_cyclo_74355_6.cert",
+      "seconds": 0.0106496,
+      "index": 3862,
+      "status": "proven"
+    }
+  ],
+  "rejected": [],
+  "test_seconds": 0.6990898,
+  "total_seconds": 0.9443941,
+  "status": "survivors exhausted",
+  "sessions": [
+    {
+      "started_utc": "2026-12-11T01:01:53Z",
+      "threads": 12,
+      "tests_minus": 4082,
+      "seconds": 0.9443804,
+      "stop": "survivors exhausted",
+      "batch": 4096,
+      "spot_check": 0,
+      "simd": "",
+      "device": "cpu"
+    }
+  ],
+  "fft_fallbacks": 0,
+  "max_fft_error": 0.0,
+  "spot_checks": 0,
+  "spot_disagreements": 0,
+  "plus_checks": 0,
+  "plus_disagreements": 0,
+  "gerbicz_checks": 0,
+  "gerbicz_failures": 0,
+  "fermat_prp": 155,
+  "fermat_pseudoprimes": 0,
+  "trial": null,
+  "device": null
+}

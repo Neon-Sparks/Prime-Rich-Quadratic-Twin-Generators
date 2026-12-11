@@ -3190,3 +3190,188 @@ processor's and the card's hunt.
 - **Cut to keep it short:** the 58,711-digit twin 2003663613·2^195000 ± 1 (about 17 minutes with the GMP
   re-check, from T39's times); proofs above 34,547 digits; card hunts of the triples to a find; `bitwin` at
   4,096 tests (a range of 10^9 K would be needed).
+
+## T57: the eleven kinds added since T56 against known primes, the two checkers, PFGW and a count over every candidate (all short, processor only)
+
+- **Registered:** 11 Dec 2026, about 01:00 UTC, before any of its runs. Code: commit d1dc87d on branch `v2`
+  (`kt 0.4.0`), built with `cargo build --release`. Short sizing runs before this registration (outside the
+  repository: a few minutes of hunts with default windows, `kt estimate`, one `kt prove` of each verdict, and a
+  gmpy2 search for the rows of the coverage hunts below) were made only to choose ranges and read rates and
+  output; they are not part of the result. Processor only; the card is not used. The window is not part of
+  this session.
+- **Question:** do the eleven kinds added since T56 (`gfermat`, `cyclo-plus`, `cyclo-minus`, `cyclo`, `roof`,
+  `gm-norm`, `em-norm`, `gspiral`, `gspiral-mirror`, `gmult`, `espiral`) find every prime of a range and nothing
+  else, prove and certify each, and are their certificates accepted by both checkers (`kt recheck` and
+  `software/recheck_cert.py`), with every number confirmed by a program that shares no code with `kt`? Do the
+  spiral kinds leave unproved exactly the probable primes the coverage rule of `research/spiral_cm_proof.md`
+  (section 4.3) predicts? Does the checked fast chain (`--reduce vfft`) give the same records as GMP?
+- **Method:** `bash logs/t57.sh` (log `logs/t57.log`, records and certificates under `results/stage2/t57/`, sieve
+  files deleted at the end; checks by `logs/t57_check.py`). Seed 57. Every hunt is given its range explicitly
+  and `--finds none`, so it tests every survivor of the range and ends with its range used up (cap `--minutes
+  8`); so the tested set is the whole range.
+  - **A. One hunt per kind:** `gfermat` n = 8, even b in [64,700,000, 64,704,000) (2,000 b, 2,000 digits, b above
+    the fast chain's limit, so GMP; about 6 finds expected); `cyclo-plus` n = 8, b in [720,000, 722,000) (1,500
+    digits, about 6); `cyclo-minus` n = 8, b in [720,000, 724,000) (1,500 digits, about 5); `cyclo` n = 6, b in
+    [20,000, 120,000) (276 to 326 digits, about 8 twins); `roof` m = 2,490, k a multiple of 3 in
+    [2379852357570600000, 2379852357570618000) (6,000 k, 1,500 digits, about 5); `gm-norm` p in [3, 15,000) (2 to
+    4,516 digits); `em-norm` p in [5, 11,000) (3 to 5,248 digits); `gspiral` and `gspiral-mirror` L = 64, b =
+    63,780,439, odd a in [6,330,001, 6,336,001) (3,000 a, 1,000 digits, about 8 each); `gmult` j = 1, L = 64, b =
+    63,435,988, a in [7,340,000, 7,343,000) (3,000 a, 1,000 digits); `espiral` L = 96, b = 184,330, a in [110,000,
+    113,000) (3,000 a, 1,000 digits).
+  - **Cov. The spiral coverage rows** (about 301 digits), each a row b where the diagonal a = b (a line where z is
+    a whole number times a unit) gives a probable prime, found by gmpy2 in the sizing: `gspiral` and
+    `gspiral-mirror` L = 32, b = 35,023, a in [34,423, 35,623); `gmult` j = 4, L = 32, b = 35,173, a in [34,573,
+    35,773); `gmult` j = 1, L = 32, b = 35,705, a in [35,105, 36,305) (j odd: the exponent γ of 1 + i is odd, so
+    the rule predicts the diagonal is proved); `espiral` L = 48, b = 1,432, a in [1,132, 1,732).
+  - **Every find of A and Cov** (`logs/t57_check.py finds`): status "proven"; certificate accepted by `kt
+    recheck` and by `software/recheck_cert.py`; each member's number computed by the check script from the
+    parameters with its own formulas (the norms of (1 + i)^p − 1 and (1 − ω)^p − 1 by Gaussian and Eisenstein
+    arithmetic, the spiral values by their definitions) and tested by **PFGW (KT_PFGW)**, run from a scratch
+    folder outside the repository: the N − 1 proof (`-t`) for gfermat, cyclo-plus, roof, gm-norm, em-norm and the
+    +1 member of cyclo; the N + 1 proof (`-tp`) for cyclo-minus and the −1 member of cyclo; for the spiral kinds
+    PFGW has no proof that applies (no N ± 1 factorisation) and no other proving program (ECPP or APR-CL) is on
+    this computer, so each spiral find gets PFGW's probable-prime test plus gmpy2's `is_prime` with 25 rounds,
+    and the certificate's proof is the one re-checked by the separate checker. Every member also gets gmpy2.
+  - **Completeness** (`logs/t57_check.py complete`): over every candidate of each range (gfermat: even b; cyclo
+    kinds: every b; roof: multiples of 3; gm-norm, em-norm: prime p; gspiral and mirror: a ≡ b mod 2; gmult,
+    espiral: every a), gmpy2 `is_prime(N, 25)` (for `cyclo` both members); the set it finds is compared with the
+    record's finds plus, for the spiral kinds, the record's "not proved" entries; and the "not proved" entries are
+    compared with the candidates the coverage rule names (Gaussian: a = 0, b = 0 or |a| = |b| and γ = j + L·v2(a² +
+    b²) even; Eisenstein: a = 0, b = 0, a = b, a = −b, b = 2a or a = 2b, and γ = L·v3(a² − ab + b²) even).
+  - **B. The fast checked chain against GMP:** the same hunt with `--reduce vfft` and with `--reduce generic`:
+    `gfermat` n = 8, even b in [700,000, 704,000) (about 1,497 digits) and n = 10, even b in [1,000, 3,000) (3,073
+    to 3,561 digits); `cyclo-plus` n = 8, b in [700,000, 702,000) and n = 10, b in [1,000, 2,000). Records compared
+    field by field (`logs/t57_check.py same`).
+  - **C. Known primes proved again by `kt prove`,** each certificate through both checkers and each number through
+    PFGW: generalised Fermat 2^2 + 1, 2^4 + 1, 2^8 + 1, 2^16 + 1 (b = 2, n = 1 to 4) and the least even b of
+    b^(2^n) + 1 from the published table (OEIS A056993, values recalled): 30 (n = 5), 102 (6), 120 (7), 278 (8),
+    46 (9), 824 (10), 150 (11), 1534 (12, 13,050 digits), 30406 (13, 36,7xx digits); gmpy2 checks each is a
+    probable prime and, for n = 5 to 11, that every smaller even b gives a composite. All 26 Gaussian Mersenne norm
+    exponents p = 3, 5, 7, 11, 19, 29, 47, 73, 79, 113, 151, 157, 163, 167, 239, 241, 283, 353, 367, 379, 457,
+    997, 1367, 3041, 10141, 14699. The Eisenstein Mersenne norm exponents below 11,000 that gmpy2 gives (recalled
+    list for comparison: 5, 7, 11, 17, 19, 79, 163, 193, 239, 317, 353, 659, 709, 1049, 1103, 1759, 2029, 5153,
+    7541, 9049, 10453). Across kinds: the diagonal numbers of the coverage rows of `gspiral` (= (2·35023²)^32 + 1)
+    with `kt prove --kind gfermat`, and of `espiral` (= Φ6(1432^48)) with `kt prove --kind cyclo-plus --b 1432^3
+    --n 5`.
+  - **D. Composites and refusals with `kt prove`:** 2^32 + 1 (b = 2, n = 5; and b = 4, n = 4) and 2^64 + 1; for each
+    other kind the first candidate of its A range that gmpy2 calls composite; the four diagonal probable primes of
+    the coverage rows that the rule says cannot be proved (gspiral, gspiral-mirror, gmult j = 4, espiral) and the
+    gmult j = 1 diagonal that it says can; and parameters outside each kind's rules: gfermat odd b = 3, gm-norm p
+    = 9, em-norm p = 3, roof k = 4, gspiral a = 35,024 with b = 35,023, gmult j = 65, espiral L = 5.
+- **Predictions** (each can fail):
+  1. Every hunt of A, Cov and B ends with its range used up inside its cap, and each hunt of A except gm-norm
+     and em-norm has at least 2 finds (cyclo: 2 twins).
+  2. Every find of every hunt is "proven", its certificate passes `kt recheck` and `software/recheck_cert.py`,
+     PFGW proves each member of the N ± 1 kinds, and PFGW and gmpy2 call each spiral find a probable prime: no
+     exception.
+  3. Completeness: in every hunt of A and Cov, the finds (with the spiral kinds' "not proved") are exactly the
+     candidates gmpy2 calls prime; in particular `gm-norm` finds exactly the 26 published p (including p = 3 to 19,
+     whose numbers lie below the sieve's bound) and `em-norm` exactly gmpy2's list.
+  4. Coverage: "not proved" holds exactly the diagonal a = b of the `gspiral` (35,023), `gspiral-mirror` (35,023),
+     `gmult` j = 4 (35,173) and `espiral` (1,432) rows; the `gmult` j = 1 diagonal (35,705) is proved; the hunts of
+     A have no "not proved" (no rule line in their ranges). No probable prime is called composite by the proof.
+  5. B: for each of the four pairs, the vfft and generic records are equal in the finds and in every count
+     (candidates, survivors, depth, tests, probable primes, pseudoprimes, rejected); the vfft hunts say they use
+     the fast chain and count Gerbicz checks (more than 0); 0 failed.
+  6. C: `kt prove` proves every listed number (13 generalised Fermat, 26 gm-norm, every em-norm p of gmpy2's
+     list, the two diagonal numbers across kinds); every certificate passes both checkers and PFGW proves every
+     number; gmpy2 confirms the recalled lists (least b for n = 5 to 11; the em-norm list equals the recalled one).
+  7. D: `kt prove` says "not a prime" for each composite, "not proved" with no certificate for the four rule-line
+     probable primes, "proven" for the gmult j = 1 diagonal, and refuses each parameter outside the rules with an
+     error (exit 1) that names the rule.
+  8. 0 failed Gerbicz checks in every record.
+- **Failure:** any of the above not met. A wrong verdict, a certificate a checker refuses, or a number PFGW does
+  not confirm is looked into first. No product code is changed in this test; faults are listed.
+- **What it does not show:** an independent proof of the spiral finds (no ECPP or APR-CL program is on this
+  computer: their proof rests on the certificate and the two checkers, and their primality on probable-prime
+  tests by two programs); sizes above a few thousand digits for hunts (known primes up to about 36,700 digits);
+  the window; the card (these kinds run on the processor only).
+
+### Result (11 Dec 2026)
+
+`bash logs/t57.sh` from 01:01 to about 01:28 UTC, when the computer shut down in the middle of part C, D (`kt
+prove`; the log's last line before the cut is the proof of 1534^4096 + 1); then, after the restart, `bash
+logs/t57.sh resume` from 02:52 to 03:31 (see below), and one certificate check by hand (03:13). Machine time about
+66 minutes, of which about 31 for the one 36,725-digit generalised Fermat prime (its proof by `kt prove`, 13
+minutes, and gmpy2's 25 rounds on it). Log `logs/t57.log`; records and 264 certificates in `results/stage2/t57/`;
+no sieve file left. PFGW was set (4.1.9). `kt.exe` was checked after the restart (`kt 0.4.0`, `cargo build
+--release` found nothing to build). **Other load:** from 01:06 in the first run, and during the whole resume,
+another agent's builds and tests (cargo test of kt-core, debug `kt hunt` and a card self-test of its own) ran on
+the same computer; this is a correctness session, so only times are affected and none is used.
+
+| Kind | Range | Digits | Finds | Proven, both checkers | PFGW per member | gmpy2 over every candidate |
+|---|---|---|---|---|---|---|
+| gfermat | 2,000 even b, n = 8 | 2,000 | 7 | 7 | N−1 proof 7 | 7 primes of 2,000 |
+| cyclo-plus | 2,000 b, n = 8 | 1,500 | 4 | 4 | N−1 proof 4 | 4 of 2,000 |
+| cyclo-minus | 4,000 b, n = 8 | 1,500 | 3 | 3 | N+1 proof 3 | 3 of 4,000 |
+| cyclo | 100,000 b, n = 6 | 276–326 | 11 twins | 11 | N−1 and N+1 proofs 22 | 11 of 100,000 |
+| roof | 6,000 k, m = 2,490 | 1,500 | 8 | 8 | N−1 proof 8 | 8 of 6,000 |
+| gm-norm | prime p in [3, 15,000) | 2–4,516 | 26 | 26 | N−1 proof 26 | 26 of 1,753: the published 26 |
+| em-norm | prime p in [5, 11,000) | 3–5,248 | 21 | 21 | N−1 proof 21 | 21 of 1,333 |
+| gspiral | 3,000 a | 1,000 | 9 | 9 | PRP 9 (+ gmpy2) | 9 of 3,000 |
+| gspiral-mirror | 3,000 a | 1,000 | 14 | 14 | PRP 14 | 14 of 3,000 |
+| gmult j = 1 | 3,000 a | 1,000 | 3 | 3 | PRP 3 | 3 of 3,000 |
+| espiral | 3,000 a | 1,000 | 7 | 7 | PRP 7 | 7 of 3,000 |
+| Cov: gspiral, mirror, gmult j = 4, gmult j = 1, espiral | 600, 600, 1,200, 1,200, 600 a | 300–306 | 8, 5, 0, 7, 10 | all | PRP all | 9, 6, 1, 7, 11 (finds + not proved) |
+| B: four pairs vfft / generic | | 1,497–3,561 | 10, 5, 10, 4 each | all 58 | N−1 proof 58 | |
+
+201 finds (212 members) in all; each "proven", each certificate accepted by `kt recheck` and by
+`software/recheck_cert.py`, each member called prime by gmpy2 (25 rounds).
+
+- **Prediction 1 (ranges used up, finds): held.** All 29 hunts ended "survivors exhausted" (the hunts list says
+  "range used up") in 0.2 to 64 s; every A hunt except gm-norm and em-norm had at least 2 finds (fewest: gmult
+  3, cyclo-minus 3).
+- **Prediction 2 (proven, both checkers, PFGW): held, after a fault in the test's own plan.** In the first pass
+  PFGW's N − 1 / N + 1 test reached only "PRP" for 6 finds of the base kinds (3 gfermat, 1 cyclo-minus, 2 cyclo),
+  because PFGW's own trial factoring does not find a large prime of b (factored part 1.7 to 13.8%; e.g. b =
+  64,700,268 = 2²·3·5,391,689, b = 104,933 prime). Both checkers and gmpy2 accepted them. The resume ran every
+  find of the base kinds (83 finds, 94 members, A and B) again with the primes of b, b − 1 and b + 1 given to PFGW
+  as helper factors (`-h`): all 94 proved by PFGW. The spiral finds (77 in A and Cov) got PFGW's probable-prime
+  test and gmpy2 only, as registered: no independent proof program is present.
+- **Prediction 3 (completeness): held** for all 16 hunts of A and Cov: the finds plus "not proved" equal gmpy2's
+  set over every candidate, no other rejected entry. gm-norm found exactly the 26 published p, including p = 3 to
+  19 whose numbers (13 to 525,313) lie below the sieve bound of 2^20; em-norm exactly gmpy2's 21.
+- **Prediction 4 (coverage): held.** "Not proved" is exactly a = 35,023 (gspiral and mirror), 35,173 (gmult j =
+  4) and 1,432 (espiral), each with the reason naming the rule's line; the gmult j = 1 diagonal 35,705 was proved
+  (in the hunt and by `kt prove`); the A hunts have none. No probable prime was called composite.
+- **Prediction 5 (vfft against GMP): held.** All four pairs equal in every compared field (finds, candidates,
+  survivors, depth, tests, probable primes, pseudoprimes, rejected); vfft counted 853, 437, 625 and 382 Gerbicz
+  checks (one per test), 0 failed; GMP 0. The comparison left out `settings.reduce`, which says "generic" in both
+  (see the oddities).
+- **Prediction 6 (known primes): held.** `kt prove` proved 2^2 + 1 to 2^16 + 1, the nine least-b generalised
+  Fermat primes (30^32 + 1 to 30406^8192 + 1, 48 to 36,725 digits), all 26 gm-norm p (to 4,425 digits), all 21
+  em-norm p (to 4,988 digits), and the two rule-line numbers across kinds ((2·35023²)^32 + 1 as gfermat, b =
+  2,453,221,058; Φ6(1432^48) as cyclo-plus, b = 1432³): 62 certificates, each accepted by both checkers, each
+  number proved by PFGW's N − 1 test. gmpy2 confirmed the recalled tables: no smaller even b for n = 5 to 11
+  (n = 12, 13 probable prime only), and the em-norm list equals the recalled one.
+- **Prediction 7 (composites and refusals): failed in one point.** `kt prove --kind gfermat --b 3 --n 5` is not
+  refused: it answers "verdict: not a prime" (3^32 + 1 is even), exit 0; `kt kinds` says b even, `kt prove
+  --help` only 2 ≤ b < 2^32. Everything else held: "not a prime" for 2^32 + 1 (b = 2, n = 5 and b = 4, n = 4),
+  2^64 + 1, and the first composite of each A range (11 kinds; cyclo says "not a twin"); "not proved", no
+  certificate, for the four rule-line probable primes; proved for the gmult j = 1 diagonal; gm-norm p = 9,
+  em-norm p = 3, roof k = 4, gspiral parity, gmult j = 65, espiral L = 5 refused with exit 1 and the rule named.
+  The check script also marked 9 spiral lines FAIL: their verdicts were right, but `kt prove` prints no
+  "verdict:" line for the spiral kinds (see below); the gmult j = 1 certificate was then checked by hand (both
+  checkers, PFGW PRP, gmpy2: OK).
+- **Prediction 8 (Gerbicz): held.** 0 failed in all 29 records (roof 6,061, gm-norm 10,904, em-norm 8,079
+  checks; the GMP Fermat tests of the base kinds have none).
+- **Faults and oddities (no product code changed):**
+  - `kt prove` for the spiral kinds ends without the "verdict: …" line the other families print (last line
+    "certificate: … (re-checked)", "not a prime: …" or "not proved: …").
+  - `kt prove --kind gfermat` takes an odd b (above).
+  - `kt prove` exits 0 for "not a prime" and "not proved": a script must read the words.
+  - A `--reduce vfft` hunt records `settings.reduce` and `reduce_resolved` "generic" and `chain` "gmp", though it
+    ran the fast chain (session `simd` "vfft avx512", Gerbicz checks counted).
+  - `settings.digits` and `kt hunts`: a spiral hunt given its range shows "0 digits"; gm-norm "2 digits", em-norm
+    "3 digits" (finds up to 4,425 and 4,988 digits); cyclo "276 digits" (its smallest number).
+  - gm-norm and em-norm print "expected 211 (245) tests per prime"; the hunts made 47 and 44; their `t_test`
+    (10 and 8 µs) is measured at the smallest p, so the time estimates mean nothing over a span of sizes.
+  - The stop line says "survivors exhausted", `kt hunts` "range used up", for the same state.
+  - The stop line of the gmult j = 4 coverage hunt says "on the axes and diagonals kind gfermat may prove them";
+    its number, 2^36·b^64 + 1, is not of a form `kt prove --kind gfermat` takes (b < 2^32).
+  - Help: `kt --help` says "16 kinds in three families" (`kt kinds` lists 20 in four); `kt recheck --help` lists
+    four formats "so every kind", without kt-cm-cert-1 (which it does check); `--primes` lists the single-prime
+    kinds without the four spiral kinds; `kt prove --help` names no proof for the spiral kinds.
+  - `sessions[].tests_minus` holds the test count of +1 kinds (gfermat), whose record counts `tests_plus`.
+- **Own mistakes:** PFGW needed helper factors for the base kinds (above); a first start at 01:00 ran under a
+  shell that did not pass KT_PFGW, was stopped after seconds and its partial results deleted before the run here.

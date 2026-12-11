@@ -1,0 +1,189 @@
+{
+  "format": "kt-hunt-2",
+  "tag": "t57_same_gfermat8_vfft",
+  "settings": {
+    "mode": "record",
+    "k": null,
+    "k_bits": null,
+    "digits": 1497,
+    "m": null,
+    "e": null,
+    "range_lo": 700000,
+    "range_hi": 704000,
+    "seed": 57,
+    "depth": "auto",
+    "reduce": "generic",
+    "reduce_resolved": "generic",
+    "exact_digits": false,
+    "chain": "gmp",
+    "kind": "gfermat",
+    "n": 8
+  },
+  "k_label": null,
+  "depth_rule": "fixed rule of the base family: B = 2^20 x (D/100)^2 within [2^20, 2^40], D the digits of the window's first b; every window sieved to the first window's depth",
+  "threads": 12,
+  "twins_target": null,
+  "pair_digits": [
+    1497,
+    1497
+  ],
+  "candidates": 2000,
+  "sieve_file": "sieve/t57_same_gfermat8_vfft.sieve",
+  "sieve_stages": [
+    {
+      "from_p": 3,
+      "to_p": 234986825,
+      "removed": 1147,
+      "seconds": 0.1089708,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.0011400606800348735,
+      "survivors": 853,
+      "value_factor": null
+    }
+  ],
+  "depth": 234986825,
+  "sieve_seconds": 0.1138021,
+  "t_test": 0.0359126,
+  "t_test_samples": [
+    0.0463836,
+    0.0359126,
+    0.0328086
+  ],
+  "survivors": 853,
+  "expected_tests_per_twin": 100.3835711862119,
+  "next_index": 853,
+  "tests_minus": 0,
+  "tests_plus": 853,
+  "minus_primes": 0,
+  "twins": [
+    {
+      "k": "702196",
+      "m": 8,
+      "c": null,
+      "digits": 1497,
+      "cert": "certs/t57_same_gfermat8_vfft_702196_8.cert",
+      "seconds": 0.0571326,
+      "index": 6,
+      "status": "proven"
+    },
+    {
+      "k": "703150",
+      "m": 8,
+      "c": null,
+      "digits": 1497,
+      "cert": "certs/t57_same_gfermat8_vfft_703150_8.cert",
+      "seconds": 0.06222065,
+      "index": 101,
+      "status": "proven"
+    },
+    {
+      "k": "702596",
+      "m": 8,
+      "c": null,
+      "digits": 1497,
+      "cert": "certs/t57_same_gfermat8_vfft_702596_8.cert",
+      "seconds": 0.0553705875,
+      "index": 117,
+      "status": "proven"
+    },
+    {
+      "k": "702982",
+      "m": 8,
+      "c": null,
+      "digits": 1497,
+      "cert": "certs/t57_same_gfermat8_vfft_702982_8.cert",
+      "seconds": 0.057614375,
+      "index": 126,
+      "status": "proven"
+    },
+    {
+      "k": "702160",
+      "m": 8,
+      "c": null,
+      "digits": 1497,
+      "cert": "certs/t57_same_gfermat8_vfft_702160_8.cert",
+      "seconds": 0.063196525,
+      "index": 202,
+      "status": "proven"
+    },
+    {
+      "k": "703800",
+      "m": 8,
+      "c": null,
+      "digits": 1497,
+      "cert": "certs/t57_same_gfermat8_vfft_703800_8.cert",
+      "seconds": 0.1448663875,
+      "index": 232,
+      "status": "proven"
+    },
+    {
+      "k": "703458",
+      "m": 8,
+      "c": null,
+      "digits": 1497,
+      "cert": "certs/t57_same_gfermat8_vfft_703458_8.cert",
+      "seconds": 0.0778238875,
+      "index": 442,
+      "status": "proven"
+    },
+    {
+      "k": "703530",
+      "m": 8,
+      "c": null,
+      "digits": 1497,
+      "cert": "certs/t57_same_gfermat8_vfft_703530_8.cert",
+      "seconds": 0.0890406625,
+      "index": 595,
+      "status": "proven"
+    },
+    {
+      "k": "700650",
+      "m": 8,
+      "c": null,
+      "digits": 1497,
+      "cert": "certs/t57_same_gfermat8_vfft_700650_8.cert",
+      "seconds": 0.0990602625,
+      "index": 792,
+      "status": "proven"
+    },
+    {
+      "k": "701042",
+      "m": 8,
+      "c": null,
+      "digits": 1497,
+      "cert": "certs/t57_same_gfermat8_vfft_701042_8.cert",
+      "seconds": 0.0990602625,
+      "index": 797,
+      "status": "proven"
+    }
+  ],
+  "rejected": [],
+  "test_seconds": 5.7399799,
+  "total_seconds": 5.97869,
+  "status": "survivors exhausted",
+  "sessions": [
+    {
+      "started_utc": "2026-12-11T01:04:06Z",
+      "threads": 12,
+      "tests_minus": 853,
+      "seconds": 5.9786804,
+      "stop": "survivors exhausted",
+      "batch": 3341,
+      "spot_check": 0,
+      "simd": "vfft avx512",
+      "device": "cpu"
+    }
+  ],
+  "fft_fallbacks": 0,
+  "max_fft_error": 0.002960205078125,
+  "spot_checks": 0,
+  "spot_disagreements": 0,
+  "plus_checks": 0,
+  "plus_disagreements": 0,
+  "gerbicz_checks": 853,
+  "gerbicz_failures": 0,
+  "fermat_prp": 10,
+  "fermat_pseudoprimes": 0,
+  "trial": null,
+  "device": null
+}

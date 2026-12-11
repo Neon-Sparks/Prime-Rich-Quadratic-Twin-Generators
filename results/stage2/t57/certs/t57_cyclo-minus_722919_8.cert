@@ -1,0 +1,9 @@
+format = kt-base-cert-1
+kind = cyclo-minus
+b = 722919
+n = 8
+member = b^(2^n)-b^(2^(n-1))-1 prime by N+1 (Morrison), F = b^(2^(n-1))*(b^2-1), P = 20, Q = 13
+digits = 1500
+found = 2026-12-11T01:01:49Z
+seconds = 2.1438103
+program = kt 0.4.0

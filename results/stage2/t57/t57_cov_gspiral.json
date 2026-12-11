@@ -1,0 +1,176 @@
+{
+  "format": "kt-hunt-2",
+  "tag": "t57_cov_gspiral",
+  "settings": {
+    "mode": "record",
+    "k": "35023",
+    "k_bits": null,
+    "digits": 0,
+    "m": null,
+    "e": null,
+    "range_lo": 34423,
+    "range_hi": 35623,
+    "seed": 57,
+    "depth": "auto",
+    "reduce": "generic",
+    "reduce_resolved": "generic",
+    "exact_digits": false,
+    "chain": "gmp",
+    "kind": "gspiral",
+    "n": 32
+  },
+  "k_label": null,
+  "depth_rule": "fixed rule of the spiral family: B = 2^20 x (D/100)^2 within [2^20, 2^40], D the digits of the window's first candidate; every window sieved to the first window's depth",
+  "threads": 12,
+  "twins_target": null,
+  "pair_digits": [
+    301,
+    301
+  ],
+  "candidates": 600,
+  "sieve_file": "sieve/t57_cov_gspiral.sieve",
+  "sieve_stages": [
+    {
+      "from_p": 2,
+      "to_p": 9500203,
+      "removed": 420,
+      "seconds": 0.0304263,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.0008693228571428571,
+      "survivors": 180,
+      "value_factor": null
+    }
+  ],
+  "depth": 9500203,
+  "sieve_seconds": 0.033276,
+  "t_test": 0.0009384,
+  "t_test_samples": [
+    0.000945,
+    0.000932,
+    0.0009384
+  ],
+  "survivors": 180,
+  "expected_tests_per_twin": 103.77920503473452,
+  "next_index": 180,
+  "tests_minus": 0,
+  "tests_plus": 180,
+  "minus_primes": 0,
+  "twins": [
+    {
+      "k": "35403",
+      "m": 32,
+      "c": 35023,
+      "digits": 301,
+      "cert": "certs/t57_cov_gspiral_35403_35023_32.cert",
+      "seconds": 0.0561304,
+      "index": 20,
+      "status": "proven"
+    },
+    {
+      "k": "34915",
+      "m": 32,
+      "c": 35023,
+      "digits": 301,
+      "cert": "certs/t57_cov_gspiral_34915_35023_32.cert",
+      "seconds": 0.064909,
+      "index": 35,
+      "status": "proven"
+    },
+    {
+      "k": "35433",
+      "m": 32,
+      "c": 35023,
+      "digits": 301,
+      "cert": "certs/t57_cov_gspiral_35433_35023_32.cert",
+      "seconds": 0.0533629,
+      "index": 43,
+      "status": "proven"
+    },
+    {
+      "k": "35241",
+      "m": 32,
+      "c": 35023,
+      "digits": 301,
+      "cert": "certs/t57_cov_gspiral_35241_35023_32.cert",
+      "seconds": 0.062846,
+      "index": 54,
+      "status": "proven"
+    },
+    {
+      "k": "35613",
+      "m": 32,
+      "c": 35023,
+      "digits": 301,
+      "cert": "certs/t57_cov_gspiral_35613_35023_32.cert",
+      "seconds": 0.0412957,
+      "index": 151,
+      "status": "proven"
+    },
+    {
+      "k": "35157",
+      "m": 32,
+      "c": 35023,
+      "digits": 301,
+      "cert": "certs/t57_cov_gspiral_35157_35023_32.cert",
+      "seconds": 0.0580364,
+      "index": 152,
+      "status": "proven"
+    },
+    {
+      "k": "35295",
+      "m": 32,
+      "c": 35023,
+      "digits": 301,
+      "cert": "certs/t57_cov_gspiral_35295_35023_32.cert",
+      "seconds": 0.0467037,
+      "index": 154,
+      "status": "proven"
+    },
+    {
+      "k": "34893",
+      "m": 32,
+      "c": 35023,
+      "digits": 301,
+      "cert": "certs/t57_cov_gspiral_34893_35023_32.cert",
+      "seconds": 0.0442034,
+      "index": 170,
+      "status": "proven"
+    }
+  ],
+  "rejected": [
+    {
+      "k": "35023",
+      "m": 32,
+      "index": 46,
+      "reason": "not proved by this method: the largest order a point can have, e(Lambda) (about 10^150.5), does not exceed (N^(1/4) + 1)^2 (about 10^150.4); z lies on a line where c·z^L is a unit times a whole number W (the axes and the diagonals a = ±b), so the group of the curve is far from cyclic and no point reaches the bound; there N = W^2 + 1 or a square, and with c = 1, N = b^(2^n) + 1: kind gfermat proves such numbers by N - 1"
+    }
+  ],
+  "test_seconds": 0.2142676,
+  "total_seconds": 0.2589638,
+  "status": "survivors exhausted",
+  "sessions": [
+    {
+      "started_utc": "2026-12-11T01:04:03Z",
+      "threads": 12,
+      "tests_minus": 180,
+      "seconds": 0.2589603,
+      "stop": "survivors exhausted",
+      "batch": 4096,
+      "spot_check": 0,
+      "simd": "",
+      "device": "cpu"
+    }
+  ],
+  "fft_fallbacks": 0,
+  "max_fft_error": 0.0,
+  "spot_checks": 0,
+  "spot_disagreements": 0,
+  "plus_checks": 0,
+  "plus_disagreements": 0,
+  "gerbicz_checks": 180,
+  "gerbicz_failures": 0,
+  "fermat_prp": 9,
+  "fermat_pseudoprimes": 0,
+  "trial": null,
+  "device": null
+}

@@ -1,0 +1,129 @@
+{
+  "format": "kt-hunt-2",
+  "tag": "t57_same_cyclo-plus10_vfft",
+  "settings": {
+    "mode": "record",
+    "k": null,
+    "k_bits": null,
+    "digits": 3072,
+    "m": null,
+    "e": null,
+    "range_lo": 1000,
+    "range_hi": 2000,
+    "seed": 57,
+    "depth": "auto",
+    "reduce": "generic",
+    "reduce_resolved": "generic",
+    "exact_digits": false,
+    "chain": "gmp",
+    "kind": "cyclo-plus",
+    "n": 10
+  },
+  "k_label": null,
+  "depth_rule": "fixed rule of the base family: B = 2^20 x (D/100)^2 within [2^20, 2^40], D the digits of the window's first b; every window sieved to the first window's depth",
+  "threads": 12,
+  "twins_target": null,
+  "pair_digits": [
+    3072,
+    3381
+  ],
+  "candidates": 1000,
+  "sieve_file": "sieve/t57_same_cyclo-plus10_vfft.sieve",
+  "sieve_stages": [
+    {
+      "from_p": 3,
+      "to_p": 989560464,
+      "removed": 618,
+      "seconds": 0.4817558,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.00935448155339806,
+      "survivors": 382,
+      "value_factor": null
+    }
+  ],
+  "depth": 989560464,
+  "sieve_seconds": 0.4854576,
+  "t_test": 0.1846297,
+  "t_test_samples": [
+    0.1975698,
+    0.1840373,
+    0.1846297
+  ],
+  "survivors": 382,
+  "expected_tests_per_twin": 202.99662955380825,
+  "next_index": 382,
+  "tests_minus": 0,
+  "tests_plus": 382,
+  "minus_primes": 0,
+  "twins": [
+    {
+      "k": "1557",
+      "m": 10,
+      "c": null,
+      "digits": 3269,
+      "cert": "certs/t57_same_cyclo-plus10_vfft_1557_10.cert",
+      "seconds": 0.507489925,
+      "index": 51,
+      "status": "proven"
+    },
+    {
+      "k": "1891",
+      "m": 10,
+      "c": null,
+      "digits": 3356,
+      "cert": "certs/t57_same_cyclo-plus10_vfft_1891_10.cert",
+      "seconds": 0.507489925,
+      "index": 53,
+      "status": "proven"
+    },
+    {
+      "k": "1044",
+      "m": 10,
+      "c": null,
+      "digits": 3092,
+      "cert": "certs/t57_same_cyclo-plus10_vfft_1044_10.cert",
+      "seconds": 1.24245755,
+      "index": 255,
+      "status": "proven"
+    },
+    {
+      "k": "1375",
+      "m": 10,
+      "c": null,
+      "digits": 3214,
+      "cert": "certs/t57_same_cyclo-plus10_vfft_1375_10.cert",
+      "seconds": 0.3946364125,
+      "index": 258,
+      "status": "proven"
+    }
+  ],
+  "rejected": [],
+  "test_seconds": 17.3681369,
+  "total_seconds": 18.4294193,
+  "status": "survivors exhausted",
+  "sessions": [
+    {
+      "started_utc": "2026-12-11T01:04:40Z",
+      "threads": 12,
+      "tests_minus": 382,
+      "seconds": 18.4294123,
+      "stop": "survivors exhausted",
+      "batch": 649,
+      "spot_check": 0,
+      "simd": "vfft avx512",
+      "device": "cpu"
+    }
+  ],
+  "fft_fallbacks": 0,
+  "max_fft_error": 2.682209014892578e-7,
+  "spot_checks": 0,
+  "spot_disagreements": 0,
+  "plus_checks": 0,
+  "plus_disagreements": 0,
+  "gerbicz_checks": 382,
+  "gerbicz_failures": 0,
+  "fermat_prp": 4,
+  "fermat_pseudoprimes": 0,
+  "trial": null,
+  "device": null
+}

@@ -1,0 +1,8 @@
+format = kt-sparse-cert-1
+kind = em-norm
+p = 163
+member = 3^p+3^((p+1)/2)+1 prime by Pocklington, F = 3^82, a = 2
+digits = 78
+found = 2026-12-11T03:08:38Z
+seconds = 0.0001317
+program = kt 0.4.0

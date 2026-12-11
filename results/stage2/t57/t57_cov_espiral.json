@@ -1,0 +1,196 @@
+{
+  "format": "kt-hunt-2",
+  "tag": "t57_cov_espiral",
+  "settings": {
+    "mode": "record",
+    "k": "1432",
+    "k_bits": null,
+    "digits": 0,
+    "m": null,
+    "e": null,
+    "range_lo": 1132,
+    "range_hi": 1732,
+    "seed": 57,
+    "depth": "auto",
+    "reduce": "generic",
+    "reduce_resolved": "generic",
+    "exact_digits": false,
+    "chain": "gmp",
+    "kind": "espiral",
+    "n": 48
+  },
+  "k_label": null,
+  "depth_rule": "fixed rule of the spiral family: B = 2^20 x (D/100)^2 within [2^20, 2^40], D the digits of the window's first candidate; every window sieved to the first window's depth",
+  "threads": 12,
+  "twins_target": null,
+  "pair_digits": [
+    300,
+    308
+  ],
+  "candidates": 600,
+  "sieve_file": "sieve/t57_cov_espiral.sieve",
+  "sieve_stages": [
+    {
+      "from_p": 2,
+      "to_p": 9437184,
+      "removed": 413,
+      "seconds": 0.0311995,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.0009065230024213075,
+      "survivors": 187,
+      "value_factor": null
+    }
+  ],
+  "depth": 9437184,
+  "sieve_seconds": 0.0345341,
+  "t_test": 0.0009547,
+  "t_test_samples": [
+    0.0009547,
+    0.0009455,
+    0.0010063
+  ],
+  "survivors": 187,
+  "expected_tests_per_twin": 54.35586855945403,
+  "next_index": 187,
+  "tests_minus": 0,
+  "tests_plus": 187,
+  "minus_primes": 0,
+  "twins": [
+    {
+      "k": "1347",
+      "m": 48,
+      "c": 1432,
+      "digits": 302,
+      "cert": "certs/t57_cov_espiral_1347_1432_48.cert",
+      "seconds": 0.0566314,
+      "index": 19,
+      "status": "proven"
+    },
+    {
+      "k": "1199",
+      "m": 48,
+      "c": 1432,
+      "digits": 300,
+      "cert": "certs/t57_cov_espiral_1199_1432_48.cert",
+      "seconds": 0.0585703,
+      "index": 52,
+      "status": "proven"
+    },
+    {
+      "k": "1211",
+      "m": 48,
+      "c": 1432,
+      "digits": 301,
+      "cert": "certs/t57_cov_espiral_1211_1432_48.cert",
+      "seconds": 0.0680187,
+      "index": 70,
+      "status": "proven"
+    },
+    {
+      "k": "1279",
+      "m": 48,
+      "c": 1432,
+      "digits": 301,
+      "cert": "certs/t57_cov_espiral_1279_1432_48.cert",
+      "seconds": 0.0494232,
+      "index": 114,
+      "status": "proven"
+    },
+    {
+      "k": "1573",
+      "m": 48,
+      "c": 1432,
+      "digits": 306,
+      "cert": "certs/t57_cov_espiral_1573_1432_48.cert",
+      "seconds": 0.0586571,
+      "index": 119,
+      "status": "proven"
+    },
+    {
+      "k": "1277",
+      "m": 48,
+      "c": 1432,
+      "digits": 301,
+      "cert": "certs/t57_cov_espiral_1277_1432_48.cert",
+      "seconds": 0.0616729,
+      "index": 137,
+      "status": "proven"
+    },
+    {
+      "k": "1217",
+      "m": 48,
+      "c": 1432,
+      "digits": 301,
+      "cert": "certs/t57_cov_espiral_1217_1432_48.cert",
+      "seconds": 0.0605661,
+      "index": 140,
+      "status": "proven"
+    },
+    {
+      "k": "1455",
+      "m": 48,
+      "c": 1432,
+      "digits": 304,
+      "cert": "certs/t57_cov_espiral_1455_1432_48.cert",
+      "seconds": 0.0374084,
+      "index": 143,
+      "status": "proven"
+    },
+    {
+      "k": "1688",
+      "m": 48,
+      "c": 1432,
+      "digits": 307,
+      "cert": "certs/t57_cov_espiral_1688_1432_48.cert",
+      "seconds": 0.0540284,
+      "index": 153,
+      "status": "proven"
+    },
+    {
+      "k": "1534",
+      "m": 48,
+      "c": 1432,
+      "digits": 305,
+      "cert": "certs/t57_cov_espiral_1534_1432_48.cert",
+      "seconds": 0.0515781,
+      "index": 175,
+      "status": "proven"
+    }
+  ],
+  "rejected": [
+    {
+      "k": "1432",
+      "m": 48,
+      "index": 76,
+      "reason": "not proved by this method: the largest order a point can have, e(Lambda) (about 10^151.7), does not exceed (N^(1/4) + 1)^2 (about 10^151.6); z lies on a line where z^L is a unit times a whole number W (b = 0, a = 0, a = b, or a unit times 1 - w), so the group of the curve is far from cyclic and no point reaches the bound; there N = W^2 +/- W + 1 or a square: kind cyclo-plus proves such numbers by N - 1 when W is a power b^(2^(n-1))"
+    }
+  ],
+  "test_seconds": 0.2254294,
+  "total_seconds": 0.2714702,
+  "status": "survivors exhausted",
+  "sessions": [
+    {
+      "started_utc": "2026-12-11T01:04:05Z",
+      "threads": 12,
+      "tests_minus": 187,
+      "seconds": 0.2714678,
+      "stop": "survivors exhausted",
+      "batch": 4096,
+      "spot_check": 0,
+      "simd": "",
+      "device": "cpu"
+    }
+  ],
+  "fft_fallbacks": 0,
+  "max_fft_error": 0.0,
+  "spot_checks": 0,
+  "spot_disagreements": 0,
+  "plus_checks": 0,
+  "plus_disagreements": 0,
+  "gerbicz_checks": 187,
+  "gerbicz_failures": 0,
+  "fermat_prp": 11,
+  "fermat_pseudoprimes": 0,
+  "trial": null,
+  "device": null
+}

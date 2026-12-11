@@ -1,0 +1,159 @@
+{
+  "format": "kt-hunt-2",
+  "tag": "t57_cov_gmult1",
+  "settings": {
+    "mode": "record",
+    "k": "35705",
+    "k_bits": null,
+    "digits": 0,
+    "m": null,
+    "e": 1,
+    "range_lo": 35105,
+    "range_hi": 36305,
+    "seed": 57,
+    "depth": "auto",
+    "reduce": "generic",
+    "reduce_resolved": "generic",
+    "exact_digits": false,
+    "chain": "gmp",
+    "kind": "gmult",
+    "n": 32
+  },
+  "k_label": null,
+  "depth_rule": "fixed rule of the spiral family: B = 2^20 x (D/100)^2 within [2^20, 2^40], D the digits of the window's first candidate; every window sieved to the first window's depth",
+  "threads": 12,
+  "twins_target": null,
+  "pair_digits": [
+    302,
+    302
+  ],
+  "candidates": 1200,
+  "sieve_file": "sieve/t57_cov_gmult1.sieve",
+  "sieve_stages": [
+    {
+      "from_p": 2,
+      "to_p": 9563432,
+      "removed": 1059,
+      "seconds": 0.244182,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.0027669348441926346,
+      "survivors": 141,
+      "value_factor": null
+    }
+  ],
+  "depth": 9563432,
+  "sieve_seconds": 0.248382,
+  "t_test": 0.0009609,
+  "t_test_samples": [
+    0.0009713,
+    0.0009222,
+    0.0009609
+  ],
+  "survivors": 141,
+  "expected_tests_per_twin": 20.38004605444373,
+  "next_index": 141,
+  "tests_minus": 0,
+  "tests_plus": 141,
+  "minus_primes": 0,
+  "twins": [
+    {
+      "k": "35705",
+      "m": 32,
+      "c": 35705,
+      "digits": 302,
+      "cert": "certs/t57_cov_gmult1_35705_35705_32.cert",
+      "seconds": 0.2940777,
+      "index": 7,
+      "status": "proven"
+    },
+    {
+      "k": "36240",
+      "m": 32,
+      "c": 35705,
+      "digits": 302,
+      "cert": "certs/t57_cov_gmult1_36240_35705_32.cert",
+      "seconds": 0.0589784,
+      "index": 8,
+      "status": "proven"
+    },
+    {
+      "k": "35125",
+      "m": 32,
+      "c": 35705,
+      "digits": 302,
+      "cert": "certs/t57_cov_gmult1_35125_35705_32.cert",
+      "seconds": 0.0630716,
+      "index": 21,
+      "status": "proven"
+    },
+    {
+      "k": "35621",
+      "m": 32,
+      "c": 35705,
+      "digits": 302,
+      "cert": "certs/t57_cov_gmult1_35621_35705_32.cert",
+      "seconds": 0.0477499,
+      "index": 65,
+      "status": "proven"
+    },
+    {
+      "k": "35226",
+      "m": 32,
+      "c": 35705,
+      "digits": 302,
+      "cert": "certs/t57_cov_gmult1_35226_35705_32.cert",
+      "seconds": 0.0623376,
+      "index": 85,
+      "status": "proven"
+    },
+    {
+      "k": "35361",
+      "m": 32,
+      "c": 35705,
+      "digits": 302,
+      "cert": "certs/t57_cov_gmult1_35361_35705_32.cert",
+      "seconds": 0.0626444,
+      "index": 127,
+      "status": "proven"
+    },
+    {
+      "k": "35211",
+      "m": 32,
+      "c": 35705,
+      "digits": 302,
+      "cert": "certs/t57_cov_gmult1_35211_35705_32.cert",
+      "seconds": 0.0622232,
+      "index": 136,
+      "status": "proven"
+    }
+  ],
+  "rejected": [],
+  "test_seconds": 0.4088752,
+  "total_seconds": 0.6695181,
+  "status": "survivors exhausted",
+  "sessions": [
+    {
+      "started_utc": "2026-12-11T01:04:04Z",
+      "threads": 12,
+      "tests_minus": 141,
+      "seconds": 0.6695153,
+      "stop": "survivors exhausted",
+      "batch": 4096,
+      "spot_check": 0,
+      "simd": "",
+      "device": "cpu"
+    }
+  ],
+  "fft_fallbacks": 0,
+  "max_fft_error": 0.0,
+  "spot_checks": 0,
+  "spot_disagreements": 0,
+  "plus_checks": 0,
+  "plus_disagreements": 0,
+  "gerbicz_checks": 141,
+  "gerbicz_failures": 0,
+  "fermat_prp": 7,
+  "fermat_pseudoprimes": 0,
+  "trial": null,
+  "device": null
+}

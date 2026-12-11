@@ -1,0 +1,1223 @@
+== 01:01:21 T57 start; kt 0.4.0; PFGW: set (KT_PFGW)
+twin           double    K*2^m-1, K*2^m+1                             twin primes K*2^m-1 and K*2^m+1, proved by LLR and Proth
+proth          single    K*2^m+1                                      single primes K*2^m+1, proved by Proth's test
+riesel         single    K*2^m-1                                      single primes K*2^m-1, proved by LLR
+sophie         double    K*2^m-1, K*2^(m+1)-1                         Sophie Germain pairs p = K*2^m-1 and 2p+1 = K*2^(m+1)-1, both proved by LLR
+cunningham2    double    K*2^m+1, K*2^(m+1)+1                         pairs of the second kind p = K*2^m+1 and 2p-1 = K*2^(m+1)+1, both proved by Proth's test
+twin-sophie    triple    K*2^m-1, K*2^m+1, K*2^(m+1)-1                triples K*2^m-1, K*2^m+1, K*2^(m+1)-1: a twin whose lower member is a Sophie Germain prime
+chain3         triple    K*2^m-1, K*2^(m+1)-1, K*2^(m+2)-1            Cunningham chains of the first kind K*2^m-1, K*2^(m+1)-1, K*2^(m+2)-1, proved by LLR
+chain3-2       triple    K*2^m+1, K*2^(m+1)+1, K*2^(m+2)+1            Cunningham chains of the second kind K*2^m+1, K*2^(m+1)+1, K*2^(m+2)+1, proved by Proth's test
+bitwin         quadruple K*2^m-1, K*2^m+1, K*2^(m+1)-1, K*2^(m+1)+1   bi-twin chains K*2^m-1, K*2^m+1, K*2^(m+1)-1, K*2^(m+1)+1: two twins, the second at twice the first
+gfermat        single    b^(2^n)+1                                    generalised Fermat primes b^(2^n)+1 (b even)
+cyclo-plus     single    b^(2^n)-b^(2^(n-1))+1                        primes b^(2^n)-b^(2^(n-1))+1, the cyclotomic value Phi(3*2^n, b)
+cyclo-minus    single    b^(2^n)-b^(2^(n-1))-1                        primes b^(2^n)-b^(2^(n-1))-1
+cyclo          double    b^(2^n)-b^(2^(n-1))+1, b^(2^n)-b^(2^(n-1))-1 cyclotomic twins b^(2^n)-b^(2^(n-1)) -/+ 1
+roof           single    2^(2m)-k*2^m+1                               roof primes 2^(2m)-k*2^m+1 (k a multiple of 3 below 2^m)
+gm-norm        single    2^p+/-2^((p+1)/2)+1                          Gaussian Mersenne norms 2^p+/-2^((p+1)/2)+1 (p prime), the norm of (1+i)^p-1
+em-norm        single    3^p+/-3^((p+1)/2)+1                          Eisenstein Mersenne norms 3^p+/-3^((p+1)/2)+1 (p prime), the norm of (1-w)^p-1
+gspiral        single    |(a+bi)^L-i|^2                               Gaussian spiral primes |(a+bi)^L-i|^2 (L a power of 2, a and b both even or both odd)
+gspiral-mirror single    |(a+bi)^L+i|^2                               mirror Gaussian spiral primes |(a+bi)^L+i|^2 (L a power of 2, a and b both even or both odd)
+gmult          single    |(1+i)^j*(a+bi)^L-i|^2                       Gaussian spiral primes with a multiplier |(1+i)^j*(a+bi)^L-i|^2 (1 <= j <= 64, L a power of 2)
+espiral        single    Norm((a+bw)^L+w)                             Eisenstein (triangular-grid) spiral primes Norm((a+bw)^L+w), w = (-1+sqrt(-3))/2, L = 2^k or 3*2^k
+gfermat, cyclo-plus, cyclo-minus and cyclo run on the processor only (no graphics card): b^(2^n)+1 and the +1 cyclotomic member have a checked fast chain (--reduce vfft, where it takes n and b), the rest GMP
+roof, gm-norm and em-norm run on the processor only, with GMP: one test per candidate, which is also the proof (Proth's test; for em-norm Pocklington's with F = 3^((p+1)/2), cubings under the Gerbicz check) (no graphics card)
+gspiral, gspiral-mirror, gmult and espiral run on the processor only, with GMP: a probable-prime test per candidate, then an elliptic-curve proof of each probable prime (it costs about forty tests of the same size); a probable prime the method cannot reach (z a whole number times a unit) is reported 'not proved', not as a find
+== 01:01:21 A. one hunt per kind, every survivor of a given range
+[t57_gfermat] results folder: t57
+[t57_gfermat] kind gfermat: b^(2^n)+1 at n = 8; b in [64700000, 64704000) (2000 b, even only), numbers of 2000-2000 digits
+[t57_gfermat] kind gfermat runs on the processor only: a Fermat test to base 3 of b^(2^n)+1 (with GMP, or in a hunt with the fast checked chain where it takes the size, any failed check repeated with GMP), then each probable prime proved with GMP by the N − 1 test (Pocklington), and every prime gets a certificate that is re-checked. The graphics card does not take this kind
+[t57_gfermat] t_test = 0.061321 s (median of [0.0649624, 0.0613206, 0.0611742], GMP)
+[t57_gfermat] depth 419430400: 842 survivors of 2000, expected 130 tests per prime
+[t57_gfermat] Fermat tests of b^(2^n)+1: the fast chain does not take this window (it takes b up to 4194304 at n = 8); GMP
+[t57_gfermat] prime proven: 64700268^256+1 (2000 digits)
+[t57_gfermat] prime proven: 64702230^256+1 (2000 digits)
+[t57_gfermat] prime proven: 64701972^256+1 (2000 digits)
+[t57_gfermat] prime proven: 64701358^256+1 (2000 digits)
+[t57_gfermat] prime proven: 64703074^256+1 (2000 digits)
+[t57_gfermat] prime proven: 64703654^256+1 (2000 digits)
+[t57_gfermat] prime proven: 64700836^256+1 (2000 digits)
+[t57_gfermat] tests 842, 62.3 tests/s, 7 primes, expected time to next prime ~2.1 s
+[t57_gfermat] stopped: survivors exhausted; total 13.90 s; record t57_gfermat.json
+t57_gfermat: 7 primes, 842 tests of the first member b^(2^n)+1 (7 prime), 0 tests of later members, depth 419430400, 13.90 s
+  64700268^256+1  (2000 digits, proven): certs/t57_gfermat_64700268_8.cert
+  64702230^256+1  (2000 digits, proven): certs/t57_gfermat_64702230_8.cert
+  64701972^256+1  (2000 digits, proven): certs/t57_gfermat_64701972_8.cert
+  64701358^256+1  (2000 digits, proven): certs/t57_gfermat_64701358_8.cert
+  64703074^256+1  (2000 digits, proven): certs/t57_gfermat_64703074_8.cert
+  64703654^256+1  (2000 digits, proven): certs/t57_gfermat_64703654_8.cert
+  64700836^256+1  (2000 digits, proven): certs/t57_gfermat_64700836_8.cert
+[t57_cyclo-plus] results folder: t57
+[t57_cyclo-plus] kind cyclo-plus: b^(2^n)-b^(2^(n-1))+1 at n = 8; b in [720000, 722000) (2000 b), numbers of 1500-1500 digits
+[t57_cyclo-plus] kind cyclo-plus runs on the processor only: a Fermat test to base 3 of b^(2^n)-b^(2^(n-1))+1 (with GMP, or in a hunt with the fast checked chain where it takes the size, any failed check repeated with GMP), then each probable prime proved with GMP by the N − 1 test (Pocklington), and every prime gets a certificate that is re-checked. The graphics card does not take this kind
+[t57_cyclo-plus] t_test = 0.041328 s (median of [0.041328, 0.0358176, 0.0450865], GMP)
+[t57_cyclo-plus] depth 235929600: 590 survivors of 2000, expected 101 tests per prime
+[t57_cyclo-plus] Fermat tests of b^(2^n)-b^(2^(n-1))+1: the fast chain: 0.021935 s per test against 0.041328 s with GMP
+[t57_cyclo-plus] prime proven: 721136^256-721136^128+1 (1500 digits)
+[t57_cyclo-plus] prime proven: 721423^256-721423^128+1 (1500 digits)
+[t57_cyclo-plus] prime proven: 721803^256-721803^128+1 (1500 digits)
+[t57_cyclo-plus] prime proven: 720493^256-720493^128+1 (1500 digits)
+[t57_cyclo-plus] tests 590, 211.9 tests/s, 4 primes, expected time to next prime ~0.5 s
+[t57_cyclo-plus] stopped: survivors exhausted; total 3.23 s; record t57_cyclo-plus.json
+t57_cyclo-plus: 4 primes, 590 tests of the first member b^(2^n)-b^(2^(n-1))+1 (4 prime), 0 tests of later members, depth 235929600, 3.23 s
+  721136^256-721136^128+1  (1500 digits, proven): certs/t57_cyclo-plus_721136_8.cert
+  721423^256-721423^128+1  (1500 digits, proven): certs/t57_cyclo-plus_721423_8.cert
+  721803^256-721803^128+1  (1500 digits, proven): certs/t57_cyclo-plus_721803_8.cert
+  720493^256-720493^128+1  (1500 digits, proven): certs/t57_cyclo-plus_720493_8.cert
+[t57_cyclo-minus] results folder: t57
+[t57_cyclo-minus] kind cyclo-minus: b^(2^n)-b^(2^(n-1))-1 at n = 8; b in [720000, 724000) (4000 b), numbers of 1500-1501 digits
+[t57_cyclo-minus] kind cyclo-minus runs on the processor only: a Fermat test to base 3 of b^(2^n)-b^(2^(n-1))-1 (with GMP, or in a hunt with the fast checked chain where it takes the size, any failed check repeated with GMP), then each probable prime proved with GMP by the N + 1 test (Morrison), and every prime gets a certificate that is re-checked. The graphics card does not take this kind
+[t57_cyclo-minus] t_test = 0.033469 s (median of [0.0397547, 0.0334692, 0.0329374], GMP)
+[t57_cyclo-minus] depth 235929600: 546 survivors of 4000, expected 101 tests per prime
+[t57_cyclo-minus] Fermat tests of b^(2^n)-b^(2^(n-1))-1: the fast chain does not take N- (no wrap reduces modulo it); GMP
+[t57_cyclo-minus] prime proven: 722919^256-722919^128-1 (1500 digits)
+[t57_cyclo-minus] prime proven: 722833^256-722833^128-1 (1500 digits)
+[t57_cyclo-minus] prime proven: 720930^256-720930^128-1 (1500 digits)
+[t57_cyclo-minus] tests 546, 74.0 tests/s, 3 primes, expected time to next prime ~1.4 s
+[t57_cyclo-minus] stopped: survivors exhausted; total 14.19 s; record t57_cyclo-minus.json
+t57_cyclo-minus: 3 primes, 546 tests of the first member b^(2^n)-b^(2^(n-1))-1 (3 prime), 0 tests of later members, depth 235929600, 14.19 s
+  722919^256-722919^128-1  (1500 digits, proven): certs/t57_cyclo-minus_722919_8.cert
+  722833^256-722833^128-1  (1500 digits, proven): certs/t57_cyclo-minus_722833_8.cert
+  720930^256-720930^128-1  (1500 digits, proven): certs/t57_cyclo-minus_720930_8.cert
+[t57_cyclo] results folder: t57
+[t57_cyclo] kind cyclo: b^(2^n)-b^(2^(n-1))+1, b^(2^n)-b^(2^(n-1))-1 at n = 6; b in [20000, 120000) (100000 b), numbers of 276-326 digits
+[t57_cyclo] kind cyclo runs on the processor only: a Fermat test to base 3 of b^(2^n)-b^(2^(n-1))+1 (with GMP, or in a hunt with the fast checked chain where it takes the size, any failed check repeated with GMP), then each probable prime proved with GMP by the N − 1 test (Pocklington) and the N + 1 test (Morrison), and every twin gets a certificate that is re-checked. The graphics card does not take this kind
+[t57_cyclo] t_test = 0.000314 s (median of [0.0003763, 0.0003139, 0.0003115], GMP)
+[t57_cyclo] depth 7987632: 4082 survivors of 100000, expected 636 tests per twin
+[t57_cyclo] Fermat tests of b^(2^n)-b^(2^(n-1))+1: the fast chain does not take n = 6 (it takes n from 7 to 16); GMP
+[t57_cyclo] twin proven: 94308^64-94308^32+1, 94308^64-94308^32-1 (319 digits)
+[t57_cyclo] twin proven: 88885^64-88885^32+1, 88885^64-88885^32-1 (317 digits)
+[t57_cyclo] twin proven: 73729^64-73729^32+1, 73729^64-73729^32-1 (312 digits)
+[t57_cyclo] twin proven: 82769^64-82769^32+1, 82769^64-82769^32-1 (315 digits)
+[t57_cyclo] twin proven: 26262^64-26262^32+1, 26262^64-26262^32-1 (283 digits)
+[t57_cyclo] twin proven: 26848^64-26848^32+1, 26848^64-26848^32-1 (284 digits)
+[t57_cyclo] twin proven: 51329^64-51329^32+1, 51329^64-51329^32-1 (302 digits)
+[t57_cyclo] twin proven: 104933^64-104933^32+1, 104933^64-104933^32-1 (322 digits)
+[t57_cyclo] twin proven: 103991^64-103991^32+1, 103991^64-103991^32-1 (322 digits)
+[t57_cyclo] twin proven: 55753^64-55753^32+1, 55753^64-55753^32-1 (304 digits)
+[t57_cyclo] twin proven: 74355^64-74355^32+1, 74355^64-74355^32-1 (312 digits)
+[t57_cyclo] tests 4082 of b^(2^n)-b^(2^(n-1))+1 and 155 of later members, 5819.2 tests/s of b^(2^n)-b^(2^(n-1))+1, 155 of them prime, 11 twins, expected time to next twin ~0.1 s
+[t57_cyclo] stopped: survivors exhausted; total 0.94 s; record t57_cyclo.json
+t57_cyclo: 11 twins, 4082 tests of the first member b^(2^n)-b^(2^(n-1))+1 (155 prime), 155 tests of later members, depth 7987632, 0.94 s
+  94308^64-94308^32+1, 94308^64-94308^32-1  (319 digits, proven): certs/t57_cyclo_94308_6.cert
+  88885^64-88885^32+1, 88885^64-88885^32-1  (317 digits, proven): certs/t57_cyclo_88885_6.cert
+  73729^64-73729^32+1, 73729^64-73729^32-1  (312 digits, proven): certs/t57_cyclo_73729_6.cert
+  82769^64-82769^32+1, 82769^64-82769^32-1  (315 digits, proven): certs/t57_cyclo_82769_6.cert
+  26262^64-26262^32+1, 26262^64-26262^32-1  (283 digits, proven): certs/t57_cyclo_26262_6.cert
+  26848^64-26848^32+1, 26848^64-26848^32-1  (284 digits, proven): certs/t57_cyclo_26848_6.cert
+  51329^64-51329^32+1, 51329^64-51329^32-1  (302 digits, proven): certs/t57_cyclo_51329_6.cert
+  104933^64-104933^32+1, 104933^64-104933^32-1  (322 digits, proven): certs/t57_cyclo_104933_6.cert
+  103991^64-103991^32+1, 103991^64-103991^32-1  (322 digits, proven): certs/t57_cyclo_103991_6.cert
+  55753^64-55753^32+1, 55753^64-55753^32-1  (304 digits, proven): certs/t57_cyclo_55753_6.cert
+  74355^64-74355^32+1, 74355^64-74355^32-1  (312 digits, proven): certs/t57_cyclo_74355_6.cert
+[t57_roof] results folder: t57
+[t57_roof] kind roof: 2^(2m)-k*2^m+1 at m = 2490; k in [2379852357570600000, 2379852357570618000) (6000 k, multiples of 3), numbers of 1500-1500 digits
+[t57_roof] kind roof runs on the processor only, with GMP: one test per candidate, Proth's test, which is also the proof (every squaring under the Gerbicz check); every prime gets a certificate that is re-checked by a second route. The graphics card does not take this kind
+[t57_roof] t_test = 0.036829 s (median of [0.0368291, 0.0334172, 0.044263], GMP)
+[t57_roof] depth 235929600: 551 survivors of 6000, expected 101 tests per prime
+[t57_roof] prime proven: 2^4980-2379852357570606066*2^2490+1 (1500 digits)
+[t57_roof] prime proven: 2^4980-2379852357570610704*2^2490+1 (1500 digits)
+[t57_roof] prime proven: 2^4980-2379852357570604467*2^2490+1 (1500 digits)
+[t57_roof] prime proven: 2^4980-2379852357570608889*2^2490+1 (1500 digits)
+[t57_roof] prime proven: 2^4980-2379852357570608697*2^2490+1 (1500 digits)
+[t57_roof] prime proven: 2^4980-2379852357570610515*2^2490+1 (1500 digits)
+[t57_roof] prime proven: 2^4980-2379852357570603780*2^2490+1 (1500 digits)
+[t57_roof] prime proven: 2^4980-2379852357570617952*2^2490+1 (1500 digits)
+[t57_roof] tests 551, 147.6 tests/s, 8 primes, expected time to next prime ~0.7 s
+[t57_roof] stopped: survivors exhausted; total 4.40 s; record t57_roof.json
+t57_roof: 8 primes, 551 tests, depth 235929600, 6061 checks of the squarings (0 failed), 4.40 s
+  2^4980-2379852357570606066*2^2490+1  (1500 digits, proven): certs/t57_roof_2379852357570606066_2490.cert
+  2^4980-2379852357570610704*2^2490+1  (1500 digits, proven): certs/t57_roof_2379852357570610704_2490.cert
+  2^4980-2379852357570604467*2^2490+1  (1500 digits, proven): certs/t57_roof_2379852357570604467_2490.cert
+  2^4980-2379852357570608889*2^2490+1  (1500 digits, proven): certs/t57_roof_2379852357570608889_2490.cert
+  2^4980-2379852357570608697*2^2490+1  (1500 digits, proven): certs/t57_roof_2379852357570608697_2490.cert
+  2^4980-2379852357570610515*2^2490+1  (1500 digits, proven): certs/t57_roof_2379852357570610515_2490.cert
+  2^4980-2379852357570603780*2^2490+1  (1500 digits, proven): certs/t57_roof_2379852357570603780_2490.cert
+  2^4980-2379852357570617952*2^2490+1  (1500 digits, proven): certs/t57_roof_2379852357570617952_2490.cert
+[t57_gm-norm] results folder: t57
+[t57_gm-norm] kind gm-norm: 2^p+/-2^((p+1)/2)+1; p in [3, 15000) (7499 odd p, the primes among them tested), numbers of 2-4516 digits
+[t57_gm-norm] kind gm-norm runs on the processor only, with GMP: one test per candidate, Proth's test, which is also the proof (every squaring under the Gerbicz check); every prime gets a certificate that is re-checked by a second route. The graphics card does not take this kind
+[t57_gm-norm] t_test = 0.000010 s (median of [3.41e-5, 7.7e-6, 1e-5], GMP)
+[t57_gm-norm] depth 1048576: 1230 survivors of 7499, expected 211 tests per prime
+[t57_gm-norm] prime proven: 2^47-2^24+1 (15 digits)
+[t57_gm-norm] prime proven: 2^73-2^37+1 (22 digits)
+[t57_gm-norm] prime proven: 2^29+2^15+1 (9 digits)
+[t57_gm-norm] prime proven: 2^10141+2^5071+1 (3053 digits)
+[t57_gm-norm] prime proven: 2^5+2^3+1 (2 digits)
+[t57_gm-norm] prime proven: 2^79-2^40+1 (24 digits)
+[t57_gm-norm] prime proven: 2^19+2^10+1 (6 digits)
+[t57_gm-norm] prime proven: 2^151-2^76+1 (46 digits)
+[t57_gm-norm] prime proven: 2^3041-2^1521+1 (916 digits)
+[t57_gm-norm] prime proven: 2^367-2^184+1 (111 digits)
+[t57_gm-norm] prime proven: 2^157+2^79+1 (48 digits)
+[t57_gm-norm] prime proven: 2^997+2^499+1 (301 digits)
+[t57_gm-norm] prime proven: 2^457-2^229+1 (138 digits)
+[t57_gm-norm] prime proven: 2^7-2^4+1 (3 digits)
+[t57_gm-norm] prime proven: 2^113-2^57+1 (35 digits)
+[t57_gm-norm] prime proven: 2^379+2^190+1 (115 digits)
+[t57_gm-norm] prime proven: 2^239-2^120+1 (72 digits)
+[t57_gm-norm] prime proven: 2^241-2^121+1 (73 digits)
+[t57_gm-norm] prime proven: 2^11+2^6+1 (4 digits)
+[t57_gm-norm] prime proven: 2^1367-2^684+1 (412 digits)
+[t57_gm-norm] prime proven: 2^3+2^2+1 (2 digits)
+[t57_gm-norm] prime proven: 2^167-2^84+1 (51 digits)
+[t57_gm-norm] prime proven: 2^283+2^142+1 (86 digits)
+[t57_gm-norm] prime proven: 2^353-2^177+1 (107 digits)
+[t57_gm-norm] prime proven: 2^14699+2^7350+1 (4425 digits)
+[t57_gm-norm] prime proven: 2^163+2^82+1 (50 digits)
+[t57_gm-norm] tests 1230, 29.1 tests/s, 26 primes, expected time to next prime ~7.2 s
+[t57_gm-norm] stopped: survivors exhausted; total 42.27 s; record t57_gm-norm.json
+t57_gm-norm: 26 primes, 1230 tests, depth 1048576, 10904 checks of the squarings (0 failed), 42.27 s
+  2^47-2^24+1  (15 digits, proven): certs/t57_gm-norm_47.cert
+  2^73-2^37+1  (22 digits, proven): certs/t57_gm-norm_73.cert
+  2^29+2^15+1  (9 digits, proven): certs/t57_gm-norm_29.cert
+  2^10141+2^5071+1  (3053 digits, proven): certs/t57_gm-norm_10141.cert
+  2^5+2^3+1  (2 digits, proven): certs/t57_gm-norm_5.cert
+  2^79-2^40+1  (24 digits, proven): certs/t57_gm-norm_79.cert
+  2^19+2^10+1  (6 digits, proven): certs/t57_gm-norm_19.cert
+  2^151-2^76+1  (46 digits, proven): certs/t57_gm-norm_151.cert
+  2^3041-2^1521+1  (916 digits, proven): certs/t57_gm-norm_3041.cert
+  2^367-2^184+1  (111 digits, proven): certs/t57_gm-norm_367.cert
+  2^157+2^79+1  (48 digits, proven): certs/t57_gm-norm_157.cert
+  2^997+2^499+1  (301 digits, proven): certs/t57_gm-norm_997.cert
+  2^457-2^229+1  (138 digits, proven): certs/t57_gm-norm_457.cert
+  2^7-2^4+1  (3 digits, proven): certs/t57_gm-norm_7.cert
+  2^113-2^57+1  (35 digits, proven): certs/t57_gm-norm_113.cert
+  2^379+2^190+1  (115 digits, proven): certs/t57_gm-norm_379.cert
+  2^239-2^120+1  (72 digits, proven): certs/t57_gm-norm_239.cert
+  2^241-2^121+1  (73 digits, proven): certs/t57_gm-norm_241.cert
+  2^11+2^6+1  (4 digits, proven): certs/t57_gm-norm_11.cert
+  2^1367-2^684+1  (412 digits, proven): certs/t57_gm-norm_1367.cert
+  2^3+2^2+1  (2 digits, proven): certs/t57_gm-norm_3.cert
+  2^167-2^84+1  (51 digits, proven): certs/t57_gm-norm_167.cert
+  2^283+2^142+1  (86 digits, proven): certs/t57_gm-norm_283.cert
+  2^353-2^177+1  (107 digits, proven): certs/t57_gm-norm_353.cert
+  2^14699+2^7350+1  (4425 digits, proven): certs/t57_gm-norm_14699.cert
+  2^163+2^82+1  (50 digits, proven): certs/t57_gm-norm_163.cert
+[t57_em-norm] results folder: t57
+[t57_em-norm] kind em-norm: 3^p+/-3^((p+1)/2)+1; p in [5, 11000) (5498 odd p, the primes among them tested), numbers of 3-5248 digits
+[t57_em-norm] kind em-norm runs on the processor only, with GMP: one test per candidate, Pocklington's test (F = 3^((p+1)/2)), which is also the proof (every cubing under the Gerbicz check); every prime gets a certificate that is re-checked by a second route. The graphics card does not take this kind
+[t57_em-norm] t_test = 0.000008 s (median of [3.07e-5, 7.9e-6, 7.5e-6], GMP)
+[t57_em-norm] depth 1048576: 923 survivors of 5498, expected 245 tests per prime
+[t57_em-norm] prime proven: 3^17+3^9+1 (9 digits)
+[t57_em-norm] prime proven: 3^11-3^6+1 (6 digits)
+[t57_em-norm] prime proven: 3^5153+3^2577+1 (2459 digits)
+[t57_em-norm] prime proven: 3^19+3^10+1 (10 digits)
+[t57_em-norm] prime proven: 3^7+3^4+1 (4 digits)
+[t57_em-norm] prime proven: 3^10453-3^5227+1 (4988 digits)
+[t57_em-norm] prime proven: 3^2029-3^1015+1 (969 digits)
+[t57_em-norm] prime proven: 3^1759+3^880+1 (840 digits)
+[t57_em-norm] prime proven: 3^7541+3^3771+1 (3598 digits)
+[t57_em-norm] prime proven: 3^79+3^40+1 (38 digits)
+[t57_em-norm] prime proven: 3^239-3^120+1 (115 digits)
+[t57_em-norm] prime proven: 3^353+3^177+1 (169 digits)
+[t57_em-norm] prime proven: 3^659-3^330+1 (315 digits)
+[t57_em-norm] prime proven: 3^1103-3^552+1 (527 digits)
+[t57_em-norm] prime proven: 3^709-3^355+1 (339 digits)
+[t57_em-norm] prime proven: 3^193-3^97+1 (93 digits)
+[t57_em-norm] prime proven: 3^5+3^3+1 (3 digits)
+[t57_em-norm] prime proven: 3^1049+3^525+1 (501 digits)
+[t57_em-norm] prime proven: 3^163+3^82+1 (78 digits)
+[t57_em-norm] prime proven: 3^317+3^159+1 (152 digits)
+[t57_em-norm] prime proven: 3^9049-3^4525+1 (4318 digits)
+[t57_em-norm] tests 923, 14.5 tests/s, 21 primes, expected time to next prime ~16.9 s
+[t57_em-norm] stopped: survivors exhausted; total 63.58 s; record t57_em-norm.json
+t57_em-norm: 21 primes, 923 tests, depth 1048576, 8079 checks of the squarings (0 failed), 63.58 s
+  3^17+3^9+1  (9 digits, proven): certs/t57_em-norm_17.cert
+  3^11-3^6+1  (6 digits, proven): certs/t57_em-norm_11.cert
+  3^5153+3^2577+1  (2459 digits, proven): certs/t57_em-norm_5153.cert
+  3^19+3^10+1  (10 digits, proven): certs/t57_em-norm_19.cert
+  3^7+3^4+1  (4 digits, proven): certs/t57_em-norm_7.cert
+  3^10453-3^5227+1  (4988 digits, proven): certs/t57_em-norm_10453.cert
+  3^2029-3^1015+1  (969 digits, proven): certs/t57_em-norm_2029.cert
+  3^1759+3^880+1  (840 digits, proven): certs/t57_em-norm_1759.cert
+  3^7541+3^3771+1  (3598 digits, proven): certs/t57_em-norm_7541.cert
+  3^79+3^40+1  (38 digits, proven): certs/t57_em-norm_79.cert
+  3^239-3^120+1  (115 digits, proven): certs/t57_em-norm_239.cert
+  3^353+3^177+1  (169 digits, proven): certs/t57_em-norm_353.cert
+  3^659-3^330+1  (315 digits, proven): certs/t57_em-norm_659.cert
+  3^1103-3^552+1  (527 digits, proven): certs/t57_em-norm_1103.cert
+  3^709-3^355+1  (339 digits, proven): certs/t57_em-norm_709.cert
+  3^193-3^97+1  (93 digits, proven): certs/t57_em-norm_193.cert
+  3^5+3^3+1  (3 digits, proven): certs/t57_em-norm_5.cert
+  3^1049+3^525+1  (501 digits, proven): certs/t57_em-norm_1049.cert
+  3^163+3^82+1  (78 digits, proven): certs/t57_em-norm_163.cert
+  3^317+3^159+1  (152 digits, proven): certs/t57_em-norm_317.cert
+  3^9049-3^4525+1  (4318 digits, proven): certs/t57_em-norm_9049.cert
+[t57_gspiral] results folder: t57
+[t57_gspiral] kind gspiral: |(a+bi)^L-i|^2 at L = 64, b = 63780439; a in [6330001, 6336001) (3000 a, every other a), numbers of 1000-1000 digits
+[t57_gspiral] kind gspiral runs on the processor only, with GMP: a probable-prime test per candidate (Fermat, under the Gerbicz-Li check), then for each probable prime an elliptic-curve proof (Goldwasser–Kilian, a curve with complex multiplication). A proof costs about forty tests of the same size; a probable prime on the lines where the method cannot reach (z a whole number times a unit) is reported 'not proved', not as a find. Every proved prime gets a certificate that is checked again. The graphics card does not take this kind
+[t57_gspiral] t_test = 0.012205 s (median of [0.0131974, 0.0122052, 0.0112831], GMP probable-prime test)
+[t57_gspiral] depth 104857600: 643 survivors of 3000
+[t57_gspiral] prime proven: |(6333981+63780439i)^64-i|^2 (1000 digits)
+[t57_gspiral] prime proven: |(6331449+63780439i)^64-i|^2 (1000 digits)
+[t57_gspiral] prime proven: |(6331355+63780439i)^64-i|^2 (1000 digits)
+[t57_gspiral] prime proven: |(6335469+63780439i)^64-i|^2 (1000 digits)
+[t57_gspiral] prime proven: |(6335727+63780439i)^64-i|^2 (1000 digits)
+[t57_gspiral] prime proven: |(6334087+63780439i)^64-i|^2 (1000 digits)
+[t57_gspiral] prime proven: |(6331653+63780439i)^64-i|^2 (1000 digits)
+[t57_gspiral] prime proven: |(6332483+63780439i)^64-i|^2 (1000 digits)
+[t57_gspiral] prime proven: |(6333863+63780439i)^64-i|^2 (1000 digits)
+[t57_gspiral] tests 643, 141.8 tests/s, 9 primes proved
+[t57_gspiral] stopped: survivors exhausted; total 4.67 s; record t57_gspiral.json
+t57_gspiral: 9 primes proved, 0 probable primes not proved by this method, 643 tests, depth 104857600, 643 checks of the squarings (0 failed), 4.67 s
+  |(6333981+63780439i)^64-i|^2  (1000 digits, proven): certs/t57_gspiral_6333981_63780439_64.cert
+  |(6331449+63780439i)^64-i|^2  (1000 digits, proven): certs/t57_gspiral_6331449_63780439_64.cert
+  |(6331355+63780439i)^64-i|^2  (1000 digits, proven): certs/t57_gspiral_6331355_63780439_64.cert
+  |(6335469+63780439i)^64-i|^2  (1000 digits, proven): certs/t57_gspiral_6335469_63780439_64.cert
+  |(6335727+63780439i)^64-i|^2  (1000 digits, proven): certs/t57_gspiral_6335727_63780439_64.cert
+  |(6334087+63780439i)^64-i|^2  (1000 digits, proven): certs/t57_gspiral_6334087_63780439_64.cert
+  |(6331653+63780439i)^64-i|^2  (1000 digits, proven): certs/t57_gspiral_6331653_63780439_64.cert
+  |(6332483+63780439i)^64-i|^2  (1000 digits, proven): certs/t57_gspiral_6332483_63780439_64.cert
+  |(6333863+63780439i)^64-i|^2  (1000 digits, proven): certs/t57_gspiral_6333863_63780439_64.cert
+[t57_gspiral-mirror] results folder: t57
+[t57_gspiral-mirror] kind gspiral-mirror: |(a+bi)^L+i|^2 at L = 64, b = 63780439; a in [6330001, 6336001) (3000 a, every other a), numbers of 1000-1000 digits
+[t57_gspiral-mirror] kind gspiral-mirror runs on the processor only, with GMP: a probable-prime test per candidate (Fermat, under the Gerbicz-Li check), then for each probable prime an elliptic-curve proof (Goldwasser–Kilian, a curve with complex multiplication). A proof costs about forty tests of the same size; a probable prime on the lines where the method cannot reach (z a whole number times a unit) is reported 'not proved', not as a find. Every proved prime gets a certificate that is checked again. The graphics card does not take this kind
+[t57_gspiral-mirror] t_test = 0.011896 s (median of [0.0155397, 0.0118964, 0.0112792], GMP probable-prime test)
+[t57_gspiral-mirror] depth 104857600: 659 survivors of 3000
+[t57_gspiral-mirror] prime proven: |(6335279+63780439i)^64+i|^2 (1000 digits)
+[t57_gspiral-mirror] prime proven: |(6332347+63780439i)^64+i|^2 (1000 digits)
+[t57_gspiral-mirror] prime proven: |(6331285+63780439i)^64+i|^2 (1000 digits)
+[t57_gspiral-mirror] prime proven: |(6333601+63780439i)^64+i|^2 (1000 digits)
+[t57_gspiral-mirror] prime proven: |(6333125+63780439i)^64+i|^2 (1000 digits)
+[t57_gspiral-mirror] prime proven: |(6335525+63780439i)^64+i|^2 (1000 digits)
+[t57_gspiral-mirror] prime proven: |(6335053+63780439i)^64+i|^2 (1000 digits)
+[t57_gspiral-mirror] prime proven: |(6335659+63780439i)^64+i|^2 (1000 digits)
+[t57_gspiral-mirror] prime proven: |(6333769+63780439i)^64+i|^2 (1000 digits)
+[t57_gspiral-mirror] prime proven: |(6333431+63780439i)^64+i|^2 (1000 digits)
+[t57_gspiral-mirror] prime proven: |(6335759+63780439i)^64+i|^2 (1000 digits)
+[t57_gspiral-mirror] prime proven: |(6334863+63780439i)^64+i|^2 (1000 digits)
+[t57_gspiral-mirror] prime proven: |(6333255+63780439i)^64+i|^2 (1000 digits)
+[t57_gspiral-mirror] prime proven: |(6332639+63780439i)^64+i|^2 (1000 digits)
+[t57_gspiral-mirror] tests 659, 121.1 tests/s, 14 primes proved
+[t57_gspiral-mirror] stopped: survivors exhausted; total 5.58 s; record t57_gspiral-mirror.json
+t57_gspiral-mirror: 14 primes proved, 0 probable primes not proved by this method, 659 tests, depth 104857600, 659 checks of the squarings (0 failed), 5.58 s
+  |(6335279+63780439i)^64+i|^2  (1000 digits, proven): certs/t57_gspiral-mirror_6335279_63780439_64.cert
+  |(6332347+63780439i)^64+i|^2  (1000 digits, proven): certs/t57_gspiral-mirror_6332347_63780439_64.cert
+  |(6331285+63780439i)^64+i|^2  (1000 digits, proven): certs/t57_gspiral-mirror_6331285_63780439_64.cert
+  |(6333601+63780439i)^64+i|^2  (1000 digits, proven): certs/t57_gspiral-mirror_6333601_63780439_64.cert
+  |(6333125+63780439i)^64+i|^2  (1000 digits, proven): certs/t57_gspiral-mirror_6333125_63780439_64.cert
+  |(6335525+63780439i)^64+i|^2  (1000 digits, proven): certs/t57_gspiral-mirror_6335525_63780439_64.cert
+  |(6335053+63780439i)^64+i|^2  (1000 digits, proven): certs/t57_gspiral-mirror_6335053_63780439_64.cert
+  |(6335659+63780439i)^64+i|^2  (1000 digits, proven): certs/t57_gspiral-mirror_6335659_63780439_64.cert
+  |(6333769+63780439i)^64+i|^2  (1000 digits, proven): certs/t57_gspiral-mirror_6333769_63780439_64.cert
+  |(6333431+63780439i)^64+i|^2  (1000 digits, proven): certs/t57_gspiral-mirror_6333431_63780439_64.cert
+  |(6335759+63780439i)^64+i|^2  (1000 digits, proven): certs/t57_gspiral-mirror_6335759_63780439_64.cert
+  |(6334863+63780439i)^64+i|^2  (1000 digits, proven): certs/t57_gspiral-mirror_6334863_63780439_64.cert
+  |(6333255+63780439i)^64+i|^2  (1000 digits, proven): certs/t57_gspiral-mirror_6333255_63780439_64.cert
+  |(6332639+63780439i)^64+i|^2  (1000 digits, proven): certs/t57_gspiral-mirror_6332639_63780439_64.cert
+[t57_gmult] results folder: t57
+[t57_gmult] kind gmult: |(1+i)^j*(a+bi)^L-i|^2 at L = 64, b = 63435988, j = 1; a in [7340000, 7343000) (3000 a), numbers of 1000-1000 digits
+[t57_gmult] kind gmult runs on the processor only, with GMP: a probable-prime test per candidate (Fermat, under the Gerbicz-Li check), then for each probable prime an elliptic-curve proof (Goldwasser–Kilian, a curve with complex multiplication). A proof costs about forty tests of the same size; a probable prime on the lines where the method cannot reach (z a whole number times a unit) is reported 'not proved', not as a find. Every proved prime gets a certificate that is checked again. The graphics card does not take this kind
+[t57_gmult] t_test = 0.015644 s (median of [0.0156439, 0.0159759, 0.0120103], GMP probable-prime test)
+[t57_gmult] depth 104857600: 298 survivors of 3000
+[t57_gmult] prime proven: |(1+i)^1*(7341525+63435988i)^64-i|^2 (1000 digits)
+[t57_gmult] prime proven: |(1+i)^1*(7342826+63435988i)^64-i|^2 (1000 digits)
+[t57_gmult] prime proven: |(1+i)^1*(7342029+63435988i)^64-i|^2 (1000 digits)
+[t57_gmult] tests 298, 173.1 tests/s, 3 primes proved
+[t57_gmult] stopped: survivors exhausted; total 4.68 s; record t57_gmult.json
+t57_gmult: 3 primes proved, 0 probable primes not proved by this method, 298 tests, depth 104857600, 298 checks of the squarings (0 failed), 4.68 s
+  |(1+i)^1*(7341525+63435988i)^64-i|^2  (1000 digits, proven): certs/t57_gmult_7341525_63435988_64.cert
+  |(1+i)^1*(7342826+63435988i)^64-i|^2  (1000 digits, proven): certs/t57_gmult_7342826_63435988_64.cert
+  |(1+i)^1*(7342029+63435988i)^64-i|^2  (1000 digits, proven): certs/t57_gmult_7342029_63435988_64.cert
+[t57_espiral] results folder: t57
+[t57_espiral] kind espiral: Norm((a+bw)^L+w) at L = 96, b = 184330; a in [110000, 113000) (3000 a), numbers of 1000-1000 digits
+[t57_espiral] kind espiral runs on the processor only, with GMP: a probable-prime test per candidate (Fermat, under the Gerbicz-Li check), then for each probable prime an elliptic-curve proof (Goldwasser–Kilian, a curve with complex multiplication). A proof costs about forty tests of the same size; a probable prime on the lines where the method cannot reach (z a whole number times a unit) is reported 'not proved', not as a find. Every proved prime gets a certificate that is checked again. The graphics card does not take this kind
+[t57_espiral] t_test = 0.013265 s (median of [0.0132645, 0.0126652, 0.0150847], GMP probable-prime test)
+[t57_espiral] depth 104857600: 720 survivors of 3000
+[t57_espiral] prime proven: Norm((111488+184330w)^96+w) (1000 digits)
+[t57_espiral] prime proven: Norm((112012+184330w)^96+w) (1000 digits)
+[t57_espiral] prime proven: Norm((110590+184330w)^96+w) (1000 digits)
+[t57_espiral] prime proven: Norm((111962+184330w)^96+w) (1000 digits)
+[t57_espiral] prime proven: Norm((110587+184330w)^96+w) (1000 digits)
+[t57_espiral] prime proven: Norm((112006+184330w)^96+w) (1000 digits)
+[t57_espiral] prime proven: Norm((112001+184330w)^96+w) (1000 digits)
+[t57_espiral] tests 720, 214.6 tests/s, 7 primes proved
+[t57_espiral] stopped: survivors exhausted; total 3.48 s; record t57_espiral.json
+t57_espiral: 7 primes proved, 0 probable primes not proved by this method, 720 tests, depth 104857600, 720 checks of the squarings (0 failed), 3.48 s
+  Norm((111488+184330w)^96+w)  (1000 digits, proven): certs/t57_espiral_111488_184330_96.cert
+  Norm((112012+184330w)^96+w)  (1000 digits, proven): certs/t57_espiral_112012_184330_96.cert
+  Norm((110590+184330w)^96+w)  (1000 digits, proven): certs/t57_espiral_110590_184330_96.cert
+  Norm((111962+184330w)^96+w)  (1000 digits, proven): certs/t57_espiral_111962_184330_96.cert
+  Norm((110587+184330w)^96+w)  (1000 digits, proven): certs/t57_espiral_110587_184330_96.cert
+  Norm((112006+184330w)^96+w)  (1000 digits, proven): certs/t57_espiral_112006_184330_96.cert
+  Norm((112001+184330w)^96+w)  (1000 digits, proven): certs/t57_espiral_112001_184330_96.cert
+== 01:04:03 Cov. spiral rows through a rule-line probable prime
+[t57_cov_gspiral] results folder: t57
+[t57_cov_gspiral] kind gspiral: |(a+bi)^L-i|^2 at L = 32, b = 35023; a in [34423, 35623) (600 a, every other a), numbers of 301-301 digits
+[t57_cov_gspiral] kind gspiral runs on the processor only, with GMP: a probable-prime test per candidate (Fermat, under the Gerbicz-Li check), then for each probable prime an elliptic-curve proof (Goldwasser–Kilian, a curve with complex multiplication). A proof costs about forty tests of the same size; a probable prime on the lines where the method cannot reach (z a whole number times a unit) is reported 'not proved', not as a find. Every proved prime gets a certificate that is checked again. The graphics card does not take this kind
+[t57_cov_gspiral] t_test = 0.000938 s (median of [0.000945, 0.000932, 0.0009384], GMP probable-prime test)
+[t57_cov_gspiral] depth 9500203: 180 survivors of 600
+[t57_cov_gspiral] prime proven: |(35403+35023i)^32-i|^2 (301 digits)
+[t57_cov_gspiral] prime proven: |(34915+35023i)^32-i|^2 (301 digits)
+[t57_cov_gspiral] prime proven: |(35433+35023i)^32-i|^2 (301 digits)
+[t57_cov_gspiral] probable prime |(35023+35023i)^32-i|^2: not proved by this method: the largest order a point can have, e(Lambda) (about 10^150.5), does not exceed (N^(1/4) + 1)^2 (about 10^150.4); z lies on a line where c·z^L is a unit times a whole number W (the axes and the diagonals a = ±b), so the group of the curve is far from cyclic and no point reaches the bound; there N = W^2 + 1 or a square, and with c = 1, N = b^(2^n) + 1: kind gfermat proves such numbers by N - 1
+[t57_cov_gspiral] prime proven: |(35241+35023i)^32-i|^2 (301 digits)
+[t57_cov_gspiral] prime proven: |(35613+35023i)^32-i|^2 (301 digits)
+[t57_cov_gspiral] prime proven: |(35157+35023i)^32-i|^2 (301 digits)
+[t57_cov_gspiral] prime proven: |(35295+35023i)^32-i|^2 (301 digits)
+[t57_cov_gspiral] prime proven: |(34893+35023i)^32-i|^2 (301 digits)
+[t57_cov_gspiral] tests 180, 833.1 tests/s, 8 primes proved, 1 probable prime not proved by this method
+[t57_cov_gspiral] stopped: survivors exhausted; total 0.26 s; record t57_cov_gspiral.json; 1 probable prime not proved by this method (listed under "rejected" in the record; on the axes and diagonals kind gfermat may prove them)
+t57_cov_gspiral: 8 primes proved, 1 probable primes not proved by this method, 180 tests, depth 9500203, 180 checks of the squarings (0 failed), 0.26 s
+  |(35403+35023i)^32-i|^2  (301 digits, proven): certs/t57_cov_gspiral_35403_35023_32.cert
+  |(34915+35023i)^32-i|^2  (301 digits, proven): certs/t57_cov_gspiral_34915_35023_32.cert
+  |(35433+35023i)^32-i|^2  (301 digits, proven): certs/t57_cov_gspiral_35433_35023_32.cert
+  |(35241+35023i)^32-i|^2  (301 digits, proven): certs/t57_cov_gspiral_35241_35023_32.cert
+  |(35613+35023i)^32-i|^2  (301 digits, proven): certs/t57_cov_gspiral_35613_35023_32.cert
+  |(35157+35023i)^32-i|^2  (301 digits, proven): certs/t57_cov_gspiral_35157_35023_32.cert
+  |(35295+35023i)^32-i|^2  (301 digits, proven): certs/t57_cov_gspiral_35295_35023_32.cert
+  |(34893+35023i)^32-i|^2  (301 digits, proven): certs/t57_cov_gspiral_34893_35023_32.cert
+  not proved: |(35023+35023i)^32-i|^2  (not proved by this method: the largest order a point can have, e(Lambda) (about 10^150.5), does not exceed (N^(1/4) + 1)^2 (about 10^150.4); z lies on a line where c·z^L is a unit times a whole number W (the axes and the diagonals a = ±b), so the group of the curve is far from cyclic and no point reaches the bound; there N = W^2 + 1 or a square, and with c = 1, N = b^(2^n) + 1: kind gfermat proves such numbers by N - 1)
+[t57_cov_gspiral-mirror] results folder: t57
+[t57_cov_gspiral-mirror] kind gspiral-mirror: |(a+bi)^L+i|^2 at L = 32, b = 35023; a in [34423, 35623) (600 a, every other a), numbers of 301-301 digits
+[t57_cov_gspiral-mirror] kind gspiral-mirror runs on the processor only, with GMP: a probable-prime test per candidate (Fermat, under the Gerbicz-Li check), then for each probable prime an elliptic-curve proof (Goldwasser–Kilian, a curve with complex multiplication). A proof costs about forty tests of the same size; a probable prime on the lines where the method cannot reach (z a whole number times a unit) is reported 'not proved', not as a find. Every proved prime gets a certificate that is checked again. The graphics card does not take this kind
+[t57_cov_gspiral-mirror] t_test = 0.000811 s (median of [0.0008108, 0.0007685, 0.0009261], GMP probable-prime test)
+[t57_cov_gspiral-mirror] depth 9500203: 176 survivors of 600
+[t57_cov_gspiral-mirror] prime proven: |(35171+35023i)^32+i|^2 (301 digits)
+[t57_cov_gspiral-mirror] probable prime |(35023+35023i)^32+i|^2: not proved by this method: the largest order a point can have, e(Lambda) (about 10^150.5), does not exceed (N^(1/4) + 1)^2 (about 10^150.4); z lies on a line where c·z^L is a unit times a whole number W (the axes and the diagonals a = ±b), so the group of the curve is far from cyclic and no point reaches the bound; there N = W^2 + 1 or a square, and with c = 1, N = b^(2^n) + 1: kind gfermat proves such numbers by N - 1
+[t57_cov_gspiral-mirror] prime proven: |(34661+35023i)^32+i|^2 (301 digits)
+[t57_cov_gspiral-mirror] prime proven: |(34437+35023i)^32+i|^2 (301 digits)
+[t57_cov_gspiral-mirror] prime proven: |(34901+35023i)^32+i|^2 (301 digits)
+[t57_cov_gspiral-mirror] prime proven: |(34665+35023i)^32+i|^2 (301 digits)
+[t57_cov_gspiral-mirror] tests 176, 1145.2 tests/s, 5 primes proved, 1 probable prime not proved by this method
+[t57_cov_gspiral-mirror] stopped: survivors exhausted; total 0.20 s; record t57_cov_gspiral-mirror.json; 1 probable prime not proved by this method (listed under "rejected" in the record; on the axes and diagonals kind gfermat may prove them)
+t57_cov_gspiral-mirror: 5 primes proved, 1 probable primes not proved by this method, 176 tests, depth 9500203, 176 checks of the squarings (0 failed), 0.20 s
+  |(35171+35023i)^32+i|^2  (301 digits, proven): certs/t57_cov_gspiral-mirror_35171_35023_32.cert
+  |(34661+35023i)^32+i|^2  (301 digits, proven): certs/t57_cov_gspiral-mirror_34661_35023_32.cert
+  |(34437+35023i)^32+i|^2  (301 digits, proven): certs/t57_cov_gspiral-mirror_34437_35023_32.cert
+  |(34901+35023i)^32+i|^2  (301 digits, proven): certs/t57_cov_gspiral-mirror_34901_35023_32.cert
+  |(34665+35023i)^32+i|^2  (301 digits, proven): certs/t57_cov_gspiral-mirror_34665_35023_32.cert
+  not proved: |(35023+35023i)^32+i|^2  (not proved by this method: the largest order a point can have, e(Lambda) (about 10^150.5), does not exceed (N^(1/4) + 1)^2 (about 10^150.4); z lies on a line where c·z^L is a unit times a whole number W (the axes and the diagonals a = ±b), so the group of the curve is far from cyclic and no point reaches the bound; there N = W^2 + 1 or a square, and with c = 1, N = b^(2^n) + 1: kind gfermat proves such numbers by N - 1)
+[t57_cov_gmult4] results folder: t57
+[t57_cov_gmult4] kind gmult: |(1+i)^j*(a+bi)^L-i|^2 at L = 32, b = 35173, j = 4; a in [34573, 35773) (1200 a), numbers of 302-303 digits
+[t57_cov_gmult4] kind gmult runs on the processor only, with GMP: a probable-prime test per candidate (Fermat, under the Gerbicz-Li check), then for each probable prime an elliptic-curve proof (Goldwasser–Kilian, a curve with complex multiplication). A proof costs about forty tests of the same size; a probable prime on the lines where the method cannot reach (z a whole number times a unit) is reported 'not proved', not as a find. Every proved prime gets a certificate that is checked again. The graphics card does not take this kind
+[t57_cov_gmult4] t_test = 0.000843 s (median of [0.0010121, 0.0008421, 0.0008427], GMP probable-prime test)
+[t57_cov_gmult4] depth 9563432: 21 survivors of 1200
+[t57_cov_gmult4] probable prime |(1+i)^4*(35173+35173i)^32-i|^2: not proved by this method: the largest order a point can have, e(Lambda) (about 10^151.1), does not exceed (N^(1/4) + 1)^2 (about 10^151.0); z lies on a line where c·z^L is a unit times a whole number W (the axes and the diagonals a = ±b), so the group of the curve is far from cyclic and no point reaches the bound; there N = W^2 + 1 or a square, and with c = 1, N = b^(2^n) + 1: kind gfermat proves such numbers by N - 1
+[t57_cov_gmult4] tests 21, 2916.7 tests/s, 0 primes proved, 1 probable prime not proved by this method
+[t57_cov_gmult4] stopped: survivors exhausted; total 0.22 s; record t57_cov_gmult4.json; 1 probable prime not proved by this method (listed under "rejected" in the record; on the axes and diagonals kind gfermat may prove them)
+t57_cov_gmult4: 0 primes proved, 1 probable primes not proved by this method, 21 tests, depth 9563432, 21 checks of the squarings (0 failed), 0.22 s
+  not proved: |(1+i)^4*(35173+35173i)^32-i|^2  (not proved by this method: the largest order a point can have, e(Lambda) (about 10^151.1), does not exceed (N^(1/4) + 1)^2 (about 10^151.0); z lies on a line where c·z^L is a unit times a whole number W (the axes and the diagonals a = ±b), so the group of the curve is far from cyclic and no point reaches the bound; there N = W^2 + 1 or a square, and with c = 1, N = b^(2^n) + 1: kind gfermat proves such numbers by N - 1)
+[t57_cov_gmult1] results folder: t57
+[t57_cov_gmult1] kind gmult: |(1+i)^j*(a+bi)^L-i|^2 at L = 32, b = 35705, j = 1; a in [35105, 36305) (1200 a), numbers of 302-302 digits
+[t57_cov_gmult1] kind gmult runs on the processor only, with GMP: a probable-prime test per candidate (Fermat, under the Gerbicz-Li check), then for each probable prime an elliptic-curve proof (Goldwasser–Kilian, a curve with complex multiplication). A proof costs about forty tests of the same size; a probable prime on the lines where the method cannot reach (z a whole number times a unit) is reported 'not proved', not as a find. Every proved prime gets a certificate that is checked again. The graphics card does not take this kind
+[t57_cov_gmult1] t_test = 0.000961 s (median of [0.0009713, 0.0009222, 0.0009609], GMP probable-prime test)
+[t57_cov_gmult1] depth 9563432: 141 survivors of 1200
+[t57_cov_gmult1] prime proven: |(1+i)^1*(35705+35705i)^32-i|^2 (302 digits)
+[t57_cov_gmult1] prime proven: |(1+i)^1*(36240+35705i)^32-i|^2 (302 digits)
+[t57_cov_gmult1] prime proven: |(1+i)^1*(35125+35705i)^32-i|^2 (302 digits)
+[t57_cov_gmult1] prime proven: |(1+i)^1*(35621+35705i)^32-i|^2 (302 digits)
+[t57_cov_gmult1] prime proven: |(1+i)^1*(35226+35705i)^32-i|^2 (302 digits)
+[t57_cov_gmult1] prime proven: |(1+i)^1*(35361+35705i)^32-i|^2 (302 digits)
+[t57_cov_gmult1] prime proven: |(1+i)^1*(35211+35705i)^32-i|^2 (302 digits)
+[t57_cov_gmult1] tests 141, 342.8 tests/s, 7 primes proved
+[t57_cov_gmult1] stopped: survivors exhausted; total 0.67 s; record t57_cov_gmult1.json
+t57_cov_gmult1: 7 primes proved, 0 probable primes not proved by this method, 141 tests, depth 9563432, 141 checks of the squarings (0 failed), 0.67 s
+  |(1+i)^1*(35705+35705i)^32-i|^2  (302 digits, proven): certs/t57_cov_gmult1_35705_35705_32.cert
+  |(1+i)^1*(36240+35705i)^32-i|^2  (302 digits, proven): certs/t57_cov_gmult1_36240_35705_32.cert
+  |(1+i)^1*(35125+35705i)^32-i|^2  (302 digits, proven): certs/t57_cov_gmult1_35125_35705_32.cert
+  |(1+i)^1*(35621+35705i)^32-i|^2  (302 digits, proven): certs/t57_cov_gmult1_35621_35705_32.cert
+  |(1+i)^1*(35226+35705i)^32-i|^2  (302 digits, proven): certs/t57_cov_gmult1_35226_35705_32.cert
+  |(1+i)^1*(35361+35705i)^32-i|^2  (302 digits, proven): certs/t57_cov_gmult1_35361_35705_32.cert
+  |(1+i)^1*(35211+35705i)^32-i|^2  (302 digits, proven): certs/t57_cov_gmult1_35211_35705_32.cert
+[t57_cov_espiral] results folder: t57
+[t57_cov_espiral] kind espiral: Norm((a+bw)^L+w) at L = 48, b = 1432; a in [1132, 1732) (600 a), numbers of 300-308 digits
+[t57_cov_espiral] kind espiral runs on the processor only, with GMP: a probable-prime test per candidate (Fermat, under the Gerbicz-Li check), then for each probable prime an elliptic-curve proof (Goldwasser–Kilian, a curve with complex multiplication). A proof costs about forty tests of the same size; a probable prime on the lines where the method cannot reach (z a whole number times a unit) is reported 'not proved', not as a find. Every proved prime gets a certificate that is checked again. The graphics card does not take this kind
+[t57_cov_espiral] t_test = 0.000955 s (median of [0.0009547, 0.0009455, 0.0010063], GMP probable-prime test)
+[t57_cov_espiral] depth 9437184: 187 survivors of 600
+[t57_cov_espiral] prime proven: Norm((1347+1432w)^48+w) (302 digits)
+[t57_cov_espiral] prime proven: Norm((1199+1432w)^48+w) (300 digits)
+[t57_cov_espiral] prime proven: Norm((1211+1432w)^48+w) (301 digits)
+[t57_cov_espiral] probable prime Norm((1432+1432w)^48+w): not proved by this method: the largest order a point can have, e(Lambda) (about 10^151.7), does not exceed (N^(1/4) + 1)^2 (about 10^151.6); z lies on a line where z^L is a unit times a whole number W (b = 0, a = 0, a = b, or a unit times 1 - w), so the group of the curve is far from cyclic and no point reaches the bound; there N = W^2 +/- W + 1 or a square: kind cyclo-plus proves such numbers by N - 1 when W is a power b^(2^(n-1))
+[t57_cov_espiral] prime proven: Norm((1279+1432w)^48+w) (301 digits)
+[t57_cov_espiral] prime proven: Norm((1573+1432w)^48+w) (306 digits)
+[t57_cov_espiral] prime proven: Norm((1277+1432w)^48+w) (301 digits)
+[t57_cov_espiral] prime proven: Norm((1217+1432w)^48+w) (301 digits)
+[t57_cov_espiral] prime proven: Norm((1455+1432w)^48+w) (304 digits)
+[t57_cov_espiral] prime proven: Norm((1688+1432w)^48+w) (307 digits)
+[t57_cov_espiral] prime proven: Norm((1534+1432w)^48+w) (305 digits)
+[t57_cov_espiral] tests 187, 822.4 tests/s, 10 primes proved, 1 probable prime not proved by this method
+[t57_cov_espiral] stopped: survivors exhausted; total 0.27 s; record t57_cov_espiral.json; 1 probable prime not proved by this method (listed under "rejected" in the record; kind cyclo-plus may prove some of them)
+t57_cov_espiral: 10 primes proved, 1 probable primes not proved by this method, 187 tests, depth 9437184, 187 checks of the squarings (0 failed), 0.27 s
+  Norm((1347+1432w)^48+w)  (302 digits, proven): certs/t57_cov_espiral_1347_1432_48.cert
+  Norm((1199+1432w)^48+w)  (300 digits, proven): certs/t57_cov_espiral_1199_1432_48.cert
+  Norm((1211+1432w)^48+w)  (301 digits, proven): certs/t57_cov_espiral_1211_1432_48.cert
+  Norm((1279+1432w)^48+w)  (301 digits, proven): certs/t57_cov_espiral_1279_1432_48.cert
+  Norm((1573+1432w)^48+w)  (306 digits, proven): certs/t57_cov_espiral_1573_1432_48.cert
+  Norm((1277+1432w)^48+w)  (301 digits, proven): certs/t57_cov_espiral_1277_1432_48.cert
+  Norm((1217+1432w)^48+w)  (301 digits, proven): certs/t57_cov_espiral_1217_1432_48.cert
+  Norm((1455+1432w)^48+w)  (304 digits, proven): certs/t57_cov_espiral_1455_1432_48.cert
+  Norm((1688+1432w)^48+w)  (307 digits, proven): certs/t57_cov_espiral_1688_1432_48.cert
+  Norm((1534+1432w)^48+w)  (305 digits, proven): certs/t57_cov_espiral_1534_1432_48.cert
+  not proved: Norm((1432+1432w)^48+w)  (not proved by this method: the largest order a point can have, e(Lambda) (about 10^151.7), does not exceed (N^(1/4) + 1)^2 (about 10^151.6); z lies on a line where z^L is a unit times a whole number W (b = 0, a = 0, a = b, or a unit times 1 - w), so the group of the curve is far from cyclic and no point reaches the bound; there N = W^2 +/- W + 1 or a square: kind cyclo-plus proves such numbers by N - 1 when W is a power b^(2^(n-1)))
+== 01:04:05 B. the fast checked chain against GMP: the same hunt with --reduce vfft and --reduce generic
+[t57_same_gfermat8_vfft] results folder: t57
+[t57_same_gfermat8_vfft] kind gfermat: b^(2^n)+1 at n = 8; b in [700000, 704000) (2000 b, even only), numbers of 1497-1497 digits
+[t57_same_gfermat8_vfft] kind gfermat runs on the processor only: a Fermat test to base 3 of b^(2^n)+1 (with GMP, or in a hunt with the fast checked chain where it takes the size, any failed check repeated with GMP), then each probable prime proved with GMP by the N − 1 test (Pocklington), and every prime gets a certificate that is re-checked. The graphics card does not take this kind
+[t57_same_gfermat8_vfft] t_test = 0.035913 s (median of [0.0463836, 0.0359126, 0.0328086], GMP)
+[t57_same_gfermat8_vfft] depth 234986825: 853 survivors of 2000, expected 100 tests per prime
+[t57_same_gfermat8_vfft] Fermat tests of b^(2^n)+1: the fast chain, as asked (--reduce vfft)
+[t57_same_gfermat8_vfft] prime proven: 702196^256+1 (1497 digits)
+[t57_same_gfermat8_vfft] prime proven: 703150^256+1 (1497 digits)
+[t57_same_gfermat8_vfft] prime proven: 702596^256+1 (1497 digits)
+[t57_same_gfermat8_vfft] prime proven: 702982^256+1 (1497 digits)
+[t57_same_gfermat8_vfft] prime proven: 702160^256+1 (1497 digits)
+[t57_same_gfermat8_vfft] prime proven: 703800^256+1 (1497 digits)
+[t57_same_gfermat8_vfft] prime proven: 703458^256+1 (1497 digits)
+[t57_same_gfermat8_vfft] prime proven: 703530^256+1 (1497 digits)
+[t57_same_gfermat8_vfft] prime proven: 700650^256+1 (1497 digits)
+[t57_same_gfermat8_vfft] prime proven: 701042^256+1 (1497 digits)
+[t57_same_gfermat8_vfft] tests 853, 148.6 tests/s, 10 primes, expected time to next prime ~0.7 s
+[t57_same_gfermat8_vfft] stopped: survivors exhausted; total 5.98 s; record t57_same_gfermat8_vfft.json
+t57_same_gfermat8_vfft: 10 primes, 853 tests of the first member b^(2^n)+1 (10 prime), 0 tests of later members, depth 234986825, 5.98 s
+  702196^256+1  (1497 digits, proven): certs/t57_same_gfermat8_vfft_702196_8.cert
+  703150^256+1  (1497 digits, proven): certs/t57_same_gfermat8_vfft_703150_8.cert
+  702596^256+1  (1497 digits, proven): certs/t57_same_gfermat8_vfft_702596_8.cert
+  702982^256+1  (1497 digits, proven): certs/t57_same_gfermat8_vfft_702982_8.cert
+  702160^256+1  (1497 digits, proven): certs/t57_same_gfermat8_vfft_702160_8.cert
+  703800^256+1  (1497 digits, proven): certs/t57_same_gfermat8_vfft_703800_8.cert
+  703458^256+1  (1497 digits, proven): certs/t57_same_gfermat8_vfft_703458_8.cert
+  703530^256+1  (1497 digits, proven): certs/t57_same_gfermat8_vfft_703530_8.cert
+  700650^256+1  (1497 digits, proven): certs/t57_same_gfermat8_vfft_700650_8.cert
+  701042^256+1  (1497 digits, proven): certs/t57_same_gfermat8_vfft_701042_8.cert
+[t57_same_gfermat10_vfft] results folder: t57
+[t57_same_gfermat10_vfft] kind gfermat: b^(2^n)+1 at n = 10; b in [1000, 3000) (1000 b, even only), numbers of 3073-3561 digits
+[t57_same_gfermat10_vfft] kind gfermat runs on the processor only: a Fermat test to base 3 of b^(2^n)+1 (with GMP, or in a hunt with the fast checked chain where it takes the size, any failed check repeated with GMP), then each probable prime proved with GMP by the N − 1 test (Pocklington), and every prime gets a certificate that is re-checked. The graphics card does not take this kind
+[t57_same_gfermat10_vfft] t_test = 0.195003 s (median of [0.2101973, 0.1933841, 0.1950028], GMP)
+[t57_same_gfermat10_vfft] depth 990204814: 437 survivors of 1000, expected 211 tests per prime
+[t57_same_gfermat10_vfft] Fermat tests of b^(2^n)+1: the fast chain, as asked (--reduce vfft)
+[t57_same_gfermat10_vfft] prime proven: 2462^1024+1 (3473 digits)
+[t57_same_gfermat10_vfft] prime proven: 2484^1024+1 (3477 digits)
+[t57_same_gfermat10_vfft] prime proven: 2520^1024+1 (3484 digits)
+[t57_same_gfermat10_vfft] prime proven: 1632^1024+1 (3290 digits)
+[t57_same_gfermat10_vfft] prime proven: 1476^1024+1 (3246 digits)
+[t57_same_gfermat10_vfft] tests 437, 19.5 tests/s, 5 primes, expected time to next prime ~10.8 s
+[t57_same_gfermat10_vfft] stopped: survivors exhausted; total 23.46 s; record t57_same_gfermat10_vfft.json
+t57_same_gfermat10_vfft: 5 primes, 437 tests of the first member b^(2^n)+1 (5 prime), 0 tests of later members, depth 990204814, 23.46 s
+  2462^1024+1  (3473 digits, proven): certs/t57_same_gfermat10_vfft_2462_10.cert
+  2484^1024+1  (3477 digits, proven): certs/t57_same_gfermat10_vfft_2484_10.cert
+  2520^1024+1  (3484 digits, proven): certs/t57_same_gfermat10_vfft_2520_10.cert
+  1632^1024+1  (3290 digits, proven): certs/t57_same_gfermat10_vfft_1632_10.cert
+  1476^1024+1  (3246 digits, proven): certs/t57_same_gfermat10_vfft_1476_10.cert
+[t57_same_cyclo-plus8_vfft] results folder: t57
+[t57_same_cyclo-plus8_vfft] kind cyclo-plus: b^(2^n)-b^(2^(n-1))+1 at n = 8; b in [700000, 702000) (2000 b), numbers of 1497-1497 digits
+[t57_same_cyclo-plus8_vfft] kind cyclo-plus runs on the processor only: a Fermat test to base 3 of b^(2^n)-b^(2^(n-1))+1 (with GMP, or in a hunt with the fast checked chain where it takes the size, any failed check repeated with GMP), then each probable prime proved with GMP by the N − 1 test (Pocklington), and every prime gets a certificate that is re-checked. The graphics card does not take this kind
+[t57_same_cyclo-plus8_vfft] t_test = 0.035609 s (median of [0.0368684, 0.0356085, 0.0343636], GMP)
+[t57_same_cyclo-plus8_vfft] depth 234986825: 625 survivors of 2000, expected 100 tests per prime
+[t57_same_cyclo-plus8_vfft] Fermat tests of b^(2^n)-b^(2^(n-1))+1: the fast chain, as asked (--reduce vfft)
+[t57_same_cyclo-plus8_vfft] prime proven: 700830^256-700830^128+1 (1497 digits)
+[t57_same_cyclo-plus8_vfft] prime proven: 701001^256-701001^128+1 (1497 digits)
+[t57_same_cyclo-plus8_vfft] prime proven: 700479^256-700479^128+1 (1497 digits)
+[t57_same_cyclo-plus8_vfft] prime proven: 700078^256-700078^128+1 (1497 digits)
+[t57_same_cyclo-plus8_vfft] prime proven: 701751^256-701751^128+1 (1497 digits)
+[t57_same_cyclo-plus8_vfft] prime proven: 700705^256-700705^128+1 (1497 digits)
+[t57_same_cyclo-plus8_vfft] prime proven: 700197^256-700197^128+1 (1497 digits)
+[t57_same_cyclo-plus8_vfft] prime proven: 700697^256-700697^128+1 (1497 digits)
+[t57_same_cyclo-plus8_vfft] prime proven: 700436^256-700436^128+1 (1497 digits)
+[t57_same_cyclo-plus8_vfft] prime proven: 700954^256-700954^128+1 (1497 digits)
+[t57_same_cyclo-plus8_vfft] tests 625, 130.3 tests/s, 10 primes, expected time to next prime ~0.8 s
+[t57_same_cyclo-plus8_vfft] stopped: survivors exhausted; total 5.05 s; record t57_same_cyclo-plus8_vfft.json
+t57_same_cyclo-plus8_vfft: 10 primes, 625 tests of the first member b^(2^n)-b^(2^(n-1))+1 (10 prime), 0 tests of later members, depth 234986825, 5.05 s
+  700830^256-700830^128+1  (1497 digits, proven): certs/t57_same_cyclo-plus8_vfft_700830_8.cert
+  701001^256-701001^128+1  (1497 digits, proven): certs/t57_same_cyclo-plus8_vfft_701001_8.cert
+  700479^256-700479^128+1  (1497 digits, proven): certs/t57_same_cyclo-plus8_vfft_700479_8.cert
+  700078^256-700078^128+1  (1497 digits, proven): certs/t57_same_cyclo-plus8_vfft_700078_8.cert
+  701751^256-701751^128+1  (1497 digits, proven): certs/t57_same_cyclo-plus8_vfft_701751_8.cert
+  700705^256-700705^128+1  (1497 digits, proven): certs/t57_same_cyclo-plus8_vfft_700705_8.cert
+  700197^256-700197^128+1  (1497 digits, proven): certs/t57_same_cyclo-plus8_vfft_700197_8.cert
+  700697^256-700697^128+1  (1497 digits, proven): certs/t57_same_cyclo-plus8_vfft_700697_8.cert
+  700436^256-700436^128+1  (1497 digits, proven): certs/t57_same_cyclo-plus8_vfft_700436_8.cert
+  700954^256-700954^128+1  (1497 digits, proven): certs/t57_same_cyclo-plus8_vfft_700954_8.cert
+[t57_same_cyclo-plus10_vfft] results folder: t57
+[t57_same_cyclo-plus10_vfft] kind cyclo-plus: b^(2^n)-b^(2^(n-1))+1 at n = 10; b in [1000, 2000) (1000 b), numbers of 3072-3381 digits
+[t57_same_cyclo-plus10_vfft] kind cyclo-plus runs on the processor only: a Fermat test to base 3 of b^(2^n)-b^(2^(n-1))+1 (with GMP, or in a hunt with the fast checked chain where it takes the size, any failed check repeated with GMP), then each probable prime proved with GMP by the N − 1 test (Pocklington), and every prime gets a certificate that is re-checked. The graphics card does not take this kind
+[t57_same_cyclo-plus10_vfft] t_test = 0.184630 s (median of [0.1975698, 0.1840373, 0.1846297], GMP)
+[t57_same_cyclo-plus10_vfft] depth 989560464: 382 survivors of 1000, expected 203 tests per prime
+[t57_same_cyclo-plus10_vfft] Fermat tests of b^(2^n)-b^(2^(n-1))+1: the fast chain, as asked (--reduce vfft)
+[t57_same_cyclo-plus10_vfft] prime proven: 1557^1024-1557^512+1 (3269 digits)
+[t57_same_cyclo-plus10_vfft] prime proven: 1891^1024-1891^512+1 (3356 digits)
+[t57_same_cyclo-plus10_vfft] prime proven: 1044^1024-1044^512+1 (3092 digits)
+[t57_same_cyclo-plus10_vfft] prime proven: 1375^1024-1375^512+1 (3214 digits)
+[t57_same_cyclo-plus10_vfft] tests 382, 22.0 tests/s, 4 primes, expected time to next prime ~9.2 s
+[t57_same_cyclo-plus10_vfft] stopped: survivors exhausted; total 18.43 s; record t57_same_cyclo-plus10_vfft.json
+t57_same_cyclo-plus10_vfft: 4 primes, 382 tests of the first member b^(2^n)-b^(2^(n-1))+1 (4 prime), 0 tests of later members, depth 989560464, 18.43 s
+  1557^1024-1557^512+1  (3269 digits, proven): certs/t57_same_cyclo-plus10_vfft_1557_10.cert
+  1891^1024-1891^512+1  (3356 digits, proven): certs/t57_same_cyclo-plus10_vfft_1891_10.cert
+  1044^1024-1044^512+1  (3092 digits, proven): certs/t57_same_cyclo-plus10_vfft_1044_10.cert
+  1375^1024-1375^512+1  (3214 digits, proven): certs/t57_same_cyclo-plus10_vfft_1375_10.cert
+[t57_same_gfermat8_generic] results folder: t57
+[t57_same_gfermat8_generic] kind gfermat: b^(2^n)+1 at n = 8; b in [700000, 704000) (2000 b, even only), numbers of 1497-1497 digits
+[t57_same_gfermat8_generic] kind gfermat runs on the processor only: a Fermat test to base 3 of b^(2^n)+1 (with GMP, or in a hunt with the fast checked chain where it takes the size, any failed check repeated with GMP), then each probable prime proved with GMP by the N − 1 test (Pocklington), and every prime gets a certificate that is re-checked. The graphics card does not take this kind
+[t57_same_gfermat8_generic] t_test = 0.032478 s (median of [0.0352553, 0.0324778, 0.0323525], GMP)
+[t57_same_gfermat8_generic] depth 234986825: 853 survivors of 2000, expected 100 tests per prime
+[t57_same_gfermat8_generic] Fermat tests of b^(2^n)+1: GMP, as asked (--reduce generic)
+[t57_same_gfermat8_generic] prime proven: 702196^256+1 (1497 digits)
+[t57_same_gfermat8_generic] prime proven: 703150^256+1 (1497 digits)
+[t57_same_gfermat8_generic] prime proven: 702596^256+1 (1497 digits)
+[t57_same_gfermat8_generic] prime proven: 702982^256+1 (1497 digits)
+[t57_same_gfermat8_generic] prime proven: 702160^256+1 (1497 digits)
+[t57_same_gfermat8_generic] prime proven: 703800^256+1 (1497 digits)
+[t57_same_gfermat8_generic] prime proven: 703458^256+1 (1497 digits)
+[t57_same_gfermat8_generic] prime proven: 703530^256+1 (1497 digits)
+[t57_same_gfermat8_generic] prime proven: 700650^256+1 (1497 digits)
+[t57_same_gfermat8_generic] prime proven: 701042^256+1 (1497 digits)
+[t57_same_gfermat8_generic] tests 853, 98.8 tests/s, 10 primes, expected time to next prime ~1.0 s
+[t57_same_gfermat8_generic] stopped: survivors exhausted; total 8.86 s; record t57_same_gfermat8_generic.json
+t57_same_gfermat8_generic: 10 primes, 853 tests of the first member b^(2^n)+1 (10 prime), 0 tests of later members, depth 234986825, 8.86 s
+  702196^256+1  (1497 digits, proven): certs/t57_same_gfermat8_generic_702196_8.cert
+  703150^256+1  (1497 digits, proven): certs/t57_same_gfermat8_generic_703150_8.cert
+  702596^256+1  (1497 digits, proven): certs/t57_same_gfermat8_generic_702596_8.cert
+  702982^256+1  (1497 digits, proven): certs/t57_same_gfermat8_generic_702982_8.cert
+  702160^256+1  (1497 digits, proven): certs/t57_same_gfermat8_generic_702160_8.cert
+  703800^256+1  (1497 digits, proven): certs/t57_same_gfermat8_generic_703800_8.cert
+  703458^256+1  (1497 digits, proven): certs/t57_same_gfermat8_generic_703458_8.cert
+  703530^256+1  (1497 digits, proven): certs/t57_same_gfermat8_generic_703530_8.cert
+  700650^256+1  (1497 digits, proven): certs/t57_same_gfermat8_generic_700650_8.cert
+  701042^256+1  (1497 digits, proven): certs/t57_same_gfermat8_generic_701042_8.cert
+[t57_same_gfermat10_generic] results folder: t57
+[t57_same_gfermat10_generic] kind gfermat: b^(2^n)+1 at n = 10; b in [1000, 3000) (1000 b, even only), numbers of 3073-3561 digits
+[t57_same_gfermat10_generic] kind gfermat runs on the processor only: a Fermat test to base 3 of b^(2^n)+1 (with GMP, or in a hunt with the fast checked chain where it takes the size, any failed check repeated with GMP), then each probable prime proved with GMP by the N − 1 test (Pocklington), and every prime gets a certificate that is re-checked. The graphics card does not take this kind
+[t57_same_gfermat10_generic] t_test = 0.195494 s (median of [0.196742, 0.1954942, 0.1936896], GMP)
+[t57_same_gfermat10_generic] depth 990204814: 437 survivors of 1000, expected 211 tests per prime
+[t57_same_gfermat10_generic] Fermat tests of b^(2^n)+1: GMP, as asked (--reduce generic)
+[t57_same_gfermat10_generic] prime proven: 2462^1024+1 (3473 digits)
+[t57_same_gfermat10_generic] prime proven: 2484^1024+1 (3477 digits)
+[t57_same_gfermat10_generic] prime proven: 2520^1024+1 (3484 digits)
+[t57_same_gfermat10_generic] prime proven: 1632^1024+1 (3290 digits)
+[t57_same_gfermat10_generic] prime proven: 1476^1024+1 (3246 digits)
+[t57_same_gfermat10_generic] tests 437, 8.5 tests/s, 5 primes, expected time to next prime ~24.7 s
+[t57_same_gfermat10_generic] stopped: survivors exhausted; total 52.25 s; record t57_same_gfermat10_generic.json
+t57_same_gfermat10_generic: 5 primes, 437 tests of the first member b^(2^n)+1 (5 prime), 0 tests of later members, depth 990204814, 52.25 s
+  2462^1024+1  (3473 digits, proven): certs/t57_same_gfermat10_generic_2462_10.cert
+  2484^1024+1  (3477 digits, proven): certs/t57_same_gfermat10_generic_2484_10.cert
+  2520^1024+1  (3484 digits, proven): certs/t57_same_gfermat10_generic_2520_10.cert
+  1632^1024+1  (3290 digits, proven): certs/t57_same_gfermat10_generic_1632_10.cert
+  1476^1024+1  (3246 digits, proven): certs/t57_same_gfermat10_generic_1476_10.cert
+[t57_same_cyclo-plus8_generic] results folder: t57
+[t57_same_cyclo-plus8_generic] kind cyclo-plus: b^(2^n)-b^(2^(n-1))+1 at n = 8; b in [700000, 702000) (2000 b), numbers of 1497-1497 digits
+[t57_same_cyclo-plus8_generic] kind cyclo-plus runs on the processor only: a Fermat test to base 3 of b^(2^n)-b^(2^(n-1))+1 (with GMP, or in a hunt with the fast checked chain where it takes the size, any failed check repeated with GMP), then each probable prime proved with GMP by the N − 1 test (Pocklington), and every prime gets a certificate that is re-checked. The graphics card does not take this kind
+[t57_same_cyclo-plus8_generic] t_test = 0.105095 s (median of [0.1321786, 0.1030969, 0.1050954], GMP)
+[t57_same_cyclo-plus8_generic] depth 234986825: 625 survivors of 2000, expected 100 tests per prime
+[t57_same_cyclo-plus8_generic] Fermat tests of b^(2^n)-b^(2^(n-1))+1: GMP, as asked (--reduce generic)
+[t57_same_cyclo-plus8_generic] prime proven: 700830^256-700830^128+1 (1497 digits)
+[t57_same_cyclo-plus8_generic] prime proven: 701001^256-701001^128+1 (1497 digits)
+[t57_same_cyclo-plus8_generic] prime proven: 700479^256-700479^128+1 (1497 digits)
+[t57_same_cyclo-plus8_generic] prime proven: 700078^256-700078^128+1 (1497 digits)
+[t57_same_cyclo-plus8_generic] prime proven: 701751^256-701751^128+1 (1497 digits)
+[t57_same_cyclo-plus8_generic] prime proven: 700705^256-700705^128+1 (1497 digits)
+[t57_same_cyclo-plus8_generic] prime proven: 700197^256-700197^128+1 (1497 digits)
+[t57_same_cyclo-plus8_generic] prime proven: 700697^256-700697^128+1 (1497 digits)
+[t57_same_cyclo-plus8_generic] prime proven: 700436^256-700436^128+1 (1497 digits)
+[t57_same_cyclo-plus8_generic] prime proven: 700954^256-700954^128+1 (1497 digits)
+[t57_same_cyclo-plus8_generic] tests 625, 47.0 tests/s, 10 primes, expected time to next prime ~2.1 s
+[t57_same_cyclo-plus8_generic] stopped: survivors exhausted; total 14.03 s; record t57_same_cyclo-plus8_generic.json
+t57_same_cyclo-plus8_generic: 10 primes, 625 tests of the first member b^(2^n)-b^(2^(n-1))+1 (10 prime), 0 tests of later members, depth 234986825, 14.03 s
+  700830^256-700830^128+1  (1497 digits, proven): certs/t57_same_cyclo-plus8_generic_700830_8.cert
+  701001^256-701001^128+1  (1497 digits, proven): certs/t57_same_cyclo-plus8_generic_701001_8.cert
+  700479^256-700479^128+1  (1497 digits, proven): certs/t57_same_cyclo-plus8_generic_700479_8.cert
+  700078^256-700078^128+1  (1497 digits, proven): certs/t57_same_cyclo-plus8_generic_700078_8.cert
+  701751^256-701751^128+1  (1497 digits, proven): certs/t57_same_cyclo-plus8_generic_701751_8.cert
+  700705^256-700705^128+1  (1497 digits, proven): certs/t57_same_cyclo-plus8_generic_700705_8.cert
+  700197^256-700197^128+1  (1497 digits, proven): certs/t57_same_cyclo-plus8_generic_700197_8.cert
+  700697^256-700697^128+1  (1497 digits, proven): certs/t57_same_cyclo-plus8_generic_700697_8.cert
+  700436^256-700436^128+1  (1497 digits, proven): certs/t57_same_cyclo-plus8_generic_700436_8.cert
+  700954^256-700954^128+1  (1497 digits, proven): certs/t57_same_cyclo-plus8_generic_700954_8.cert
+[t57_same_cyclo-plus10_generic] results folder: t57
+[t57_same_cyclo-plus10_generic] kind cyclo-plus: b^(2^n)-b^(2^(n-1))+1 at n = 10; b in [1000, 2000) (1000 b), numbers of 3072-3381 digits
+[t57_same_cyclo-plus10_generic] kind cyclo-plus runs on the processor only: a Fermat test to base 3 of b^(2^n)-b^(2^(n-1))+1 (with GMP, or in a hunt with the fast checked chain where it takes the size, any failed check repeated with GMP), then each probable prime proved with GMP by the N − 1 test (Pocklington), and every prime gets a certificate that is re-checked. The graphics card does not take this kind
+[t57_same_cyclo-plus10_generic] t_test = 0.539800 s (median of [0.5544079, 0.5105521, 0.5398001], GMP)
+[t57_same_cyclo-plus10_generic] depth 989560464: 382 survivors of 1000, expected 203 tests per prime
+[t57_same_cyclo-plus10_generic] Fermat tests of b^(2^n)-b^(2^(n-1))+1: GMP, as asked (--reduce generic)
+[t57_same_cyclo-plus10_generic] prime proven: 1557^1024-1557^512+1 (3269 digits)
+[t57_same_cyclo-plus10_generic] prime proven: 1891^1024-1891^512+1 (3356 digits)
+[t57_same_cyclo-plus10_generic] prime proven: 1044^1024-1044^512+1 (3092 digits)
+[t57_same_cyclo-plus10_generic] prime proven: 1375^1024-1375^512+1 (3214 digits)
+[t57_same_cyclo-plus10_generic] tests 382, 6.8 tests/s, 4 primes, expected time to next prime ~29.7 s
+[t57_same_cyclo-plus10_generic] stopped: survivors exhausted; total 58.71 s; record t57_same_cyclo-plus10_generic.json
+t57_same_cyclo-plus10_generic: 4 primes, 382 tests of the first member b^(2^n)-b^(2^(n-1))+1 (4 prime), 0 tests of later members, depth 989560464, 58.71 s
+  1557^1024-1557^512+1  (3269 digits, proven): certs/t57_same_cyclo-plus10_generic_1557_10.cert
+  1891^1024-1891^512+1  (3356 digits, proven): certs/t57_same_cyclo-plus10_generic_1891_10.cert
+  1044^1024-1044^512+1  (3092 digits, proven): certs/t57_same_cyclo-plus10_generic_1044_10.cert
+  1375^1024-1375^512+1  (3214 digits, proven): certs/t57_same_cyclo-plus10_generic_1375_10.cert
+hunts in results/stage2/t57:
+t57_same_cyclo-plus10_generic  cyclo-plus 3072 digits   range used up  382 tests                         4 primes                  2026-12-11T01:07:13Z
+t57_same_cyclo-plus8_generic   cyclo-plus 1497 digits   range used up  625 tests                         10 primes                 2026-12-11T01:06:14Z
+t57_same_gfermat10_generic     gfermat 3073 digits      range used up  437 tests                         5 primes                  2026-12-11T01:06:00Z
+t57_same_gfermat8_generic      gfermat 1497 digits      range used up  853 tests                         10 primes                 2026-12-11T01:05:08Z
+t57_same_cyclo-plus10_vfft     cyclo-plus 3072 digits   range used up  382 tests                         4 primes                  2026-12-11T01:04:59Z
+t57_same_cyclo-plus8_vfft      cyclo-plus 1497 digits   range used up  625 tests                         10 primes                 2026-12-11T01:04:40Z
+t57_same_gfermat10_vfft        gfermat 3073 digits      range used up  437 tests                         5 primes                  2026-12-11T01:04:35Z
+t57_same_gfermat8_vfft         gfermat 1497 digits      range used up  853 tests                         10 primes                 2026-12-11T01:04:11Z
+t57_cov_espiral                espiral 0 digits         range used up  187 tests                         10 primes (1 not proved)  2026-12-11T01:04:05Z
+t57_cov_gmult1                 gmult 0 digits           range used up  141 tests                         7 primes                  2026-12-11T01:04:05Z
+t57_cov_gmult4                 gmult 0 digits           range used up  21 tests                          0 primes (1 not proved)   2026-12-11T01:04:04Z
+t57_cov_gspiral                gspiral 0 digits         range used up  180 tests                         8 primes (1 not proved)   2026-12-11T01:04:04Z
+t57_cov_gspiral-mirror         gspiral-mirror 0 digits  range used up  176 tests                         5 primes (1 not proved)   2026-12-11T01:04:04Z
+t57_espiral                    espiral 0 digits         range used up  720 tests                         7 primes                  2026-12-11T01:04:03Z
+t57_gmult                      gmult 0 digits           range used up  298 tests                         3 primes                  2026-12-11T01:04:00Z
+t57_gspiral-mirror             gspiral-mirror 0 digits  range used up  659 tests                         14 primes                 2026-12-11T01:03:55Z
+t57_gspiral                    gspiral 0 digits         range used up  643 tests                         9 primes                  2026-12-11T01:03:49Z
+t57_em-norm                    em-norm 3 digits         range used up  923 tests                         21 primes                 2026-12-11T01:03:44Z
+t57_gm-norm                    gm-norm 2 digits         range used up  1230 tests                        26 primes                 2026-12-11T01:02:41Z
+t57_roof                       roof 1500 digits         range used up  551 tests                         8 primes                  2026-12-11T01:01:58Z
+t57_cyclo                      cyclo 276 digits         range used up  4082 tests, 155 of later members  11 twins                  2026-12-11T01:01:54Z
+t57_cyclo-minus                cyclo-minus 1500 digits  range used up  546 tests                         3 primes                  2026-12-11T01:01:53Z
+t57_cyclo-plus                 cyclo-plus 1500 digits   range used up  590 tests                         4 primes                  2026-12-11T01:01:38Z
+t57_gfermat                    gfermat 2000 digits      range used up  842 tests                         7 primes                  2026-12-11T01:01:35Z
+== 01:07:14 A, Cov, B. every find: status, kt recheck, recheck_cert.py, PFGW, gmpy2
+OK   t57_cov_espiral espiral kt-cm-cert-1 {'b': 1432, 'a': 1347, 'L': 48} digits=302 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_espiral espiral kt-cm-cert-1 {'b': 1432, 'a': 1199, 'L': 48} digits=300 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_espiral espiral kt-cm-cert-1 {'b': 1432, 'a': 1211, 'L': 48} digits=301 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_espiral espiral kt-cm-cert-1 {'b': 1432, 'a': 1279, 'L': 48} digits=301 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_espiral espiral kt-cm-cert-1 {'b': 1432, 'a': 1573, 'L': 48} digits=306 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_espiral espiral kt-cm-cert-1 {'b': 1432, 'a': 1277, 'L': 48} digits=301 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_espiral espiral kt-cm-cert-1 {'b': 1432, 'a': 1217, 'L': 48} digits=301 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_espiral espiral kt-cm-cert-1 {'b': 1432, 'a': 1455, 'L': 48} digits=304 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_espiral espiral kt-cm-cert-1 {'b': 1432, 'a': 1688, 'L': 48} digits=307 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_espiral espiral kt-cm-cert-1 {'b': 1432, 'a': 1534, 'L': 48} digits=305 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+t57_cov_espiral: 10 finds, status 'survivors exhausted', gerbicz checks 187 failed 0
+OK   t57_cov_gmult1 gmult kt-cm-cert-1 {'b': 35705, 'a': 35705, 'L': 32, 'j': 1} digits=302 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_gmult1 gmult kt-cm-cert-1 {'b': 35705, 'a': 36240, 'L': 32, 'j': 1} digits=302 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_gmult1 gmult kt-cm-cert-1 {'b': 35705, 'a': 35125, 'L': 32, 'j': 1} digits=302 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_gmult1 gmult kt-cm-cert-1 {'b': 35705, 'a': 35621, 'L': 32, 'j': 1} digits=302 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_gmult1 gmult kt-cm-cert-1 {'b': 35705, 'a': 35226, 'L': 32, 'j': 1} digits=302 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_gmult1 gmult kt-cm-cert-1 {'b': 35705, 'a': 35361, 'L': 32, 'j': 1} digits=302 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_gmult1 gmult kt-cm-cert-1 {'b': 35705, 'a': 35211, 'L': 32, 'j': 1} digits=302 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+t57_cov_gmult1: 7 finds, status 'survivors exhausted', gerbicz checks 141 failed 0
+t57_cov_gmult4: 0 finds, status 'survivors exhausted', gerbicz checks 21 failed 0
+OK   t57_cov_gspiral-mirror gspiral-mirror kt-cm-cert-1 {'b': 35023, 'a': 35171, 'L': 32} digits=301 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_gspiral-mirror gspiral-mirror kt-cm-cert-1 {'b': 35023, 'a': 34661, 'L': 32} digits=301 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_gspiral-mirror gspiral-mirror kt-cm-cert-1 {'b': 35023, 'a': 34437, 'L': 32} digits=301 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_gspiral-mirror gspiral-mirror kt-cm-cert-1 {'b': 35023, 'a': 34901, 'L': 32} digits=301 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_gspiral-mirror gspiral-mirror kt-cm-cert-1 {'b': 35023, 'a': 34665, 'L': 32} digits=301 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+t57_cov_gspiral-mirror: 5 finds, status 'survivors exhausted', gerbicz checks 176 failed 0
+OK   t57_cov_gspiral gspiral kt-cm-cert-1 {'b': 35023, 'a': 35403, 'L': 32} digits=301 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_gspiral gspiral kt-cm-cert-1 {'b': 35023, 'a': 34915, 'L': 32} digits=301 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_gspiral gspiral kt-cm-cert-1 {'b': 35023, 'a': 35433, 'L': 32} digits=301 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_gspiral gspiral kt-cm-cert-1 {'b': 35023, 'a': 35241, 'L': 32} digits=301 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_gspiral gspiral kt-cm-cert-1 {'b': 35023, 'a': 35613, 'L': 32} digits=301 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_gspiral gspiral kt-cm-cert-1 {'b': 35023, 'a': 35157, 'L': 32} digits=301 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_gspiral gspiral kt-cm-cert-1 {'b': 35023, 'a': 35295, 'L': 32} digits=301 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_cov_gspiral gspiral kt-cm-cert-1 {'b': 35023, 'a': 34893, 'L': 32} digits=301 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+t57_cov_gspiral: 8 finds, status 'survivors exhausted', gerbicz checks 180 failed 0
+OK   t57_cyclo-minus cyclo-minus kt-base-cert-1 {'b': 722919, 'n': 8} digits=1500 kt-recheck=OK recheck_cert.py=OK PFGW: N+1 proof yes; gmpy2: 1/1
+FAIL t57_cyclo-minus cyclo-minus kt-base-cert-1 {'b': 722833, 'n': 8} digits=1500 kt-recheck=OK recheck_cert.py=OK PFGW: N+1 proof NO; gmpy2: 1/1
+OK   t57_cyclo-minus cyclo-minus kt-base-cert-1 {'b': 720930, 'n': 8} digits=1500 kt-recheck=OK recheck_cert.py=OK PFGW: N+1 proof yes; gmpy2: 1/1
+t57_cyclo-minus: 3 finds, status 'survivors exhausted', gerbicz checks 0 failed 0
+OK   t57_cyclo-plus cyclo-plus kt-base-cert-1 {'b': 721136, 'n': 8} digits=1500 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_cyclo-plus cyclo-plus kt-base-cert-1 {'b': 721423, 'n': 8} digits=1500 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_cyclo-plus cyclo-plus kt-base-cert-1 {'b': 721803, 'n': 8} digits=1500 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_cyclo-plus cyclo-plus kt-base-cert-1 {'b': 720493, 'n': 8} digits=1500 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+t57_cyclo-plus: 4 finds, status 'survivors exhausted', gerbicz checks 590 failed 0
+OK   t57_cyclo cyclo kt-base-cert-1 {'b': 94308, 'n': 6} digits=319 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes, N+1 proof yes; gmpy2: 2/2
+OK   t57_cyclo cyclo kt-base-cert-1 {'b': 88885, 'n': 6} digits=317 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes, N+1 proof yes; gmpy2: 2/2
+OK   t57_cyclo cyclo kt-base-cert-1 {'b': 73729, 'n': 6} digits=312 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes, N+1 proof yes; gmpy2: 2/2
+OK   t57_cyclo cyclo kt-base-cert-1 {'b': 82769, 'n': 6} digits=315 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes, N+1 proof yes; gmpy2: 2/2
+OK   t57_cyclo cyclo kt-base-cert-1 {'b': 26262, 'n': 6} digits=283 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes, N+1 proof yes; gmpy2: 2/2
+OK   t57_cyclo cyclo kt-base-cert-1 {'b': 26848, 'n': 6} digits=284 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes, N+1 proof yes; gmpy2: 2/2
+OK   t57_cyclo cyclo kt-base-cert-1 {'b': 51329, 'n': 6} digits=302 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes, N+1 proof yes; gmpy2: 2/2
+FAIL t57_cyclo cyclo kt-base-cert-1 {'b': 104933, 'n': 6} digits=322 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof NO, N+1 proof NO; gmpy2: 2/2
+FAIL t57_cyclo cyclo kt-base-cert-1 {'b': 103991, 'n': 6} digits=322 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof NO, N+1 proof NO; gmpy2: 2/2
+OK   t57_cyclo cyclo kt-base-cert-1 {'b': 55753, 'n': 6} digits=304 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes, N+1 proof yes; gmpy2: 2/2
+OK   t57_cyclo cyclo kt-base-cert-1 {'b': 74355, 'n': 6} digits=312 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes, N+1 proof yes; gmpy2: 2/2
+t57_cyclo: 11 finds, status 'survivors exhausted', gerbicz checks 0 failed 0
+OK   t57_em-norm em-norm kt-sparse-cert-1 {'p': 17} digits=9 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_em-norm em-norm kt-sparse-cert-1 {'p': 11} digits=6 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_em-norm em-norm kt-sparse-cert-1 {'p': 5153} digits=2459 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_em-norm em-norm kt-sparse-cert-1 {'p': 19} digits=10 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_em-norm em-norm kt-sparse-cert-1 {'p': 7} digits=4 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_em-norm em-norm kt-sparse-cert-1 {'p': 10453} digits=4988 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_em-norm em-norm kt-sparse-cert-1 {'p': 2029} digits=969 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_em-norm em-norm kt-sparse-cert-1 {'p': 1759} digits=840 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_em-norm em-norm kt-sparse-cert-1 {'p': 7541} digits=3598 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_em-norm em-norm kt-sparse-cert-1 {'p': 79} digits=38 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_em-norm em-norm kt-sparse-cert-1 {'p': 239} digits=115 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_em-norm em-norm kt-sparse-cert-1 {'p': 353} digits=169 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_em-norm em-norm kt-sparse-cert-1 {'p': 659} digits=315 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_em-norm em-norm kt-sparse-cert-1 {'p': 1103} digits=527 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_em-norm em-norm kt-sparse-cert-1 {'p': 709} digits=339 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_em-norm em-norm kt-sparse-cert-1 {'p': 193} digits=93 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_em-norm em-norm kt-sparse-cert-1 {'p': 5} digits=3 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_em-norm em-norm kt-sparse-cert-1 {'p': 1049} digits=501 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_em-norm em-norm kt-sparse-cert-1 {'p': 163} digits=78 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_em-norm em-norm kt-sparse-cert-1 {'p': 317} digits=152 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_em-norm em-norm kt-sparse-cert-1 {'p': 9049} digits=4318 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+t57_em-norm: 21 finds, status 'survivors exhausted', gerbicz checks 8079 failed 0
+OK   t57_espiral espiral kt-cm-cert-1 {'b': 184330, 'a': 111488, 'L': 96} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_espiral espiral kt-cm-cert-1 {'b': 184330, 'a': 112012, 'L': 96} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_espiral espiral kt-cm-cert-1 {'b': 184330, 'a': 110590, 'L': 96} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_espiral espiral kt-cm-cert-1 {'b': 184330, 'a': 111962, 'L': 96} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_espiral espiral kt-cm-cert-1 {'b': 184330, 'a': 110587, 'L': 96} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_espiral espiral kt-cm-cert-1 {'b': 184330, 'a': 112006, 'L': 96} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_espiral espiral kt-cm-cert-1 {'b': 184330, 'a': 112001, 'L': 96} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+t57_espiral: 7 finds, status 'survivors exhausted', gerbicz checks 720 failed 0
+FAIL t57_gfermat gfermat kt-base-cert-1 {'b': 64700268, 'n': 8} digits=2000 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof NO; gmpy2: 1/1
+OK   t57_gfermat gfermat kt-base-cert-1 {'b': 64702230, 'n': 8} digits=2000 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+FAIL t57_gfermat gfermat kt-base-cert-1 {'b': 64701972, 'n': 8} digits=2000 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof NO; gmpy2: 1/1
+FAIL t57_gfermat gfermat kt-base-cert-1 {'b': 64701358, 'n': 8} digits=2000 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof NO; gmpy2: 1/1
+OK   t57_gfermat gfermat kt-base-cert-1 {'b': 64703074, 'n': 8} digits=2000 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gfermat gfermat kt-base-cert-1 {'b': 64703654, 'n': 8} digits=2000 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gfermat gfermat kt-base-cert-1 {'b': 64700836, 'n': 8} digits=2000 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+t57_gfermat: 7 finds, status 'survivors exhausted', gerbicz checks 0 failed 0
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 47} digits=15 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 73} digits=22 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 29} digits=9 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 10141} digits=3053 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 5} digits=2 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 79} digits=24 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 19} digits=6 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 151} digits=46 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 3041} digits=916 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 367} digits=111 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 157} digits=48 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 997} digits=301 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 457} digits=138 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 7} digits=3 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 113} digits=35 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 379} digits=115 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 239} digits=72 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 241} digits=73 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 11} digits=4 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 1367} digits=412 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 3} digits=2 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 167} digits=51 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 283} digits=86 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 353} digits=107 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 14699} digits=4425 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gm-norm gm-norm kt-sparse-cert-1 {'p': 163} digits=50 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+t57_gm-norm: 26 finds, status 'survivors exhausted', gerbicz checks 10904 failed 0
+OK   t57_gmult gmult kt-cm-cert-1 {'b': 63435988, 'a': 7341525, 'L': 64, 'j': 1} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_gmult gmult kt-cm-cert-1 {'b': 63435988, 'a': 7342826, 'L': 64, 'j': 1} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_gmult gmult kt-cm-cert-1 {'b': 63435988, 'a': 7342029, 'L': 64, 'j': 1} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+t57_gmult: 3 finds, status 'survivors exhausted', gerbicz checks 298 failed 0
+OK   t57_gspiral-mirror gspiral-mirror kt-cm-cert-1 {'b': 63780439, 'a': 6335279, 'L': 64} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_gspiral-mirror gspiral-mirror kt-cm-cert-1 {'b': 63780439, 'a': 6332347, 'L': 64} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_gspiral-mirror gspiral-mirror kt-cm-cert-1 {'b': 63780439, 'a': 6331285, 'L': 64} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_gspiral-mirror gspiral-mirror kt-cm-cert-1 {'b': 63780439, 'a': 6333601, 'L': 64} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_gspiral-mirror gspiral-mirror kt-cm-cert-1 {'b': 63780439, 'a': 6333125, 'L': 64} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_gspiral-mirror gspiral-mirror kt-cm-cert-1 {'b': 63780439, 'a': 6335525, 'L': 64} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_gspiral-mirror gspiral-mirror kt-cm-cert-1 {'b': 63780439, 'a': 6335053, 'L': 64} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_gspiral-mirror gspiral-mirror kt-cm-cert-1 {'b': 63780439, 'a': 6335659, 'L': 64} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_gspiral-mirror gspiral-mirror kt-cm-cert-1 {'b': 63780439, 'a': 6333769, 'L': 64} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_gspiral-mirror gspiral-mirror kt-cm-cert-1 {'b': 63780439, 'a': 6333431, 'L': 64} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_gspiral-mirror gspiral-mirror kt-cm-cert-1 {'b': 63780439, 'a': 6335759, 'L': 64} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_gspiral-mirror gspiral-mirror kt-cm-cert-1 {'b': 63780439, 'a': 6334863, 'L': 64} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_gspiral-mirror gspiral-mirror kt-cm-cert-1 {'b': 63780439, 'a': 6333255, 'L': 64} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_gspiral-mirror gspiral-mirror kt-cm-cert-1 {'b': 63780439, 'a': 6332639, 'L': 64} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+t57_gspiral-mirror: 14 finds, status 'survivors exhausted', gerbicz checks 659 failed 0
+OK   t57_gspiral gspiral kt-cm-cert-1 {'b': 63780439, 'a': 6333981, 'L': 64} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_gspiral gspiral kt-cm-cert-1 {'b': 63780439, 'a': 6331449, 'L': 64} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_gspiral gspiral kt-cm-cert-1 {'b': 63780439, 'a': 6331355, 'L': 64} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_gspiral gspiral kt-cm-cert-1 {'b': 63780439, 'a': 6335469, 'L': 64} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_gspiral gspiral kt-cm-cert-1 {'b': 63780439, 'a': 6335727, 'L': 64} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_gspiral gspiral kt-cm-cert-1 {'b': 63780439, 'a': 6334087, 'L': 64} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_gspiral gspiral kt-cm-cert-1 {'b': 63780439, 'a': 6331653, 'L': 64} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_gspiral gspiral kt-cm-cert-1 {'b': 63780439, 'a': 6332483, 'L': 64} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+OK   t57_gspiral gspiral kt-cm-cert-1 {'b': 63780439, 'a': 6333863, 'L': 64} digits=1000 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+t57_gspiral: 9 finds, status 'survivors exhausted', gerbicz checks 643 failed 0
+OK   t57_roof roof kt-sparse-cert-1 {'m': 2490, 'k': 2379852357570606066} digits=1500 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_roof roof kt-sparse-cert-1 {'m': 2490, 'k': 2379852357570610704} digits=1500 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_roof roof kt-sparse-cert-1 {'m': 2490, 'k': 2379852357570604467} digits=1500 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_roof roof kt-sparse-cert-1 {'m': 2490, 'k': 2379852357570608889} digits=1500 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_roof roof kt-sparse-cert-1 {'m': 2490, 'k': 2379852357570608697} digits=1500 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_roof roof kt-sparse-cert-1 {'m': 2490, 'k': 2379852357570610515} digits=1500 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_roof roof kt-sparse-cert-1 {'m': 2490, 'k': 2379852357570603780} digits=1500 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_roof roof kt-sparse-cert-1 {'m': 2490, 'k': 2379852357570617952} digits=1500 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+t57_roof: 8 finds, status 'survivors exhausted', gerbicz checks 6061 failed 0
+OK   t57_same_cyclo-plus10_generic cyclo-plus kt-base-cert-1 {'b': 1557, 'n': 10} digits=3269 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus10_generic cyclo-plus kt-base-cert-1 {'b': 1891, 'n': 10} digits=3356 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus10_generic cyclo-plus kt-base-cert-1 {'b': 1044, 'n': 10} digits=3092 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus10_generic cyclo-plus kt-base-cert-1 {'b': 1375, 'n': 10} digits=3214 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+t57_same_cyclo-plus10_generic: 4 finds, status 'survivors exhausted', gerbicz checks 0 failed 0
+OK   t57_same_cyclo-plus10_vfft cyclo-plus kt-base-cert-1 {'b': 1557, 'n': 10} digits=3269 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus10_vfft cyclo-plus kt-base-cert-1 {'b': 1891, 'n': 10} digits=3356 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus10_vfft cyclo-plus kt-base-cert-1 {'b': 1044, 'n': 10} digits=3092 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus10_vfft cyclo-plus kt-base-cert-1 {'b': 1375, 'n': 10} digits=3214 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+t57_same_cyclo-plus10_vfft: 4 finds, status 'survivors exhausted', gerbicz checks 382 failed 0
+OK   t57_same_cyclo-plus8_generic cyclo-plus kt-base-cert-1 {'b': 700830, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_generic cyclo-plus kt-base-cert-1 {'b': 701001, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_generic cyclo-plus kt-base-cert-1 {'b': 700479, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_generic cyclo-plus kt-base-cert-1 {'b': 700078, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_generic cyclo-plus kt-base-cert-1 {'b': 701751, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_generic cyclo-plus kt-base-cert-1 {'b': 700705, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_generic cyclo-plus kt-base-cert-1 {'b': 700197, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_generic cyclo-plus kt-base-cert-1 {'b': 700697, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_generic cyclo-plus kt-base-cert-1 {'b': 700436, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_generic cyclo-plus kt-base-cert-1 {'b': 700954, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+t57_same_cyclo-plus8_generic: 10 finds, status 'survivors exhausted', gerbicz checks 0 failed 0
+OK   t57_same_cyclo-plus8_vfft cyclo-plus kt-base-cert-1 {'b': 700830, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_vfft cyclo-plus kt-base-cert-1 {'b': 701001, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_vfft cyclo-plus kt-base-cert-1 {'b': 700479, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_vfft cyclo-plus kt-base-cert-1 {'b': 700078, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_vfft cyclo-plus kt-base-cert-1 {'b': 701751, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_vfft cyclo-plus kt-base-cert-1 {'b': 700705, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_vfft cyclo-plus kt-base-cert-1 {'b': 700197, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_vfft cyclo-plus kt-base-cert-1 {'b': 700697, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_vfft cyclo-plus kt-base-cert-1 {'b': 700436, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_vfft cyclo-plus kt-base-cert-1 {'b': 700954, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+t57_same_cyclo-plus8_vfft: 10 finds, status 'survivors exhausted', gerbicz checks 625 failed 0
+OK   t57_same_gfermat10_generic gfermat kt-base-cert-1 {'b': 2462, 'n': 10} digits=3473 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat10_generic gfermat kt-base-cert-1 {'b': 2484, 'n': 10} digits=3477 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat10_generic gfermat kt-base-cert-1 {'b': 2520, 'n': 10} digits=3484 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat10_generic gfermat kt-base-cert-1 {'b': 1632, 'n': 10} digits=3290 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat10_generic gfermat kt-base-cert-1 {'b': 1476, 'n': 10} digits=3246 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+t57_same_gfermat10_generic: 5 finds, status 'survivors exhausted', gerbicz checks 0 failed 0
+OK   t57_same_gfermat10_vfft gfermat kt-base-cert-1 {'b': 2462, 'n': 10} digits=3473 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat10_vfft gfermat kt-base-cert-1 {'b': 2484, 'n': 10} digits=3477 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat10_vfft gfermat kt-base-cert-1 {'b': 2520, 'n': 10} digits=3484 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat10_vfft gfermat kt-base-cert-1 {'b': 1632, 'n': 10} digits=3290 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat10_vfft gfermat kt-base-cert-1 {'b': 1476, 'n': 10} digits=3246 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+t57_same_gfermat10_vfft: 5 finds, status 'survivors exhausted', gerbicz checks 437 failed 0
+OK   t57_same_gfermat8_generic gfermat kt-base-cert-1 {'b': 702196, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_generic gfermat kt-base-cert-1 {'b': 703150, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_generic gfermat kt-base-cert-1 {'b': 702596, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_generic gfermat kt-base-cert-1 {'b': 702982, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_generic gfermat kt-base-cert-1 {'b': 702160, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_generic gfermat kt-base-cert-1 {'b': 703800, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_generic gfermat kt-base-cert-1 {'b': 703458, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_generic gfermat kt-base-cert-1 {'b': 703530, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_generic gfermat kt-base-cert-1 {'b': 700650, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_generic gfermat kt-base-cert-1 {'b': 701042, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+t57_same_gfermat8_generic: 10 finds, status 'survivors exhausted', gerbicz checks 0 failed 0
+OK   t57_same_gfermat8_vfft gfermat kt-base-cert-1 {'b': 702196, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_vfft gfermat kt-base-cert-1 {'b': 703150, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_vfft gfermat kt-base-cert-1 {'b': 702596, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_vfft gfermat kt-base-cert-1 {'b': 702982, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_vfft gfermat kt-base-cert-1 {'b': 702160, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_vfft gfermat kt-base-cert-1 {'b': 703800, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_vfft gfermat kt-base-cert-1 {'b': 703458, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_vfft gfermat kt-base-cert-1 {'b': 703530, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_vfft gfermat kt-base-cert-1 {'b': 700650, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_vfft gfermat kt-base-cert-1 {'b': 701042, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+t57_same_gfermat8_vfft: 10 finds, status 'survivors exhausted', gerbicz checks 853 failed 0
+total: 201 finds, 212 members, 6 failed
+== 01:15:08 A, Cov. completeness: gmpy2 over every candidate of each range, and the coverage rule
+OK   t57_gfermat gfermat {'n': 8} range [64700000, 64704000): 2000 candidates, gmpy2 primes 7, record finds 7 + not proved 0, other rejected 0
+OK   t57_cyclo-plus cyclo-plus {'n': 8} range [720000, 722000): 2000 candidates, gmpy2 primes 4, record finds 4 + not proved 0, other rejected 0
+OK   t57_cyclo-minus cyclo-minus {'n': 8} range [720000, 724000): 4000 candidates, gmpy2 primes 3, record finds 3 + not proved 0, other rejected 0
+OK   t57_cyclo cyclo {'n': 6} range [20000, 120000): 100000 candidates, gmpy2 primes 11, record finds 11 + not proved 0, other rejected 0
+OK   t57_roof roof {'m': 2490} range [2379852357570600000, 2379852357570618000): 6000 candidates, gmpy2 primes 8, record finds 8 + not proved 0, other rejected 0
+OK   t57_gm-norm gm-norm {} range [3, 15000): 1753 candidates, gmpy2 primes 26, record finds 26 + not proved 0, other rejected 0
+     gm-norm p with a prime norm (gmpy2): [3, 5, 7, 11, 19, 29, 47, 73, 79, 113, 151, 157, 163, 167, 239, 241, 283, 353, 367, 379, 457, 997, 1367, 3041, 10141, 14699]
+OK   t57_em-norm em-norm {} range [5, 11000): 1333 candidates, gmpy2 primes 21, record finds 21 + not proved 0, other rejected 0
+     em-norm p with a prime norm (gmpy2): [5, 7, 11, 17, 19, 79, 163, 193, 239, 317, 353, 659, 709, 1049, 1103, 1759, 2029, 5153, 7541, 9049, 10453]
+OK   t57_gspiral gspiral {'L': 64, 'b': 63780439} range [6330001, 6336001): 3000 candidates, gmpy2 primes 9, record finds 9 + not proved 0, other rejected 0
+OK   t57_gspiral coverage: not proved [], rule predicts []
+OK   t57_gspiral-mirror gspiral-mirror {'L': 64, 'b': 63780439} range [6330001, 6336001): 3000 candidates, gmpy2 primes 14, record finds 14 + not proved 0, other rejected 0
+OK   t57_gspiral-mirror coverage: not proved [], rule predicts []
+OK   t57_gmult gmult {'j': 1, 'L': 64, 'b': 63435988} range [7340000, 7343000): 3000 candidates, gmpy2 primes 3, record finds 3 + not proved 0, other rejected 0
+OK   t57_gmult coverage: not proved [], rule predicts []
+OK   t57_espiral espiral {'L': 96, 'b': 184330} range [110000, 113000): 3000 candidates, gmpy2 primes 7, record finds 7 + not proved 0, other rejected 0
+OK   t57_espiral coverage: not proved [], rule predicts []
+OK   t57_cov_gspiral gspiral {'L': 32, 'b': 35023} range [34423, 35623): 600 candidates, gmpy2 primes 9, record finds 8 + not proved 1, other rejected 0
+OK   t57_cov_gspiral coverage: not proved [35023], rule predicts [35023]
+     rejected a=35023: not proved by this method: the largest order a point can have, e(Lambda) (about 10^150.5), does not exceed (N^(1/4) + 1)^2 (about 10^150.4); z lies on a line where c·z^L is a unit times a whole number W (the axes and the diagonals a = ±b)
+OK   t57_cov_gspiral-mirror gspiral-mirror {'L': 32, 'b': 35023} range [34423, 35623): 600 candidates, gmpy2 primes 6, record finds 5 + not proved 1, other rejected 0
+OK   t57_cov_gspiral-mirror coverage: not proved [35023], rule predicts [35023]
+     rejected a=35023: not proved by this method: the largest order a point can have, e(Lambda) (about 10^150.5), does not exceed (N^(1/4) + 1)^2 (about 10^150.4); z lies on a line where c·z^L is a unit times a whole number W (the axes and the diagonals a = ±b)
+OK   t57_cov_gmult4 gmult {'j': 4, 'L': 32, 'b': 35173} range [34573, 35773): 1200 candidates, gmpy2 primes 1, record finds 0 + not proved 1, other rejected 0
+OK   t57_cov_gmult4 coverage: not proved [35173], rule predicts [35173]
+     rejected a=35173: not proved by this method: the largest order a point can have, e(Lambda) (about 10^151.1), does not exceed (N^(1/4) + 1)^2 (about 10^151.0); z lies on a line where c·z^L is a unit times a whole number W (the axes and the diagonals a = ±b)
+OK   t57_cov_gmult1 gmult {'j': 1, 'L': 32, 'b': 35705} range [35105, 36305): 1200 candidates, gmpy2 primes 7, record finds 7 + not proved 0, other rejected 0
+OK   t57_cov_gmult1 coverage: not proved [], rule predicts []
+OK   t57_cov_espiral espiral {'L': 48, 'b': 1432} range [1132, 1732): 600 candidates, gmpy2 primes 11, record finds 10 + not proved 1, other rejected 0
+OK   t57_cov_espiral coverage: not proved [1432], rule predicts [1432]
+     rejected a=1432: not proved by this method: the largest order a point can have, e(Lambda) (about 10^151.7), does not exceed (N^(1/4) + 1)^2 (about 10^151.6); z lies on a line where z^L is a unit times a whole number W (b = 0, a = 0, a = b, or a unit times 1
+== 01:21:31 B. vfft against generic, record by record
+EQUAL t57_same_gfermat8_vfft / t57_same_gfermat8_generic: differing fields []; finds 10 / 10; tests 853 / 853; probable primes 10 / 10; survivors 853 / 853; gerbicz checks 853 / 0, failed 0 / 0; simd ['vfft avx512'] / ['']; settings.reduce generic / generic; test seconds 5.74 / 8.63
+EQUAL t57_same_gfermat10_vfft / t57_same_gfermat10_generic: differing fields []; finds 5 / 5; tests 437 / 437; probable primes 5 / 5; survivors 437 / 437; gerbicz checks 437 / 0, failed 0 / 0; simd ['vfft avx512'] / ['']; settings.reduce generic / generic; test seconds 22.43 / 51.17
+EQUAL t57_same_cyclo-plus8_vfft / t57_same_cyclo-plus8_generic: differing fields []; finds 10 / 10; tests 625 / 625; probable primes 10 / 10; survivors 625 / 625; gerbicz checks 625 / 0, failed 0 / 0; simd ['vfft avx512'] / ['']; settings.reduce generic / generic; test seconds 4.80 / 13.29
+EQUAL t57_same_cyclo-plus10_vfft / t57_same_cyclo-plus10_generic: differing fields []; finds 4 / 4; tests 382 / 382; probable primes 4 / 4; survivors 382 / 382; gerbicz checks 382 / 0, failed 0 / 0; simd ['vfft avx512'] / ['']; settings.reduce generic / generic; test seconds 17.37 / 55.96
+== 01:21:33 C. the recalled generalised Fermat table checked by gmpy2
+OK   gfermat least b for n = 13: 30406^8192+1 probable prime (2 rounds (large)) True; smaller even b not checked (n > 11)
+OK   gfermat least b for n = 12: 1534^4096+1 probable prime (2 rounds (large)) True; smaller even b not checked (n > 11)
+OK   gfermat least b for n = 11: 150^2048+1 probable prime (25 rounds) True; smaller even b giving a prime: []
+OK   gfermat least b for n = 10: 824^1024+1 probable prime (25 rounds) True; smaller even b giving a prime: []
+OK   gfermat least b for n = 9: 46^512+1 probable prime (25 rounds) True; smaller even b giving a prime: []
+OK   gfermat least b for n = 8: 278^256+1 probable prime (25 rounds) True; smaller even b giving a prime: []
+OK   gfermat least b for n = 7: 120^128+1 probable prime (25 rounds) True; smaller even b giving a prime: []
+OK   gfermat least b for n = 6: 102^64+1 probable prime (25 rounds) True; smaller even b giving a prime: []
+OK   gfermat least b for n = 5: 30^32+1 probable prime (25 rounds) True; smaller even b giving a prime: []
+OK   2^2+1 prime by gmpy2: True
+OK   2^4+1 prime by gmpy2: True
+OK   2^8+1 prime by gmpy2: True
+OK   2^16+1 prime by gmpy2: True
+== 01:27:01 C, D. kt prove: known primes, composites, rule-line probable primes, parameters outside the rules
+OK   em-norm p of gmpy2 below 11000: [5, 7, 11, 17, 19, 79, 163, 193, 239, 317, 353, 659, 709, 1049, 1103, 1759, 2029, 5153, 7541, 9049, 10453]; recalled [5, 7, 11, 17, 19, 79, 163, 193, 239, 317, 353, 659, 709, 1049, 1103, 1759, 2029, 5153, 7541, 9049, 10453]
+C. known primes (and D's gmult j = 1 diagonal): kt prove
+OK   gfermat {'b': 2, 'n': 1}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b2_n1.cert (kt-base-cert-1) written and re-checked
+OK   gfermat {'b': 2, 'n': 2}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b2_n2.cert (kt-base-cert-1) written and re-checked
+OK   gfermat {'b': 2, 'n': 3}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b2_n3.cert (kt-base-cert-1) written and re-checked
+OK   gfermat {'b': 2, 'n': 4}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b2_n4.cert (kt-base-cert-1) written and re-checked
+OK   gfermat {'b': 30, 'n': 5}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b30_n5.cert (kt-base-cert-1) written and re-checked
+OK   gfermat {'b': 102, 'n': 6}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b102_n6.cert (kt-base-cert-1) written and re-checked
+OK   gfermat {'b': 120, 'n': 7}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b120_n7.cert (kt-base-cert-1) written and re-checked
+OK   gfermat {'b': 278, 'n': 8}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b278_n8.cert (kt-base-cert-1) written and re-checked
+OK   gfermat {'b': 46, 'n': 9}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b46_n9.cert (kt-base-cert-1) written and re-checked
+OK   gfermat {'b': 824, 'n': 10}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b824_n10.cert (kt-base-cert-1) written and re-checked
+OK   gfermat {'b': 150, 'n': 11}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b150_n11.cert (kt-base-cert-1) written and re-checked
+OK   gfermat {'b': 1534, 'n': 12}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b1534_n12.cert (kt-base-cert-1) written and re-checked
+== 02:52:47 resume after the shutdown; kt 0.4.0; PFGW: set (KT_PFGW)
+== 02:52:47 A, B. finds of the base kinds again, PFGW with helper primes of b, b-1, b+1
+OK   t57_gfermat gfermat kt-base-cert-1 {'b': 64700268, 'n': 8} digits=2000 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gfermat gfermat kt-base-cert-1 {'b': 64702230, 'n': 8} digits=2000 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gfermat gfermat kt-base-cert-1 {'b': 64701972, 'n': 8} digits=2000 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gfermat gfermat kt-base-cert-1 {'b': 64701358, 'n': 8} digits=2000 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gfermat gfermat kt-base-cert-1 {'b': 64703074, 'n': 8} digits=2000 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gfermat gfermat kt-base-cert-1 {'b': 64703654, 'n': 8} digits=2000 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_gfermat gfermat kt-base-cert-1 {'b': 64700836, 'n': 8} digits=2000 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+t57_gfermat: 7 finds, status 'survivors exhausted', gerbicz checks 0 failed 0
+OK   t57_cyclo-plus cyclo-plus kt-base-cert-1 {'b': 721136, 'n': 8} digits=1500 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_cyclo-plus cyclo-plus kt-base-cert-1 {'b': 721423, 'n': 8} digits=1500 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_cyclo-plus cyclo-plus kt-base-cert-1 {'b': 721803, 'n': 8} digits=1500 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_cyclo-plus cyclo-plus kt-base-cert-1 {'b': 720493, 'n': 8} digits=1500 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+t57_cyclo-plus: 4 finds, status 'survivors exhausted', gerbicz checks 590 failed 0
+OK   t57_cyclo-minus cyclo-minus kt-base-cert-1 {'b': 722919, 'n': 8} digits=1500 kt-recheck=OK recheck_cert.py=OK PFGW: N+1 proof yes; gmpy2: 1/1
+OK   t57_cyclo-minus cyclo-minus kt-base-cert-1 {'b': 722833, 'n': 8} digits=1500 kt-recheck=OK recheck_cert.py=OK PFGW: N+1 proof yes; gmpy2: 1/1
+OK   t57_cyclo-minus cyclo-minus kt-base-cert-1 {'b': 720930, 'n': 8} digits=1500 kt-recheck=OK recheck_cert.py=OK PFGW: N+1 proof yes; gmpy2: 1/1
+t57_cyclo-minus: 3 finds, status 'survivors exhausted', gerbicz checks 0 failed 0
+OK   t57_cyclo cyclo kt-base-cert-1 {'b': 94308, 'n': 6} digits=319 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes, N+1 proof yes; gmpy2: 2/2
+OK   t57_cyclo cyclo kt-base-cert-1 {'b': 88885, 'n': 6} digits=317 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes, N+1 proof yes; gmpy2: 2/2
+OK   t57_cyclo cyclo kt-base-cert-1 {'b': 73729, 'n': 6} digits=312 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes, N+1 proof yes; gmpy2: 2/2
+OK   t57_cyclo cyclo kt-base-cert-1 {'b': 82769, 'n': 6} digits=315 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes, N+1 proof yes; gmpy2: 2/2
+OK   t57_cyclo cyclo kt-base-cert-1 {'b': 26262, 'n': 6} digits=283 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes, N+1 proof yes; gmpy2: 2/2
+OK   t57_cyclo cyclo kt-base-cert-1 {'b': 26848, 'n': 6} digits=284 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes, N+1 proof yes; gmpy2: 2/2
+OK   t57_cyclo cyclo kt-base-cert-1 {'b': 51329, 'n': 6} digits=302 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes, N+1 proof yes; gmpy2: 2/2
+OK   t57_cyclo cyclo kt-base-cert-1 {'b': 104933, 'n': 6} digits=322 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes, N+1 proof yes; gmpy2: 2/2
+OK   t57_cyclo cyclo kt-base-cert-1 {'b': 103991, 'n': 6} digits=322 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes, N+1 proof yes; gmpy2: 2/2
+OK   t57_cyclo cyclo kt-base-cert-1 {'b': 55753, 'n': 6} digits=304 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes, N+1 proof yes; gmpy2: 2/2
+OK   t57_cyclo cyclo kt-base-cert-1 {'b': 74355, 'n': 6} digits=312 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes, N+1 proof yes; gmpy2: 2/2
+t57_cyclo: 11 finds, status 'survivors exhausted', gerbicz checks 0 failed 0
+OK   t57_same_cyclo-plus10_generic cyclo-plus kt-base-cert-1 {'b': 1557, 'n': 10} digits=3269 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus10_generic cyclo-plus kt-base-cert-1 {'b': 1891, 'n': 10} digits=3356 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus10_generic cyclo-plus kt-base-cert-1 {'b': 1044, 'n': 10} digits=3092 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus10_generic cyclo-plus kt-base-cert-1 {'b': 1375, 'n': 10} digits=3214 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+t57_same_cyclo-plus10_generic: 4 finds, status 'survivors exhausted', gerbicz checks 0 failed 0
+OK   t57_same_cyclo-plus10_vfft cyclo-plus kt-base-cert-1 {'b': 1557, 'n': 10} digits=3269 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus10_vfft cyclo-plus kt-base-cert-1 {'b': 1891, 'n': 10} digits=3356 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus10_vfft cyclo-plus kt-base-cert-1 {'b': 1044, 'n': 10} digits=3092 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus10_vfft cyclo-plus kt-base-cert-1 {'b': 1375, 'n': 10} digits=3214 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+t57_same_cyclo-plus10_vfft: 4 finds, status 'survivors exhausted', gerbicz checks 382 failed 0
+OK   t57_same_cyclo-plus8_generic cyclo-plus kt-base-cert-1 {'b': 700830, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_generic cyclo-plus kt-base-cert-1 {'b': 701001, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_generic cyclo-plus kt-base-cert-1 {'b': 700479, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_generic cyclo-plus kt-base-cert-1 {'b': 700078, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_generic cyclo-plus kt-base-cert-1 {'b': 701751, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_generic cyclo-plus kt-base-cert-1 {'b': 700705, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_generic cyclo-plus kt-base-cert-1 {'b': 700197, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_generic cyclo-plus kt-base-cert-1 {'b': 700697, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_generic cyclo-plus kt-base-cert-1 {'b': 700436, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_generic cyclo-plus kt-base-cert-1 {'b': 700954, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+t57_same_cyclo-plus8_generic: 10 finds, status 'survivors exhausted', gerbicz checks 0 failed 0
+OK   t57_same_cyclo-plus8_vfft cyclo-plus kt-base-cert-1 {'b': 700830, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_vfft cyclo-plus kt-base-cert-1 {'b': 701001, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_vfft cyclo-plus kt-base-cert-1 {'b': 700479, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_vfft cyclo-plus kt-base-cert-1 {'b': 700078, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_vfft cyclo-plus kt-base-cert-1 {'b': 701751, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_vfft cyclo-plus kt-base-cert-1 {'b': 700705, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_vfft cyclo-plus kt-base-cert-1 {'b': 700197, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_vfft cyclo-plus kt-base-cert-1 {'b': 700697, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_vfft cyclo-plus kt-base-cert-1 {'b': 700436, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_cyclo-plus8_vfft cyclo-plus kt-base-cert-1 {'b': 700954, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+t57_same_cyclo-plus8_vfft: 10 finds, status 'survivors exhausted', gerbicz checks 625 failed 0
+OK   t57_same_gfermat10_generic gfermat kt-base-cert-1 {'b': 2462, 'n': 10} digits=3473 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat10_generic gfermat kt-base-cert-1 {'b': 2484, 'n': 10} digits=3477 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat10_generic gfermat kt-base-cert-1 {'b': 2520, 'n': 10} digits=3484 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat10_generic gfermat kt-base-cert-1 {'b': 1632, 'n': 10} digits=3290 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat10_generic gfermat kt-base-cert-1 {'b': 1476, 'n': 10} digits=3246 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+t57_same_gfermat10_generic: 5 finds, status 'survivors exhausted', gerbicz checks 0 failed 0
+OK   t57_same_gfermat10_vfft gfermat kt-base-cert-1 {'b': 2462, 'n': 10} digits=3473 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat10_vfft gfermat kt-base-cert-1 {'b': 2484, 'n': 10} digits=3477 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat10_vfft gfermat kt-base-cert-1 {'b': 2520, 'n': 10} digits=3484 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat10_vfft gfermat kt-base-cert-1 {'b': 1632, 'n': 10} digits=3290 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat10_vfft gfermat kt-base-cert-1 {'b': 1476, 'n': 10} digits=3246 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+t57_same_gfermat10_vfft: 5 finds, status 'survivors exhausted', gerbicz checks 437 failed 0
+OK   t57_same_gfermat8_generic gfermat kt-base-cert-1 {'b': 702196, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_generic gfermat kt-base-cert-1 {'b': 703150, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_generic gfermat kt-base-cert-1 {'b': 702596, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_generic gfermat kt-base-cert-1 {'b': 702982, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_generic gfermat kt-base-cert-1 {'b': 702160, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_generic gfermat kt-base-cert-1 {'b': 703800, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_generic gfermat kt-base-cert-1 {'b': 703458, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_generic gfermat kt-base-cert-1 {'b': 703530, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_generic gfermat kt-base-cert-1 {'b': 700650, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_generic gfermat kt-base-cert-1 {'b': 701042, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+t57_same_gfermat8_generic: 10 finds, status 'survivors exhausted', gerbicz checks 0 failed 0
+OK   t57_same_gfermat8_vfft gfermat kt-base-cert-1 {'b': 702196, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_vfft gfermat kt-base-cert-1 {'b': 703150, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_vfft gfermat kt-base-cert-1 {'b': 702596, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_vfft gfermat kt-base-cert-1 {'b': 702982, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_vfft gfermat kt-base-cert-1 {'b': 702160, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_vfft gfermat kt-base-cert-1 {'b': 703800, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_vfft gfermat kt-base-cert-1 {'b': 703458, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_vfft gfermat kt-base-cert-1 {'b': 703530, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_vfft gfermat kt-base-cert-1 {'b': 700650, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_same_gfermat8_vfft gfermat kt-base-cert-1 {'b': 701042, 'n': 8} digits=1497 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+t57_same_gfermat8_vfft: 10 finds, status 'survivors exhausted', gerbicz checks 853 failed 0
+total: 83 finds, 94 members, 0 failed
+== 02:55:06 C, D. kt prove again, whole: known primes, composites, rule-line probable primes, parameters outside the rules
+OK   em-norm p of gmpy2 below 11000: [5, 7, 11, 17, 19, 79, 163, 193, 239, 317, 353, 659, 709, 1049, 1103, 1759, 2029, 5153, 7541, 9049, 10453]; recalled [5, 7, 11, 17, 19, 79, 163, 193, 239, 317, 353, 659, 709, 1049, 1103, 1759, 2029, 5153, 7541, 9049, 10453]
+C. known primes (and D's gmult j = 1 diagonal): kt prove
+OK   gfermat {'b': 2, 'n': 1}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b2_n1.cert (kt-base-cert-1) written and re-checked
+OK   gfermat {'b': 2, 'n': 2}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b2_n2.cert (kt-base-cert-1) written and re-checked
+OK   gfermat {'b': 2, 'n': 3}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b2_n3.cert (kt-base-cert-1) written and re-checked
+OK   gfermat {'b': 2, 'n': 4}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b2_n4.cert (kt-base-cert-1) written and re-checked
+OK   gfermat {'b': 30, 'n': 5}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b30_n5.cert (kt-base-cert-1) written and re-checked
+OK   gfermat {'b': 102, 'n': 6}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b102_n6.cert (kt-base-cert-1) written and re-checked
+OK   gfermat {'b': 120, 'n': 7}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b120_n7.cert (kt-base-cert-1) written and re-checked
+OK   gfermat {'b': 278, 'n': 8}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b278_n8.cert (kt-base-cert-1) written and re-checked
+OK   gfermat {'b': 46, 'n': 9}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b46_n9.cert (kt-base-cert-1) written and re-checked
+OK   gfermat {'b': 824, 'n': 10}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b824_n10.cert (kt-base-cert-1) written and re-checked
+OK   gfermat {'b': 150, 'n': 11}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b150_n11.cert (kt-base-cert-1) written and re-checked
+OK   gfermat {'b': 1534, 'n': 12}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b1534_n12.cert (kt-base-cert-1) written and re-checked
+OK   gfermat {'b': 30406, 'n': 13}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b30406_n13.cert (kt-base-cert-1) written and re-checked
+OK   gm-norm {'p': 3}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p3.cert (kt-sparse-cert-1) written and re-checked
+OK   gm-norm {'p': 5}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p5.cert (kt-sparse-cert-1) written and re-checked
+OK   gm-norm {'p': 7}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p7.cert (kt-sparse-cert-1) written and re-checked
+OK   gm-norm {'p': 11}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p11.cert (kt-sparse-cert-1) written and re-checked
+OK   gm-norm {'p': 19}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p19.cert (kt-sparse-cert-1) written and re-checked
+OK   gm-norm {'p': 29}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p29.cert (kt-sparse-cert-1) written and re-checked
+OK   gm-norm {'p': 47}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p47.cert (kt-sparse-cert-1) written and re-checked
+OK   gm-norm {'p': 73}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p73.cert (kt-sparse-cert-1) written and re-checked
+OK   gm-norm {'p': 79}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p79.cert (kt-sparse-cert-1) written and re-checked
+OK   gm-norm {'p': 113}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p113.cert (kt-sparse-cert-1) written and re-checked
+OK   gm-norm {'p': 151}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p151.cert (kt-sparse-cert-1) written and re-checked
+OK   gm-norm {'p': 157}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p157.cert (kt-sparse-cert-1) written and re-checked
+OK   gm-norm {'p': 163}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p163.cert (kt-sparse-cert-1) written and re-checked
+OK   gm-norm {'p': 167}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p167.cert (kt-sparse-cert-1) written and re-checked
+OK   gm-norm {'p': 239}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p239.cert (kt-sparse-cert-1) written and re-checked
+OK   gm-norm {'p': 241}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p241.cert (kt-sparse-cert-1) written and re-checked
+OK   gm-norm {'p': 283}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p283.cert (kt-sparse-cert-1) written and re-checked
+OK   gm-norm {'p': 353}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p353.cert (kt-sparse-cert-1) written and re-checked
+OK   gm-norm {'p': 367}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p367.cert (kt-sparse-cert-1) written and re-checked
+OK   gm-norm {'p': 379}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p379.cert (kt-sparse-cert-1) written and re-checked
+OK   gm-norm {'p': 457}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p457.cert (kt-sparse-cert-1) written and re-checked
+OK   gm-norm {'p': 997}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p997.cert (kt-sparse-cert-1) written and re-checked
+OK   gm-norm {'p': 1367}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p1367.cert (kt-sparse-cert-1) written and re-checked
+OK   gm-norm {'p': 3041}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p3041.cert (kt-sparse-cert-1) written and re-checked
+OK   gm-norm {'p': 10141}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p10141.cert (kt-sparse-cert-1) written and re-checked
+OK   gm-norm {'p': 14699}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gm-norm_p14699.cert (kt-sparse-cert-1) written and re-checked
+OK   em-norm {'p': 5}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_em-norm_p5.cert (kt-sparse-cert-1) written and re-checked
+OK   em-norm {'p': 7}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_em-norm_p7.cert (kt-sparse-cert-1) written and re-checked
+OK   em-norm {'p': 11}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_em-norm_p11.cert (kt-sparse-cert-1) written and re-checked
+OK   em-norm {'p': 17}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_em-norm_p17.cert (kt-sparse-cert-1) written and re-checked
+OK   em-norm {'p': 19}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_em-norm_p19.cert (kt-sparse-cert-1) written and re-checked
+OK   em-norm {'p': 79}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_em-norm_p79.cert (kt-sparse-cert-1) written and re-checked
+OK   em-norm {'p': 163}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_em-norm_p163.cert (kt-sparse-cert-1) written and re-checked
+OK   em-norm {'p': 193}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_em-norm_p193.cert (kt-sparse-cert-1) written and re-checked
+OK   em-norm {'p': 239}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_em-norm_p239.cert (kt-sparse-cert-1) written and re-checked
+OK   em-norm {'p': 317}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_em-norm_p317.cert (kt-sparse-cert-1) written and re-checked
+OK   em-norm {'p': 353}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_em-norm_p353.cert (kt-sparse-cert-1) written and re-checked
+OK   em-norm {'p': 659}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_em-norm_p659.cert (kt-sparse-cert-1) written and re-checked
+OK   em-norm {'p': 709}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_em-norm_p709.cert (kt-sparse-cert-1) written and re-checked
+OK   em-norm {'p': 1049}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_em-norm_p1049.cert (kt-sparse-cert-1) written and re-checked
+OK   em-norm {'p': 1103}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_em-norm_p1103.cert (kt-sparse-cert-1) written and re-checked
+OK   em-norm {'p': 1759}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_em-norm_p1759.cert (kt-sparse-cert-1) written and re-checked
+OK   em-norm {'p': 2029}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_em-norm_p2029.cert (kt-sparse-cert-1) written and re-checked
+OK   em-norm {'p': 5153}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_em-norm_p5153.cert (kt-sparse-cert-1) written and re-checked
+OK   em-norm {'p': 7541}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_em-norm_p7541.cert (kt-sparse-cert-1) written and re-checked
+OK   em-norm {'p': 9049}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_em-norm_p9049.cert (kt-sparse-cert-1) written and re-checked
+OK   em-norm {'p': 10453}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_em-norm_p10453.cert (kt-sparse-cert-1) written and re-checked
+OK   gfermat {'b': 2453221058, 'n': 5}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_gfermat_b2453221058_n5.cert (kt-base-cert-1) written and re-checked
+OK   cyclo-plus {'b': 2936493568, 'n': 5}: exit 0; verdict: prime, proven; certificate <t57>\certs\t57_prove_cyclo-plus_b2936493568_n5.cert (kt-base-cert-1) written and re-checked
+FAIL gmult {'a': 35705, 'b': 35705, 'l': 32, 'j': 1}: exit 0; ['certificate: <t57>\\certs\\t57_prove_gmult_a35705_b35705_l32_j1.cert (re-checked)']
+D. composites: kt prove against gmpy2
+OK   gfermat {'b': 2, 'n': 5} (composite by gmpy2): exit 0; verdict: not a prime
+OK   gfermat {'b': 4, 'n': 4} (composite by gmpy2): exit 0; verdict: not a prime
+OK   gfermat {'b': 2, 'n': 6} (composite by gmpy2): exit 0; verdict: not a prime
+OK   gfermat {'n': 8, 'b': 64700000} (composite by gmpy2): exit 0; verdict: not a prime
+OK   cyclo-plus {'n': 8, 'b': 720000} (composite by gmpy2): exit 0; verdict: not a prime
+OK   cyclo-minus {'n': 8, 'b': 720000} (composite by gmpy2): exit 0; verdict: not a prime
+OK   cyclo {'n': 6, 'b': 20000} (composite by gmpy2): exit 0; verdict: not a twin
+OK   roof {'m': 2490, 'k': 2379852357570600000} (composite by gmpy2): exit 0; verdict: not a prime
+OK   gm-norm {'p': 13} (composite by gmpy2): exit 0; verdict: not a prime
+OK   em-norm {'p': 13} (composite by gmpy2): exit 0; verdict: not a prime
+FAIL gspiral {'b': 63780439, 'l': 64, 'a': 6330001} (composite by gmpy2): exit 0; ['not a prime: |(6330001+63780439i)^64-i|^2']
+FAIL gspiral-mirror {'b': 63780439, 'l': 64, 'a': 6330001} (composite by gmpy2): exit 0; ['not a prime: |(6330001+63780439i)^64+i|^2']
+FAIL gmult {'b': 63435988, 'l': 64, 'j': 1, 'a': 7340000} (composite by gmpy2): exit 0; ['not a prime: |(1+i)^1*(7340000+63435988i)^64-i|^2']
+FAIL espiral {'b': 184330, 'l': 96, 'a': 110000} (composite by gmpy2): exit 0; ['not a prime: Norm((110000+184330w)^96+w)']
+D. probable primes on the rule's lines: kt prove says 'not proved'
+FAIL gspiral {'a': 35023, 'b': 35023, 'l': 32}: exit 0; None; certificate written: False
+     |(35023+35023i)^32-i|^2 (301 digits): a probable prime, not proved by this method: the largest order a point can have, e(Lambda) (about 10^150.5), does not exceed (N^(1/4) + 1)^2 (about 10^150.4); z lies on a line where c·z^L is a unit times a whole number W (the axes and the diagonals a = ±b), so the group of the curve is far from cyclic and no point reaches the bound; there N = W^2 + 1 or a sq
+FAIL gspiral-mirror {'a': 35023, 'b': 35023, 'l': 32}: exit 0; None; certificate written: False
+     |(35023+35023i)^32+i|^2 (301 digits): a probable prime, not proved by this method: the largest order a point can have, e(Lambda) (about 10^150.5), does not exceed (N^(1/4) + 1)^2 (about 10^150.4); z lies on a line where c·z^L is a unit times a whole number W (the axes and the diagonals a = ±b), so the group of the curve is far from cyclic and no point reaches the bound; there N = W^2 + 1 or a sq
+FAIL gmult {'a': 35173, 'b': 35173, 'l': 32, 'j': 4}: exit 0; None; certificate written: False
+     |(1+i)^4*(35173+35173i)^32-i|^2 (302 digits): a probable prime, not proved by this method: the largest order a point can have, e(Lambda) (about 10^151.1), does not exceed (N^(1/4) + 1)^2 (about 10^151.0); z lies on a line where c·z^L is a unit times a whole number W (the axes and the diagonals a = ±b), so the group of the curve is far from cyclic and no point reaches the bound; there N = W^2 + 1
+FAIL espiral {'a': 1432, 'b': 1432, 'l': 48}: exit 0; None; certificate written: False
+     Norm((1432+1432w)^48+w) (303 digits): a probable prime, not proved by this method: the largest order a point can have, e(Lambda) (about 10^151.7), does not exceed (N^(1/4) + 1)^2 (about 10^151.6); z lies on a line where z^L is a unit times a whole number W (b = 0, a = 0, a = b, or a unit times 1 - w), so the group of the curve is far from cyclic and no point reaches the bound; there N = W^2 +/- W 
+D. parameters outside the rules: kt prove refuses
+FAIL gfermat {'b': 3, 'n': 5}: exit 0; verdict: not a prime
+OK   gm-norm {'p': 9}: exit 1; kt: error: kind gm-norm: p must be an odd prime below 2^31, got 9
+OK   em-norm {'p': 3}: exit 1; kt: error: kind em-norm: p must be a prime from 5 to below 2^31, got 3
+OK   roof {'k': 4, 'm': 100}: exit 1; kt: error: kind roof: k must be a multiple of 3 with 3 <= k < 2^m and k < 2^62, got k = 4 at m = 100
+OK   gspiral {'a': 35024, 'b': 35023, 'l': 32}: exit 1; kt: error: kind gspiral: a and b must be both even or both odd (else N is even), got a = 35024, b = 35023
+OK   gmult {'a': 35705, 'b': 35705, 'l': 32, 'j': 65}: exit 1; kt: error: kind gmult: j must be 1 to 64, got 65
+OK   espiral {'a': 1432, 'b': 1432, 'l': 5}: exit 1; kt: error: kind espiral: L must be 2^k or 3*2^k, from 1 to 2^24, got 5
+C. certificates of kt prove through both checkers, PFGW and gmpy2
+OK   t57_prove_gfermat_b2_n1.cert gfermat kt-base-cert-1 {'b': 2, 'n': 1} digits=1 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gfermat_b2_n2.cert gfermat kt-base-cert-1 {'b': 2, 'n': 2} digits=2 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gfermat_b2_n3.cert gfermat kt-base-cert-1 {'b': 2, 'n': 3} digits=3 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gfermat_b2_n4.cert gfermat kt-base-cert-1 {'b': 2, 'n': 4} digits=5 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gfermat_b30_n5.cert gfermat kt-base-cert-1 {'b': 30, 'n': 5} digits=48 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gfermat_b102_n6.cert gfermat kt-base-cert-1 {'b': 102, 'n': 6} digits=129 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gfermat_b120_n7.cert gfermat kt-base-cert-1 {'b': 120, 'n': 7} digits=267 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gfermat_b278_n8.cert gfermat kt-base-cert-1 {'b': 278, 'n': 8} digits=626 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gfermat_b46_n9.cert gfermat kt-base-cert-1 {'b': 46, 'n': 9} digits=852 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gfermat_b824_n10.cert gfermat kt-base-cert-1 {'b': 824, 'n': 10} digits=2986 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gfermat_b150_n11.cert gfermat kt-base-cert-1 {'b': 150, 'n': 11} digits=4457 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gfermat_b1534_n12.cert gfermat kt-base-cert-1 {'b': 1534, 'n': 12} digits=13050 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gfermat_b30406_n13.cert gfermat kt-base-cert-1 {'b': 30406, 'n': 13} digits=36725 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p3.cert gm-norm kt-sparse-cert-1 {'p': 3} digits=2 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p5.cert gm-norm kt-sparse-cert-1 {'p': 5} digits=2 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p7.cert gm-norm kt-sparse-cert-1 {'p': 7} digits=3 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p11.cert gm-norm kt-sparse-cert-1 {'p': 11} digits=4 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p19.cert gm-norm kt-sparse-cert-1 {'p': 19} digits=6 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p29.cert gm-norm kt-sparse-cert-1 {'p': 29} digits=9 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p47.cert gm-norm kt-sparse-cert-1 {'p': 47} digits=15 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p73.cert gm-norm kt-sparse-cert-1 {'p': 73} digits=22 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p79.cert gm-norm kt-sparse-cert-1 {'p': 79} digits=24 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p113.cert gm-norm kt-sparse-cert-1 {'p': 113} digits=35 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p151.cert gm-norm kt-sparse-cert-1 {'p': 151} digits=46 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p157.cert gm-norm kt-sparse-cert-1 {'p': 157} digits=48 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p163.cert gm-norm kt-sparse-cert-1 {'p': 163} digits=50 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p167.cert gm-norm kt-sparse-cert-1 {'p': 167} digits=51 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p239.cert gm-norm kt-sparse-cert-1 {'p': 239} digits=72 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p241.cert gm-norm kt-sparse-cert-1 {'p': 241} digits=73 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p283.cert gm-norm kt-sparse-cert-1 {'p': 283} digits=86 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p353.cert gm-norm kt-sparse-cert-1 {'p': 353} digits=107 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p367.cert gm-norm kt-sparse-cert-1 {'p': 367} digits=111 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p379.cert gm-norm kt-sparse-cert-1 {'p': 379} digits=115 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p457.cert gm-norm kt-sparse-cert-1 {'p': 457} digits=138 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p997.cert gm-norm kt-sparse-cert-1 {'p': 997} digits=301 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p1367.cert gm-norm kt-sparse-cert-1 {'p': 1367} digits=412 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p3041.cert gm-norm kt-sparse-cert-1 {'p': 3041} digits=916 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p10141.cert gm-norm kt-sparse-cert-1 {'p': 10141} digits=3053 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gm-norm_p14699.cert gm-norm kt-sparse-cert-1 {'p': 14699} digits=4425 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_em-norm_p5.cert em-norm kt-sparse-cert-1 {'p': 5} digits=3 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_em-norm_p7.cert em-norm kt-sparse-cert-1 {'p': 7} digits=4 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_em-norm_p11.cert em-norm kt-sparse-cert-1 {'p': 11} digits=6 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_em-norm_p17.cert em-norm kt-sparse-cert-1 {'p': 17} digits=9 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_em-norm_p19.cert em-norm kt-sparse-cert-1 {'p': 19} digits=10 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_em-norm_p79.cert em-norm kt-sparse-cert-1 {'p': 79} digits=38 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_em-norm_p163.cert em-norm kt-sparse-cert-1 {'p': 163} digits=78 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_em-norm_p193.cert em-norm kt-sparse-cert-1 {'p': 193} digits=93 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_em-norm_p239.cert em-norm kt-sparse-cert-1 {'p': 239} digits=115 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_em-norm_p317.cert em-norm kt-sparse-cert-1 {'p': 317} digits=152 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_em-norm_p353.cert em-norm kt-sparse-cert-1 {'p': 353} digits=169 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_em-norm_p659.cert em-norm kt-sparse-cert-1 {'p': 659} digits=315 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_em-norm_p709.cert em-norm kt-sparse-cert-1 {'p': 709} digits=339 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_em-norm_p1049.cert em-norm kt-sparse-cert-1 {'p': 1049} digits=501 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_em-norm_p1103.cert em-norm kt-sparse-cert-1 {'p': 1103} digits=527 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_em-norm_p1759.cert em-norm kt-sparse-cert-1 {'p': 1759} digits=840 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_em-norm_p2029.cert em-norm kt-sparse-cert-1 {'p': 2029} digits=969 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_em-norm_p5153.cert em-norm kt-sparse-cert-1 {'p': 5153} digits=2459 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_em-norm_p7541.cert em-norm kt-sparse-cert-1 {'p': 7541} digits=3598 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_em-norm_p9049.cert em-norm kt-sparse-cert-1 {'p': 9049} digits=4318 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_em-norm_p10453.cert em-norm kt-sparse-cert-1 {'p': 10453} digits=4988 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_gfermat_b2453221058_n5.cert gfermat kt-base-cert-1 {'b': 2453221058, 'n': 5} digits=301 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+OK   t57_prove_cyclo-plus_b2936493568_n5.cert cyclo-plus kt-base-cert-1 {'b': 2936493568, 'n': 5} digits=303 kt-recheck=OK recheck_cert.py=OK PFGW: N-1 proof yes; gmpy2: 1/1
+total C and D: 63 proved asked, 62 certificates, 10 failed
+== 03:30:47 T57 resume done
+== 03:13 (run by hand during the resume, see TESTS.md T57) the gmult j = 1 diagonal's certificate from kt prove: py -3.11 logs/t57_check.py certs results/stage2/t57/certs/t57_prove_gmult_a35705_b35705_l32_j1.cert
+OK   t57_prove_gmult_a35705_b35705_l32_j1.cert gmult kt-cm-cert-1 {'b': 35705, 'a': 35705, 'L': 32, 'j': 1} digits=302 kt-recheck=OK recheck_cert.py=OK PFGW: PRP yes; gmpy2: 1/1
+total: 1 certificates, 1 numbers, 0 failed

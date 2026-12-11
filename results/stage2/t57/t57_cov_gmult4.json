@@ -1,0 +1,95 @@
+{
+  "format": "kt-hunt-2",
+  "tag": "t57_cov_gmult4",
+  "settings": {
+    "mode": "record",
+    "k": "35173",
+    "k_bits": null,
+    "digits": 0,
+    "m": null,
+    "e": 4,
+    "range_lo": 34573,
+    "range_hi": 35773,
+    "seed": 57,
+    "depth": "auto",
+    "reduce": "generic",
+    "reduce_resolved": "generic",
+    "exact_digits": false,
+    "chain": "gmp",
+    "kind": "gmult",
+    "n": 32
+  },
+  "k_label": null,
+  "depth_rule": "fixed rule of the spiral family: B = 2^20 x (D/100)^2 within [2^20, 2^40], D the digits of the window's first candidate; every window sieved to the first window's depth",
+  "threads": 12,
+  "twins_target": null,
+  "pair_digits": [
+    302,
+    303
+  ],
+  "candidates": 1200,
+  "sieve_file": "sieve/t57_cov_gmult4.sieve",
+  "sieve_stages": [
+    {
+      "from_p": 2,
+      "to_p": 9563432,
+      "removed": 1179,
+      "seconds": 0.2037203,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.002073489058524173,
+      "survivors": 21,
+      "value_factor": null
+    }
+  ],
+  "depth": 9563432,
+  "sieve_seconds": 0.2078583,
+  "t_test": 0.0008427,
+  "t_test_samples": [
+    0.0010121,
+    0.0008421,
+    0.0008427
+  ],
+  "survivors": 21,
+  "expected_tests_per_twin": 3.040220207042684,
+  "next_index": 21,
+  "tests_minus": 0,
+  "tests_plus": 21,
+  "minus_primes": 0,
+  "twins": [],
+  "rejected": [
+    {
+      "k": "35173",
+      "m": 32,
+      "index": 3,
+      "reason": "not proved by this method: the largest order a point can have, e(Lambda) (about 10^151.1), does not exceed (N^(1/4) + 1)^2 (about 10^151.0); z lies on a line where c·z^L is a unit times a whole number W (the axes and the diagonals a = ±b), so the group of the curve is far from cyclic and no point reaches the bound; there N = W^2 + 1 or a square, and with c = 1, N = b^(2^n) + 1: kind gfermat proves such numbers by N - 1"
+    }
+  ],
+  "test_seconds": 0.0052733,
+  "total_seconds": 0.2238438,
+  "status": "survivors exhausted",
+  "sessions": [
+    {
+      "started_utc": "2026-12-11T01:04:04Z",
+      "threads": 12,
+      "tests_minus": 21,
+      "seconds": 0.2238412,
+      "stop": "survivors exhausted",
+      "batch": 4096,
+      "spot_check": 0,
+      "simd": "",
+      "device": "cpu"
+    }
+  ],
+  "fft_fallbacks": 0,
+  "max_fft_error": 0.0,
+  "spot_checks": 0,
+  "spot_disagreements": 0,
+  "plus_checks": 0,
+  "plus_disagreements": 0,
+  "gerbicz_checks": 21,
+  "gerbicz_failures": 0,
+  "fermat_prp": 1,
+  "fermat_pseudoprimes": 0,
+  "trial": null,
+  "device": null
+}

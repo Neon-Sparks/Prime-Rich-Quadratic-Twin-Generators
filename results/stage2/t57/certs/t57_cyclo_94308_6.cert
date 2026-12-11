@@ -1,0 +1,10 @@
+format = kt-base-cert-1
+kind = cyclo
+b = 94308
+n = 6
+member = b^(2^n)-b^(2^(n-1))+1 prime by N-1 (Pocklington), F = b^(2^(n-1)), a = 2:7 3:5 29:2 271:2
+member = b^(2^n)-b^(2^(n-1))-1 prime by N+1 (Morrison), F = b^(2^(n-1))*(b^2-1), P = 3, Q = 7
+digits = 319
+found = 2026-12-11T01:01:53Z
+seconds = 0.0276168
+program = kt 0.4.0

@@ -1,0 +1,9 @@
+format = kt-base-cert-1
+kind = cyclo-plus
+b = 1557
+n = 10
+member = b^(2^n)-b^(2^(n-1))+1 prime by N-1 (Pocklington), F = b^(2^(n-1)), a = 3:2 173:2
+digits = 3269
+found = 2026-12-11T01:06:30Z
+seconds = 1.2118039999999999
+program = kt 0.4.0

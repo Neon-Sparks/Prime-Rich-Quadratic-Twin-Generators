@@ -1,0 +1,146 @@
+{
+  "format": "kt-hunt-2",
+  "tag": "t57_cov_gspiral-mirror",
+  "settings": {
+    "mode": "record",
+    "k": "35023",
+    "k_bits": null,
+    "digits": 0,
+    "m": null,
+    "e": null,
+    "range_lo": 34423,
+    "range_hi": 35623,
+    "seed": 57,
+    "depth": "auto",
+    "reduce": "generic",
+    "reduce_resolved": "generic",
+    "exact_digits": false,
+    "chain": "gmp",
+    "kind": "gspiral-mirror",
+    "n": 32
+  },
+  "k_label": null,
+  "depth_rule": "fixed rule of the spiral family: B = 2^20 x (D/100)^2 within [2^20, 2^40], D the digits of the window's first candidate; every window sieved to the first window's depth",
+  "threads": 12,
+  "twins_target": null,
+  "pair_digits": [
+    301,
+    301
+  ],
+  "candidates": 600,
+  "sieve_file": "sieve/t57_cov_gspiral-mirror.sieve",
+  "sieve_stages": [
+    {
+      "from_p": 2,
+      "to_p": 9500203,
+      "removed": 424,
+      "seconds": 0.0311596,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.0008818754716981132,
+      "survivors": 176,
+      "value_factor": null
+    }
+  ],
+  "depth": 9500203,
+  "sieve_seconds": 0.0340818,
+  "t_test": 0.0008108,
+  "t_test_samples": [
+    0.0008108,
+    0.0007685,
+    0.0009261
+  ],
+  "survivors": 176,
+  "expected_tests_per_twin": 101.47300047840707,
+  "next_index": 176,
+  "tests_minus": 0,
+  "tests_plus": 176,
+  "minus_primes": 0,
+  "twins": [
+    {
+      "k": "35171",
+      "m": 32,
+      "c": 35023,
+      "digits": 301,
+      "cert": "certs/t57_cov_gspiral-mirror_35171_35023_32.cert",
+      "seconds": 0.0625073,
+      "index": 27,
+      "status": "proven"
+    },
+    {
+      "k": "34661",
+      "m": 32,
+      "c": 35023,
+      "digits": 301,
+      "cert": "certs/t57_cov_gspiral-mirror_34661_35023_32.cert",
+      "seconds": 0.045257,
+      "index": 75,
+      "status": "proven"
+    },
+    {
+      "k": "34437",
+      "m": 32,
+      "c": 35023,
+      "digits": 301,
+      "cert": "certs/t57_cov_gspiral-mirror_34437_35023_32.cert",
+      "seconds": 0.0610287,
+      "index": 112,
+      "status": "proven"
+    },
+    {
+      "k": "34901",
+      "m": 32,
+      "c": 35023,
+      "digits": 301,
+      "cert": "certs/t57_cov_gspiral-mirror_34901_35023_32.cert",
+      "seconds": 0.0483086,
+      "index": 116,
+      "status": "proven"
+    },
+    {
+      "k": "34665",
+      "m": 32,
+      "c": 35023,
+      "digits": 301,
+      "cert": "certs/t57_cov_gspiral-mirror_34665_35023_32.cert",
+      "seconds": 0.0383559,
+      "index": 142,
+      "status": "proven"
+    }
+  ],
+  "rejected": [
+    {
+      "k": "35023",
+      "m": 32,
+      "index": 46,
+      "reason": "not proved by this method: the largest order a point can have, e(Lambda) (about 10^150.5), does not exceed (N^(1/4) + 1)^2 (about 10^150.4); z lies on a line where c·z^L is a unit times a whole number W (the axes and the diagonals a = ±b), so the group of the curve is far from cyclic and no point reaches the bound; there N = W^2 + 1 or a square, and with c = 1, N = b^(2^n) + 1: kind gfermat proves such numbers by N - 1"
+    }
+  ],
+  "test_seconds": 0.1519164,
+  "total_seconds": 0.1966205,
+  "status": "survivors exhausted",
+  "sessions": [
+    {
+      "started_utc": "2026-12-11T01:04:04Z",
+      "threads": 12,
+      "tests_minus": 176,
+      "seconds": 0.1966179,
+      "stop": "survivors exhausted",
+      "batch": 4096,
+      "spot_check": 0,
+      "simd": "",
+      "device": "cpu"
+    }
+  ],
+  "fft_fallbacks": 0,
+  "max_fft_error": 0.0,
+  "spot_checks": 0,
+  "spot_disagreements": 0,
+  "plus_checks": 0,
+  "plus_disagreements": 0,
+  "gerbicz_checks": 176,
+  "gerbicz_failures": 0,
+  "fermat_prp": 6,
+  "fermat_pseudoprimes": 0,
+  "trial": null,
+  "device": null
+}

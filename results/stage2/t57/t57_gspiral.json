@@ -1,0 +1,179 @@
+{
+  "format": "kt-hunt-2",
+  "tag": "t57_gspiral",
+  "settings": {
+    "mode": "record",
+    "k": "63780439",
+    "k_bits": null,
+    "digits": 0,
+    "m": null,
+    "e": null,
+    "range_lo": 6330001,
+    "range_hi": 6336001,
+    "seed": 57,
+    "depth": "auto",
+    "reduce": "generic",
+    "reduce_resolved": "generic",
+    "exact_digits": false,
+    "chain": "gmp",
+    "kind": "gspiral",
+    "n": 64
+  },
+  "k_label": null,
+  "depth_rule": "fixed rule of the spiral family: B = 2^20 x (D/100)^2 within [2^20, 2^40], D the digits of the window's first candidate; every window sieved to the first window's depth",
+  "threads": 12,
+  "twins_target": null,
+  "pair_digits": [
+    1000,
+    1000
+  ],
+  "candidates": 3000,
+  "sieve_file": "sieve/t57_gspiral.sieve",
+  "sieve_stages": [
+    {
+      "from_p": 2,
+      "to_p": 104857600,
+      "removed": 2357,
+      "seconds": 0.089779,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.0004570844293593551,
+      "survivors": 643,
+      "value_factor": null
+    }
+  ],
+  "depth": 104857600,
+  "sieve_seconds": 0.0936718,
+  "t_test": 0.0122052,
+  "t_test_samples": [
+    0.0131974,
+    0.0122052,
+    0.0112831
+  ],
+  "survivors": 643,
+  "expected_tests_per_twin": 246.58089906623198,
+  "next_index": 643,
+  "tests_minus": 0,
+  "tests_plus": 643,
+  "minus_primes": 0,
+  "twins": [
+    {
+      "k": "6333981",
+      "m": 64,
+      "c": 63780439,
+      "digits": 1000,
+      "cert": "certs/t57_gspiral_6333981_63780439_64.cert",
+      "seconds": 1.4878098,
+      "index": 16,
+      "status": "proven"
+    },
+    {
+      "k": "6331449",
+      "m": 64,
+      "c": 63780439,
+      "digits": 1000,
+      "cert": "certs/t57_gspiral_6331449_63780439_64.cert",
+      "seconds": 1.3705929000000001,
+      "index": 95,
+      "status": "proven"
+    },
+    {
+      "k": "6331355",
+      "m": 64,
+      "c": 63780439,
+      "digits": 1000,
+      "cert": "certs/t57_gspiral_6331355_63780439_64.cert",
+      "seconds": 1.1284474,
+      "index": 190,
+      "status": "proven"
+    },
+    {
+      "k": "6335469",
+      "m": 64,
+      "c": 63780439,
+      "digits": 1000,
+      "cert": "certs/t57_gspiral_6335469_63780439_64.cert",
+      "seconds": 1.3902294,
+      "index": 370,
+      "status": "proven"
+    },
+    {
+      "k": "6335727",
+      "m": 64,
+      "c": 63780439,
+      "digits": 1000,
+      "cert": "certs/t57_gspiral_6335727_63780439_64.cert",
+      "seconds": 1.4547197,
+      "index": 427,
+      "status": "proven"
+    },
+    {
+      "k": "6334087",
+      "m": 64,
+      "c": 63780439,
+      "digits": 1000,
+      "cert": "certs/t57_gspiral_6334087_63780439_64.cert",
+      "seconds": 0.6257351,
+      "index": 437,
+      "status": "proven"
+    },
+    {
+      "k": "6331653",
+      "m": 64,
+      "c": 63780439,
+      "digits": 1000,
+      "cert": "certs/t57_gspiral_6331653_63780439_64.cert",
+      "seconds": 1.5095693,
+      "index": 446,
+      "status": "proven"
+    },
+    {
+      "k": "6332483",
+      "m": 64,
+      "c": 63780439,
+      "digits": 1000,
+      "cert": "certs/t57_gspiral_6332483_63780439_64.cert",
+      "seconds": 1.2906599,
+      "index": 570,
+      "status": "proven"
+    },
+    {
+      "k": "6333863",
+      "m": 64,
+      "c": 63780439,
+      "digits": 1000,
+      "cert": "certs/t57_gspiral_6333863_63780439_64.cert",
+      "seconds": 1.2616584,
+      "index": 605,
+      "status": "proven"
+    }
+  ],
+  "rejected": [],
+  "test_seconds": 4.5336074,
+  "total_seconds": 4.672472,
+  "status": "survivors exhausted",
+  "sessions": [
+    {
+      "started_utc": "2026-12-11T01:03:44Z",
+      "threads": 12,
+      "tests_minus": 643,
+      "seconds": 4.6724689,
+      "stop": "survivors exhausted",
+      "batch": 4096,
+      "spot_check": 0,
+      "simd": "",
+      "device": "cpu"
+    }
+  ],
+  "fft_fallbacks": 0,
+  "max_fft_error": 0.0,
+  "spot_checks": 0,
+  "spot_disagreements": 0,
+  "plus_checks": 0,
+  "plus_disagreements": 0,
+  "gerbicz_checks": 643,
+  "gerbicz_failures": 0,
+  "fermat_prp": 9,
+  "fermat_pseudoprimes": 0,
+  "trial": null,
+  "device": null
+}

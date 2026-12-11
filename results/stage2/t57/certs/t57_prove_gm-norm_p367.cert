@@ -1,0 +1,8 @@
+format = kt-sparse-cert-1
+kind = gm-norm
+p = 367
+member = 2^p-2^((p+1)/2)+1 prime by Proth, F = 2^184, a = 3
+digits = 111
+found = 2026-12-11T03:08:36Z
+seconds = 0.0001285
+program = kt 0.4.0

@@ -1,0 +1,9 @@
+format = kt-base-cert-1
+kind = gfermat
+b = 702982
+n = 8
+member = b^(2^n)+1 prime by N-1 (Pocklington), F = b^(2^n), a = 2:3 7:3 149:2 337:2
+digits = 1497
+found = 2026-12-11T01:04:10Z
+seconds = 0.057614375
+program = kt 0.4.0

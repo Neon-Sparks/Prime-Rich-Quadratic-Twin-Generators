@@ -1,0 +1,189 @@
+{
+  "format": "kt-hunt-2",
+  "tag": "t57_same_cyclo-plus8_generic",
+  "settings": {
+    "mode": "record",
+    "k": null,
+    "k_bits": null,
+    "digits": 1497,
+    "m": null,
+    "e": null,
+    "range_lo": 700000,
+    "range_hi": 702000,
+    "seed": 57,
+    "depth": "auto",
+    "reduce": "generic",
+    "reduce_resolved": "generic",
+    "exact_digits": false,
+    "chain": "gmp",
+    "kind": "cyclo-plus",
+    "n": 8
+  },
+  "k_label": null,
+  "depth_rule": "fixed rule of the base family: B = 2^20 x (D/100)^2 within [2^20, 2^40], D the digits of the window's first b; every window sieved to the first window's depth",
+  "threads": 12,
+  "twins_target": null,
+  "pair_digits": [
+    1497,
+    1497
+  ],
+  "candidates": 2000,
+  "sieve_file": "sieve/t57_same_cyclo-plus8_generic.sieve",
+  "sieve_stages": [
+    {
+      "from_p": 3,
+      "to_p": 234986825,
+      "removed": 1375,
+      "seconds": 0.3776158,
+      "threads": 12,
+      "thread_seconds_per_removed": 0.0032955560727272724,
+      "survivors": 625,
+      "value_factor": null
+    }
+  ],
+  "depth": 234986825,
+  "sieve_seconds": 0.3830359,
+  "t_test": 0.1050954,
+  "t_test_samples": [
+    0.1321786,
+    0.1030969,
+    0.1050954
+  ],
+  "survivors": 625,
+  "expected_tests_per_twin": 100.37294113156311,
+  "next_index": 625,
+  "tests_minus": 0,
+  "tests_plus": 625,
+  "minus_primes": 0,
+  "twins": [
+    {
+      "k": "700830",
+      "m": 8,
+      "c": null,
+      "digits": 1497,
+      "cert": "certs/t57_same_cyclo-plus8_generic_700830_8.cert",
+      "seconds": 1.9407267,
+      "index": 26,
+      "status": "proven"
+    },
+    {
+      "k": "701001",
+      "m": 8,
+      "c": null,
+      "digits": 1497,
+      "cert": "certs/t57_same_cyclo-plus8_generic_701001_8.cert",
+      "seconds": 0.2603417,
+      "index": 89,
+      "status": "proven"
+    },
+    {
+      "k": "700479",
+      "m": 8,
+      "c": null,
+      "digits": 1497,
+      "cert": "certs/t57_same_cyclo-plus8_generic_700479_8.cert",
+      "seconds": 0.2946726,
+      "index": 103,
+      "status": "proven"
+    },
+    {
+      "k": "700078",
+      "m": 8,
+      "c": null,
+      "digits": 1497,
+      "cert": "certs/t57_same_cyclo-plus8_generic_700078_8.cert",
+      "seconds": 1.6645273,
+      "index": 136,
+      "status": "proven"
+    },
+    {
+      "k": "701751",
+      "m": 8,
+      "c": null,
+      "digits": 1497,
+      "cert": "certs/t57_same_cyclo-plus8_generic_701751_8.cert",
+      "seconds": 0.3414271,
+      "index": 145,
+      "status": "proven"
+    },
+    {
+      "k": "700705",
+      "m": 8,
+      "c": null,
+      "digits": 1497,
+      "cert": "certs/t57_same_cyclo-plus8_generic_700705_8.cert",
+      "seconds": 0.2810726,
+      "index": 222,
+      "status": "proven"
+    },
+    {
+      "k": "700197",
+      "m": 8,
+      "c": null,
+      "digits": 1497,
+      "cert": "certs/t57_same_cyclo-plus8_generic_700197_8.cert",
+      "seconds": 0.2900125,
+      "index": 282,
+      "status": "proven"
+    },
+    {
+      "k": "700697",
+      "m": 8,
+      "c": null,
+      "digits": 1497,
+      "cert": "certs/t57_same_cyclo-plus8_generic_700697_8.cert",
+      "seconds": 0.2804436,
+      "index": 424,
+      "status": "proven"
+    },
+    {
+      "k": "700436",
+      "m": 8,
+      "c": null,
+      "digits": 1497,
+      "cert": "certs/t57_same_cyclo-plus8_generic_700436_8.cert",
+      "seconds": 0.8583582,
+      "index": 425,
+      "status": "proven"
+    },
+    {
+      "k": "700954",
+      "m": 8,
+      "c": null,
+      "digits": 1497,
+      "cert": "certs/t57_same_cyclo-plus8_generic_700954_8.cert",
+      "seconds": 0.9042951,
+      "index": 473,
+      "status": "proven"
+    }
+  ],
+  "rejected": [],
+  "test_seconds": 13.2938017,
+  "total_seconds": 14.0349747,
+  "status": "survivors exhausted",
+  "sessions": [
+    {
+      "started_utc": "2026-12-11T01:06:00Z",
+      "threads": 12,
+      "tests_minus": 625,
+      "seconds": 14.0349676,
+      "stop": "survivors exhausted",
+      "batch": 1141,
+      "spot_check": 0,
+      "simd": "",
+      "device": "cpu"
+    }
+  ],
+  "fft_fallbacks": 0,
+  "max_fft_error": 0.0,
+  "spot_checks": 0,
+  "spot_disagreements": 0,
+  "plus_checks": 0,
+  "plus_disagreements": 0,
+  "gerbicz_checks": 0,
+  "gerbicz_failures": 0,
+  "fermat_prp": 10,
+  "fermat_pseudoprimes": 0,
+  "trial": null,
+  "device": null
+}

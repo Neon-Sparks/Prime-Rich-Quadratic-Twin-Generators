@@ -1,0 +1,9 @@
+format = kt-sparse-cert-1
+kind = roof
+m = 2490
+k = 2379852357570617952
+member = 2^(2m)-k*2^m+1 prime by Proth, F = 2^2495, a = 3
+digits = 1500
+found = 2026-12-11T01:01:58Z
+seconds = 0.0836774
+program = kt 0.4.0

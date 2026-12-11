@@ -986,3 +986,27 @@ answer the author's question why they are faster. No release and no tag.
   certificate (`kt test` is twins only); test counters include later members, so `--max-tests 4096` prints
   4,109 tests; +1 kinds show "-1 primes 0"; "1 pairs"; card hunts print vfft lines; help and record fields still
   say twins.
+
+### 11 Dec 2026: T57: the eleven new kinds checked against known primes, both checkers, PFGW and a full count
+
+- **Run:** `bash logs/t57.sh` on commit d1dc87d (`kt 0.4.0`), 01:01 to about 01:28 UTC, cut by a shutdown of the
+  computer in the middle of the `kt prove` part; after the restart `kt.exe` was checked and `bash logs/t57.sh
+  resume` ran the cut part again whole, 02:52 to 03:31 (about 66 minutes in all, half of it one 36,725-digit
+  proof and its gmpy2 check). Processor only; another agent's builds and tests ran on the same computer, so no
+  time here is used.
+- **Result:** 7 of 8 predictions held. 29 hunts with given ranges, each used up: 201 finds (212 members), every
+  one proven, every certificate accepted by `kt recheck` and `software/recheck_cert.py`; every member of the
+  N ± 1 kinds proved by PFGW (after helper factors were added for 6 whose b has a large prime), the 77 spiral
+  finds called probable primes by PFGW and gmpy2 (no independent proving program is present). In all 16 ranges
+  the finds (with the spiral kinds' "not proved") equal gmpy2's count over every candidate; gm-norm found the 26
+  published p, em-norm 21 p below 11,000. "Not proved" was exactly the rule-line diagonals; vfft and GMP records
+  equal; 0 failed Gerbicz checks. `kt prove` proved 62 known primes (generalised Fermat up to 30406^8192 + 1,
+  36,725 digits; all gm-norm and em-norm p), refused bad parameters and called composites composite.
+- **Failed:** `kt prove --kind gfermat --b 3` is not refused (answers "not a prime").
+- **Faults and oddities (TESTS.md T57):** no "verdict:" line from `kt prove` for the spiral kinds; `kt prove` exit
+  0 for every verdict; a vfft hunt's record says reduce "generic"; digits "0", "2", "3" in records and `kt hunts`
+  for spiral, gm-norm and em-norm hunts; gm-norm and em-norm tests-per-prime estimate about 4 to 5 times too high;
+  "survivors exhausted" against "range used up"; the gmult j = 4 hint points at gfermat; help texts still say 16
+  kinds and miss kt-cm-cert-1 and the spiral kinds.
+- **Own mistakes:** PFGW's N − 1 test needs the primes of b as helper factors; a first start under a shell that
+  dropped KT_PFGW was stopped after seconds and discarded.
