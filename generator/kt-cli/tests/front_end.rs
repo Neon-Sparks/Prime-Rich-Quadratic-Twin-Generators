@@ -210,7 +210,7 @@ fn progress_json_of_every_kind() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// `kt kinds --json`: the sixteen kinds with their members' equations, the proof, the devices and a plain name.
+/// `kt kinds --json`: the twenty kinds with their members' equations, the proof, the devices and a plain name.
 #[test]
 fn kinds_json() {
     let o = kt(&["kinds", "--json"]);
@@ -222,7 +222,8 @@ fn kinds_json() {
     assert_eq!(
         got,
         [("twin", 2), ("proth", 1), ("riesel", 1), ("sophie", 2), ("cunningham2", 2), ("twin-sophie", 3), ("chain3", 3), ("chain3-2", 3), ("bitwin", 4),
-         ("gfermat", 1), ("cyclo-plus", 1), ("cyclo-minus", 1), ("cyclo", 2), ("roof", 1), ("gm-norm", 1), ("em-norm", 1)]
+         ("gfermat", 1), ("cyclo-plus", 1), ("cyclo-minus", 1), ("cyclo", 2), ("roof", 1), ("gm-norm", 1), ("em-norm", 1),
+         ("gspiral", 1), ("gspiral-mirror", 1), ("gmult", 1), ("espiral", 1)]
     );
     for k in kinds {
         let members = k["members"].as_array().unwrap();
@@ -231,8 +232,8 @@ fn kinds_json() {
         for key in ["plain_name", "description", "line", "proof", "size_word"] {
             assert!(!k[key].as_str().unwrap_or("").is_empty(), "{key}: {k}");
         }
-        // The kinds of a base b and the sparse kinds run on the processor only.
-        let devices = if k["base"] == true || k["sparse"] == true { serde_json::json!(["cpu"]) } else { serde_json::json!(["cpu", "gpu"]) };
+        // The kinds of a base b, the sparse kinds and the spiral kinds run on the processor only.
+        let devices = if k["base"] == true || k["sparse"] == true || k["spiral"] == true { serde_json::json!(["cpu"]) } else { serde_json::json!(["cpu", "gpu"]) };
         assert_eq!(k["devices"], devices, "{k}");
     }
     assert_eq!(kinds[0]["plain_name"], "Twin primes");
@@ -576,5 +577,83 @@ fn error_codes() {
     assert_eq!(o.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&o.stderr).contains("kt: error: the disk is full"), "{}", text(&o));
     assert!(o.stdout.is_empty() || !String::from_utf8_lossy(&o.stdout).contains("\"event\""));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// The spiral kinds from the command line: `kt prove` proves a prime and writes a certificate that `kt recheck`
+/// accepts, reports a probable prime on the line z = a·(1 + i) as "not proved" with no certificate, and calls a
+/// composite composite; `kt estimate` says the hunt is not estimated; a hunt finds and proves a prime, and its
+/// certificate re-checks; `--device gpu` and options of other families are refused.
+#[test]
+fn spiral_kinds_from_the_command_line() {
+    let dir = results("spiral");
+    let r = dir.to_str().unwrap();
+    // |(34 + 118i)^4 − i|² is prime.
+    let o = kt(&["prove", "--kind", "gspiral", "--a", "34", "--b", "118", "--l", "4", "--results", r]);
+    let out = text(&o);
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    assert!(out.contains("prime proven: ") && out.contains("certificate: "), "{out}");
+    let cert = dir.join("certs").join("prove_gspiral_34_118_4.cert");
+    let body = std::fs::read_to_string(&cert).unwrap();
+    assert!(body.contains("format = kt-cm-cert-1"), "{body}");
+    let o = kt(&["recheck", cert.to_str().unwrap(), "--json"]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    let v: Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!((v["ok"].as_bool(), v["format"].as_str(), v["kind"].as_str()), (Some(true), Some("kt-cm-cert-1"), Some("gspiral")));
+    // A certificate spoiled in one digit of x is refused.
+    let x = body.lines().find(|l| l.starts_with("x = ")).unwrap();
+    let last = x.chars().last().unwrap();
+    let swapped = format!("{}{}", &x[..x.len() - 1], if last == '1' { '2' } else { '1' });
+    let bad = dir.join("spoiled.cert");
+    std::fs::write(&bad, body.replace(x, &swapped)).unwrap();
+    let o = kt(&["recheck", bad.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o));
+    // 16·11^8 + 1 = |(11 + 11i)^4 − i|² is prime, but z = 11·(1 + i) lies on a line the proof cannot reach.
+    let o = kt(&["prove", "--kind", "gspiral", "--a", "11", "--b", "11", "--l", "4", "--results", r]);
+    let out = text(&o);
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    assert!(out.contains("not proved: ") && !out.contains("certificate: ") && !out.contains("prime proven"), "{out}");
+    assert!(!dir.join("certs").join("prove_gspiral_11_11_4.cert").exists());
+    let o = kt(&["prove", "--kind", "gspiral", "--a", "2", "--b", "118", "--l", "4", "--results", r]);
+    assert!(text(&o).contains("not a prime: "), "{}", text(&o));
+    // Wrong parameters are refused with a reason.
+    for (args, why) in [
+        (&["prove", "--kind", "gspiral", "--a", "1", "--b", "2", "--l", "4"][..], "both even or both odd"),
+        (&["prove", "--kind", "gspiral", "--a", "1", "--b", "1", "--l", "3"][..], "power of 2"),
+        (&["prove", "--kind", "gspiral", "--a", "1", "--b", "1", "--l", "4", "--j", "2"][..], "gmult"),
+    ] {
+        let o = kt(args);
+        assert_eq!(o.status.code(), Some(1), "{args:?}: {}", text(&o));
+        assert!(text(&o).contains(why), "{args:?}: {}", text(&o));
+    }
+    // Not estimated: the window is named and the proof's cost is said.
+    let o = kt(&["estimate", "--kind", "espiral", "--digits", "200", "--json"]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    let v: Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["estimated"], false, "{v}");
+    assert!(v["reason"].is_string() && v["window"].is_string(), "{v}");
+    // A hunt of each Gaussian form with a multiplier, and its certificate re-checked.
+    let o = kt(&["hunt", "record", "--kind", "gmult", "--j", "3", "--digits", "120", "--tag", "gm", "--results", r, "--device", "cpu"]);
+    let out = text(&o);
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    let first: Vec<&str> = out.lines().take(6).collect();
+    assert!(first.iter().any(|l| l.contains("about forty tests")), "{out}");
+    let rec = record(&dir, "gm");
+    assert_eq!(rec["twins"].as_array().unwrap().len(), 1, "{rec}");
+    let c = dir.join(rec["twins"][0]["cert"].as_str().unwrap());
+    let o = kt(&["recheck", c.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    // Refusals: the card, and the options of other families.
+    for (args, why) in [
+        (&["hunt", "record", "--kind", "gspiral", "--digits", "100", "--device", "gpu"][..], "processor only"),
+        (&["hunt", "record", "--kind", "gspiral", "--digits", "100", "--m", "5"][..], "sparse kinds"),
+        (&["hunt", "record", "--kind", "gspiral", "--digits", "100", "--j", "2"][..], "no multiplier"),
+        (&["hunt", "record", "--kind", "roof", "--digits", "100", "--l", "4"][..], "spiral kinds"),
+        (&["hunt", "record", "--kind", "twin", "--digits", "100", "--b", "4"][..], "spiral kinds"),
+    ] {
+        let o = kt(&[args, &["--results", r]].concat());
+        assert_ne!(o.status.code(), Some(0), "{args:?}: {}", text(&o));
+        assert!(text(&o).contains(why), "{args:?}: {}", text(&o));
+    }
     std::fs::remove_dir_all(&dir).ok();
 }

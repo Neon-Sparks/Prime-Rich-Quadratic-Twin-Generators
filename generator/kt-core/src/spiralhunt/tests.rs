@@ -1,0 +1,258 @@
+//! Tests of the spiral family's hunt: every probable prime found and either proved or reported "not proved" exactly
+//! where the coverage rule says, the sieve, plans and windows, resume, and the sieve file.
+
+use super::*;
+use crate::kind::cm_proof::{check_text, CmCertificate};
+use crate::kind::spiral::{ESPIRAL, GMULT, GSPIRAL, GSPIRAL_MIRROR, RULE_FROM, SPIRAL_KINDS};
+use crate::search::{hunt, ModeSpec};
+use rug::integer::IsPrime;
+use std::path::PathBuf;
+
+fn temp_results(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("kt_spiral_{name}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    d
+}
+
+fn target(digits: u64, seed: u64) -> Target {
+    Target { mode: ModeSpec::Record { k_bits: 40, k_count: None, exact: true }, digits, seed }
+}
+
+fn config(spec: SpiralSpec, tag: &str, results: &Path) -> HuntConfig {
+    let mut cfg = HuntConfig::new(target(0, 0), tag, results);
+    cfg.spiral = Some(spec);
+    cfg.threads = 4;
+    cfg.twins = None;
+    cfg.verbose = false;
+    cfg.depth = DepthRule::Fixed(1 << 14);
+    cfg
+}
+
+fn ranged(kind: &'static SpiralKind, l: u32, b: i64, j: Option<u32>, lo: u64, hi: u64) -> SpiralSpec {
+    SpiralSpec { kind, l: Some(l), b: Some(b), j, lo: Some(lo), hi: Some(hi) }
+}
+
+/// The a of the plan's window whose N GMP calls prime (an independent count: GMP's own test on N computed afresh).
+fn gmp_primes(plan: &SpiralPlan) -> Vec<u64> {
+    (0..plan.candidates)
+        .map(|i| plan.a_of(i))
+        .filter(|&a| plan.kind.check(&plan.params(a)).is_ok())
+        .collect::<Vec<u64>>()
+        .into_par_iter()
+        .filter(|&a| plan.kind.value(&plan.params(a)).is_probably_prime(30) != IsPrime::No)
+        .collect()
+}
+
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
+}
+
+fn python_check(files: &[PathBuf]) -> std::result::Result<String, String> {
+    let out = std::process::Command::new("python")
+        .arg("software/recheck_cert.py")
+        .args(files)
+        .current_dir(repo_root())
+        .output()
+        .expect("python runs");
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    if out.status.success() {
+        Ok(text)
+    } else {
+        Err(format!("{text}{}", String::from_utf8_lossy(&out.stderr)))
+    }
+}
+
+/// The rows of the hunt tests: each holds the rule's lines (the axis a = 0 and a diagonal; for espiral a = b/2, b,
+/// 2b) and many primes; all but one row (gmult with j odd, which has no line) hold a prime on a line.
+fn rows() -> Vec<SpiralSpec> {
+    vec![
+        ranged(&GSPIRAL, 4, 118, None, 0, 3000),
+        ranged(&GSPIRAL, 8, 104, None, 0, 3000),
+        ranged(&GSPIRAL_MIRROR, 4, 118, None, 0, 3000),
+        ranged(&GMULT, 4, 104, Some(4), 0, 1500),
+        ranged(&GMULT, 2, 300, Some(1), 0, 1200),
+        ranged(&ESPIRAL, 4, 100, None, 50, 1300),
+        ranged(&ESPIRAL, 6, 110, None, 55, 1500),
+    ]
+}
+
+/// For each kind, a small hunt over a whole row finds every number GMP calls prime: each proved, with a certificate
+/// the Rust checker and the Python checker accept, or (exactly those on the coverage rule's lines) recorded "not
+/// proved" and not as a find.
+#[test]
+fn hunts_find_what_gmp_finds() {
+    let mut lines = 0;
+    for (r, spec) in rows().into_iter().enumerate() {
+        let kind = spec.kind;
+        let results = temp_results(&format!("{}_{r}", kind.name()));
+        let cfg = config(spec, "h", &results);
+        let plan = plan_spiral(&cfg.target, &spec).unwrap();
+        let rec = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+        let want = gmp_primes(&plan);
+        let proved: Vec<u64> = rec.twins.iter().map(|t| t.k.parse().unwrap()).collect();
+        let refused: Vec<u64> = rec.rejected.iter().filter(|x| x.reason.starts_with("not proved")).map(|x| x.k.parse().unwrap()).collect();
+        let mut got: Vec<u64> = proved.iter().chain(&refused).copied().collect();
+        got.sort_unstable();
+        assert_eq!(got, want, "{} row {r}", kind.name());
+        assert!(proved.len() >= 15, "{} row {r}: {} proved is too few a test", kind.name(), proved.len());
+        // Not proved: exactly the rule's (every N here is above RULE_FROM).
+        let rule: Vec<u64> = want.iter().copied().filter(|&a| kind.coverage_fails(&plan.params(a))).collect();
+        let mut refused_sorted = refused.clone();
+        refused_sorted.sort_unstable();
+        assert_eq!(refused_sorted, rule, "{} row {r}: not proved", kind.name());
+        eprintln!("{} row {r}: {} probable primes, {} proved, {} not proved, {} base-3 pseudoprimes", kind.name(), want.len(), proved.len(), refused.len(), rec.fermat_pseudoprimes);
+        assert!(want.iter().all(|&a| kind.value(&plan.params(a)) >= RULE_FROM));
+        assert_eq!(rec.status, "survivors exhausted");
+        assert_eq!(rec.kind_name(), kind.name());
+        assert_eq!(rec.first_primes(), want.len() as u64, "{} row {r}: base-3 pseudoprimes are told apart", kind.name());
+        assert!(rec.gerbicz_checks > 0 && rec.gerbicz_failures == 0);
+        assert_eq!(rec.rejected.len(), refused.len());
+        let files: Vec<PathBuf> = rec.twins.iter().map(|t| results.join(&t.cert)).collect();
+        for (t, f) in rec.twins.iter().zip(&files) {
+            let c: CmCertificate = check_text(&std::fs::read_to_string(f).unwrap()).unwrap();
+            assert_eq!((c.params.a.to_string(), c.params.l, c.digits), (t.k.clone(), t.m, t.digits));
+        }
+        python_check(&files).unwrap_or_else(|e| panic!("{}: {e}", kind.name()));
+        lines += usize::from(!refused.is_empty());
+        std::fs::remove_dir_all(&results).ok();
+    }
+    assert_eq!(lines, 6, "rows with a probable prime on a line");
+}
+
+/// The sieve never removes a prime, removes a candidate only for a proper prime factor below the depth, and (where
+/// every number is at least the depth) removes every candidate with a split prime factor of the law, or any factor
+/// below 2^11.
+#[test]
+fn sieve_removes_only_composites() {
+    let depth = 1u64 << 16;
+    let primes = crate::primes_in(2, depth);
+    let mut specs = rows();
+    // Rows of small numbers, some below the depth and prime themselves.
+    specs.push(ranged(&GSPIRAL, 1, 2, None, 0, 600));
+    specs.push(ranged(&GSPIRAL_MIRROR, 2, 3, None, 1, 300));
+    specs.push(ranged(&GMULT, 1, 5, Some(1), 0, 600));
+    specs.push(ranged(&ESPIRAL, 1, 4, None, 2, 600));
+    specs.push(ranged(&ESPIRAL, 3, 7, None, 4, 300));
+    for spec in specs {
+        let kind = spec.kind;
+        let plan = plan_spiral(&target(0, 0), &spec).unwrap();
+        let mut s = SpiralSieve::new(&plan);
+        s.sieve_to(kind, 1 << 8, 3).unwrap();
+        s.sieve_to(kind, depth, 3).unwrap();
+        let kept: std::collections::HashSet<u64> = s.survivors().into_iter().collect();
+        let mut removed = 0;
+        for i in 0..plan.candidates {
+            let a = plan.a_of(i);
+            let p = plan.params(a);
+            if kind.check(&p).is_err() {
+                assert!(!kept.contains(&a), "{} a = {a} is not a candidate", kind.name());
+                continue;
+            }
+            let v = kind.value(&p);
+            let factors: Vec<u64> = primes.iter().copied().filter(|&q| v.is_divisible_u(q as u32) && v != q).collect();
+            let prime = v.is_probably_prime(30) != IsPrime::No;
+            assert!(kept.contains(&a) || !factors.is_empty(), "{} a = {a} removed without a factor", kind.name());
+            assert!(!prime || kept.contains(&a), "{} a = {a}: prime {v} removed", kind.name());
+            if v >= depth {
+                let law = kind.law_modulus(plan.l).unwrap_or(4);
+                let catchable = factors.iter().any(|&q| q < BRUTE_BELOW || ((q - 1) % law == 0 && kind.splits(q)));
+                assert_eq!(kept.contains(&a), !catchable, "{} a = {a}: factors {factors:?}", kind.name());
+            }
+            removed += usize::from(!kept.contains(&a));
+        }
+        assert!(removed > 0, "{}: the sieve removed nothing", kind.name());
+    }
+}
+
+/// Plans by digits: L and b by the size rule, a window whose ends have the digits, windows that never overlap, the
+/// seed moving the window; explicit ranges keep their parity; bad requests refused.
+#[test]
+fn plans_by_digits_and_windows() {
+    for kind in SPIRAL_KINDS {
+        let spec = SpiralSpec { kind, l: None, b: None, j: None, lo: None, hi: None };
+        let p = plan_spiral(&target(80, 7), &spec).unwrap();
+        assert_eq!(p.l, kind.default_l(80));
+        assert_eq!(p.digit_range, (80, 80), "{}", kind.name());
+        assert!(p.band.0 <= p.lo && p.hi <= p.band.1);
+        assert!(p.candidates > 100, "{}", kind.name());
+        if kind.step() == 2 {
+            assert_eq!(p.lo % 2, (p.b % 2) as u64);
+        }
+        let mut seen = vec![(p.lo, p.hi)];
+        for w in 1..6 {
+            let Some(q) = p.window(w) else { break };
+            assert!(q.band.0 <= q.lo && q.hi <= q.band.1);
+            assert!(seen.iter().all(|&(a, b)| q.hi <= a || q.lo >= b), "window {w} overlaps");
+            assert_eq!(q.digit_range, (80, 80), "{} window {w}", kind.name());
+            seen.push((q.lo, q.hi));
+        }
+        let p2 = plan_spiral(&target(80, 8), &spec).unwrap();
+        assert!(p2.lo != p.lo || p.band.1 - p.band.0 <= p.hi - p.lo);
+    }
+    // Explicit: parity kept, range checks.
+    let p = plan_spiral(&target(0, 0), &ranged(&GSPIRAL, 4, 7, None, 0, 100)).unwrap();
+    assert_eq!((p.lo, p.candidates), (1, 50));
+    assert!(plan_spiral(&target(0, 0), &ranged(&GSPIRAL, 3, 7, None, 0, 100)).is_err(), "L = 3 is not a power of 2");
+    assert!(plan_spiral(&target(0, 0), &SpiralSpec { kind: &GSPIRAL, l: Some(4), b: None, j: None, lo: Some(0), hi: Some(10) }).is_err());
+    assert!(plan_spiral(&target(0, 0), &ranged(&GSPIRAL, 4, 7, Some(1), 0, 100)).is_err(), "no j for gspiral");
+    assert!(plan_spiral(&target(0, 0), &ranged(&GMULT, 4, 7, Some(65), 0, 100)).is_err());
+    assert!(plan_spiral(&target(0, 0), &ranged(&GSPIRAL, 4, 0, None, 0, 100)).is_err(), "b >= 1");
+    assert!(plan_spiral(&target(0, 0), &ranged(&GSPIRAL, 4, 7, None, 0, 1 << 32)).is_err());
+    assert!(plan_spiral(&target(0, 0), &ranged(&ESPIRAL, 12, 7, None, 0, 100)).unwrap().lo == 4);
+}
+
+/// A hunt stopped by its test cap resumes to the same record as one run straight through, goes on into its next
+/// window when asked, and refuses a resume with other settings or of another kind.
+#[test]
+fn resume_and_next_window() {
+    let results = temp_results("resume");
+    let spec = ranged(&GSPIRAL, 4, 1000, None, 0, 1200);
+    let in_first = gmp_primes(&plan_spiral(&target(0, 0), &spec).unwrap()).len() as u64;
+    let mut cfg = config(spec, "r", &results);
+    cfg.next_window = Some(true);
+    cfg.twins = Some(in_first + 2);
+    cfg.batch = Some(7);
+    cfg.max_tests = Some(20);
+    let first = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+    assert_eq!((first.status.as_str(), first.next_index), ("test cap", 20));
+    cfg.max_tests = None;
+    let rec = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+    assert_eq!(rec.status, "target of finds reached");
+    assert_eq!(rec.twins.len() as u64, in_first + 2);
+    assert_eq!(rec.windows.len(), 1);
+    let mut straight = config(spec, "s", &results);
+    straight.next_window = Some(true);
+    straight.twins = Some(in_first + 2);
+    straight.threads = 2;
+    let s = hunt(&straight, &AtomicBool::new(false)).unwrap();
+    let key = |r: &HuntRecord| r.twins.iter().map(|t| (t.k.clone(), t.index)).collect::<Vec<_>>();
+    assert_eq!(key(&s), key(&rec));
+    assert_eq!((s.next_index, s.tests_plus, s.fermat_prp), (rec.next_index, rec.tests_plus, rec.fermat_prp));
+    let other = config(ranged(&GSPIRAL, 4, 1002, None, 0, 1200), "r", &results);
+    assert!(hunt(&other, &AtomicBool::new(false)).unwrap_err().contains("other settings"));
+    let other = config(ranged(&GSPIRAL_MIRROR, 4, 1000, None, 0, 1200), "r", &results);
+    assert!(hunt(&other, &AtomicBool::new(false)).unwrap_err().contains("is a hunt of kind gspiral"));
+    std::fs::remove_dir_all(&results).ok();
+}
+
+/// The sieve file round-trips, and a damaged one is refused.
+#[test]
+fn sieve_file_round_trip() {
+    let results = temp_results("sievefile");
+    for spec in rows() {
+        let plan = plan_spiral(&target(0, 0), &spec).unwrap();
+        let mut s = SpiralSieve::new(&plan);
+        s.sieve_to(spec.kind, 1 << 12, 2).unwrap();
+        let path = results.join(format!("{}.sieve", spec.kind.name()));
+        s.save(&path).unwrap();
+        let back = SpiralSieve::load(&path).unwrap();
+        assert_eq!(back, s);
+        assert!(back.fits(&plan));
+        let mut bytes = std::fs::read(&path).unwrap();
+        let last = bytes.len() - 1;
+        bytes[last] ^= 1;
+        std::fs::write(&path, &bytes).unwrap();
+        assert!(SpiralSieve::load(&path).unwrap_err().contains("checksum"));
+    }
+    std::fs::remove_dir_all(&results).ok();
+}

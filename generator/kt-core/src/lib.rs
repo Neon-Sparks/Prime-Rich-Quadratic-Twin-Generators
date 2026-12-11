@@ -12,6 +12,7 @@ pub mod primes;
 pub mod proof;
 pub mod sieve;
 pub mod sparsehunt;
+pub mod spiralhunt;
 pub mod vsq;
 
 pub use primes::{primes_in, PrimeChunks};

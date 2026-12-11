@@ -39,7 +39,7 @@ pub struct Basis {
 /// The key of a kind's rates: the test a hunt makes of every candidate is that of the kind's first number, so kinds
 /// whose first number has the same form share their rates. For the kinds of K*2^m the sign of K*2^m -/+ 1 (`-1`,
 /// `+1`); for the base family the first member's label (cyclo tests b^(2^n)-b^(2^(n-1))+1 first, as cyclo-plus);
-/// for the sparse family the kind's label.
+/// for the sparse and spiral families the kind's label.
 pub fn rate_key(kind: kt_core::kind::AnyKind) -> String {
     match kind.power2() {
         Some(k) if k.members()[0].is_minus() => "-1".into(),

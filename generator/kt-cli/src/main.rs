@@ -20,6 +20,8 @@ use kt_core::basehunt::BaseSpec;
 use kt_core::kind::base::BaseKind;
 use kt_core::kind::sparse::{SparseForm, SparseKind};
 use kt_core::sparsehunt::SparseSpec;
+use kt_core::kind::spiral::{SpiralKind, SpiralParams};
+use kt_core::spiralhunt::SpiralSpec;
 use kt_core::search::{self, Chain, DepthRule, HuntConfig, HuntRecord, ModeSpec, Need, Target};
 use kt_gpu::batch::CardDevice;
 use rug::Integer;
@@ -154,9 +156,19 @@ enum Cmd {
         /// the Eisenstein Mersenne norm 3^p -/+ 3^((p+1)/2) + 1 (p >= 5); p < 2^31.
         #[arg(long, conflicts_with_all = ["k", "m", "b", "n"])]
         p: Option<u64>,
-        /// The base b of the kinds gfermat, cyclo-plus, cyclo-minus and cyclo (2 <= b < 2^32).
-        #[arg(long, requires = "n")]
-        b: Option<u64>,
+        /// The base b of the kinds gfermat, cyclo-plus, cyclo-minus and cyclo (2 <= b < 2^32, with --n). For the
+        /// spiral kinds: b of z = a + b*i (or a + b*w), |b| < 2^31, with --a and --l.
+        #[arg(long, allow_hyphen_values = true)]
+        b: Option<i64>,
+        /// The spiral kinds (gspiral, gspiral-mirror, gmult, espiral): a of z = a + b*i (or a + b*w), |a| < 2^31.
+        #[arg(long, allow_hyphen_values = true, conflicts_with_all = ["k", "m", "n", "p"])]
+        a: Option<i64>,
+        /// The spiral kinds: the power L (a power of 2 up to 2^24; espiral also 3*2^k).
+        #[arg(long, conflicts_with_all = ["k", "m", "n", "p"])]
+        l: Option<u32>,
+        /// Kind gmult: the power j of the multiplier (1+i)^j, 1 to 64.
+        #[arg(long, conflicts_with_all = ["k", "m", "n", "p"])]
+        j: Option<u32>,
         /// The level n of those kinds: b^(2^n)+1, b^(2^n)-b^(2^(n-1))+1, b^(2^n)-b^(2^(n-1))-1 (n <= 24).
         #[arg(long, requires = "b")]
         n: Option<u32>,
@@ -427,6 +439,24 @@ struct RecordArgs {
     /// Kinds gm-norm and em-norm: the end of the range of p, not included (at most 2^31).
     #[arg(long, value_parser = parse_u64, requires = "p_lo")]
     p_hi: Option<u64>,
+    /// The spiral kinds (gspiral, gspiral-mirror, gmult, espiral): the power L (default: the largest allowed L at
+    /// most --digits / 8).
+    #[arg(long)]
+    l: Option<u32>,
+    /// The spiral kinds: b of the row z = a + b*i (or a + b*w), b >= 1 (default: the least b whose row starts at
+    /// --digits digits).
+    #[arg(long = "b")]
+    row_b: Option<i64>,
+    /// Kind gmult: the power j of the multiplier (1+i)^j, 1 to 64 (default 1).
+    #[arg(long)]
+    j: Option<u32>,
+    /// The spiral kinds: the first a of the range (with --a-hi, --l and --b; default: a window of the row in the band
+    /// of a with exactly --digits digits, placed by --seed).
+    #[arg(long, value_parser = parse_u64, requires_all = ["a_hi", "l", "row_b"])]
+    a_lo: Option<u64>,
+    /// The spiral kinds: the end of the range of a, not included (at most 2^31).
+    #[arg(long, value_parser = parse_u64, requires_all = ["a_lo", "l", "row_b"])]
+    a_hi: Option<u64>,
 }
 
 #[derive(Args, Clone)]
@@ -750,6 +780,12 @@ fn kinds_text() -> String {
          (Proth's test; for em-norm Pocklington's with F = 3^((p+1)/2), cubings under the Gerbicz check) (no graphics \
          card)\n",
     );
+    s.push_str(
+        "gspiral, gspiral-mirror, gmult and espiral run on the processor only, with GMP: a probable-prime test per \
+         candidate, then an elliptic-curve proof of each probable prime (it costs about forty tests of the \
+         same size); a probable prime the method cannot reach (z a whole number times a unit) is reported 'not \
+         proved', not as a find\n",
+    );
     s
 }
 
@@ -793,8 +829,17 @@ fn threads_or_all(t: Option<usize>) -> usize {
     t.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1))
 }
 
+/// The refusal of the options of the spiral kinds for another kind.
+fn no_spiral_options(a: &RecordArgs) -> Result<(), String> {
+    if a.l.is_some() || a.row_b.is_some() || a.j.is_some() || a.a_lo.is_some() || a.a_hi.is_some() {
+        return Err("--l, --b, --j, --a-lo and --a-hi are for the spiral kinds (gspiral, gspiral-mirror, gmult, espiral)".into());
+    }
+    Ok(())
+}
+
 /// The refusal of the options of the sparse kinds for another kind.
 fn no_sparse_options(a: &RecordArgs) -> Result<(), String> {
+    no_spiral_options(a)?;
     if a.m.is_some() || a.k_lo.is_some() || a.k_hi.is_some() || a.p_lo.is_some() || a.p_hi.is_some() {
         return Err("--m, --k-lo and --k-hi are for kind roof, --p-lo and --p-hi for kinds gm-norm and em-norm".into());
     }
@@ -827,9 +872,36 @@ fn base_request(kind: &'static BaseKind, a: &RecordArgs) -> Result<(Target, Base
     Ok((t, BaseSpec { kind, n: a.n, b_lo: a.b_lo, b_hi: a.b_hi }))
 }
 
+/// The target and the request of a hunt of the spiral family from the record options.
+fn spiral_request(kind: &'static SpiralKind, a: &RecordArgs) -> Result<(Target, SpiralSpec), String> {
+    let name = kind.name();
+    if a.k_bits != 40 || a.k_count.is_some() || a.exact_digits {
+        return Err(format!("kind {name}: --k-bits, --k-count and --exact-digits are for the kinds of K*2^m"));
+    }
+    if a.n.is_some() || a.b_lo.is_some() || a.b_hi.is_some() {
+        return Err(format!("kind {name}: --n, --b-lo and --b-hi are for the kinds of a base b; use --l, --b, --a-lo, --a-hi"));
+    }
+    if a.m.is_some() || a.k_lo.is_some() || a.k_hi.is_some() || a.p_lo.is_some() || a.p_hi.is_some() {
+        return Err(format!("kind {name}: --m, --k-lo, --k-hi, --p-lo and --p-hi are for the sparse kinds; use --l, --b, --a-lo, --a-hi"));
+    }
+    if a.j.is_some() && !kind.has_j() {
+        return Err(format!("kind {name} has no multiplier: --j is for kind gmult"));
+    }
+    match (a.digits, a.a_lo) {
+        (None, None) => return Err(format!("kind {name}: give --digits, or --l, --b, --a-lo and --a-hi")),
+        (Some(_), Some(_)) => return Err(format!("kind {name}: give --digits or the range of a, not both")),
+        _ => {}
+    }
+    let t = Target { mode: ModeSpec::Record { k_bits: 40, k_count: None, exact: true }, digits: a.digits.unwrap_or(0), seed: a.seed };
+    let spec = SpiralSpec { kind, l: a.l, b: a.row_b, j: a.j, lo: a.a_lo, hi: a.a_hi };
+    kt_core::spiralhunt::plan_spiral(&t, &spec)?;
+    Ok((t, spec))
+}
+
 /// The target and the request of a hunt of the sparse family from the record options.
 fn sparse_request(kind: &'static SparseKind, a: &RecordArgs) -> Result<(Target, SparseSpec), String> {
     let name = kind.name();
+    no_spiral_options(a)?;
     if a.k_bits != 40 || a.k_count.is_some() || a.exact_digits {
         return Err(format!("kind {name}: --k-bits, --k-count and --exact-digits are for the kinds of K*2^m"));
     }
@@ -1907,6 +1979,159 @@ fn cmd_hunt_sparse(t: Target, spec: SparseSpec, o: &HuntOpts, tag: String) -> Re
     Ok(())
 }
 
+/// `kt prove` for a kind of the spiral family: the probable-prime test, then the elliptic-curve proof, and for a
+/// proved prime the certificate written, read back and checked.
+fn cmd_prove_spiral(kind: &'static SpiralKind, p: SpiralParams, cert: Option<PathBuf>, results: Option<PathBuf>) -> Result<(), String> {
+    for l in prove_spiral(kind, p, cert.as_deref(), &results.unwrap_or_else(default_results))? {
+        println!("{l}");
+    }
+    Ok(())
+}
+
+/// The lines of `kt prove` for a kind of the spiral family (see [`cmd_prove_spiral`]).
+fn prove_spiral(kind: &'static SpiralKind, p: SpiralParams, cert: Option<&Path>, default_dir: &Path) -> Result<Vec<String>, String> {
+    use kt_core::kind::cm_proof::CmOutcome;
+    kind.check(&p)?;
+    let mut lines = vec![kt_core::spiralhunt::path_line(kind)];
+    let out = kt_core::spiralhunt::test_candidate(kind, &p)?;
+    let text = kind.text(&p);
+    let digits = kind.digits(&p);
+    match out.proof {
+        None => {
+            lines.push(format!("{text} ({digits} digits): composite (Fermat's test to base 3 fails)"));
+            lines.push(format!("not a prime: {text}"));
+        }
+        Some(CmOutcome::NotProved { reason, composite: true, .. }) => {
+            lines.push(format!("{text} ({digits} digits): composite ({reason})"));
+            lines.push(format!("not a prime: {text}"));
+        }
+        Some(CmOutcome::NotProved { reason, .. }) => {
+            lines.push(format!("{text} ({digits} digits): a probable prime, {reason}"));
+            lines.push(format!("not proved: {text} (no certificate written)"));
+        }
+        Some(CmOutcome::Proved { cert: mut c, stats }) => {
+            c.seconds = out.seconds;
+            lines.push(format!(
+                "{text} ({digits} digits): prime ({}; {} point{} tried, {:.3} s, the probable-prime test {:.3} s)",
+                kind.proof_name(),
+                stats.points,
+                if stats.points == 1 { "" } else { "s" },
+                out.seconds,
+                out.prp_seconds
+            ));
+            let path = match cert {
+                Some(x) => x.to_path_buf(),
+                None => default_dir.join("certs").join(format!("prove_{}_{}_{}_{}.cert", kind.name(), p.a, p.b, p.l)),
+            };
+            if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+                std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+            }
+            kt_core::kind::cm_proof::prove_find(&c, &path)?;
+            lines.push(format!("prime proven: {text} ({digits} digits)"));
+            lines.push(format!("certificate: {} (re-checked)", path.display()));
+        }
+    }
+    Ok(lines)
+}
+
+/// `kt hunt record` for a kind of the spiral family: on the processor with GMP; --device gpu is refused.
+fn cmd_hunt_spiral(t: Target, spec: SpiralSpec, o: &HuntOpts, tag: String) -> Result<(), String> {
+    let kind = spec.kind;
+    let any = AnyKind::Spiral(kind);
+    if o.device == "gpu" {
+        return Err(format!(
+            "kind {} runs on the processor only, with GMP: the graphics card does not take it (use --device cpu or auto)",
+            kind.name()
+        ));
+    }
+    let results = o.results.clone().unwrap_or_else(default_results);
+    let threads = threads_or_all(o.threads);
+    let mut settings = started_settings(&t, o, threads);
+    settings["L"] = json!(spec.l);
+    settings["b"] = json!(spec.b);
+    settings["j"] = json!(spec.j);
+    settings["a_lo"] = json!(spec.lo);
+    settings["a_hi"] = json!(spec.hi);
+    emit(
+        "started",
+        json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "pid": std::process::id(),
+            "kind": kind.name(),
+            "results": results.display().to_string(),
+            "record": results.join(format!("{tag}.json")).display().to_string(),
+            "resume": results.join(format!("{tag}.json")).exists(),
+            "settings": settings,
+            "command": std::env::args().collect::<Vec<_>>(),
+        }),
+    );
+    human(&format!("[{tag}] results folder: {}", results.display()));
+    let mut cfg = HuntConfig::new(t, &tag, &results);
+    cfg.spiral = Some(spec);
+    cfg.depth = o.depth;
+    cfg.threads = threads;
+    let unlimited = o.finds == Some(Finds::Unlimited);
+    cfg.twins = match finds_target(any, o.twins, o.primes, o.finds.and_then(Finds::count))? {
+        Some(n) => Some(n),
+        None if unlimited || o.minutes.is_some() || o.max_tests.is_some() => None,
+        None => Some(1),
+    };
+    cfg.max_seconds = o.minutes.map(|m| m * 60.0);
+    cfg.max_tests = o.max_tests;
+    cfg.batch = o.batch;
+    cfg.next_window = match o.next_window.as_str() {
+        "on" => Some(true),
+        "off" => Some(false),
+        _ => None,
+    };
+    let why = if o.device == "auto" { "the processor: this kind runs there only (GMP)" } else { "asked for (--device cpu)" };
+    emit(
+        "device",
+        json!({ "device": "cpu", "asked": o.device, "name": null, "card": null, "threads": threads, "why": why }),
+    );
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = stop.clone();
+    let progress = PROGRESS.get().cloned();
+    let _ = ctrlc::set_handler(move || {
+        if !flag.swap(true, Ordering::SeqCst) {
+            eprintln!("Ctrl+C: stopping after this batch (checkpoint follows)");
+            if let Some(p) = &progress {
+                p.emit("stopping", json!({ "by": "signal" }));
+            }
+        }
+    });
+    cfg.progress = PROGRESS.get().cloned();
+    let rec = search::hunt_with(&cfg, &stop, None)?;
+    human(&format!(
+        "{}: {} proved, {} probable primes not proved by this method, {} tests, depth {}, {} checks of the squarings ({} failed), {:.2} s",
+        rec.tag,
+        any.count_text(rec.twins.len() as u64),
+        kt_core::spiralhunt::not_proved(&rec),
+        rec.first_tests(),
+        rec.depth,
+        rec.gerbicz_checks,
+        rec.gerbicz_failures,
+        rec.total_seconds
+    ));
+    if let Some(w) = rec.windows.last() {
+        human(&format!(
+            "{}: in window {} of a ([{}, {}), {} survivors), the first window [{}, {})",
+            rec.tag, w.window, w.range_lo, w.range_hi, w.survivors, rec.settings.range_lo, rec.settings.range_hi
+        ));
+    }
+    let b: i64 = rec.settings.k.as_deref().and_then(|b| b.parse().ok()).ok_or("bad b in the record")?;
+    let j = rec.settings.e.unwrap_or(0);
+    for tw in &rec.twins {
+        let a: i64 = tw.k.parse().map_err(|_| format!("bad a {} in the record", tw.k))?;
+        human(&format!("  {}  ({} digits, {}): {}", kind.text(&SpiralParams { l: tw.m, a, b, j }), tw.digits, tw.status, tw.cert));
+    }
+    for r in rec.rejected.iter().filter(|r| r.reason.starts_with("not proved")) {
+        let a: i64 = r.k.parse().map_err(|_| format!("bad a {} in the record", r.k))?;
+        human(&format!("  not proved: {}  ({})", kind.text(&SpiralParams { l: r.m, a, b, j }), r.reason));
+    }
+    Ok(())
+}
+
 fn run() -> Result<(), String> {
     let cli = Cli::parse();
     // T20: a bad KT_SIMD is reported here, before any work (the level is read once per process).
@@ -1914,9 +2139,23 @@ fn run() -> Result<(), String> {
     match cli.cmd {
         Cmd::Time { digits, k, reduce } => cmd_time(digits, k, reduce),
         Cmd::Test { k, m, cert, reduce } => cmd_test(&k, m, cert, reduce),
-        Cmd::Prove { kind, k, m, b, n, p, cert, results, reduce } => match (kind, k, m, b, n, p) {
+        Cmd::Prove { kind: AnyKind::Spiral(zk), k: None, m: None, b: Some(b), n: None, p: None, a: Some(a), l: Some(l), j, cert, results, .. } => {
+            cmd_prove_spiral(zk, SpiralParams { l, a, b, j: j.unwrap_or(0) }, cert, results)
+        }
+        Cmd::Prove { kind: AnyKind::Spiral(zk), .. } => Err(format!(
+            "kind {}: give --a, --b and --l{} (the number |z^L -/+ i|^2 or Norm(z^L + w) with z = a + b*i or a + b*w)",
+            zk.name(),
+            if zk.has_j() { " and --j" } else { "" }
+        )),
+        Cmd::Prove { a: Some(_), .. } | Cmd::Prove { l: Some(_), .. } | Cmd::Prove { j: Some(_), .. } => {
+            Err("--a, --l and --j are for the spiral kinds (gspiral, gspiral-mirror, gmult, espiral)".into())
+        }
+        Cmd::Prove { kind, k, m, b, n, p, cert, results, reduce, .. } => match (kind, k, m, b, n, p) {
             (AnyKind::Power2(pk), Some(k), Some(m), None, None, None) => cmd_prove(pk, &k, m, reduce, cert, results),
-            (AnyKind::Base(bk), None, None, Some(b), Some(n), None) => cmd_prove_base(bk, b, n, cert, results),
+            (AnyKind::Base(bk), None, None, Some(b), Some(n), None) => {
+                let b = u64::try_from(b).map_err(|_| format!("kind {}: --b must be 2 or more", bk.name()))?;
+                cmd_prove_base(bk, b, n, cert, results)
+            }
             (AnyKind::Sparse(sk), Some(k), Some(m), None, None, None) if sk.form() == SparseForm::Roof => {
                 let k: u64 = k.trim().parse().map_err(|_| format!("--k {k}: give a whole number below 2^62"))?;
                 cmd_prove_sparse(sk, m, k, cert, results)
@@ -1928,6 +2167,7 @@ fn run() -> Result<(), String> {
             (AnyKind::Base(bk), ..) => Err(format!("kind {}: give --b and --n (--k and --m are for the kinds of K*2^m)", bk.name())),
             (AnyKind::Sparse(sk), ..) if sk.form() == SparseForm::Roof => Err("kind roof: give --k and --m".into()),
             (AnyKind::Sparse(sk), ..) => Err(format!("kind {}: give --p", sk.name())),
+            (AnyKind::Spiral(_), ..) => unreachable!("the spiral kinds are matched above"),
         },
         Cmd::Bench { device, digits: Some(d), card, card_index, side, .. } if device == "gpu" => {
             cmd_bench_gpu(d, &card, card_index, matches!(side, Some(Side::Plus)))
@@ -1981,6 +2221,16 @@ fn run() -> Result<(), String> {
                 finds: finds.and_then(Finds::count),
             };
             let v = front::estimate_sparse(&ask, &mut |line| eprintln!("{line}"))?;
+            if json {
+                print_json(&v)
+            } else {
+                print!("{}", front::estimate_text(&v));
+                Ok(())
+            }
+        }
+        Cmd::Estimate { kind: AnyKind::Spiral(zk), a, json, .. } => {
+            let (target, spec) = spiral_request(zk, &a)?;
+            let v = front::estimate_spiral(&target, &spec)?;
             if json {
                 print_json(&v)
             } else {
@@ -2064,6 +2314,17 @@ fn run() -> Result<(), String> {
                 };
                 let tag = hunt_tag(&o, tag);
                 cmd_hunt_sparse(t, spec, &o, tag)
+            }
+            AnyKind::Spiral(zk) => {
+                let (t, spec) = spiral_request(zk, &a)?;
+                let j = spec.j.filter(|_| zk.has_j()).map(|j| format!("_j{j}")).unwrap_or_default();
+                let tag = match (spec.l, spec.b, spec.lo, spec.hi) {
+                    (Some(l), Some(b), Some(lo), Some(hi)) => format!("{}_L{l}_b{b}{j}_a{lo}-{hi}_s{}", zk.name(), a.seed),
+                    (Some(l), b, ..) => format!("{}_{}d_L{l}{}{j}_s{}", zk.name(), t.digits, b.map(|b| format!("_b{b}")).unwrap_or_default(), a.seed),
+                    (None, b, ..) => format!("{}_{}d{}{j}_s{}", zk.name(), t.digits, b.map(|b| format!("_b{b}")).unwrap_or_default(), a.seed),
+                };
+                let tag = hunt_tag(&o, tag);
+                cmd_hunt_spiral(t, spec, &o, tag)
             }
             AnyKind::Power2(pk) => {
                 let t = record_target(&a)?;
@@ -2363,6 +2624,10 @@ mod tests {
             ("roof", 1),
             ("gm-norm", 1),
             ("em-norm", 1),
+            ("gspiral", 1),
+            ("gspiral-mirror", 1),
+            ("gmult", 1),
+            ("espiral", 1),
         ];
         let v = front::kinds_json();
         let kinds = v["kinds"].as_array().unwrap();
@@ -2371,8 +2636,8 @@ mod tests {
             let k = kinds.iter().find(|k| k["name"] == name).unwrap();
             assert_eq!(k["count"], count, "{name}");
         }
-        // 0.4.0: each kind names its family, in plain words too: 9 of K*2^m, 4 of a base b, 3 sparse.
-        for (group, n) in [("power2", 9), ("base", 4), ("sparse", 3)] {
+        // 0.4.0: each kind names its family, in plain words too: 9 of K*2^m, 4 of a base b, 3 sparse, 4 spirals.
+        for (group, n) in [("power2", 9), ("base", 4), ("sparse", 3), ("spiral", 4)] {
             let of: Vec<&serde_json::Value> = kinds.iter().filter(|k| k["group"] == group).collect();
             assert_eq!(of.len(), n, "{group}");
             assert!(of.iter().all(|k| k["group_name"].as_str().is_some_and(|s| !s.is_empty())), "{group}");
@@ -2382,10 +2647,13 @@ mod tests {
         // 0.4.0: the New hunt form has the size fields of every family, each explained, and the prove tool takes
         // K and m, b and n, k and m, or p; the page sends each under the name the server reads.
         let (html, js) = (include_str!("gui/page/index.html"), include_str!("gui/page/app.js"));
-        for id in ["opt-n", "opt-b", "opt-m", "opt-k", "opt-p", "size-n", "size-b-lo", "size-b-hi", "size-m", "size-k-lo", "size-k-hi", "size-p-lo", "size-p-hi", "prove-p", "err-device"] {
+        for id in [
+            "opt-n", "opt-b", "opt-m", "opt-k", "opt-p", "size-n", "size-b-lo", "size-b-hi", "size-m", "size-k-lo", "size-k-hi", "size-p-lo", "size-p-hi", "prove-p",
+            "err-device", "opt-l", "opt-zb", "opt-j", "opt-a", "size-l", "size-zb", "size-j", "size-a-lo", "size-a-hi", "prove-za", "prove-zb", "prove-l", "prove-j",
+        ] {
             assert!(html.contains(&format!("id=\"{id}\"")), "{id}");
         }
-        for key in ["r.b_lo", "r.k_lo", "r.p_lo", "body.p =", "body.b =", "body.k =", "group_name"] {
+        for key in ["r.b_lo", "r.k_lo", "r.p_lo", "r.a_lo", "r.zb", "body.p =", "body.b =", "body.k =", "body.a =", "body.zb =", "body.l =", "body.j =", "group_name"] {
             assert!(js.contains(key), "{key}");
         }
     }
@@ -2513,19 +2781,22 @@ mod tests {
             assert!(help.contains(k.name()), "the help names {}: {help}", k.name());
         }
         let list = kinds_text();
-        // Sixteen kinds and the lines on where the kinds of a base b and the sparse kinds run.
-        assert_eq!(list.lines().count(), 18, "{list}");
-        assert!(list.contains("em-norm     single    3^p+/-3^((p+1)/2)+1  "), "{list}");
+        // Twenty kinds and the lines on where the kinds of a base b, the sparse kinds and the spiral kinds run.
+        assert_eq!(list.lines().count(), 23, "{list}");
+        assert!(list.contains("gspiral, gspiral-mirror, gmult and espiral run on the processor only"), "{list}");
+        assert!(list.contains("about forty tests of the same size"), "{list}");
+        assert!(list.contains("espiral        single    Norm((a+bw)^L+w)  "), "{list}");
+        assert!(list.contains("em-norm        single    3^p+/-3^((p+1)/2)+1  "), "{list}");
         assert!(list.contains("checked fast chain") && !list.contains("no fast arithmetic"), "{list}");
         assert!(list.contains("roof, gm-norm and em-norm run on the processor only"), "{list}");
-        assert!(list.contains("roof        single    2^(2m)-k*2^m+1  "), "{list}");
-        assert!(list.contains("gm-norm     single    2^p+/-2^((p+1)/2)+1  "), "{list}");
-        assert!(list.lines().next().unwrap().starts_with("twin        double    K*2^m-1, K*2^m+1  "), "{list}");
-        assert!(list.contains("riesel      single    K*2^m-1  "), "{list}");
-        assert!(list.contains("proth       single    K*2^m+1  "), "{list}");
-        assert!(list.contains("sophie      double    K*2^m-1, K*2^(m+1)-1  "), "{list}");
-        assert!(list.contains("chain3-2    triple    K*2^m+1, K*2^(m+1)+1, K*2^(m+2)+1  "), "{list}");
-        assert!(list.contains("bitwin      quadruple K*2^m-1, K*2^m+1, K*2^(m+1)-1, K*2^(m+1)+1 "), "{list}");
+        assert!(list.contains("roof           single    2^(2m)-k*2^m+1  "), "{list}");
+        assert!(list.contains("gm-norm        single    2^p+/-2^((p+1)/2)+1  "), "{list}");
+        assert!(list.lines().next().unwrap().starts_with("twin           double    K*2^m-1, K*2^m+1  "), "{list}");
+        assert!(list.contains("riesel         single    K*2^m-1  "), "{list}");
+        assert!(list.contains("proth          single    K*2^m+1  "), "{list}");
+        assert!(list.contains("sophie         double    K*2^m-1, K*2^(m+1)-1  "), "{list}");
+        assert!(list.contains("chain3-2       triple    K*2^m+1, K*2^(m+1)+1, K*2^(m+2)+1  "), "{list}");
+        assert!(list.contains("bitwin         quadruple K*2^m-1, K*2^m+1, K*2^(m+1)-1, K*2^(m+1)+1 "), "{list}");
     }
 
     /// T16: `--reduce fft|auto` and `--spot-check N` parse (default 100).
@@ -2622,7 +2893,8 @@ mod tests {
         assert!(matches!(parse(&["kt", "prove", "--kind", "cyclo", "--b", "28", "--n", "5"]).unwrap().cmd,
             Cmd::Prove { b: Some(28), n: Some(5), k: None, m: None, .. }));
         assert!(parse(&["kt", "prove", "--kind", "cyclo", "--b", "28", "--n", "5", "--k", "3"]).is_err());
-        assert!(parse(&["kt", "prove", "--kind", "cyclo", "--b", "28"]).is_err());
+        // --b alone parses (the spiral kinds take --b without --n); the run refuses it ("give --b and --n").
+        assert!(matches!(parse(&["kt", "prove", "--kind", "cyclo", "--b", "28"]).unwrap().cmd, Cmd::Prove { b: Some(28), n: None, .. }));
     }
 
     /// The sparse kinds on the command line: their options parsed and refused for the other kinds, `kt prove` with a

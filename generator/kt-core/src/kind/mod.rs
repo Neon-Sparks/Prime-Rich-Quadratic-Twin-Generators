@@ -29,6 +29,8 @@ pub mod base;
 pub mod base_proof;
 pub mod sparse;
 pub mod sparse_proof;
+pub mod spiral;
+pub mod cm_proof;
 mod proth;
 mod riesel;
 mod tuple;
@@ -48,9 +50,10 @@ pub use twin::Twin;
 /// Every kind, in the order `kt kinds` lists them. A new kind is added here (and as its own file).
 pub static KINDS: &[&dyn Kind] = &[&Twin, &Proth, &Riesel, &SOPHIE, &CUNNINGHAM2, &TWIN_SOPHIE, &CHAIN3, &CHAIN3_2, &BITWIN];
 
-/// Any kind of search, of one of three families: the kinds of K·2^m ± 1 ([`Kind`], [`KINDS`]), the kinds built on
-/// powers of a base b ([`base::BaseKind`], [`base::BASE_KINDS`]), or the sparse kinds whose candidate is a k or p at a
-/// fixed level ([`sparse::SparseKind`], [`sparse::SPARSE_KINDS`]: roof, Gaussian and Eisenstein Mersenne norms).
+/// Any kind of search, of one of four families: the kinds of K·2^m ± 1 ([`Kind`], [`KINDS`]), the kinds built on
+/// powers of a base b ([`base::BaseKind`], [`base::BASE_KINDS`]), the sparse kinds whose candidate is a k or p at a
+/// fixed level ([`sparse::SparseKind`], [`sparse::SPARSE_KINDS`]: roof, Gaussian and Eisenstein Mersenne norms), or
+/// the spiral kinds over the Gaussian and Eisenstein integers ([`spiral::SpiralKind`], [`spiral::SPIRAL_KINDS`]).
 ///
 /// **Why a second family and not a wider [`Kind`].** The [`Kind`] trait is written in terms of the candidate's form
 /// K·2^m: each member is K·2^(m+j) ± 1, a linear form in K (one sieve root per prime), tested by the vector chain, the
@@ -74,25 +77,18 @@ pub static KINDS: &[&dyn Kind] = &[&Twin, &Proth, &Riesel, &SOPHIE, &CUNNINGHAM2
 /// Mersenne norm 3^p ∓ 3^((p+1)/2) + 1 is the same shape in base 3 (Pocklington with F = 3^((p+1)/2) > √N, a
 /// cubing chain under the base-3 Gerbicz check), so it is a kind of this family, not a new one.
 ///
-/// **The spiral forms over the Gaussian and Eisenstein integers: no proof route here** (10 Dec 2026). The roadmap's
-/// rows G1–G3: the spiral N = |z^L − i|² (z = a + bi, a ≡ b mod 2, L = 2^k), its mirror |z^L + i|², the spiral with
-/// a multiplier |c·z^L ∓ i|² (c = (1 + i)^j), the step-changing spiral |z(z+1)···(z+m−1) − i|² and the
-/// triangular-grid spiral Norm(z^L + ω) (L = 2^k or 3·2^k). Off the real axis none has a known factored part of
-/// N − 1 or N + 1: with z^L = A + Bi, N − 1 = Norm(z)^L − 2B and N + 1 = Norm(z)^L − 2B + 2 (Eisenstein:
-/// N − 1 = A² − AB + B² − A + 2B), with no algebraic factor; over 40 random primitive z of each form the part of
-/// N ∓ 1 below 10^6 was at most N^0.16, far from the N^(1/3) of Brillhart–Lehmer–Selfridge and the N^(1/2) of
-/// Pocklington. Their proof is by an elliptic curve with complex multiplication whose order is built factored
-/// (y² = x³ − x, order Norm(z)^L·|c|²), the Goldwasser–Kilian form of Pocklington on a curve: sound, special to
-/// these forms and not ECPP, but not one of the N ∓ 1 theorems this program uses, so none of these kinds is built.
-/// What does reduce: on the real axis (b = 0) the spiral and its mirror are b^(2^n) + 1 (kind `gfermat`) and the
-/// triangular-grid spiral is Φ6(a^L) (kind `cyclo-plus`, with b = a³ when L = 3·2^k); the multiplier on the axis,
-/// 2a^(2L) ∓ 2a^L + 1, has N − 1 = 2a^L·(a^L ∓ 1) with F = 2a^L > √N; the step-changing spiral at a real z is
-/// (z(z+1)···(z+m−1))² + 1 with N − 1 fully factored (z = 1: (m!)² + 1); on a ray z = g·w (w fixed, Norm(w) < g)
-/// F = g^L divides N − 1 with F³ > N (Brillhart–Lehmer–Selfridge). Those are one-parameter lines, not the planes
-/// that give the spiral forms their supply; they are left for a later decision.
+/// **The spiral family** ([`spiral::SpiralKind`], [`spiral::SPIRAL_KINDS`]: `gspiral`, `gspiral-mirror`, `gmult`,
+/// `espiral`; the roadmap's rows G1–G3). Off the real axis none of these numbers has a known factored part of N − 1 or
+/// N + 1 (over 40 random primitive z of each form the part of N ∓ 1 below 10^6 was at most N^0.16), so no N ∓ 1
+/// theorem proves them. They are proved instead by an elliptic curve with complex multiplication whose group order is
+/// known factored (the Goldwasser–Kilian theorem; research/spiral_cm_proof.md, [`cm_proof`]): a fourth small type,
+/// with its own candidate (a at fixed L, b and j), sieve, probable-prime test, proof, certificate (`kt-cm-cert-1`) and
+/// driver ([`crate::spiralhunt`]). The method cannot reach the lines where c·z^L is a unit times a whole number (the
+/// axes and diagonals; on the real axis the spiral is b^(2^n) + 1, kind `gfermat`, and the triangular-grid spiral
+/// Φ6(a^L), kind `cyclo-plus`): a probable prime there is reported "not proved". The step-changing spiral
+/// |z(z+1)···(z+h−1) − i|² is not built (research/spiral_cm_proof.md, section 5.2).
 ///
-/// **Later forms.** A family over the Gaussian or Eisenstein integers, with candidates (a, b) and members that are
-/// norms of a + bω, is a third variant here with its own candidate index and sieve; nothing above it changes. The
+/// **Later forms.** The
 /// processor's fast arithmetic for the base family ([`crate::vsq::base`]) takes groups of b at one n and returns
 /// Fermat verdicts with a Gerbicz–Li check, behind the test step of [`crate::basehunt::test_group`]; the graphics
 /// card would do the same, as the devices of K·2^m take forms.
@@ -101,6 +97,7 @@ pub enum AnyKind {
     Power2(&'static dyn Kind),
     Base(&'static base::BaseKind),
     Sparse(&'static sparse::SparseKind),
+    Spiral(&'static spiral::SpiralKind),
 }
 
 impl AnyKind {
@@ -109,6 +106,7 @@ impl AnyKind {
             AnyKind::Power2(k) => k.name(),
             AnyKind::Base(k) => k.name(),
             AnyKind::Sparse(k) => k.name(),
+            AnyKind::Spiral(k) => k.name(),
         }
     }
 
@@ -117,6 +115,7 @@ impl AnyKind {
             AnyKind::Power2(k) => k.plain_name(),
             AnyKind::Base(k) => k.plain_name(),
             AnyKind::Sparse(k) => k.plain_name(),
+            AnyKind::Spiral(k) => k.plain_name(),
         }
     }
 
@@ -125,6 +124,7 @@ impl AnyKind {
             AnyKind::Power2(k) => k.description(),
             AnyKind::Base(k) => k.description(),
             AnyKind::Sparse(k) => k.description(),
+            AnyKind::Spiral(k) => k.description(),
         }
     }
 
@@ -133,6 +133,7 @@ impl AnyKind {
             AnyKind::Power2(k) => k.plain_line(),
             AnyKind::Base(k) => k.plain_line(),
             AnyKind::Sparse(k) => k.plain_line(),
+            AnyKind::Spiral(k) => k.plain_line(),
         }
     }
 
@@ -142,6 +143,7 @@ impl AnyKind {
             AnyKind::Power2(k) => k.words(),
             AnyKind::Base(k) => k.words(),
             AnyKind::Sparse(k) => k.words(),
+            AnyKind::Spiral(k) => k.words(),
         }
     }
 
@@ -151,6 +153,7 @@ impl AnyKind {
             AnyKind::Power2(k) => k.members().iter().map(|m| m.label()).collect(),
             AnyKind::Base(k) => k.members().iter().map(|m| m.label().to_string()).collect(),
             AnyKind::Sparse(k) => vec![k.label().to_string()],
+            AnyKind::Spiral(k) => vec![k.label().to_string()],
         }
     }
 
@@ -160,6 +163,7 @@ impl AnyKind {
             AnyKind::Power2(k) => k.members().iter().map(|m| m.equation()).collect(),
             AnyKind::Base(k) => k.members().iter().map(|m| m.equation().to_string()).collect(),
             AnyKind::Sparse(k) => vec![k.equation().to_string()],
+            AnyKind::Spiral(k) => vec![k.equation().to_string()],
         }
     }
 
@@ -169,6 +173,7 @@ impl AnyKind {
             AnyKind::Power2(k) => k.members().iter().map(|&m| proof_name(m)).collect(),
             AnyKind::Base(k) => k.members().iter().map(|m| m.proof_name()).collect(),
             AnyKind::Sparse(k) => vec![k.proof_name()],
+            AnyKind::Spiral(k) => vec![k.proof_name()],
         }
     }
 
@@ -176,7 +181,7 @@ impl AnyKind {
         match self {
             AnyKind::Power2(k) => k.members().len(),
             AnyKind::Base(k) => k.members().len(),
-            AnyKind::Sparse(_) => 1,
+            AnyKind::Sparse(_) | AnyKind::Spiral(_) => 1,
         }
     }
 
@@ -186,6 +191,7 @@ impl AnyKind {
             AnyKind::Power2(k) => proofs_text(*k),
             AnyKind::Base(k) => k.proofs_text(),
             AnyKind::Sparse(k) => k.proofs_text(),
+            AnyKind::Spiral(k) => k.proofs_text(),
         }
     }
 
@@ -193,7 +199,7 @@ impl AnyKind {
     pub fn devices(&self) -> &'static [&'static str] {
         match self {
             AnyKind::Power2(_) => &["cpu", "gpu"],
-            AnyKind::Base(_) | AnyKind::Sparse(_) => &["cpu"],
+            AnyKind::Base(_) | AnyKind::Sparse(_) | AnyKind::Spiral(_) => &["cpu"],
         }
     }
 
@@ -203,6 +209,7 @@ impl AnyKind {
             AnyKind::Power2(k) => count_text(*k, n),
             AnyKind::Base(k) => crate::basehunt::count_text(k, n),
             AnyKind::Sparse(k) => crate::sparsehunt::count_text(k, n),
+            AnyKind::Spiral(k) => crate::spiralhunt::count_text(k, n),
         }
     }
 
@@ -210,7 +217,7 @@ impl AnyKind {
     pub fn power2(&self) -> Option<&'static dyn Kind> {
         match self {
             AnyKind::Power2(k) => Some(*k),
-            AnyKind::Base(_) | AnyKind::Sparse(_) => None,
+            AnyKind::Base(_) | AnyKind::Sparse(_) | AnyKind::Spiral(_) => None,
         }
     }
 
@@ -218,7 +225,7 @@ impl AnyKind {
     pub fn base(&self) -> Option<&'static base::BaseKind> {
         match self {
             AnyKind::Base(k) => Some(*k),
-            AnyKind::Power2(_) | AnyKind::Sparse(_) => None,
+            AnyKind::Power2(_) | AnyKind::Sparse(_) | AnyKind::Spiral(_) => None,
         }
     }
 
@@ -226,19 +233,38 @@ impl AnyKind {
     pub fn sparse(&self) -> Option<&'static sparse::SparseKind> {
         match self {
             AnyKind::Sparse(k) => Some(*k),
-            AnyKind::Power2(_) | AnyKind::Base(_) => None,
+            AnyKind::Power2(_) | AnyKind::Base(_) | AnyKind::Spiral(_) => None,
+        }
+    }
+
+    /// The kind of the spiral family, if it is one.
+    pub fn spiral(&self) -> Option<&'static spiral::SpiralKind> {
+        match self {
+            AnyKind::Spiral(k) => Some(*k),
+            AnyKind::Power2(_) | AnyKind::Base(_) | AnyKind::Sparse(_) => None,
+        }
+    }
+
+    /// The family's name as `kt kinds --json` gives it: "power2", "base", "sparse" or "spiral".
+    pub fn group(&self) -> &'static str {
+        match self {
+            AnyKind::Power2(_) => "power2",
+            AnyKind::Base(_) => "base",
+            AnyKind::Sparse(_) => "sparse",
+            AnyKind::Spiral(_) => "spiral",
         }
     }
 }
 
-/// Every kind of the three families, in the order `kt kinds` lists them: those of K·2^m ± 1, the base family, then
-/// the sparse family.
+/// Every kind of the four families, in the order `kt kinds` lists them: those of K·2^m ± 1, the base family, the
+/// sparse family, then the spiral family.
 pub fn all_kinds() -> Vec<AnyKind> {
     KINDS
         .iter()
         .map(|&k| AnyKind::Power2(k))
         .chain(base::BASE_KINDS.iter().map(|&k| AnyKind::Base(k)))
         .chain(sparse::SPARSE_KINDS.iter().map(|&k| AnyKind::Sparse(k)))
+        .chain(spiral::SPIRAL_KINDS.iter().map(|&k| AnyKind::Spiral(k)))
         .collect()
 }
 

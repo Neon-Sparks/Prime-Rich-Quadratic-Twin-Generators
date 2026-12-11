@@ -98,6 +98,19 @@ pub fn finds_of(results: &Path, tag: &str) -> Result<(String, Vec<Value>), Refus
                 f["m"] = json!(t.m);
             }
             f
+        } else if let Some(zk) = kt_core::kind::spiral::spiral_by_name(&kind) {
+            // A kind of the spiral family: k holds a, m holds L, c holds b; j is the hunt's (settings.e).
+            let (Ok(a), Some(b)) = (t.k.parse::<i64>(), t.c) else { continue };
+            let p = kt_core::kind::spiral::SpiralParams { l: t.m, a, b: b as i64, j: rec.settings.e.unwrap_or(0) };
+            if zk.check(&p).is_err() {
+                continue;
+            }
+            let text = zk.text(&p);
+            json!({
+                "a": a, "b": b, "L": t.m, "j": zk.has_j().then_some(p.j),
+                "text": text,
+                "members": [json!({ "label": zk.label(), "text": text, "digits": t.digits, "proof": zk.proof_name() })],
+            })
         } else {
             let Ok(pk) = kt_core::kind::by_name(&kind) else { return Err((500, "other", "unknown kind in the record".into())) };
             let Ok(k) = t.k.parse() else { continue };
@@ -175,6 +188,11 @@ pub fn recheck_text(text: &str) -> Result<(String, String, u64), String> {
             let c = kt_core::kind::sparse_proof::SparseCertificate::from_text(text)?;
             let ok = kt_core::kind::sparse_proof::verify_sparse_certificate(&c);
             (c.kind, c.digits, ok)
+        }
+        "kt-cm-cert-1" => {
+            // The strict reading and check of the elliptic-curve proof: every fault is a refusal with its reason.
+            let c = kt_core::kind::cm_proof::check_text(text).map_err(|e| format!("the kt-cm-cert-1 certificate did not check out: {e}"))?;
+            (c.kind, c.digits, true)
         }
         f => return Err(format!("unknown format {f}")),
     };

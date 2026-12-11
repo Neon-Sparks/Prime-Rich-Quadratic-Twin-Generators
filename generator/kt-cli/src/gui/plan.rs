@@ -25,7 +25,8 @@ pub struct HuntForm {
 
 /// The size fields of the New hunt form under More settings, each empty unless filled in: for the kinds of a base b
 /// the level n and a range of b; for kind roof the level m and a range of k; for kinds gm-norm and em-norm a range of
-/// p. A range sets the size of the hunt, so the digits are then not given.
+/// p; for the spiral kinds the power L, the row b (`zb` on the page), j of gmult and a range of a. A range sets the
+/// size of the hunt, so the digits are then not given.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SizeFields {
     pub n: Option<u32>,
@@ -36,12 +37,17 @@ pub struct SizeFields {
     pub k_hi: Option<u64>,
     pub p_lo: Option<u64>,
     pub p_hi: Option<u64>,
+    pub l: Option<u32>,
+    pub zb: Option<u64>,
+    pub j: Option<u32>,
+    pub a_lo: Option<u64>,
+    pub a_hi: Option<u64>,
 }
 
 impl SizeFields {
     /// The range given, if any (of b, k or p).
     fn range(&self) -> Option<(u64, u64)> {
-        match (self.b_lo.or(self.k_lo).or(self.p_lo), self.b_hi.or(self.k_hi).or(self.p_hi)) {
+        match (self.b_lo.or(self.k_lo).or(self.p_lo).or(self.a_lo), self.b_hi.or(self.k_hi).or(self.p_hi).or(self.a_hi)) {
             (Some(lo), Some(hi)) => Some((lo, hi)),
             _ => None,
         }
@@ -119,6 +125,42 @@ pub fn size_from_json(v: &Value, kind: kt_core::kind::AnyKind, digits: u64, erro
                 errors.push(FieldError::new("m", "A range of k needs the level m."));
             }
         }
+        AnyKind::Spiral(zk) => {
+            s.l = optional(v, "l", errors).and_then(|l| {
+                let ok = u32::try_from(l).is_ok_and(|l| zk.l_ok(l));
+                if !ok {
+                    errors.push(FieldError::new(
+                        "l",
+                        if zk.gaussian() {
+                            "Give L as a power of 2 (1, 2, 4, 8, ...) up to 16,777,216, or leave it empty."
+                        } else {
+                            "Give L as a power of 2 or 3 times a power of 2 (1, 2, 3, 4, 6, 8, 12, ...), or leave it empty."
+                        },
+                    ));
+                }
+                ok.then_some(l as u32)
+            });
+            s.zb = optional(v, "zb", errors).and_then(|b| {
+                let ok = (1..1u64 << 31).contains(&b);
+                if !ok {
+                    errors.push(FieldError::new("zb", "Give b from 1 to 2,147,483,647, or leave it empty."));
+                }
+                ok.then_some(b)
+            });
+            if zk.has_j() {
+                s.j = optional(v, "j", errors).and_then(|j| {
+                    let ok = (1..=u64::from(kt_core::kind::spiral::J_MAX)).contains(&j);
+                    if !ok {
+                        errors.push(FieldError::new("j", "Give j from 1 to 64, or leave it empty (then 1)."));
+                    }
+                    ok.then_some(j as u32)
+                });
+            }
+            (s.a_lo, s.a_hi) = range("a_lo", "a_hi", "a", 1 << 31, errors);
+            if s.a_lo.is_some() && (s.l.is_none() || s.zb.is_none()) && errors.len() == before {
+                errors.push(FieldError::new(if s.l.is_none() { "l" } else { "zb" }, "A range of a needs L and b."));
+            }
+        }
     }
     if errors.len() > before {
         return s;
@@ -129,7 +171,19 @@ pub fn size_from_json(v: &Value, kind: kt_core::kind::AnyKind, digits: u64, erro
         digits: if s.range().is_some() { 0 } else { digits },
         seed: 0,
     };
-    let field = if s.range().is_some() { if s.b_hi.is_some() { "b_hi" } else if s.k_hi.is_some() { "k_hi" } else { "p_hi" } } else { "digits" };
+    let field = if s.range().is_some() {
+        if s.b_hi.is_some() {
+            "b_hi"
+        } else if s.k_hi.is_some() {
+            "k_hi"
+        } else if s.a_hi.is_some() {
+            "a_hi"
+        } else {
+            "p_hi"
+        }
+    } else {
+        "digits"
+    };
     let planned = match kind {
         AnyKind::Power2(_) => Ok(()),
         AnyKind::Base(bk) => {
@@ -139,6 +193,11 @@ pub fn size_from_json(v: &Value, kind: kt_core::kind::AnyKind, digits: u64, erro
             let (lo, hi) = if sk.per_prime() { (s.p_lo, s.p_hi) } else { (s.k_lo, s.k_hi) };
             kt_core::sparsehunt::plan_sparse(&target, &kt_core::sparsehunt::SparseSpec { kind: sk, m: s.m, lo, hi }).map(|_| ())
         }
+        AnyKind::Spiral(zk) => kt_core::spiralhunt::plan_spiral(
+            &target,
+            &kt_core::spiralhunt::SpiralSpec { kind: zk, l: s.l, b: s.zb.map(|b| b as i64), j: s.j, lo: s.a_lo, hi: s.a_hi },
+        )
+        .map(|_| ()),
     };
     if let Err(e) = planned {
         errors.push(FieldError::new(field, format!("This size cannot be searched: {e}.")));
@@ -148,7 +207,8 @@ pub fn size_from_json(v: &Value, kind: kt_core::kind::AnyKind, digits: u64, erro
 
 /// The options that size a hunt or an estimate of `kind`: for the kinds of K*2^m `--digits` (and `--exact-digits`);
 /// for a kind of a base b `--n` when given, then the range of b or `--digits`; for kind roof `--m` when given, then
-/// the range of k or `--digits`; for gm-norm and em-norm the range of p or `--digits`.
+/// the range of k or `--digits`; for gm-norm and em-norm the range of p or `--digits`; for the spiral kinds `--l`,
+/// `--b` and `--j` when given, then the range of a or `--digits`.
 pub fn size_args(kind: kt_core::kind::AnyKind, digits: u64, exact: bool, s: &SizeFields) -> Vec<String> {
     use kt_core::kind::AnyKind;
     let mut a: Vec<String> = Vec::new();
@@ -156,6 +216,14 @@ pub fn size_args(kind: kt_core::kind::AnyKind, digits: u64, exact: bool, s: &Siz
         AnyKind::Power2(_) => None,
         AnyKind::Base(_) => s.n.map(|n| ("--n", n)),
         AnyKind::Sparse(_) => s.m.map(|m| ("--m", m)),
+        AnyKind::Spiral(_) => {
+            for (opt, x) in [("--l", s.l.map(u64::from)), ("--b", s.zb), ("--j", s.j.map(u64::from))] {
+                if let Some(x) = x {
+                    a.extend([opt.to_string(), x.to_string()]);
+                }
+            }
+            None
+        }
     };
     if let Some((opt, x)) = level {
         a.extend([opt.to_string(), x.to_string()]);
@@ -165,6 +233,7 @@ pub fn size_args(kind: kt_core::kind::AnyKind, digits: u64, exact: bool, s: &Siz
         AnyKind::Base(_) => Some(("--b-lo", "--b-hi")),
         AnyKind::Sparse(sk) if sk.per_prime() => Some(("--p-lo", "--p-hi")),
         AnyKind::Sparse(_) => Some(("--k-lo", "--k-hi")),
+        AnyKind::Spiral(_) => Some(("--a-lo", "--a-hi")),
     };
     match (ends, s.range()) {
         (Some((l, h)), Some((lo, hi))) => a.extend([l.to_string(), lo.to_string(), h.to_string(), hi.to_string()]),
@@ -444,6 +513,29 @@ pub fn args_from_record(rec: &Value, c: &ContinueForm, results: &Path) -> Result
             let p = sk.param();
             for (key, opt) in [("range_lo", format!("--{p}-lo")), ("range_hi", format!("--{p}-hi"))] {
                 a.extend([opt, s[key].as_u64().ok_or("the record has no range")?.to_string()]);
+            }
+        } else {
+            a.extend(["--digits".to_string(), digits.to_string()]);
+        }
+        a.extend(["--seed".to_string(), s["seed"].as_u64().unwrap_or(0).to_string()]);
+        if let Some(d) = s["depth"].as_str().filter(|d| *d != "auto") {
+            a.extend(["--depth".to_string(), d.to_string()]);
+        }
+        a.extend(["--tag".to_string(), tag.to_string()]);
+        return Ok(continue_args(&a, c, results));
+    }
+    if let Some(zk) = kt_core::kind::spiral::spiral_by_name(kind) {
+        // A spiral kind: L (the record's n), the row b (its k) and j of gmult (its e), and the size by digits or by
+        // the range of a given (digits 0). L and b are given even when the size rule chose them: the same plan.
+        let mut a: Vec<String> = ["hunt", "record", "--kind", kind].iter().map(|x| x.to_string()).collect();
+        a.extend(["--l".to_string(), s["n"].as_u64().ok_or("the record has no L")?.to_string()]);
+        a.extend(["--b".to_string(), s["k"].as_str().ok_or("the record has no b")?.to_string()]);
+        if zk.has_j() {
+            a.extend(["--j".to_string(), s["e"].as_u64().ok_or("the record has no j")?.to_string()]);
+        }
+        if digits == 0 {
+            for (key, opt) in [("range_lo", "--a-lo"), ("range_hi", "--a-hi")] {
+                a.extend([opt.to_string(), s[key].as_u64().ok_or("the record has no range")?.to_string()]);
             }
         } else {
             a.extend(["--digits".to_string(), digits.to_string()]);

@@ -258,6 +258,8 @@
             cpu: 'Why only the processor? This form is built on powers of a base b; kt tests it with GMP on the processor, and the graphics card does not take it yet.' },
     sparse: { letters: 'k, m and p are whole numbers the program chooses, p a prime. 3^p means 3 multiplied by itself p times; i is the square root of −1 and ω a complex cube root of 1.',
               cpu: 'Why only the processor? This form is a sum of a few powers of 2 or 3; kt tests it with GMP on the processor, and the graphics card does not take it yet.' },
+    spiral: { letters: 'z = a + b·i is a point of the square grid (i is the square root of −1), or z = a + b·ω of the triangular grid (ω is a cube root of 1 other than 1); a and b are whole numbers the program chooses. z^L means z multiplied by itself L times; |x|² is the square of the size of x, and Norm is the same for the triangular grid. Each probable prime is proved with an elliptic curve, a proof that costs about forty tests of the same size.',
+              cpu: 'Why only the processor? kt tests these numbers and proves them with an elliptic curve with GMP on the processor; the graphics card does not take them.' },
   };
   function familyOf(k) { return k && k.group ? k.group : 'power2'; }
 
@@ -308,6 +310,8 @@
     $('opt-n').hidden = g !== 'base'; $('opt-b').hidden = g !== 'base';
     $('opt-m').hidden = !(g === 'sparse' && !perPrime); $('opt-k').hidden = !(g === 'sparse' && !perPrime);
     $('opt-p').hidden = !(g === 'sparse' && perPrime);
+    ['opt-l', 'opt-zb', 'opt-a'].forEach(function (id) { $(id).hidden = g !== 'spiral'; });
+    $('opt-j').hidden = !(g === 'spiral' && k && k.has_j);
     $('opt-kbits').hidden = g !== 'power2'; $('opt-exact').hidden = g !== 'power2';
   }
 
@@ -315,18 +319,23 @@
 
   // The size fields of the form, for the kind's family only (the others are sent empty).
   function sizeJson() {
-    var r = { n: null, b_lo: null, b_hi: null, m: null, k_lo: null, k_hi: null, p_lo: null, p_hi: null };
+    var r = { n: null, b_lo: null, b_hi: null, m: null, k_lo: null, k_hi: null, p_lo: null, p_hi: null, l: null, zb: null, j: null, a_lo: null, a_hi: null };
     var g = familyOf(kindOf(S.kind));
     if (g === 'base') { r.n = fieldNumber('size-n'); r.b_lo = fieldNumber('size-b-lo'); r.b_hi = fieldNumber('size-b-hi'); }
     if (g === 'sparse' && !$('opt-m').hidden) { r.m = fieldNumber('size-m'); r.k_lo = fieldNumber('size-k-lo'); r.k_hi = fieldNumber('size-k-hi'); }
     if (g === 'sparse' && !$('opt-p').hidden) { r.p_lo = fieldNumber('size-p-lo'); r.p_hi = fieldNumber('size-p-hi'); }
+    if (g === 'spiral') {
+      r.l = fieldNumber('size-l'); r.zb = fieldNumber('size-zb'); r.a_lo = fieldNumber('size-a-lo'); r.a_hi = fieldNumber('size-a-hi');
+      if (!$('opt-j').hidden) r.j = fieldNumber('size-j');
+    }
     return r;
   }
 
   // A range given sets the size: the digits are then not used, and the page says so.
   function rangeGiven() {
     var r = sizeJson();
-    var which = r.b_lo !== null && r.b_hi !== null ? 'b' : r.k_lo !== null && r.k_hi !== null ? 'k' : r.p_lo !== null && r.p_hi !== null ? 'p' : null;
+    var which = r.b_lo !== null && r.b_hi !== null ? 'b' : r.k_lo !== null && r.k_hi !== null ? 'k' : r.p_lo !== null && r.p_hi !== null ? 'p'
+      : r.a_lo !== null && r.a_hi !== null ? 'a' : null;
     var note = $('size-by-range');
     note.textContent = which ? 'The range of ' + which + ' under More settings sets the size of this hunt, so the digits are not used.' : '';
     note.hidden = !which;
@@ -372,6 +381,7 @@
       var fam = familyOf(k);
       if (fam === 'base') return 'this form is built on powers of a base b, which the graphics card does not test yet';
       if (fam === 'sparse') return 'this form is a sum of a few powers of 2 or 3, which the graphics card does not test yet';
+      if (fam === 'spiral') return 'this form is proved with an elliptic curve on the processor, and the graphics card does not test it';
       return 'this form starts with K·2^m + 1, which the graphics card does not test';
     }
     if (d < g.digits_min) return 'the graphics card takes ' + num(g.digits_min) + ' digits and more';
@@ -492,14 +502,16 @@
     (errors || []).forEach(function (e) { byField[e.field] = e.message; });
     // A field's error under it; the two ends of a range share one line.
     [['tag', 'err-tag'], ['digits', 'err-digits'], ['device', 'err-device'], ['n', 'err-n'], ['m', 'err-m'],
-     ['b_lo b_hi', 'err-b'], ['k_lo k_hi', 'err-k'], ['p_lo p_hi', 'err-p']].forEach(function (p) {
+     ['b_lo b_hi', 'err-b'], ['k_lo k_hi', 'err-k'], ['p_lo p_hi', 'err-p'], ['l', 'err-l'], ['zb', 'err-zb'], ['j', 'err-j'],
+     ['a_lo a_hi', 'err-a']].forEach(function (p) {
       var box = $(p[1]);
       var msg = p[0].split(' ').map(function (f) { return byField[f]; }).filter(Boolean)[0] || '';
       box.textContent = msg;
       box.hidden = !msg;
     });
     [['size-n', 'n'], ['size-m', 'm'], ['size-b-lo', 'b_lo'], ['size-b-hi', 'b_hi'], ['size-k-lo', 'k_lo'], ['size-k-hi', 'k_hi'],
-     ['size-p-lo', 'p_lo'], ['size-p-hi', 'p_hi']].forEach(function (p) { $(p[0]).setAttribute('aria-invalid', byField[p[1]] ? 'true' : 'false'); });
+     ['size-p-lo', 'p_lo'], ['size-p-hi', 'p_hi'], ['size-l', 'l'], ['size-zb', 'zb'], ['size-j', 'j'], ['size-a-lo', 'a_lo'],
+     ['size-a-hi', 'a_hi']].forEach(function (p) { $(p[0]).setAttribute('aria-invalid', byField[p[1]] ? 'true' : 'false'); });
     $('tag').setAttribute('aria-invalid', byField.tag ? 'true' : 'false');
     return byField;
   }
@@ -538,6 +550,17 @@
       return;
     }
     var e = r.estimate;
+    if (e.estimated === false) {
+      // The spiral kinds: no checked heuristic of how often they are prime, so no time per find is given.
+      box.appendChild(el('dl', {},
+        el('dt', { text: 'Expected time per find on this PC' }),
+        el('dd', { text: 'Not estimated: ' + e.reason + '.' }),
+        el('dt', { text: 'The hunt would search' }),
+        el('dd', { class: 'small', text: e.window }),
+        el('dt', { text: 'The proof' }),
+        el('dd', { class: 'small', text: 'Each probable prime is proved with an elliptic curve; ' + e.proof_cost + '.' })));
+      return;
+    }
     // The predicted sieve depth, for the Running screen's "Stage i of about n".
     S.lastEst = { kind: ask.kind, digits: ask.digits, depth: e.depth };
     var dl = el('dl');
@@ -980,7 +1003,7 @@
       body.appendChild(el('tr', {},
         el('td', { class: 'path', text: h.tag }),
         el('td', { text: plainName(h.kind) + (h.digits ? ', ' + num(h.digits) + ' digits' : ', sized by a range') }),
-        el('td', { text: num(finds) + (h.target ? ' of ' + num(h.target) : '') }),
+        el('td', { text: num(finds) + (h.target ? ' of ' + num(h.target) : '') + (h.not_proved ? ' (' + num(h.not_proved) + ' probable ' + plural(h.not_proved, 'prime', 'primes') + ' not proved)' : '') }),
         el('td', { text: num(tests) + ' tests' }),
         el('td', {}, el('span', { class: 'state ' + st[1], text: st[0] })),
         el('td', {}, acts)));
@@ -1282,6 +1305,7 @@
     var g = familyOf(k);
     if (g === 'base') return 'bn';
     if (g === 'sparse') return k.param === 'p' ? 'p' : 'km';
+    if (g === 'spiral') return 'z';
     return 'km';
   }
   function proveKindChanged() {
@@ -1290,6 +1314,8 @@
     $('prove-km').hidden = f !== 'km'; $('prove-k-help').hidden = f !== 'km';
     $('prove-bn').hidden = f !== 'bn'; $('prove-b-help').hidden = f !== 'bn';
     $('prove-p-box').hidden = f !== 'p';
+    $('prove-z-box').hidden = f !== 'z';
+    $('prove-j-box').hidden = !(f === 'z' && k && k.has_j);
     $('prove-k-label').textContent = roof ? 'k' : 'K';
     clear($('prove-k-help')).appendChild(eqNode(roof
       ? 'k: a whole number, a multiple of 3, from 3 and below 2^m. m: the level, from 2; the number is 2^(2m) − k·2^m + 1.'
@@ -1306,6 +1332,10 @@
     var f = proveFields(k);
     if (f === 'bn') { body.b = Number($('prove-b').value); body.n = Number($('prove-n').value); }
     else if (f === 'p') { body.p = Number($('prove-p').value); }
+    else if (f === 'z') {
+      body.a = Number($('prove-za').value); body.zb = Number($('prove-zb').value); body.l = Number($('prove-l').value);
+      if (k.has_j) body.j = Number($('prove-j').value);
+    }
     else { body.k = $('prove-k').value.trim(); body.m = Number($('prove-m').value); }
     var out = clear($('prove-result'));
     var btn = $('prove-go');
@@ -1316,7 +1346,9 @@
       clear(out);
       out.appendChild(r.proved
         ? el('p', { class: 'ok', text: '✓ Proved: every number is prime. The certificate is in the folder certs of the results folder.' })
-        : el('p', { class: 'fail', text: 'Not proved: at least one of the numbers is not prime (composite).' }));
+        : el('p', { class: 'fail', text: r.not_proved
+            ? 'Not proved: the number passed the probable-prime test, but the elliptic-curve proof cannot be made for it (see the lines below). It is not counted as a find.'
+            : 'Not proved: at least one of the numbers is not prime (composite).' }));
       out.appendChild(el('pre', { class: 'log', text: r.lines.join('\n') }));
       out.appendChild(el('p', { class: 'small muted path', text: r.command }));
     } catch (e) {

@@ -18,11 +18,16 @@ pub(crate) fn card_digits(k_bits: u32) -> (u64, u64) {
 
 /// The three families of kinds in plain words, as `kt kinds --json` names them (`group_name`): the kinds of K·2^m ± 1,
 /// those built on powers of a base b, and the sparse forms of a few powers of 2 or 3.
-pub const GROUP_NAMES: [&str; 3] = ["Multiples of a power of two, plus or minus 1", "Powers of a base b", "Sums of a few powers of 2 or 3"];
+pub const GROUP_NAMES: [&str; 4] = [
+    "Multiples of a power of two, plus or minus 1",
+    "Powers of a base b",
+    "Sums of a few powers of 2 or 3",
+    "Spirals on the square and triangular grids (elliptic-curve proof)",
+];
 
 /// `kt kinds --json`: every kind with its plain name, the number of its members and each member's equation and
 /// proof, its description, one plain line, how a find is proved, the devices that take it, the card's size limits
-/// and its family (`group`: power2, base or sparse, and `group_name` in plain words).
+/// and its family (`group`: power2, base, sparse or spiral, and `group_name` in plain words).
 pub fn kinds_json() -> Value {
     let (lo, hi) = card_digits(40);
     let kinds: Vec<Value> = KINDS
@@ -113,7 +118,36 @@ pub fn kinds_json() -> Value {
             },
         })
     });
-    let kinds: Vec<Value> = kinds.into_iter().chain(base).chain(sparse).collect();
+    // The spiral kinds (gspiral, gspiral-mirror, gmult, espiral): one number per candidate a, the processor only.
+    let spiral = kt_core::kind::spiral::SPIRAL_KINDS.iter().map(|&k| {
+        let any = AnyKind::Spiral(k);
+        json!({
+            "name": k.name(),
+            "plain_name": k.plain_name(),
+            "count": 1,
+            "size_word": size_word(1),
+            "members": [json!({ "label": k.label(), "equation": k.equation(), "proof": k.proof_name() })],
+            "equation": k.equation(),
+            "description": k.description(),
+            "line": k.plain_line(),
+            "proof": any.proofs_text(),
+            "find_word": k.words().0,
+            "find_words": k.words().1,
+            "devices": any.devices(),
+            "family": false,
+            "group": "spiral",
+            "group_name": GROUP_NAMES[3],
+            "base": false,
+            "sparse": false,
+            "spiral": true,
+            "has_j": k.has_j(),
+            "param": "a",
+            "limits": {
+                "cpu": { "digits_min": 2, "digits_max": null },
+            },
+        })
+    });
+    let kinds: Vec<Value> = kinds.into_iter().chain(base).chain(sparse).chain(spiral).collect();
     json!({ "v": FORMAT, "kinds": kinds })
 }
 
@@ -155,6 +189,8 @@ fn hunt_entry(dir: &Path, rec: &HuntRecord, modified: u64) -> Value {
         "tests": rec.first_tests(),
         "tests_later": rec.later_tests(),
         "finds": rec.twins.len(),
+        // Probable primes the spiral kinds' proof could not reach: not finds (0 for the other kinds).
+        "not_proved": kt_core::spiralhunt::not_proved(rec),
         "target": rec.twins_target,
         "record_status": rec.status,
         "seconds": rec.total_seconds,
@@ -287,7 +323,10 @@ pub fn hunts_text(dir: &Path, list: &[Value]) -> String {
                 format!("{} {} digits", h["kind"].as_str().unwrap_or(""), h["digits"]),
                 state(h),
                 tests,
-                format!("{finds}{target}"),
+                match h["not_proved"].as_u64().filter(|&n| n > 0) {
+                    Some(n) => format!("{finds}{target} ({n} not proved)"),
+                    None => format!("{finds}{target}"),
+                },
                 h["last_activity"].as_str().unwrap_or("").to_string(),
             ]
         })
@@ -683,6 +722,31 @@ pub fn estimate_sparse(ask: &SparseEstimateAsk, say: &mut dyn FnMut(String)) -> 
     }))
 }
 
+/// `kt estimate` for a kind of the spiral family: **not estimated**. No heuristic for the density of primes of these
+/// forms has been checked against a direct count here, so no tests per find, time or chance is given; the answer
+/// names the window the hunt would search and says why.
+pub fn estimate_spiral(target: &kt_core::search::Target, spec: &kt_core::spiralhunt::SpiralSpec) -> Result<Value, String> {
+    let plan = kt_core::spiralhunt::plan_spiral(target, spec)?;
+    Ok(json!({
+        "v": FORMAT,
+        "kind": plan.kind.name(),
+        "estimated": false,
+        "digits": plan.digit_range.0,
+        "L": plan.l,
+        "b": plan.b,
+        "j": plan.kind.has_j().then_some(plan.j),
+        "range_lo": plan.lo,
+        "range_hi": plan.hi,
+        "param": "a",
+        "candidates": plan.candidates,
+        "device": "cpu",
+        "window": plan.describe(),
+        "reason": "no heuristic for how often these numbers are prime has been checked against a direct count, so the \
+                   tests per find, the time and the chances are not given; a short hunt with --minutes shows the rate",
+        "proof_cost": format!("a proof costs about {} probable-prime tests of the same size", kt_core::spiralhunt::PROOF_COST),
+    }))
+}
+
 /// "3 h 20 min", "2.5 days", "4.1 years": a time in words for the human form.
 pub fn time_words(secs: f64) -> String {
     let (m, h, d, y) = (60.0, 3600.0, 86_400.0, 365.25 * 86_400.0);
@@ -701,6 +765,15 @@ pub fn time_words(secs: f64) -> String {
 
 /// The human form of `kt estimate`.
 pub fn estimate_text(v: &Value) -> String {
+    if v["estimated"] == false {
+        return format!(
+            "{}: not estimated: {}\nthe hunt would search: {}\n{}\n",
+            v["kind"].as_str().unwrap_or(""),
+            v["reason"].as_str().unwrap_or(""),
+            v["window"].as_str().unwrap_or(""),
+            v["proof_cost"].as_str().unwrap_or("")
+        );
+    }
     let kind = kt_core::kind::any_by_name(v["kind"].as_str().unwrap_or("")).ok();
     // A find in the kind's own words: "a find is one pair", and the tests counted are those of the first member.
     let what = match kind {

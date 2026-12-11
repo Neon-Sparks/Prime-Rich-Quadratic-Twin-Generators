@@ -1,20 +1,27 @@
 # A primality proof for the spiral forms by an elliptic curve with complex multiplication
 
-Status: mathematics and an independent numerical check (10 Dec 2026). Nothing is built in the program yet; this note
-is for a separate review before any code. The prototype is `software/spiral_cm_prototype.py` (Python with gmpy2,
-sharing no code with the program).
+Status: mathematics and an independent numerical check (10 Dec 2026), then an independent review whose five
+corrections are applied below (11 Dec 2026: strict parsing, the coverage rule, one letter per meaning, a line in
+Lemma B, the sources). Built in the program as the spiral family (kinds `gspiral`, `gspiral-mirror`, `gmult`,
+`espiral`; section 9). The prototype is `software/spiral_cm_prototype.py` (Python with gmpy2, sharing no code with
+the program).
 
 **Result in one paragraph.** The route proposed for the spiral forms works, with one correction. The proof is the
-Goldwasser–Kilian criterion in the form of Atkin and Morain (Theorem A below): a curve modulo N, a point P, an integer
-m whose prime factors are all known and small, [m]P the zero point and [m/q]P not the zero point modulo any prime
-factor of N for every prime q | m, and m > (N^(1/4) + 1)². It needs no N ∓ 1 factorisation and does not assume the
-point-count formula of the curve: the formula only tells the prover which curve to try. The correction: the factored
-group order Norm(z)^L (or Norm(c)·Norm(z)^L, or ∏ Norm(z + j)) is **not** what the certificate uses as m. The group
-of points is not always cyclic, so no point need have that order; the certificate uses the order of the point found,
-a divisor of it whose factorisation is read off the same small primes. That order is always at least about √N, and
-for every form off the real axis it is far above the bound; on the real axis it is not, and the proof then fails, as
-it should (those numbers are the N − 1 kinds `gfermat` and `cyclo-plus`). Covered: the spiral, its mirror, the
-multiplier variants, the step-changing spiral and the triangular-grid (Eisenstein) spiral, all with the same theorem.
+Goldwasser–Kilian criterion in the form commonly stated after Atkin and Morain (Theorem A below): a curve modulo N, a
+point P, an integer M whose prime factors are all known and small, [M]P the zero point and [M/q]P not the zero point
+modulo any prime factor of N for every prime q | M, and M > (N^(1/4) + 1)². It needs no N ∓ 1 factorisation and does
+not assume the point-count formula of the curve: the formula only tells the prover which curve to try. The
+correction: the factored group order Norm(z)^L (or Norm(c)·Norm(z)^L, or ∏ Norm(z + j)) is **not** what the
+certificate uses as M. The group of points is not always cyclic, so no point need have that order; the certificate
+uses the order of the point found, a divisor of it whose factorisation is read off the same small primes. The best
+order a point can have is the exponent e(Λ) of the group, and e(Λ) = √m₀·R exactly, with R = 1 precisely when the
+factored element Λ is a unit times a whole number, and R ≥ √2 otherwise (section 4.3). So the bound **fails exactly
+when the primitive part w of z is a unit and the exponent of the ramified prime in Λ is even**, and holds (for
+N ≥ 20,000) in every other case, including some numbers on the real axis (for example the multiplier c = 1 + i with
+b = 0). The failing numbers are those of the N − 1 kinds `gfermat` and `cyclo-plus`. The prover decides by the
+bound on the order it actually found, and never by this rule: the rule only predicts where it will refuse. Covered:
+the spiral, its mirror, the multiplier variants and the triangular-grid (Eisenstein) spiral, all with the same
+theorem; the step-changing spiral is sound under the same per-candidate check but is not built (section 5.2).
 
 ## 1. The forms
 
@@ -25,33 +32,42 @@ Norm(x + y·i) = x² + y², Norm(x + y·ω) = x² − x·y + y².
 |---|---|---|
 | spiral | \|c·z^L − i\|² | L ≥ 1 (the hunts use L = 2^k); c = 1 for the plain spiral (then a ≡ b mod 2 makes N odd) |
 | mirror | \|c·z^L + i\|² | as above |
-| multiplier | the two rows above with c ≠ 1 | c = (1 + i)^j in the roadmap; any Gaussian integer c in this note |
-| step-changing | \|z(z + 1)···(z + m − 1) − i\|² | m ≥ 1 factors (m = 1 is the spiral with L = 1) |
+| multiplier | the two rows above with c ≠ 1 | c = (1 + i)^j in the roadmap; any Gaussian integer c ≠ 0 in this note |
+| step-changing | \|z(z + 1)···(z + h − 1) − i\|² | h ≥ 1 factors (h = 1 is the spiral with L = 1) |
 | triangular-grid | Norm(z^L + ω) | L = 2^k or 3·2^k (any L ≥ 1 here) |
+
+Letters: M is the multiplier of Theorem A and s its divisor; m₀ = Norm(Λ) is the order of the right twist; h is the
+number of factors of the step-changing spiral. (The first version used m for both the multiplier and the factors.)
 
 ## 2. The theorem
 
 **Theorem A.** Let N > 1 be an integer with gcd(N, 6) = 1. Let A, B be integers with gcd(4A³ + 27B², N) = 1, and E
-the curve y² = x³ + Ax + B. Let x₀, y₀ be integers with y₀² ≡ x₀³ + Ax₀ + B (mod N), and P = (x₀, y₀). Let m be a
-positive integer and s a divisor of m with s > (N^(1/4) + 1)². Suppose that for every prime p dividing N:
+the curve y² = x³ + Ax + B. Let x₀, y₀ be integers with y₀² ≡ x₀³ + Ax₀ + B (mod N), and P = (x₀, y₀). Let M be a
+positive integer and s a divisor of M with s > (N^(1/4) + 1)². Suppose that for every prime p dividing N:
 
-1. [m](P mod p) is the zero point O of E(F_p), and
-2. for every prime q dividing s, [m/q](P mod p) ≠ O.
+1. [M](P mod p) is the zero point O of E(F_p), and
+2. for every prime q dividing s, [M/q](P mod p) ≠ O.
 
 Then N is prime.
 
 *Proof.* Let p be a prime factor of N. Then p ≥ 5, and the discriminant −16(4A³ + 27B²) is not 0 mod p, so E mod p is
-an elliptic curve over F_p and P mod p is a point of it. Let n be the order of P mod p. By (1), n | m. By (2), n does
-not divide m/q, so the power of q in n equals the power of q in m, which is at least the power of q in s; this holds
+an elliptic curve over F_p and P mod p is a point of it. Let n be the order of P mod p. By (1), n | M. By (2), n does
+not divide M/q, so the power of q in n equals the power of q in M, which is at least the power of q in s; this holds
 for each prime q | s, so s | n. By Lagrange n divides #E(F_p), so s ≤ #E(F_p). By Hasse's theorem
 #E(F_p) ≤ p + 1 + 2√p = (√p + 1)². So (N^(1/4) + 1)² < s ≤ (√p + 1)², hence p > √N. Every prime factor of N exceeds
 √N, so N is prime. ∎
+
+**Source of Theorem A, stated accurately.** The criterion is Goldwasser and Kilian's (STOC 1986; J. ACM 1999): a curve,
+a point, a prime q above (N^(1/4) + 1)² with [q]P = O modulo every prime factor of N. The form with a multiplier M, a
+divisor s | M above the bound and a check [M/q]P ≠ O for every prime q | s is the one commonly stated as Atkin and
+Morain's (Math. Comp. 1993, section 5); neither paper was read here (below). The proof above is complete in itself
+and uses only Lagrange's theorem and Hasse's bound, so the theorem does not rest on how either source states it.
 
 Sources for Theorem A, and what was read:
 
 - **J. Top**, "Elliptic curve primality proving (ECPP)", two-page course note, University of Groningen (2007).
   **Read in full.** It states the case s = q prime, with points in the projective plane over Z/nZ and the condition
-  that [m/q]P has a z-coordinate that is a unit, and gives the reduction-and-Hasse proof above.
+  that [M/q]P (Top writes m for M) has a z-coordinate that is a unit, and gives the reduction-and-Hasse proof above.
 - **A. Abatzoglou, A. Silverberg, A. V. Sutherland, A. Wong**, "A framework for deterministic primality proving
   using elliptic curves with complex multiplication", Math. Comp. 85 (2016); arXiv:1404.0107v3. **Read: sections 1
   to 4 in full, sections 5 and 6 in part.** Their Theorem 2.3 is the version over the ring of integers of the CM
@@ -62,12 +78,15 @@ Sources for Theorem A, and what was read:
   Lenstra's ICM 1986 paper. Their Lemma 3.4, Norm(π − 1) ≥ (√Norm(π) − 1)², and the module isomorphism
   E(F_p) ≅ O_K/(π − 1) used in the proof of their Theorem 3.5 are used in section 4 below.
 - **S. Goldwasser, J. Kilian**, "Almost all primes can be quickly certified", STOC 1986, and "Primality testing using
-  elliptic curves", J. ACM 46 (1999) 450–472. **Cited only** (the copy found online did not load).
-- **A. O. L. Atkin, F. Morain**, "Elliptic curves and primality proving", Math. Comp. 61 (1993) 29–68. **Cited
-  only** (the publisher's copy refused the download). The form with m, s | m and a check for each prime q | s is the
-  one usually quoted from their section 5 (Theorem 5.2 and its corollary); the numbering is from memory and not
-  checked here. Theorem A is proved above in full and does not depend on the numbering.
-- **Hasse's bound**: J. H. Silverman, *The Arithmetic of Elliptic Curves*, Theorem V.1.1. Cited (standard).
+  elliptic curves", J. ACM 46 (1999) 450–472. **Not read** (the copy found online did not load); the case s = q prime
+  is theirs, as Top's note and every survey state it.
+- **A. O. L. Atkin, F. Morain**, "Elliptic curves and primality proving", Math. Comp. 61 (1993) 29–68. **Not read**
+  (the publisher's copy refused the download). The form with M, s | M and a check for each prime q | s is the one
+  commonly quoted from their section 5; the theorem number is not given here because it was not checked.
+- **Hasse's bound**: J. H. Silverman, *The Arithmetic of Elliptic Curves*, Theorem V.1.1. **Not read here**; cited
+  as the standard statement.
+- **Sorenson and Webster** (the limit ψ₁₃ of section 3.2), **Ireland and Rosen** (the point counts of section 4.1):
+  **not read here**, cited; the point counts were checked numerically instead (section 6, check 1).
 
 ## 3. How a certificate establishes each hypothesis, with arithmetic modulo N only
 
@@ -89,7 +108,11 @@ Each stop happens only when N is composite.
 and 2y₁ is a unit mod p, so y₁ ≢ 0 mod p and the tangent formula is the group law over F_p. In the chord case
 x₂ − x₁ is a unit mod N, so x₁ ≢ x₂ mod p and the chord formula is the group law. If O meets a point the identity rule
 is exact. The second stop: both points lie on the curve mod N, so y₁² ≡ y₂² (mod N); if N were prime this would force
-y₁ ≡ ±y₂, so N is composite. The third stop exhibits a proper factor. ∎
+y₁ ≡ ±y₂, so N is composite. Both points lie on the curve mod N because every point the chain computes does: the
+chord and tangent formulas are polynomial identities in x₁, y₁, x₂, y₂, A and d⁻¹ (for two points on the curve the
+result satisfies y₃² = x₃³ + Ax₃ + B), so they are exact over Z/NZ whenever the denominator d is a unit there, and a
+point computed from points on the curve mod N lies on the curve mod N; the starting point is checked to lie on it.
+The third stop exhibits a proper factor. ∎
 
 By induction any chain of additions (a scalar multiplication [k]P, or [k₂]([k₁]P)) computes points whose reductions
 modulo every p are the true multiples, or stops with N composite. This is the arithmetic of Lenstra's elliptic-curve
@@ -99,14 +122,18 @@ factoring method; points with a unit denominator are exactly ASSW's "strongly no
 two points with equal x modulo p (or to O and a point) returns Z ≡ 0 mod p, and Z then stays 0 mod p through every
 later doubling and addition. So a final Z that is a unit modulo N proves that no exceptional case occurred modulo any p
 and the result is correct; but a final Z ≡ 0 does **not** prove that the true result is O. The checker must therefore
-never conclude [m]P = O from a projective Z ≡ 0. The sound order of work: T = [m/r]P projectively with r = ∏ q (the
+never conclude [M]P = O from a projective Z ≡ 0. The sound order of work: T = [M/r]P projectively with r = ∏ q (the
 distinct primes), require gcd(Z_T, N) = 1, convert T to affine with one inversion, then compute [r/q]T and [r]T (small
-multipliers) with the checked affine arithmetic of Lemma B.
+multipliers) with the checked affine arithmetic of Lemma B. (Why a unit Z_T suffices: the doubling of a point with
+Z ≢ 0 and Y ≢ 0 mod p is the group law, and gives Z₃ = 2YZ ≡ 0 exactly when Y ≡ 0, the true result O; the mixed
+addition of R and the affine P is the group law when R ≢ ±P and R ≢ O mod p, and gives Z₃ = Z·H ≡ 0 otherwise; Z = 0
+stays 0. So a final Z that is a unit mod p means no step met an exceptional case or O mod p, and every step was the
+group law: T mod p = [M/r](P mod p), an affine point.)
 
 ### 3.2 The certificate and the checks
 
 A certificate holds: the form and its parameters (from which the checker computes N itself); A, B (reduced modulo N);
-a point x, y (reduced); the factorisation m = ∏ q^e as a list of pairs. The checker takes s = m. It accepts only if all
+a point x, y (reduced); the factorisation M = ∏ q^e as a list of pairs. The checker takes s = M. It accepts only if all
 of the following hold, and each check establishes one hypothesis of Theorem A:
 
 | Hypothesis | Check |
@@ -116,11 +143,33 @@ of the following hold, and each check establishes one hypothesis of Theorem A:
 | P lies on E mod N | y² ≡ x³ + Ax + B (mod N); every value in [0, N) |
 | each q is prime | every q proved prime: trial division below 10^12; otherwise the strong probable-prime test to the first 13 prime bases, a proof below ψ₁₃ = 3,317,044,064,679,887,385,961,981 (J. Sorenson, J. Webster, "Strong pseudoprimes to twelve prime bases", Math. Comp. 86 (2017); cited, not read here). A larger q is refused by this version (none occurs in the forms below unless a coordinate exceeds about 10^12). Every exponent e ≥ 1 |
 | s > (N^(1/4) + 1)² | with r = ⌊√s⌋: r ≥ 2 and (r − 1)⁴ > N. Since r ≤ √s this gives √s − 1 > N^(1/4), a strict inequality; it may refuse an s that only just meets the bound, never accept one that does not |
-| (1) [m]P = O mod every p | T = [m/r]P, then [r]T = O by Lemma B, r = ∏ q |
-| (2) [m/q]P ≠ O mod every p | [r/q]T is affine (Lemma B) for every q |
+| (1) [M]P = O mod every p | T = [M/r]P, then [r]T = O by Lemma B, r = ∏ q |
+| (2) [M/q]P ≠ O mod every p | [r/q]T is affine (Lemma B) for every q |
 
 Any stop of Lemma B means "composite" (the checker refuses). Nothing in the checker uses complex multiplication, the
-twist, the form's algebra or the claim that m is a group order: only N comes from the form.
+twist, the form's algebra or the claim that M is a group order: only N comes from the form.
+
+### 3.3 Strict reading (correction 1 of the review)
+
+The prototype raised an exception on a text factor key, an unknown kind or a missing field, and looped for ever on a
+negative L. A checker must turn **every** malformed input, error, exception or panic into a refusal, never into a
+success and never into a hang. The program's checker (Rust) and the separate checker (`software/recheck_cert.py`)
+both follow these rules; the text form is `kt-cm-cert-1` (section 9):
+
+- lines `key = value`, every key of the kind exactly once, no other key; whole numbers in ASCII digits with no
+  leading zero (a and b may carry one leading minus sign, and −0 is refused); anything else is a refusal;
+- the form's parameters are range-checked so that a certificate cannot prove a number under a wrong form label:
+  L a power of two from 1 to 2^24 (the Eisenstein form also 3·2^k up to 3·2^23); a ≡ b (mod 2) for the spiral and its
+  mirror; the multiplier's power j of 1 + i from 1 to 64 (so c ≠ 0 and c ≠ 1); z not 0 and not a unit, and
+  |a|, |b| < 2^31 with Norm(z) < 2^63;
+- A, B, x, y in [0, N); the factors as `q^e` pairs in increasing order of q, no q repeated, every e ≥ 1; every q
+  proved prime by the rule above (q = 0, 1, 4, 9 and a composite q are refused; q at or above ψ₁₃ is refused);
+  s ≤ 4N (no valid certificate has more: s ≤ (√p + 1)² ≤ (√N + 1)² ≤ 4N), checked from the sizes before s is built,
+  so a huge exponent cannot exhaust memory;
+- the digit count of N as written; `seconds` a non-negative decimal; `found` and `program` are records of the run.
+
+Both checkers wrap the whole check so that any error or panic is reported as a refusal; the tests give each a list of
+malformed certificates (section 9) under a time limit.
 
 ## 4. Which curve to try, and why the order is factored (a guide for the prover only)
 
@@ -172,39 +221,88 @@ e(Λ), the positive generator of (Λ) ∩ Z. Prime by prime (q the rational prim
 - q inert, q^a ‖ Λ: (Z/q^a)², exponent q^a against order q^(2a);
 - q ramified (1 + i, or √−3), λ^a ‖ Λ: exponent q^⌈a/2⌉ against order q^a.
 
-So e(Λ) ≥ √m₀ always, and m₀ = Norm(1 − uπ) ≥ (√N − 1)² (ASSW Lemma 3.4), so e(Λ) ≥ √N − 1: just below the bound
-(N^(1/4) + 1)² ≈ √N + 2N^(1/4). The margin comes from the cyclic part. Write z = g·t·w with g a positive whole number
-(the rational content), t a power of the ramified prime (at most its first power once g has taken the rest) and w
-primitive (no rational factor, prime to the ramified prime). Then the w^L part is cyclic and
-e(Λ) ≥ g^L·Norm(w)^L, while √N ≈ √Norm(c)·g^L·Norm(t)^(L/2)·Norm(w)^(L/2). Hence
+**The exponent exactly (correction 2 of the review).** Write α, β for the exponents of λ, λ̄ in Λ at a split q, γ for
+the exponent of the ramified prime ρ (1 + i, or 1 − ω) in Λ. Comparing each part's exponent with the square root of
+its order:
 
-e(Λ) / √N ≳ (Norm(w)/Norm(t))^(L/2) / √Norm(c), with Norm(t) ∈ {1, 2} (Gaussian) or {1, 3} (Eisenstein).
+e(Λ) = √m₀ · R,  R = ∏_(q split) q^(|α − β|/2) · (√2 or √3 if γ is odd, else 1),
 
-- **Spiral, mirror, multiplier, triangular-grid off the axis**: w is not a unit (if it were, z^L would be a whole
-  number times a unit, which is the axis case or makes N a square or a + 1-type number of the N − 1 kinds), Norm(w) ≥ 5 (Gaussian) or 7 (Eisenstein), so the ratio is at least (5/2)^(L/2) or
-  (7/3)^(L/2) over √Norm(c): **the bound holds** with a wide margin for L ≥ 4 and c = (1 + i)^j with j small against
-  L. The prover checks it on the order actually found in any case.
-- **On the real axis** (b = 0), and on the few other lines where w is a unit (Gaussian: the diagonals a = ±b, where
-  z^L is a whole number times a unit; Eisenstein: z a whole multiple of 1 − ω or of a unit), e(Λ) ≈ √N and **the
-  bound fails**: no certificate. These numbers are
-  b^(2^n) + 1 and Φ6(a^L), proved by N − 1 in the existing kinds.
-- **Step-changing**: Λ = −i·∏(z + j). A split prime can divide two factors with conjugate ideals (λ | z + j,
-  λ̄ | z + k), which makes that part non-cyclic, and a prime dividing two factors divides j − k < m. The plainest
-  case: when the range a, …, a + m − 1 holds both k and −k, the factors k + bi and −k + bi = −conj(k + bi) pair up
-  completely; a symmetric range makes the whole product a unit times a whole number and the proof fails as on the
-  axis. No closed bound is proved here; **the bound held in every case tested** off those lines (section 6: smallest
-  ratio log s / log N 0.719 with a ≥ 0, 0.507 with a range containing 0). The prover reports "not proved" if it fails.
+the inert parts contributing 1. So R = 1 exactly when α = β at every split q and γ is even, that is when Λ is a unit
+times a whole number; otherwise R ≥ √2. With m₀ = Norm(1 − uπ) ≥ (√N − 1)² (the triangle inequality; ASSW Lemma
+3.4) and m₀ ≤ (√N + 1)²:
+
+- R = 1: e(Λ) = √m₀ ≤ √N + 1 < (N^(1/4) + 1)², so **no point of any curve meets the bound**: no certificate, for
+  every N;
+- R ≥ √2: e(Λ) ≥ √2·(√N − 1), above (N^(1/4) + 1)² once N^(1/4) > 5.83 (N > 1,156), and above the checker's
+  conservative integer form of the bound ((⌊√s⌋ − 1)⁴ > N) once N ≥ 20,000 (with ⌊√s⌋ ≥ √s − 1 the condition
+  holds when 2^(1/4)·√(y² − 1) − 2 > y, y = N^(1/4), true for y ≥ 11.9). A point of order e(Λ) then gives a
+  certificate.
+
+**In terms of z.** For the forms built (c = 1 or c = (1 + i)^j, so c adds only the ramified prime), Λ is a unit times
+c·z^L. Write z = g·t·w with g = gcd(a, b) the rational content, t = 1 or ρ (ρ² is a unit times the ramified rational
+prime, so g takes the rest) and w primitive and prime to ρ. A split prime of w enters Λ through one of λ, λ̄ only
+(w is primitive), so |α − β| ≥ L ≥ 1 there; a split prime of g enters both equally. Hence α = β everywhere exactly
+when w is a unit, and γ = j + L·v₂(Norm z) (Gaussian; v_ρ(z) = v₂(Norm z)) or L·v₃(Norm z) (Eisenstein). **The
+bound fails exactly where w is a unit and γ is even**, for every N; elsewhere it holds for N ≥ 20,000. With an odd γ
+it holds even on the lines where w is a unit: the multiplier with odd j (for example c = 1 + i and b = 0), and the
+Eisenstein form with L = 3 and z a whole multiple of a unit times 1 − ω.
+
+The lines where w is a unit: Gaussian z/g ∈ {±1, ±i} (the axes, z^L a whole number times a unit) or z/g a unit times
+1 + i (the diagonals a = ±b); Eisenstein z/g a unit (the lines b = 0, a = 0, a = b) or a unit times 1 − ω (the lines
+(a, b) ∝ (1, −1), (1, 2), (2, 1)). With c = 1 and L even γ is even on all of them: the spiral and its mirror fail on
+the axes and the diagonals, where N is b^(2L) + 1 or (2b²)^L + 1 (kind `gfermat`, or a square); the Eisenstein form
+fails on its six lines unless L = 3 and z is on a (1 − ω) line, and its numbers there are Φ6(a^L)-type numbers (kind
+`cyclo-plus` on the axis).
+
+**The prover decides by the bound, not by the rule.** It computes e(Λ) exactly from the factorisation of Norm(z) and
+g (the q-part of e(Λ) is q^(L·(v_q(Norm z) − v_q(g))) at a split q, q^(L·v_q(g)) at an inert q, ρ's rational prime to
+the power ⌈γ/2⌉), refuses at once when e(Λ) itself fails the checker's bound, and otherwise emits a certificate only
+when the order of the point it found passes the same check; it says "not proved by this method", never
+"composite", when it cannot. The rule above only predicts where it refuses (tested: section 9).
 
 ## 5. Form by form
 
-| Form | π | u | factored order part used | bound | covered |
+| Form | π | u | factored order part used | bound (N ≥ 20,000) | built |
 |---|---|---|---|---|---|
-| spiral \|z^L − i\|², off the axis | 1 + i·z^L | 1 | order of P, a divisor of Norm(z)^L; the best point reaches e(Λ) ≥ g^L·Norm(w)^L | holds (proved above for w not a unit) | yes |
-| mirror \|z^L + i\|², off the axis | 1 − i·z^L | 1 | as above | holds | yes |
-| multiplier \|c·z^L ∓ i\|², c = (1 + i)^j | 1 ± i·c·z^L | 1 | divisor of 2^j·Norm(z)^L | holds while 2^j is small against (Norm(w)/2)^L | yes |
-| step-changing \|∏(z + j) − i\|², b ≠ 0 | 1 + i·∏(z + j) | 1 | divisor of ∏ Norm(z + j) | held in every case tested; not proved in general; fails for a symmetric range a = −(m − 1)/2 | yes, with "not proved" possible |
-| triangular-grid Norm(z^L + ω), off the axis | z^L + ω | ω² | divisor of Norm(z)^L | holds | yes |
-| any of them on the real axis (b = 0) | as above | as above | e(Λ) ≈ √N | fails | no (N − 1 kinds) |
+| spiral \|z^L − i\|² | 1 + i·z^L | 1 | order of P, a divisor of e(Λ) \| Norm(z)^L | holds unless w is a unit and γ = L·v₂(Norm z) is even (L even: the axes and diagonals) | `gspiral` |
+| mirror \|z^L + i\|² | 1 − i·z^L | 1 | as above | as above | `gspiral-mirror` |
+| multiplier \|c·z^L − i\|², c = (1 + i)^j | 1 + i·c·z^L | 1 | divisor of 2^j·Norm(z)^L | holds unless w is a unit and γ = j + L·v₂(Norm z) is even; with j odd and L even it always holds, the axis included | `gmult` (the + sign not built) |
+| step-changing \|∏(z + j) − i\|² | 1 + i·∏(z + j) | 1 | divisor of ∏ Norm(z + j) | no closed rule; R = 1 for a symmetric range | not built (5.2) |
+| triangular-grid Norm(z^L + ω) | z^L + ω | ω² | divisor of Norm(z)^L | holds unless w is a unit and γ = L·v₃(Norm z) is even | `espiral` |
+
+### 5.1 Factor laws (for the sieve of the hunts)
+
+Which primes q can divide N, from the order of z modulo a prime above q (so the sieve tries only those; a law that
+let through too many primes would only cost time, and the sieve removes a candidate only for a q it has seen divide
+N, so no law can make it remove a prime):
+
+- **Spiral and mirror** (c = 1, L = 2^k): a prime 𝔮 | z^L ∓ i of Z[i] above an odd q has z^L ≡ ±i, of order 4, so
+  z has order exactly 4L in the residue field. Split q (q ≡ 1 mod 4, field F_q): **q ≡ 1 (mod 4L)**. Inert q
+  (q ≡ 3 mod 4, field F_q²): 4L | q² − 1, that is **q ≡ −1 (mod 2L)**, and then q itself divides z^L ∓ i, so
+  **q² | N**. q = 2 never (a ≡ b mod 2 makes N odd). (The brief's "q ≡ 1 mod 4L" is the split half of this.)
+- **Multiplier** (c = (1 + i)^j): z^L ≡ i·c⁻¹ has no fixed order, so every split q can divide N, and inert q only with
+  q² | N. N is always odd (1 + i divides c).
+- **Eisenstein** (L = 2^k or 3·2^k): for q ∤ 6, z^L ≡ −ω has order 6, so z has order exactly 6L: split q (q ≡ 1
+  mod 3) **q ≡ 1 (mod 6L)**; inert q (q ≡ 2 mod 3) only with 6L | q² − 1 and **q² | N**. q = 2 (inert, field F_4,
+  where −ω = ω has order 3) divides N for some z when 3 ∤ L; q = 3 (ramified, ω ≡ 1) only when L is odd. So the
+  hunts remove the candidates with 2 or 3 in N by the sieve like any other.
+
+The sieve: every prime q below 2^11 by direct computation of N mod q over the q classes of a (this covers 2, 3 and
+the small inert primes, with no law used); above, the split primes of the law, each by the L-th roots of the target
+(±i·c⁻¹ or −ω) in F_q under both embeddings i ↦ ±√−1 (ω ↦ the two roots of x² + x + 1). Inert primes above 2^11 are
+not used: they divide N only with q² | N, a share of at most about L/q² of the candidates. Checked on samples against trial
+division (section 9).
+
+### 5.2 The step-changing spiral (not built)
+
+Λ = −i·∏(z + j). A split prime can divide two factors with conjugate ideals (λ | z + j, λ̄ | z + k), and a prime
+dividing two factors divides j − k < h. When the range a, …, a + h − 1 holds both k and −k, the factors k + bi and
+−k + bi = −conj(k + bi) pair up; a symmetric range makes the product a unit times a whole number, R = 1, and the
+proof fails as on the axis. No closed rule like the one above is proved. A correct per-candidate rule does exist: the
+exponents α, β of each split prime in Λ can be read from each factor's image in Z/q^e under i ↦ a square root of −1
+lifted mod q^e, which gives e(Λ) exactly, and the prover's own check of the bound is sound regardless. The form is
+still left out of the program in this round: its candidates need a sieve by the roots of a polynomial of degree h
+modulo each prime (no factor law like those of section 5.1), and that is a separate piece of work.
 
 Not covered by this note: the space spiral |z^L − i·w^L|² (no unit makes 1 − uπ a product of small known factors) and
 degree-4 fields, as recorded in `new_prime_forms.md`.
@@ -229,7 +327,7 @@ The numbers follow the program's output; its item 6, the cost, is in section 8.
    m ∈ {2, 3}): 60 primes per form, 240 in all. In 240 of 240 the four (six) orders were exactly
    {Norm(1 − u·π)} over the units, and m₀ was among them.
 2. **Primes proved** (N prime by gmpy2.is_prime, N ≥ 10^6; spiral and mirror with c ∈ {1, 1 + i, 2i, −2 + 2i, 2 + i,
-   3 − 2i}, L up to 64; step m from 2 to 24, a from −60; Eisenstein L ∈ {2, 3, 4, 6, 8, 12, 16, 24, 32, 48}):
+   3 − 2i}, L up to 64; step-changing h from 2 to 24, a from −60; Eisenstein L ∈ {2, 3, 4, 6, 8, 12, 16, 24, 32, 48}):
 
    | Form | proved | not proved | declared composite | digits | mean points tried | smallest log s / log N |
    |---|---|---|---|---|---|---|
@@ -245,13 +343,13 @@ The numbers follow the program's output; its item 6, the cost, is in section 8.
    conjugates when the range a, …, a + m − 1 contains both k and −k (−k + bi = −conj(k + bi)): with a ≥ 0, 300 primes,
    all proved, smallest ratio 0.719; with a range containing 0, 200 primes, all proved, smallest ratio 0.507. A
    symmetric range makes the product a unit times a whole number, and the proof then fails like the axis.
-3. **Composites of the forms**, 300 per form (L ≤ 8, m ≤ 5), the prover with 48 random points each (so every twist is
+3. **Composites of the forms**, 300 per form (L ≤ 8, h ≤ 5), the prover with 48 random points each (so every twist is
    reached many times): accepted 0 of 1,200; the arithmetic found a factor in 1,063; 137 ended "not proved". About 80
    per cent had a prime factor below 1,000; none passed Fermat's test to base 2.
-4. **Forged certificates** with a true [m]P = O modulo N (m the lcm of P's orders modulo each prime factor, times
+4. **Forged certificates** with a true [M]P = O modulo N (M the lcm of P's orders modulo each prime factor, times
    p^(k−1) for prime powers): 6,478 tried on p·r, p², p³, p·q·r (primes up to 2,500) and the first strong base-2
    pseudoprimes and Carmichael numbers: accepted 0. Refused by a non-invertible denominator (composite) 6,349 times,
-   by some [m/q]P = O 35 times, by the bound 94 times.
+   by some [M/q]P = O 35 times, by the bound 94 times.
    **4b, the strongest forgery**: N = p·r or p·q·r and, by the Chinese remainder theorem, a curve and point whose
    order is the same n modulo every prime factor, so that every condition of the checker holds except the bound: 883
    tried (300 with nearly equal factors), **accepted 0, all 883 refused by the bound alone, and all 883 accepted by the
@@ -278,10 +376,10 @@ The numbers follow the program's output; its item 6, the cost, is in section 8.
    in characteristic 2 and 3, and the Hasse step needs an elliptic curve mod p). Any other factor is covered by
    Theorem A, and in practice usually shows up as a stop of Lemma B.
 4. **A singular curve modulo some p.** Refused by gcd(4A³ + 27B², N) = 1.
-5. **A q that is not prime.** Then "[m/q]P ≠ O" does not give q^e | n, and the proof breaks: every q is proved prime.
+5. **A q that is not prime.** Then "[M/q]P ≠ O" does not give q^e | n, and the proof breaks: every q is proved prime.
    A certificate with q = 9 was among the spoiled ones and was refused.
-6. **m and s.** The certificate uses s = m and checks every prime of m; nothing about m being a group order is
-   assumed. A factor of m not tested would be harmless, but none is left untested.
+6. **M and s.** The certificate uses s = M and checks every prime of M; nothing about M being a group order is
+   assumed. A factor of M not tested would be harmless, but none is left untested.
 7. **The bound at small sizes, and its strictness.** For N = p² the Hasse bound (√p + 1)² equals (N^(1/4) + 1)², so
    the inequality must be strict; the integer test is strict and conservative. Check 4b forges certificates that meet
    every other condition with s up to 0.99… of the bound and nearly equal factors: all refused, and all accepted by
@@ -314,10 +412,32 @@ primes (negligible, a few hundred bits), so **about 20 Fermat tests per proved p
 search costs about 4 to 6 times that. The independent check of a certificate is about one more scalar multiplication.
 A hunt tests thousands of candidates per prime, so the proof is a small part of the work per find.
 
-## 9. What building it will need (next task)
+## 9. What was built, and its measured cost
 
-- `kind/cm_proof.rs`: the prover (twist by the residue rule of 4.2, then one scalar multiplication by m₀ in Jacobian
-  coordinates and the order descent on the small primes, with the soundness rule of 3.1), the checker of 3.2, and the
-  text certificate `kt-cm-cert-1`; an independent checker `software/recheck_cm_cert.py` from this prototype's checker.
-- The hunts for the spiral forms themselves (sieve, Fermat test, arithmetic) do not exist in the program yet: the proof
-  is only the last step of each find.
+- `generator/kt-core/src/kind/spiral.rs`: the four forms as the fourth family of kinds — gspiral |z^L − i|²,
+  gspiral-mirror |z^L + i|² (L a power of 2, a ≡ b mod 2), gmult |(1 + i)^j·z^L − i|² (1 ≤ j ≤ 64) and espiral
+  Norm(z^L + ω) (L = 2^k or 3·2^k); their values, the exponent e(Λ) of 3.3, the coverage rule of 4.3 and the factor
+  laws used by the sieve. The step-changing spiral is left out: its numbers have no single L and no exponent rule.
+- `generator/kt-core/src/kind/cm_proof.rs`: the prover (the twist by the residue rule of 4.2, 32 points on it and 2 on
+  each other twist, T = [s/r]P in Jacobian coordinates, then the exact order by affine steps), the checker of 3.2 with
+  the strict reading of the certificate `kt-cm-cert-1`, and the probable-prime test (Fermat to base 3 under the
+  Gerbicz–Li check). Every certificate is checked before it is written, and read back and checked after.
+- `generator/kt-core/src/spiralhunt.rs`: the hunt along one row (b fixed, a growing), the sieve (every prime below
+  2^11 by its residues, the split primes of the factor laws above), the probable-prime test and the proof. A probable
+  prime the method cannot reach is recorded as "not proved", never as a find.
+- `software/recheck_cert.py`: an independent checker of `kt-cm-cert-1`, written from the prototype's checker.
+
+Measured with the program (release build, one core, this processor): the probable-prime test against the proof of
+the same number, the proof's time including its own check of the certificate.
+
+| Kind | Digits | probable-prime test | proof | factor |
+|---|---|---|---|---|
+| gspiral, L = 64 | 1,000 | 0.012–0.016 s | 0.50–0.62 s | 34–48 |
+| gspiral, L = 128 | 2,000 | 0.072–0.074 s | 2.68–2.79 s | 37–38 |
+| espiral, L = 96 | 1,000 | 0.013 s | 0.52–0.66 s | 40–51 |
+| espiral, L = 192 | 2,000 | 0.077–0.078 s | 2.83–3.01 s | 37–39 |
+
+So a proof costs **about forty tests of the same size**, twice the twenty of section 8: the program checks every
+certificate before it writes it, which is a second scalar multiplication, and its test uses GMP's powmod, which is
+faster than the curve arithmetic. Each of these proofs took one point on the twist of the residue rule. A hunt makes
+hundreds of tests per find at these sizes, so the proof stays a small part of the work.

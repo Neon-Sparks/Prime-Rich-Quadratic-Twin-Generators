@@ -1,7 +1,8 @@
 """Independent re-check of kt twin-prime certificates (format kt-cert-1), of the certificates of the other
 kinds of K*2^m -/+ 1 (format kt-cert-2: kinds riesel, proth, sophie, cunningham2, twin-sophie, chain3, chain3-2 and
 bitwin), of the kinds built on powers of a base b (format kt-base-cert-1: gfermat, cyclo-plus, cyclo-minus,
-cyclo) and of the sparse kinds (format kt-sparse-cert-1: roof, gm-norm, em-norm).
+cyclo), of the sparse kinds (format kt-sparse-cert-1: roof, gm-norm, em-norm) and of the spiral kinds (format
+kt-cm-cert-1: gspiral, gspiral-mirror, gmult, espiral).
 
     python software/recheck_cert.py FILE...
 
@@ -44,6 +45,20 @@ Jacobi(a/N) = -1, and a^((N-1)/2) = -1 (mod N) (Proth's theorem); and the digit 
     the single prime 3): e is the exact power of 3 in N - 1, F = 3^e, F^2 > N, 3 does not divide N, A >= 2,
     A != 3, A < N; c = A^((N-1)/3) mod N has c^2 + c + 1 = 0 (mod N), c^3 = 1 (mod N), i.e. A^(N-1) = 1, and
     gcd(c - 1, N) = 1; and the digit count of N.
+
+A kt-cm-cert-1 certificate (the spiral kinds) gives the form's parameters L, a, b (and j for gmult), a curve
+y^2 = x^3 + Ax + B, a point (x, y) and the factored s = q1^e1 q2^e2 ... . N is computed here from the parameters:
+z = a + bi with i^2 = -1, N = |z^L - i|^2 (gspiral), |z^L + i|^2 (gspiral-mirror), |(1+i)^j z^L - i|^2 (gmult); or
+z = a + bw with w^2 = -1 - w, N = Norm(z^L + w) with Norm(x + yw) = x^2 - xy + y^2 (espiral). The parameters must be
+in range: L a power of 2 up to 2^24 (espiral also 3*2^k up to 3*2^23), 1 <= j <= 64 for gmult (no j otherwise),
+|a|, |b| < 2^31, a = b mod 2 for gspiral and its mirror, 2 <= Norm(z) < 2^63. Then (Goldwasser-Kilian): gcd(N, 6) =
+1; A, B, x, y in [0, N); the point on the curve; gcd(4A^3 + 27B^2, N) = 1; the q increasing, none repeated, every
+exponent >= 1, each q proved prime (trial division below 10^12, else the strong test to the 13 prime bases 2 to 41
+below psi_13 = 3317044064679887385961981; q at or above psi_13 refused); s <= 4N (judged from the sizes first);
+s > (N^(1/4) + 1)^2, tested as r = isqrt(s) >= 2 and (r - 1)^4 > N; and, in affine arithmetic modulo N where every
+denominator must be a unit and two points with equal x must have equal or opposite y: with R the product of the q,
+T = [s/R]P, then [R/q]T is not the zero point for every q and [R]T is. Every malformed field, error or exception is
+a refusal.
 """
 import sys
 
@@ -462,7 +477,231 @@ def check_sparse(text):
         raise Bad(f"digits = {vals['digits']} but N has {len(str(N))}")
 
 
+# ---------------------------------------------------------------- kt-cm-cert-1 (the spiral kinds)
+CM_KINDS = ("gspiral", "gspiral-mirror", "gmult", "espiral")
+PSI13 = mpz(3317044064679887385961981)
+
+
+def cm_digits(s, what):
+    if not (s.isascii() and s.isdigit()) or (len(s) > 1 and s[0] == "0"):
+        raise Bad(f"{what} is not a plain non-negative integer: {ascii(s)}")
+    return mpz(s)
+
+
+def cm_signed(s, what):
+    neg = s.startswith("-")
+    body = s[1:] if neg else s
+    v = cm_digits(body, what)
+    if neg and v == 0:
+        raise Bad(f"{what} is -0")
+    return -v if neg else v
+
+
+def cm_prime(q):
+    """The certificate's rule: trial division below 10^12, the 13-base strong test below psi_13, else refused."""
+    q = mpz(q)
+    if q < 2:
+        return False
+    if q < 10**12:
+        if q % 2 == 0:
+            return q == 2
+        d = 3
+        while d * d <= q:
+            if q % d == 0:
+                return False
+            d += 2
+        return True
+    if q >= PSI13:
+        return False
+    d, t = q - 1, 0
+    while d % 2 == 0:
+        d //= 2
+        t += 1
+    for a in (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41):
+        x = pow(mpz(a), d, q)
+        if x == 1 or x == q - 1:
+            continue
+        for _ in range(t - 1):
+            x = x * x % q
+            if x == q - 1:
+                break
+        else:
+            return False
+    return True
+
+
+def cm_value(kind, L, a, b, j):
+    """N of the form, by the ring arithmetic written here."""
+    def gm(u, v):
+        return u[0] * v[0] - u[1] * v[1], u[0] * v[1] + u[1] * v[0]
+
+    def em(u, v):
+        return u[0] * v[0] - u[1] * v[1], u[0] * v[1] + u[1] * v[0] - u[1] * v[1]
+
+    mul = em if kind == "espiral" else gm
+    r, base, e = (mpz(1), mpz(0)), (mpz(a), mpz(b)), L
+    while e:
+        if e & 1:
+            r = mul(r, base)
+        base = mul(base, base)
+        e >>= 1
+    if kind == "espiral":
+        x, y = r[0], r[1] + 1
+        return x * x - x * y + y * y
+    if kind == "gmult":
+        c = (mpz(1), mpz(0))
+        for _ in range(j):
+            c = gm(c, (mpz(1), mpz(1)))
+        r = gm(c, r)
+    t = 1 if kind == "gspiral-mirror" else -1
+    return r[0] * r[0] + (r[1] + t) * (r[1] + t)
+
+
+class CmComposite(Exception):
+    pass
+
+
+def cm_add(P, Q, A, N):
+    if P is None:
+        return Q
+    if Q is None:
+        return P
+    (x1, y1), (x2, y2) = P, Q
+    if x1 == x2:
+        if (y1 + y2) % N == 0:
+            return None
+        if y1 != y2:
+            raise CmComposite("two points with equal x and y neither equal nor opposite")
+        num, den = (3 * x1 * x1 + A) % N, (2 * y1) % N
+    else:
+        num, den = (y2 - y1) % N, (x2 - x1) % N
+    if gmpy2.gcd(den, N) != 1:
+        raise CmComposite("a denominator is not a unit mod N")
+    lam = num * gmpy2.invert(den, N) % N
+    x3 = (lam * lam - x1 - x2) % N
+    return x3, (lam * (x1 - x3) - y1) % N
+
+
+def cm_mul(k, P, A, N):
+    R = None
+    if k <= 0 or P is None:
+        return None
+    for bit in bin(k)[2:]:
+        R = cm_add(R, R, A, N)
+        if bit == "1":
+            R = cm_add(R, P, A, N)
+    return R
+
+
+def cm_verify_n(N, A, B, x, y, factors):
+    """The theorem's hypotheses for N; raises Bad with the reason when one fails."""
+    N, A, B, x, y = mpz(N), mpz(A), mpz(B), mpz(x), mpz(y)
+    if N < 5 or gmpy2.gcd(N, 6) != 1:
+        raise Bad("N is below 5 or shares a factor with 6")
+    if not all(0 <= v < N for v in (A, B, x, y)):
+        raise Bad("A, B, x and y must lie in [0, N)")
+    if (y * y - x * x * x - A * x - B) % N != 0:
+        raise Bad("the point is not on the curve")
+    if gmpy2.gcd(4 * A * A * A + 27 * B * B, N) != 1:
+        raise Bad("4A^3 + 27B^2 is not prime to N")
+    if not factors:
+        raise Bad("s has no factors")
+    low, prev = 0, None
+    for q, e in factors:
+        if e < 1:
+            raise Bad("an exponent is below 1")
+        if prev is not None and q <= prev:
+            raise Bad("the factors of s must be increasing, none repeated")
+        prev = q
+        low += e * max(0, int(mpz(q).bit_length()) - 1)
+        if low > N.bit_length() + 2:
+            raise Bad("s is larger than 4N")
+    s, R = mpz(1), mpz(1)
+    for q, e in factors:
+        if not cm_prime(q):
+            raise Bad(f"{q} is not proved prime by the certificate's rule")
+        s *= mpz(q) ** int(e)
+        R *= q
+        if s > 4 * N:
+            raise Bad("s is larger than 4N")
+    r = gmpy2.isqrt(s)
+    if not (r >= 2 and (r - 1) ** 4 > N):
+        raise Bad("s does not exceed (N^(1/4) + 1)^2")
+    try:
+        T = cm_mul(s // R, (x, y), A, N)
+        for q, _ in factors:
+            if cm_mul(R // q, T, A, N) is None:
+                raise Bad(f"[s/{q}]P is the zero point")
+        if cm_mul(R, T, A, N) is not None:
+            raise Bad("[s]P is not the zero point")
+    except CmComposite as e:
+        raise Bad(f"N is composite: {e}")
+
+
+def check_cm(text):
+    vals = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if " = " not in line:
+            raise Bad(f"bad line {line!r}")
+        key, val = line.split(" = ", 1)
+        if key in vals:
+            raise Bad(f"repeated key {key!r}")
+        vals[key] = val
+    kind = vals.get("kind")
+    if kind not in CM_KINDS:
+        raise Bad(f"unknown kind {kind!r}")
+    keys = ["format", "kind", "L", "a", "b", "A", "B", "x", "y", "s", "digits", "found", "seconds", "program"]
+    if kind == "gmult":
+        keys.append("j")
+    if set(vals) != set(keys):
+        raise Bad(f"the keys of a {kind} certificate are {', '.join(keys)}")
+    if vals["format"] != "kt-cm-cert-1":
+        raise Bad(f"format is {vals['format']!r}")
+    L = int(cm_digits(vals["L"], "L"))
+    a, b = cm_signed(vals["a"], "a"), cm_signed(vals["b"], "b")
+    j = int(cm_digits(vals["j"], "j")) if kind == "gmult" else 0
+    pow2 = L >= 1 and L & (L - 1) == 0 and L <= 2**24
+    if kind == "espiral":
+        if not (pow2 or (L % 3 == 0 and L // 3 >= 1 and (L // 3) & (L // 3 - 1) == 0 and L // 3 <= 2**23)):
+            raise Bad(f"L = {L} is not 2^k or 3*2^k in range")
+    elif not pow2:
+        raise Bad(f"L = {L} is not a power of 2 from 1 to 2^24")
+    if kind == "gmult" and not 1 <= j <= 64:
+        raise Bad(f"j = {j} is not from 1 to 64")
+    if abs(a) >= 2**31 or abs(b) >= 2**31:
+        raise Bad("a or b is out of range")
+    if kind in ("gspiral", "gspiral-mirror") and (a - b) % 2:
+        raise Bad("a and b must be both even or both odd")
+    nz = a * a - a * b + b * b if kind == "espiral" else a * a + b * b
+    if nz < 2 or nz >= 2**63:
+        raise Bad("Norm(z) must be from 2 to below 2^63")
+    secs = vals["seconds"]
+    try:
+        fs = float(secs)
+    except ValueError:
+        raise Bad(f"bad seconds {secs!r}")
+    if fs != fs or fs < 0 or fs == float("inf"):
+        raise Bad(f"bad seconds {secs!r}")
+    factors = []
+    if not vals["s"]:
+        raise Bad("s has no factors")
+    for item in vals["s"].split(" "):
+        if item.count("^") != 1:
+            raise Bad(f"bad factor {item!r}")
+        q, e = item.split("^")
+        factors.append((cm_digits(q, "q"), int(cm_digits(e, "e"))))
+    N = cm_value(kind, L, a, b, j)
+    if len(str(N)) != int(cm_digits(vals["digits"], "digits")):
+        raise Bad(f"digits = {vals['digits']} but N has {len(str(N))}")
+    cm_verify_n(N, *(cm_digits(vals[k], k) for k in ("A", "B", "x", "y")), factors)
+
+
 def check(text):
+    if any(line.strip() == "format = kt-cm-cert-1" for line in text.splitlines()):
+        return check_cm(text)
     if any(line.strip() == "format = kt-sparse-cert-1" for line in text.splitlines()):
         return check_sparse(text)
     if any(line.strip() == "format = kt-cert-2" for line in text.splitlines()):
@@ -504,8 +743,8 @@ def main(argv):
             with open(name, encoding="utf-8") as f:
                 check(f.read())
             print(f"OK {name}")
-        except (Bad, OSError, UnicodeDecodeError) as e:
-            print(f"FAIL {name}: {e}")
+        except Exception as e:  # every error is a refusal, never a pass
+            print(f"FAIL {name}: {e if isinstance(e, Bad) else type(e).__name__ + ': ' + str(e)}")
             failed = True
     return 1 if failed else 0
 

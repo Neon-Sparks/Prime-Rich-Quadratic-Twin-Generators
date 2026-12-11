@@ -389,6 +389,11 @@ pub(crate) fn estimate_plan(v: &Value, rates: &[rates::Rate], today: &str) -> Re
     if let Some(d) = v["depth"].as_str() {
         args.extend(["--depth".into(), d.into()]);
     }
+    // The spiral kinds are not estimated (`kt estimate` says why and names the window): no rate is needed.
+    if kind.spiral().is_some() {
+        args.push("--json".into());
+        return Ok(Some(EstimatePlan { args, basis: "not_estimated", basis_digits: Value::Null, basis_date: Value::Null, keep: None }));
+    }
     // A hunt sized by a range has no size in digits to keep its rate under or to scale one to.
     let by_range = args.iter().any(|a| a.ends_with("-lo"));
     let measure = v["measure"].as_bool().unwrap_or(false);
@@ -736,14 +741,27 @@ impl Gui {
     }
 
     /// Tools: `kt prove` of one number or group, for every kind (K and m; b and n; roof's k and m; p of gm-norm and
-    /// em-norm), its certificate written to
+    /// em-norm; a, b, L and j of the spiral kinds), its certificate written to
     /// the folder certs of the results folder when every member is prime.
     fn prove(&self, v: &Value) -> Response {
         let name = v["kind"].as_str().unwrap_or("");
         let Ok(kind) = kt_core::kind::any_by_name(name) else { return error(400, "bad_request", "Pick a form of prime.") };
         let whole = |key: &str, max: u64| v[key].as_u64().filter(|&x| x <= max);
         let mut args = vec!["prove".to_string(), "--kind".to_string(), kind.name().to_string()];
-        if let Some(sk) = kind.sparse() {
+        if let Some(zk) = kind.spiral() {
+            let int = |key: &str| v[key].as_i64().filter(|x| x.unsigned_abs() < 1 << 31);
+            let (Some(a), Some(b)) = (int("a"), int("zb")) else {
+                return error(400, "bad_request", "Give a and b as whole numbers, below 2,147,483,648 in size.");
+            };
+            let Some(l) = whole("l", 1 << 24).filter(|&l| zk.l_ok(l as u32)) else {
+                return error(400, "bad_request", if zk.gaussian() { "Give L as a power of 2 up to 16,777,216." } else { "Give L as a power of 2 or 3 times a power of 2." });
+            };
+            args.extend(["--a".into(), a.to_string(), "--b".into(), b.to_string(), "--l".into(), l.to_string()]);
+            if zk.has_j() {
+                let Some(j) = whole("j", 64).filter(|&j| j >= 1) else { return error(400, "bad_request", "Give j as a whole number from 1 to 64.") };
+                args.extend(["--j".into(), j.to_string()]);
+            }
+        } else if let Some(sk) = kind.sparse() {
             if sk.per_prime() {
                 let Some(p) = whole("p", (1 << 31) - 1).filter(|&p| p >= 3) else {
                     return error(400, "bad_request", "Give p as a prime number from 3 to 2,147,483,647.");
@@ -780,7 +798,8 @@ impl Gui {
                     return error(400, kt_core::progress::error_code(&msg), msg);
                 }
                 let proved = lines.iter().any(|l| l.starts_with("certificate: ") || (l.starts_with("verdict: ") && l.contains("certificate ")));
-                Response::json(200, &json!({ "proved": proved, "lines": lines, "command": plan::display_command(&args) }))
+                let not_proved = lines.iter().any(|l| l.starts_with("not proved: "));
+                Response::json(200, &json!({ "proved": proved, "not_proved": not_proved, "lines": lines, "command": plan::display_command(&args) }))
             }
             Err(e) => error(500, "other", e),
         }

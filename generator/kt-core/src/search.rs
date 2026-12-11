@@ -1812,6 +1812,10 @@ pub struct HuntConfig {
     /// kind and the level and range asked for. None (the default). As for `base`, only `target`, the depth, the
     /// threads, the stops and the progress apply.
     pub sparse: Option<crate::sparsehunt::SparseSpec>,
+    /// A hunt of the spiral family (norms of Gaussian and Eisenstein integers near a power, proved by an elliptic
+    /// curve; [`crate::spiralhunt`]) instead of K·2^m ± 1: its kind, L, b (and j) and range of a. None (the default).
+    /// As for `base`, only `target`, the depth, the threads, the stops and the progress apply.
+    pub spiral: Option<crate::spiralhunt::SpiralSpec>,
     /// Test-only fault injected at one test position (`spot_check_disagreement_stops`,
     /// `plus_side_checked_with_special`, `test_error_records_session`); for [`Fault::StopInSieve`] the number is
     /// a window.
@@ -1863,6 +1867,7 @@ impl HuntConfig {
             progress: None,
             base: None,
             sparse: None,
+            spiral: None,
             #[cfg(test)]
             fault: None,
         }
@@ -2765,8 +2770,15 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
             d.name()
         ));
     }
-    if cfg.base.is_some() && cfg.sparse.is_some() {
-        return Err("a hunt is of one family: base or sparse, not both".into());
+    if let (Some(spec), Some(d)) = (&cfg.spiral, device) {
+        return Err(format!(
+            "kind {} runs on the processor only, with GMP; the device {} does not take it",
+            spec.kind.name(),
+            d.name()
+        ));
+    }
+    if usize::from(cfg.base.is_some()) + usize::from(cfg.sparse.is_some()) + usize::from(cfg.spiral.is_some()) > 1 {
+        return Err("a hunt is of one family: base, sparse or spiral, not two".into());
     }
     let (_lock, notice) = TagLock::take(&cfg.results, &cfg.tag)?;
     if let Some(n) = notice {
@@ -2785,10 +2797,11 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
     let done = AtomicBool::new(false);
     let r = std::thread::scope(|s| {
         s.spawn(|| watch_control(cfg, &control, stop, &by_control, &done));
-        let r = match (&cfg.base, &cfg.sparse) {
-            (Some(spec), _) => crate::basehunt::hunt_base_locked(cfg, spec, stop, &by_control),
-            (None, Some(spec)) => crate::sparsehunt::hunt_sparse_locked(cfg, spec, stop, &by_control),
-            (None, None) => hunt_locked(cfg, stop, device, &by_control),
+        let r = match (&cfg.base, &cfg.sparse, &cfg.spiral) {
+            (Some(spec), _, _) => crate::basehunt::hunt_base_locked(cfg, spec, stop, &by_control),
+            (None, Some(spec), _) => crate::sparsehunt::hunt_sparse_locked(cfg, spec, stop, &by_control),
+            (None, None, Some(spec)) => crate::spiralhunt::hunt_spiral_locked(cfg, spec, stop, &by_control),
+            (None, None, None) => hunt_locked(cfg, stop, device, &by_control),
         };
         done.store(true, Ordering::SeqCst);
         r
