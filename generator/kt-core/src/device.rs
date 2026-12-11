@@ -45,15 +45,16 @@ pub trait FermatDevice: Send + Sync {
     fn staged_plus(&self) -> Option<&dyn StagedDevice> {
         None
     }
-    /// The device's checked Fermat test of the base family's first members ([`BaseDevice`]), where it has one (a
-    /// card made for a hunt of `gfermat`, `cyclo-plus` or `cyclo`). Default: None.
+    /// The device's checked Fermat test of the base family's members ([`BaseDevice`]), where it has one (a card made
+    /// for a hunt of `gfermat`, `cyclo-plus`, `cyclo-minus` or `cyclo`). Default: None.
     fn base(&self) -> Option<&dyn BaseDevice> {
         None
     }
 }
 
-/// A device that runs the checked Fermat test to base 3 of b^(2^n) + 1 or Φ_(3·2^n)(b) ([`crate::vsq::base`]'s test,
-/// with its check and its fallback to GMP) for a list of b at one n.
+/// A device that runs the checked Fermat test to base 3 of b^(2^n) + 1, Φ_(3·2^n)(b) or b^(2^n) − b^(2^(n−1)) − 1
+/// ([`crate::vsq::base`]'s test, [`crate::vsq::base::fermat_with`], with its check and its fallback to GMP) for a list
+/// of b at one n.
 pub trait BaseDevice: Send + Sync {
     /// The card's name.
     fn base_name(&self) -> String;

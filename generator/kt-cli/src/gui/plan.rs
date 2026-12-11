@@ -826,7 +826,7 @@ mod tests {
         w["n"] = json!(30);
         assert_eq!(field(&w), ["n"]);
         // The card: refused at n = 8 (it takes n from 11 to 23) and without n, taken at n = 12 with b inside its
-        // limit (on two primes and on three), refused at n = 24, refused for cyclo-minus at any n.
+        // limit (on two primes and on three), refused at n = 24; cyclo-minus taken at n = 12.
         let mut w = v.clone();
         w["device"] = json!("gpu");
         assert_eq!(field(&w), ["device"]);
@@ -844,9 +844,11 @@ mod tests {
         let mut w = form();
         (w["kind"], w["device"], w["digits"]) = (json!("gfermat"), json!("gpu"), json!(1000));
         assert_eq!(field(&w), ["device"], "no level n given");
+        // cyclo-minus: taken as the other kinds of a base b (its card test since the −1 member's fold).
         w["kind"] = json!("cyclo-minus");
         (w["n"], w["b_lo"], w["b_hi"]) = (json!(12), json!(1000), json!(2000));
-        assert_eq!(field(&w), ["device"]);
+        let a = hunt_args(&form_from_json(&w).unwrap(), Path::new("r"));
+        assert!(a.windows(2).any(|p| p == ["--device", "gpu"]), "{a:?}");
         // 3 digits at n = 8: no b gives it.
         let mut w = form();
         w["kind"] = json!("cyclo");

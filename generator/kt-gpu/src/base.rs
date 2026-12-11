@@ -1,25 +1,31 @@
-//! The checked Fermat test of the base family on the card: b^(2^n) + 1 (`gfermat`) and Φ_(3·2^n)(b) =
-//! b^(2^n) − b^(2^(n−1)) + 1 (`cyclo-plus`, and the first member of `cyclo`), as the processor's chain of
+//! The checked Fermat test of the base family on the card: b^(2^n) + 1 (`gfermat`), Φ_(3·2^n)(b) =
+//! b^(2^n) − b^(2^(n−1)) + 1 (`cyclo-plus`, and the first member of `cyclo`) and N₋ = b^(2^n) − b^(2^(n−1)) − 1
+//! (`cyclo-minus`, and the second member of `cyclo`), as the processor's chain of
 //! `kt_core::vsq::base` runs it: D = 2^n signed digits base b per number, one step y ← y²·3^bit modulo N, the
 //! Gerbicz–Li check of [`kt_core::vsq::base::fermat_with`] (the same code on both devices) and GMP for any number
 //! whose chain or check fails. Design: `research/stage2_novel_ideas.md`, "The card's checked Fermat test for
-//! `gfermat` and `cyclo-plus`".
+//! `gfermat` and `cyclo-plus`" and "The card's test of the −1 cyclotomic member".
 //!
 //! **The step on the card.** The card's two-prime transform (exact: modulo P1 = 2130706433 and P2 = 2013265921,
 //! zero-padded cyclic, length 2D) squares the digit vector; the kernel `bstep` rebuilds each coefficient (Garner),
-//! takes it as the integer in (−P/2, P/2) (P = P1·P2), reduces modulo X^D + 1 or Φ(X) with additions, multiplies by
-//! 3 where the bit is 1, and carries base b in two parallel rounds (`kernels.cl`, BASE).
+//! takes it as the integer in (−P/2, P/2) (P = P1·P2), reduces modulo X^D + 1, Φ(X) = X^D − X^M + 1 or
+//! X^D − X^M − 1 (M = D/2) with additions, multiplies by 3 where the bit is 1, and carries base b in two parallel
+//! rounds (`kernels.cl`, BASE 1, 2 and 3). For X^D − X^M − 1, with Y = X^M: Y² ≡ Y + 1 and Y³ ≡ 2Y + 1, so the
+//! square's blocks C0 + Y·C1 + Y²·C2 + Y³·C3 (M coefficients each) fold to (C0 + C2 + C3) + Y·(C1 + C2 + 2·C3), and a
+//! digit carried past the top comes back as +digit at place 0 and at place M.
 //!
 //! **The bound** ([`bound`]), a proof, not a measurement. With every digit |a| ≤ h, every coefficient of the
 //! acyclic square has |c| ≤ D·h² (D products at most), and a reduced and tripled value |3e| ≤ 3·T·h² with T = D
-//! (b^(2^n) + 1: e_j = c_j − c_(j+D), D products in all) or T = 3D/2 (Φ: three or two coefficients, 3D/2 products
-//! in all). Garner's value is c itself where D·h² ≤ (P − 1)/2, and the kernel's 64-bit integers hold every value
+//! (b^(2^n) + 1: e_j = c_j − c_(j+D), D products in all), T = 3D/2 (Φ: three or two coefficients, 3D/2 products
+//! in all) or T = 5D/2 (N₋: e_(M+u) = c_(M+u) + c_(D+u) + 2·c_(D+M+u) has (M + u + 1) + (D − 1 − u) + 2·(M − 1 − u)
+//! = 5D/2 − 2 − 2u products, the most at u = 0; the low half at most D + M − 1). Garner's value is c itself where D·h² ≤ (P − 1)/2, and the kernel's 64-bit integers hold every value
 //! where 3·T·h² ≤ 2^63 − 1. The digit bound h after the carries: with hb = ⌈b/2⌉, a value v splits into K
 //! balanced digits (K − 1 splits r ∈ (−b/2, b/2], each quotient at most ⌊(|v| + hb)/b⌋ in size, until it is at
-//! most hb; that quotient is the last digit); a place takes at most c·K digits (c = 1, or 2 for Φ, whose places
-//! M to M + K − 2 also take the digits that pass the top), so its sum is at most c·K·hb; the second round splits that
-//! once, its quotient at most H = ⌊(c·K·hb + hb)/b⌋, and a place takes its own remainder and at most c such
-//! quotients (place 0: one, with its sign turned; Φ's place M: two), so h = hb + c·H. Starting from h = hb (the
+//! most hb; that quotient is the last digit); a place takes at most c·K digits (c = 1, or 2 for Φ and N₋, whose
+//! places M to M + K − 2 also take the digits that pass the top), so its sum is at most c·K·hb; the second round
+//! splits that once, its quotient at most H = ⌊(c·K·hb + hb)/b⌋, and a place takes its own remainder and at most c
+//! such quotients (place 0: one, with its sign turned, or for N₋ kept; the place M of Φ and N₋: two), so
+//! h = hb + c·H. Starting from h = hb (the
 //! digits the processor writes), the rule is applied until h no longer grows; the card takes b where it settles
 //! with both conditions held and K ≤ [`K_MAX`] (the kernel's loops). The kernel still checks the last quotient of
 //! each split and each digit it writes against these bounds and flags the number if one is passed (a fault; the
@@ -36,7 +42,9 @@
 //! **Where the card is used** ([`card_takes`], [`card_primes`]): n from [`N_CARD_MIN`] to [`N_CARD_MAX`] (lengths
 //! 2^12 to 2^24), b from 3 up to [`card_limit`] with the bound of one path holding: two primes where n ≤
 //! [`N_TWO_MAX`] and [`bound`] holds (two transforms in place of three), else three; a batch runs on three primes when
-//! one of its b needs them. Every other b and n, and `cyclo-minus`, on the processor.
+//! one of its b needs them. Every other b and n on the processor. N₋'s larger T lowers its two-prime limits by
+//! log2(5/3)/2 ≈ 0.37 bit against Φ's; on three primes it too takes every b of the kinds' range from n = 11 to 23
+//! (except the smallest b, whose carries need more than 16 digits: b = 3 everywhere, 4 from n = 19, 5 at n = 23).
 
 use crate::arith::{prime_product, rows, Arith, PRIMES};
 use crate::card::{base_memory_check, Card};
@@ -69,12 +77,23 @@ pub struct Bound {
     pub h: u64,
 }
 
-/// The kernel's code for a member: 1 for b^(2^n) + 1, 2 for Φ; None for N₋.
+/// The kernel's code for a member: 1 for b^(2^n) + 1, 2 for Φ, 3 for N₋ = b^(2^n) − b^(2^(n−1)) − 1. An Option so
+/// that a member without a chain could say so; every member has one now.
 pub fn member_code(member: BaseMember) -> Option<u32> {
     match member {
         BaseMember::GFermat => Some(1),
         BaseMember::CycloPlus => Some(2),
-        BaseMember::CycloMinus => None,
+        BaseMember::CycloMinus => Some(3),
+    }
+}
+
+/// T of the module notes for the member's code at D = 2^n: the most products in one reduced value (D for code 1,
+/// 3D/2 for code 2, 5D/2 for code 3, whose fold adds 2·C3).
+fn terms(code: u32, d: u128) -> u128 {
+    match code {
+        1 => d,
+        2 => 3 * d / 2,
+        _ => 5 * d / 2,
     }
 }
 
@@ -97,12 +116,13 @@ pub fn bound3(member: BaseMember, b: u64, n: u32) -> Option<Bound> {
 /// (⌊(3·T·h² + hb)/b⌋ < 2^62, so that the rest of the split and the sums run in 64 bits), and h below P3 (a
 /// negative digit d is read into the transform as p + d for every prime, and the smallest is P3).
 fn bound_with(member: BaseMember, b: u64, n: u32, primes: u32) -> Option<Bound> {
-    let cyclo = member_code(member)? != 1;
+    let code = member_code(member)?;
+    let cyclo = code != 1;
     if !(B_MIN..B_LIMIT).contains(&b) || n == 0 || n > 30 || !(2..=3).contains(&primes) {
         return None;
     }
     let d = 1u128 << n;
-    let terms = if cyclo { 3 * d / 2 } else { d };
+    let terms = terms(code, d);
     let c: u128 = if cyclo { 2 } else { 1 };
     let half_p = (prime_product(primes) - 1) / 2;
     let (b128, hb) = (u128::from(b), u128::from(b.div_ceil(2)));
@@ -597,6 +617,12 @@ impl BaseCardDevice {
         self.batches.lock().expect("lock").insert(n, batch.max(1));
         self
     }
+
+    /// Test hook: the batch of the chain the last call loaded on the card.
+    #[doc(hidden)]
+    pub fn chain_batch(&self) -> Option<usize> {
+        self.card.lock().ok().and_then(|c| c.base_batch())
+    }
 }
 
 impl FermatDevice for BaseCardDevice {
@@ -626,7 +652,9 @@ impl BaseDevice for BaseCardDevice {
         set.or_else(|| base_arith(n).map(|a| a.batch)).unwrap_or(1)
     }
     fn fermat(&self, member: BaseMember, bs: &[u64], n: u32) -> Result<Vec<(bool, ArithStats)>> {
-        let batch = self.batch(member, n);
+        // One number alone (the −1 member of cyclo after a proved +1 member) gets a chain of one lane, not a batch
+        // of copies of it.
+        let batch = if bs.len() == 1 { 1 } else { self.batch(member, n) };
         let mut card = self.card.lock().map_err(|_| "graphics card: lock poisoned".to_string())?;
         let mut out = Vec::with_capacity(bs.len());
         for chunk in bs.chunks(batch) {

@@ -25,14 +25,11 @@ pub const GROUP_NAMES: [&str; 4] = [
     "Spirals on the square and triangular grids (elliptic-curve proof)",
 ];
 
-/// The size limits of a kind of a base b: the processor's (none), and where the card takes the first member its
-/// levels n and its largest b per n (the proved bound of `kt_gpu::base`).
+/// The size limits of a kind of a base b: the processor's (none), and the card's for the first member: its levels n
+/// and its largest b per n (the proved bound of `kt_gpu::base`).
 fn base_limits(k: &kt_core::kind::base::BaseKind) -> Value {
     use kt_gpu::base::{card_limit, N_CARD_MAX, N_CARD_MIN};
     let m = k.members()[0];
-    if m == kt_core::kind::base::BaseMember::CycloMinus {
-        return json!({ "cpu": { "digits_min": 2, "digits_max": null } });
-    }
     let b_max: serde_json::Map<String, Value> =
         (N_CARD_MIN..=N_CARD_MAX).filter_map(|n| card_limit(m, n).map(|l| (n.to_string(), json!(l)))).collect();
     json!({
@@ -686,7 +683,7 @@ pub fn estimate_base(ask: &BaseEstimateAsk, say: &mut dyn FnMut(String)) -> Resu
         "constant": kind.constant(plan.n),
         "device": "cpu",
         "device_name": null,
-        "why": "this kind runs on the processor only (GMP, or the program's own checked test for its +1 members)",
+        "why": "the processor (GMP, or the program's own checked test for its +1 members): cpu and auto give it for this kind; with --device gpu the graphics card makes the Fermat tests of this kind at n = 11 to 23",
         "threads": threads,
         "rate": rate,
         "rate_source": rate_source,
@@ -703,18 +700,12 @@ pub fn estimate_base(ask: &BaseEstimateAsk, say: &mut dyn FnMut(String)) -> Resu
 }
 
 /// Why the graphics card does not take a hunt of the base family (its first member, its level n and the b of its
-/// first window), or None where it takes it: the card runs the checked Fermat test of b^(2^n) + 1 and of the +1
-/// cyclotomic member at n = 11 to 23 for b up to its proved limit at that n.
+/// first window), or None where it takes it: the card runs the checked Fermat test of b^(2^n) + 1 and of both
+/// cyclotomic members at n = 11 to 23 for b up to its proved limit at that n.
 pub fn base_card_refusal(t: &Target, spec: &kt_core::basehunt::BaseSpec) -> Result<Option<String>, String> {
     use kt_gpu::base::{card_limit, card_takes, N_CARD_MAX, N_CARD_MIN};
     let kind = spec.kind;
     let m = kind.members()[0];
-    if m == kt_core::kind::base::BaseMember::CycloMinus {
-        return Ok(Some(format!(
-            "kind {} runs on the processor only (the program's own checked test or GMP): the graphics card does not take it",
-            kind.name()
-        )));
-    }
     let plan = kt_core::basehunt::plan_base(t, spec)?;
     let last = plan.b_of(plan.candidates - 1);
     if card_takes(m, plan.lo, plan.n) || card_takes(m, last, plan.n) {

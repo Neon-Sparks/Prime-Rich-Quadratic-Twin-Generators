@@ -540,6 +540,13 @@ pub struct BaseOutcome {
     pub seconds: f64,
     /// Counts of the program's own checked Fermat test of the first member (all zero with GMP).
     pub stats: ArithStats,
+    /// With a device for the later members (a card): the later members' Fermat tests it made and decided, and
+    /// those that ran on the processor (outside its bound, its check failed and GMP decided, or the device gave an
+    /// error and GMP tested the number).
+    pub later_on_device: u64,
+    pub later_to_processor: u64,
+    /// Counts of the device's checked tests of the later members (added to the record with `stats`).
+    pub later_stats: ArithStats,
 }
 
 /// Where the Fermat tests of the first member run: GMP, or the checked chain of [`crate::vsq::base`] for every b
@@ -561,11 +568,13 @@ pub fn test_candidate(kind: &BaseKind, b: u64, n: u32) -> Result<BaseOutcome> {
 /// others GMP's; everything after the first Fermat test as in [`test_candidate`]. The verdicts are GMP's or those
 /// of a checked chain, so the outcomes do not depend on the path. The group's time is shared equally.
 pub fn test_group(kind: &BaseKind, bs: &[u64], n: u32, path: BasePath) -> Result<Vec<BaseOutcome>> {
-    test_group_given(kind, bs, n, path, &vec![None; bs.len()], 0.0)
+    test_group_given(kind, bs, n, path, &vec![None; bs.len()], 0.0, None)
 }
 
 /// [`test_group`] where some first members' Fermat tests are already made (`given`, by a device: a card), whose time
-/// (`given_secs` in all) is shared among them; the others as [`test_group`] does with `path`.
+/// (`given_secs` in all) is shared among them; the others as [`test_group`] does with `path`. With `later` (the
+/// card) the Fermat tests of the later members (the −1 member of `cyclo`) run on it where it takes them (its
+/// checked test, a failed check tested again with GMP), else with GMP.
 pub fn test_group_given(
     kind: &BaseKind,
     bs: &[u64],
@@ -573,6 +582,7 @@ pub fn test_group_given(
     path: BasePath,
     given: &[Option<(bool, ArithStats)>],
     given_secs: f64,
+    later: Option<&dyn crate::device::BaseDevice>,
 ) -> Result<Vec<BaseOutcome>> {
     let t0 = Instant::now();
     let first = kind.members()[0];
@@ -596,7 +606,34 @@ pub fn test_group_given(
                     out.stats = stats;
                     p
                 }
-                _ => prp(&m.value(b, n)),
+                (0, None) => prp(&m.value(b, n)),
+                _ => match later {
+                    Some(d) if d.takes(m, b, n) => match d.fermat(m, &[b], n).map(|mut v| v.pop()) {
+                        Ok(Some((p, st))) => {
+                            if st.gerbicz_failures == 0 && st.fft_fallbacks == 0 {
+                                out.later_on_device += 1;
+                            } else {
+                                out.later_to_processor += 1;
+                            }
+                            out.later_stats.gerbicz_checks += st.gerbicz_checks;
+                            out.later_stats.gerbicz_failures += st.gerbicz_failures;
+                            out.later_stats.fft_fallbacks += st.fft_fallbacks;
+                            out.later_stats.max_error = out.later_stats.max_error.max(st.max_error);
+                            p
+                        }
+                        // An error of the device (or no verdict): this number is tested with GMP, as any other the
+                        // device hands back.
+                        _ => {
+                            out.later_to_processor += 1;
+                            prp(&m.value(b, n))
+                        }
+                    },
+                    Some(_) => {
+                        out.later_to_processor += 1;
+                        prp(&m.value(b, n))
+                    }
+                    None => prp(&m.value(b, n)),
+                },
             };
             if j == 0 {
                 out.prp = probable;
@@ -735,24 +772,27 @@ fn progress_line(kind: &BaseKind, rec: &HuntRecord, session_tests: u64, secs: f6
 
 /// The line of a hunt whose Fermat tests of the first member run on a card (`name`).
 pub fn card_path_line(kind: &BaseKind, name: &str) -> String {
+    let labels: Vec<&str> = kind.members().iter().map(|m| m.label()).collect();
     format!(
         "kind {}: the Fermat tests to base 3 of {} run on the graphics card {name} (its own checked test, exact \
          arithmetic, where it takes n and b; any failed check, and every b it does not take, on the processor), then \
          each probable prime proved on the processor with GMP by {}, and every {} gets a certificate that is re-checked",
         kind.name(),
-        kind.members()[0].label(),
+        labels.join(" and "),
         kind.proofs_text(),
         kind.words().0
     )
 }
 
-/// The line that says plainly where the tests run and how the finds are proved (`kt prove` uses GMP throughout).
+/// The line that says plainly where the tests run and how the finds are proved, for a hunt on the processor and
+/// for `kt prove` (GMP throughout): both run on the processor, and in hunts with `--device gpu` the card makes the
+/// Fermat tests of every kind of the base family.
 pub fn path_line(kind: &BaseKind) -> String {
     format!(
-        "kind {} runs on the processor only: a Fermat test to base 3 of {} (with GMP, or in a hunt with the \
-         program's own checked test where it takes the size, any failed check repeated with GMP), then each probable prime proved \
-         with GMP by {}, and every {} gets a certificate that is re-checked. The graphics card does not take this \
-         kind",
+        "kind {}: a Fermat test to base 3 of {} on the processor (with GMP, or in a hunt with the program's own \
+         checked test where it takes the size, any failed check repeated with GMP), then each probable prime proved \
+         on the processor with GMP by {}, and every {} gets a certificate that is re-checked; in hunts with \
+         --device gpu the graphics card makes the Fermat tests of this kind at n = 11 to 23 within its limits on b",
         kind.name(),
         kind.members()[0].label(),
         kind.proofs_text(),
@@ -1106,7 +1146,7 @@ pub(crate) fn hunt_base_locked(
                 slice
                     .par_chunks(group)
                     .zip(given.par_chunks(group))
-                    .map(|(bs, g)| test_group_given(kind, bs, plan.n, path, g, given_secs * g.len() as f64 / given.len().max(1) as f64))
+                    .map(|(bs, g)| test_group_given(kind, bs, plan.n, path, g, given_secs * g.len() as f64 / given.len().max(1) as f64, card))
                     .collect::<Vec<_>>()
                     .into_iter()
                     .flat_map(|r| match r {
@@ -1130,6 +1170,9 @@ pub(crate) fn hunt_base_locked(
                     } else {
                         card_handed.set(card_handed.get() + 1);
                     }
+                    // The later members' tests (the −1 member of cyclo) count as well.
+                    card_made.set(card_made.get() + out.later_on_device);
+                    card_handed.set(card_handed.get() + out.later_to_processor);
                 }
                 let before = (rec.next_index, rec.tests_minus, rec.tests_plus, rec.minus_primes, rec.fermat_prp, rec.fermat_pseudoprimes);
                 let counts = (rec.gerbicz_checks, rec.gerbicz_failures, rec.fft_fallbacks, rec.max_fft_error);
@@ -1137,6 +1180,11 @@ pub(crate) fn hunt_base_locked(
                 rec.gerbicz_failures += out.stats.gerbicz_failures;
                 rec.fft_fallbacks += out.stats.fft_fallbacks;
                 rec.max_fft_error = rec.max_fft_error.max(out.stats.max_error);
+                // The later members' checked tests on the device (the −1 member of cyclo).
+                rec.gerbicz_checks += out.later_stats.gerbicz_checks;
+                rec.gerbicz_failures += out.later_stats.gerbicz_failures;
+                rec.fft_fallbacks += out.later_stats.fft_fallbacks;
+                rec.max_fft_error = rec.max_fft_error.max(out.later_stats.max_error);
                 for &(m, prime) in &out.tested {
                     if m == BaseMember::CycloMinus {
                         rec.tests_minus += 1;
@@ -1812,6 +1860,143 @@ mod tests {
                 std::fs::remove_dir_all(d).ok();
             }
         }
+    }
+
+    /// A base device for the tests: GMP's Fermat test of every member, b and n it is asked, each call noted. With
+    /// `minus_fails` every test of the −1 member of cyclo is an error (as a card that stops on a driver error).
+    struct GmpDevice {
+        calls: std::sync::Mutex<Vec<(BaseMember, usize)>>,
+        minus_fails: bool,
+        /// The device does not take the −1 member (as the card for b = 3 at n = 11).
+        minus_refused: bool,
+    }
+
+    impl crate::device::FermatDevice for GmpDevice {
+        fn name(&self) -> String {
+            "gmp-device".into()
+        }
+        fn accepts(&self, _form: &crate::family::Form) -> bool {
+            false
+        }
+        fn fermat(&self, _forms: &[crate::family::Form]) -> Result<Vec<(crate::proof::FermatResult, ArithStats)>> {
+            Err("not for K*2^m".into())
+        }
+        fn base(&self) -> Option<&dyn crate::device::BaseDevice> {
+            Some(self)
+        }
+    }
+
+    impl crate::device::BaseDevice for GmpDevice {
+        fn base_name(&self) -> String {
+            "gmp-device".into()
+        }
+        fn takes(&self, member: BaseMember, _b: u64, _n: u32) -> bool {
+            !(self.minus_refused && member == BaseMember::CycloMinus)
+        }
+        fn batch(&self, _member: BaseMember, _n: u32) -> usize {
+            8
+        }
+        fn fermat(&self, member: BaseMember, bs: &[u64], n: u32) -> Result<Vec<(bool, ArithStats)>> {
+            self.calls.lock().unwrap().push((member, bs.len()));
+            if self.minus_fails && member == BaseMember::CycloMinus && bs.len() == 1 {
+                return Err("an injected error of the device".into());
+            }
+            Ok(bs.iter().map(|&b| (prp(&member.value(b, n)), ArithStats { gerbicz_checks: 1, ..ArithStats::default() })).collect())
+        }
+    }
+
+    /// On a device that takes every member (a card made for the base family), both members of cyclo and the one of
+    /// cyclo-minus have their Fermat tests made there: the first members of every survivor, and the −1 member of
+    /// cyclo after each proved +1 member. The finds, positions and counts are those of the processor's hunt with
+    /// GMP, and the session counts every test the device made.
+    #[test]
+    fn device_takes_every_member() {
+        let key = |r: &HuntRecord| {
+            let mut v = serde_json::to_value(r).unwrap();
+            let s = v["settings"].as_object_mut().unwrap();
+            for f in ["reduce", "reduce_resolved", "chain"] {
+                s.remove(f);
+            }
+            let o = v.as_object_mut().unwrap();
+            for f in ["sessions", "test_seconds", "total_seconds", "sieve_seconds", "t_test", "t_test_samples", "gerbicz_checks",
+                "gerbicz_failures", "fft_fallbacks", "max_fft_error", "sieve_stages", "device"] {
+                o.remove(f);
+            }
+            for t in o["twins"].as_array_mut().unwrap() {
+                t.as_object_mut().unwrap().remove("seconds");
+            }
+            v
+        };
+        for (kind, n, lo, hi) in [(&CYCLO, 7u32, 2u64, 20000u64), (&crate::kind::base::CYCLO_MINUS, 7, 2, 1500)] {
+            let dev = GmpDevice { calls: std::sync::Mutex::new(Vec::new()), minus_fails: false, minus_refused: false };
+            let rd = temp_results(&format!("dev_{}", kind.name()));
+            let rg = temp_results(&format!("devgmp_{}", kind.name()));
+            let on_dev = crate::search::hunt_with(&config(ranged(kind, n, lo, hi), 0, "d", &rd), &AtomicBool::new(false), Some(&dev)).unwrap();
+            let mut cfg = config(ranged(kind, n, lo, hi), 0, "d", &rg);
+            cfg.reduce = Reduce::Generic;
+            let on_gmp = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+            assert_eq!(key(&on_dev), key(&on_gmp), "{}", kind.name());
+            let s = &on_dev.sessions[0];
+            let later = if kind.members().len() == 2 { on_dev.tests_minus } else { 0 };
+            // Every test of every member made on the device: the first members' and the later ones'.
+            assert_eq!((s.card_tests, s.card_to_processor), (Some(on_dev.first_tests() + later), Some(0)), "{}", kind.name());
+            // The record's check counts hold every member's tests (the device makes one check per test).
+            assert_eq!(on_dev.gerbicz_checks, on_dev.first_tests() + later, "{}", kind.name());
+            let calls = dev.calls.lock().unwrap();
+            let of = |m: BaseMember| calls.iter().filter(|c| c.0 == m).map(|c| c.1 as u64).sum::<u64>();
+            if kind.members().len() == 2 {
+                assert!(later >= 10, "cyclo: {later} tests of N- is too few a test");
+                // The trial batch of the new tag is one more call of the first member.
+                assert!(of(BaseMember::CycloPlus) >= on_dev.first_tests());
+                assert_eq!(of(BaseMember::CycloMinus), later);
+            } else {
+                assert!(on_dev.twins.len() >= 3);
+                assert!(of(BaseMember::CycloMinus) >= on_dev.first_tests());
+            }
+            assert_eq!(on_gmp.sessions[0].card_tests, None);
+            std::fs::remove_dir_all(&rd).ok();
+            std::fs::remove_dir_all(&rg).ok();
+        }
+    }
+
+    /// A device error on a test of the −1 member of cyclo (one b per call) does not stop the hunt: that number is
+    /// tested with GMP and counted as handed to the processor. The finds and counts are the processor's hunt's.
+    #[test]
+    fn device_error_on_the_minus_member_falls_back_to_gmp() {
+        let (n, lo, hi) = (7u32, 2u64, 20000u64);
+        let dev = GmpDevice { calls: std::sync::Mutex::new(Vec::new()), minus_fails: true, minus_refused: false };
+        let rd = temp_results("devfail_cyclo");
+        let rg = temp_results("devfailgmp_cyclo");
+        let on_dev = crate::search::hunt_with(&config(ranged(&CYCLO, n, lo, hi), 0, "d", &rd), &AtomicBool::new(false), Some(&dev))
+            .expect("the hunt goes on after the device's error");
+        let mut cfg = config(ranged(&CYCLO, n, lo, hi), 0, "d", &rg);
+        cfg.reduce = Reduce::Generic;
+        let on_gmp = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+        assert_eq!((on_dev.twins.len(), on_dev.tests_minus, on_dev.minus_primes), (on_gmp.twins.len(), on_gmp.tests_minus, on_gmp.minus_primes));
+        let later = on_dev.tests_minus;
+        assert!(later >= 10, "{later}");
+        let s = &on_dev.sessions[0];
+        assert_eq!((s.card_tests, s.card_to_processor), (Some(on_dev.first_tests()), Some(later)));
+        assert_eq!(on_dev.gerbicz_checks, on_dev.first_tests(), "no checks counted for the failed calls");
+        std::fs::remove_dir_all(&rd).ok();
+        std::fs::remove_dir_all(&rg).ok();
+    }
+
+    /// A device that takes the +1 member of cyclo but not the −1 member (the card at b = 3, n = 11): each −1 test
+    /// after a proved +1 member runs with GMP and counts as handed to the processor; the finds are GMP's.
+    #[test]
+    fn device_refusing_the_minus_member() {
+        let (n, lo, hi) = (7u32, 2u64, 20000u64);
+        let dev = GmpDevice { calls: std::sync::Mutex::new(Vec::new()), minus_fails: false, minus_refused: true };
+        let rd = temp_results("devrefuse_cyclo");
+        let on_dev = crate::search::hunt_with(&config(ranged(&CYCLO, n, lo, hi), 0, "d", &rd), &AtomicBool::new(false), Some(&dev)).unwrap();
+        let later = on_dev.tests_minus;
+        assert!(later >= 10, "{later}");
+        let s = &on_dev.sessions[0];
+        assert_eq!((s.card_tests, s.card_to_processor), (Some(on_dev.first_tests()), Some(later)));
+        assert!(dev.calls.lock().unwrap().iter().all(|c| c.0 == BaseMember::CycloPlus));
+        assert_eq!(on_dev.gerbicz_checks, on_dev.first_tests());
+        std::fs::remove_dir_all(&rd).ok();
     }
 
     /// 0.5.0 (T57): the path of the tests is chosen again in every session, so a record made with GMP (as every

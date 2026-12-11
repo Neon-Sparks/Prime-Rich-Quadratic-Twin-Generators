@@ -2,6 +2,33 @@
 
 Each version's section is also the text of its release on GitHub.
 
+## 0.7.0
+
+In preparation. A pre-release: it works and is checked, but it is still being developed. The user guide
+(`USER_GUIDE.md`) describes everything below.
+
+- **The card takes the −1 cyclotomic number.** With `--device gpu`, hunts of `cyclo-minus` now run the Fermat tests
+  of b^(2^n) − b^(2^(n−1)) − 1 on the graphics card, and hunts of `cyclo` run both of their numbers there (the −1
+  number of each b whose +1 number is proved prime), at levels n from 11 to 23 and for every b a hunt takes (below
+  2^31), except the smallest few (b = 3 at every n, b = 4 from n = 19 and b = 5 at n = 23), which go to the
+  processor. In 0.6.0 these numbers ran on the processor with GMP only. The card's exact arithmetic folds the square
+  with a few additions (b^(2^n) is b^(2^(n−1)) + 1 modulo this number), under the same Gerbicz check; a failed check
+  is tested again with GMP. Its two-prime arithmetic reaches less far in b than for the +1 number (49,009,372 at
+  n = 11 down to 3,063,074 at n = 19); above that it uses three primes. The bound is proved in the research notes.
+  Whole tests of this number on the card have been compared with GMP at n = 11 to 13; above that only shorter
+  pieces have been. The sessions' `card_tests` and `card_to_processor` now count the tests of every number, not
+  only the first. The proofs stay on the processor. Before a `cyclo` hunt the card is checked against GMP for both
+  numbers, and a test of one number alone uses a chain of one number.
+- **The −1 number's card tests are counted, and a card error on one does not stop a hunt.** In a `cyclo` hunt on the
+  card, the checks of the −1 number's tests (`gerbicz_checks`, `gerbicz_failures`, `fft_fallbacks`) are now added to
+  the record; an error of the card on such a test now has that number tested on the processor, counted as handed to
+  it, and the hunt goes on.
+- **Corrected: the line of the base kinds no longer says they run on the processor only.** Since 0.6.0 the card takes
+  `gfermat`, `cyclo-plus` and `cyclo` (and now `cyclo-minus`), but `kt prove` and hunts on the processor said the kind
+  "runs on the processor only". The line now says that the proofs run on the
+  processor and that with `--device gpu` the card makes the Fermat tests at n = 11 to 23; `kt estimate` and the
+  refusal of a device that cannot test these numbers say the same.
+
 ## 0.6.0
 
 11 December 2026. A pre-release: it works and is checked, but it is still being developed. The user guide
