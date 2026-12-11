@@ -1,0 +1,1126 @@
+//! The general engine on the card (step 4 of `research/card_all_kinds_design.md`): exact Montgomery products modulo
+//! any odd N, for a batch of numbers of the same length, and on them the checked Fermat test a^(N−1) mod N under the
+//! Gerbicz–Li check. The fallback card path for every kind and the only one planned for `gmult`. The design as
+//! built, the bound and its proof, and what the tests show: `research/card_all_kinds_design.md`, "General engine
+//! (step 4)".
+//!
+//! **The residue.** D unsigned digits base B = 2^w (D a power of two from [`D_MIN`] to [`D_MAX`], w from [`W_MIN`] to
+//! [`W_MAX`], 30 by default), R = B^D, every digit at most h (the bound's digit bound, a little above B − 1, below
+//! the smallest prime P3, so that it enters the transform as it is). The chain keeps x·R mod N (the Montgomery form)
+//! as such a vector whose value is below 2N.
+//!
+//! **One step** U = (f·X·Y + m·N)/R with m ≡ f·X·Y·N' (mod R), N' = −1/N mod R, f = 1 or the base a: three exact
+//! products of length D on the card's three-prime transform (zero-padded cyclic, length 2D, P1·P2·P3 ≈ 2^92.6), each
+//! coefficient rebuilt whole in 128 bits (Garner), with two rounds of carries base B after each (`general.cl`):
+//! T = f·X·Y (2D digits), m = the low D digits of T_low·N' (carries out of the top dropped: multiples of R), then
+//! S = m·N + T and U = the digits of S from place D on, plus c = 1 where S's low half is R (it is 0 or R, and its
+//! digit D − 1 is not zero exactly when it is R). The transforms of N and N' are made once per batch; a squaring is
+//! three forward and three inverse transforms, a product four forward.
+//!
+//! **The bound** ([`bound`]), a proof in integer arithmetic, not a measurement: every rebuilt coefficient below
+//! P1·P2·P3 (so Garner's value is the coefficient), every value cut into K pieces of w bits (the pieces of a place
+//! sum to at most K·(B − 1), a digit after the second round to at most B + K − 2), every digit fed to the transform
+//! below P3, S's low half below 2R, and for N at most [`n_limit`] the output below 2N whenever the inputs are. The
+//! kernels check the values they carry against B^K (every value of T and of m's product; of S only those from place
+//! D − K − 1 on, which reach U's digits) and that nothing lands past the top of T or S, and flag the number where one
+//! fails (never on a sound card inside the bound); a flagged number is tested with GMP. S's lower values enter U only
+//! through c and are not checked: on a faulty card a wrong one there goes unflagged, and the Gerbicz–Li check is what
+//! catches it.
+//!
+//! **The check** ([`fermat_checked_general`]): the same Gerbicz–Li scheme as `kt_core::vsq::base::fermat_with`
+//! (blocks of L steps, the running product d_i on the processor with GMP, L more steps from d_(t−1)·a^(S_hi)), with
+//! the base a in place of 3. A failed check or a flag hands the number to GMP; so a result is either checked or
+//! GMP's.
+
+use crate::arith::{digits_to_int, int_to_digits, prime_product, rows, Arith, J2, LB, NK, PRIMES};
+use crate::card::{cl_err, general_twiddles, Card};
+use kt_core::proof::ArithStats;
+use opencl3::command_queue::CommandQueue;
+use opencl3::kernel::Kernel;
+use opencl3::memory::{Buffer, ClMem, CL_MEM_READ_WRITE};
+use opencl3::program::Program;
+use opencl3::types::{cl_mem, cl_uint, CL_BLOCKING};
+use rayon::prelude::*;
+use rug::integer::Order;
+use rug::Integer;
+use std::ptr;
+
+pub type Result<T> = std::result::Result<T, String>;
+
+/// The digit sizes the engine takes: w from 16 (fewer bits only make more pieces per value) to 30 (a digit, a little
+/// above B − 1, must stay below the smallest prime P3 = 1711276033 ≈ 1.59·2^30).
+pub const W_MIN: u32 = 16;
+pub const W_MAX: u32 = 30;
+/// The digits per residue: powers of two from 16 (the carry kernels' item) to 2^23 (the transform length 2^24, the
+/// longest the card's table builds and the longest the first prime has roots for).
+pub const D_MIN: usize = 16;
+pub const D_MAX: usize = 1 << 23;
+/// The most pieces a value is cut into.
+pub const K_MAX: u32 = 8;
+
+/// The proved numbers of one digit size w, length D and base a: the digit bound h of a residue (input and output of
+/// a step), the pieces K and digit bounds of T (kt, ht) and m (km, hm), the pieces of S (ku), and the largest
+/// coefficient of the first product, D·h².
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bound {
+    pub w: u32,
+    pub d: usize,
+    pub a: u64,
+    pub h: u64,
+    pub kt: u32,
+    pub ht: u64,
+    pub km: u32,
+    pub hm: u64,
+    pub ku: u32,
+    pub coef: u128,
+}
+
+/// The least K with v < B^K (B = 2^w), at least 1.
+fn pieces(v: u128, w: u32) -> u32 {
+    let mut k = 1;
+    while k * w < 128 && v >> (k * w) != 0 {
+        k += 1;
+    }
+    k
+}
+
+/// The bound of the module notes for w, D and a: Some where every step is exact for residues in digits up to h, None
+/// where it is not proved (or w, D or a is outside the engine's range). Pure integer arithmetic.
+///
+/// From h = B − 1 (the digits the processor writes), each round: the first product's coefficients are at most D·h²
+/// (≤ P − 1, P = P1·P2·P3) and T's values at most a·D·h², cut into kt pieces, so T's digits are at most
+/// ht = B + kt − 2; the second product's (T_low·N', N' in digits below B) at most D·ht·(B − 1) ≤ P − 1, km pieces,
+/// m's digits at most hm = B + km − 2; the third's at most D·hm·(B − 1) ≤ P − 1, and with T's digit added
+/// D·hm·(B − 1) + ht, ku pieces, S's digits at most B + ku − 2 ≤ 2(B − 1) (so S's low half is below 2R), U's
+/// at most that plus c, B + ku − 1. The round is made again from that h until it no longer grows. Every digit that
+/// enters a transform (h, ht, hm) must be below P3, and every K at most [`K_MAX`].
+pub fn bound(w: u32, d: usize, a: u64) -> Option<Bound> {
+    if !(W_MIN..=W_MAX).contains(&w) || !d.is_power_of_two() || !(D_MIN..=D_MAX).contains(&d) || !(2..=u64::from(u32::MAX)).contains(&a) {
+        return None;
+    }
+    let big_b = 1u128 << w;
+    let p = prime_product(3);
+    let p3 = u128::from(PRIMES[2]);
+    let (dd, aa) = (d as u128, u128::from(a));
+    let mut h = big_b - 1;
+    for _ in 0..16 {
+        let coef = dd * h * h;
+        if coef > p - 1 || h >= p3 {
+            return None;
+        }
+        let kt = pieces(aa * coef, w);
+        let ht = big_b + u128::from(kt) - 2;
+        let cm = dd * ht * (big_b - 1);
+        if cm > p - 1 {
+            return None;
+        }
+        let km = pieces(cm, w);
+        let hm = big_b + u128::from(km) - 2;
+        let cu = dd * hm * (big_b - 1);
+        if cu > p - 1 {
+            return None;
+        }
+        let ku = pieces(cu + ht, w);
+        let hl = big_b + u128::from(ku) - 2;
+        if hl > 2 * (big_b - 1) || ht >= p3 || hm >= p3 || hl + 1 >= p3 || kt.max(km).max(ku) > K_MAX {
+            return None;
+        }
+        if hl < h {
+            return Some(Bound { w, d, a, h: h as u64, kt, ht: ht as u64, km, hm: hm as u64, ku, coef });
+        }
+        h = hl + 1;
+    }
+    None
+}
+
+/// The largest N the bound `b` takes: ⌊R·(2(B − 1) − hm) / (4a·(B − 1))⌋. For N at most this and inputs below 2N
+/// the output is below 2N: f·X·Y < 4a·N², m < hm·R/(B − 1), so U = (f·X·Y + m·N)/R < 4a·N²/R + hm·N/(B − 1) ≤ 2N.
+pub fn n_limit(b: &Bound) -> Integer {
+    let r = Integer::from(1) << (b.w as usize * b.d) as u32;
+    let bm1 = (1u64 << b.w) - 1;
+    let num = r * (2 * bm1 - b.hm);
+    let den = Integer::from(4u32) * b.a * bm1;
+    num / den
+}
+
+/// The bound for N with base a at digit size w: the least D whose bound holds and whose [`n_limit`] takes N. An error
+/// in plain words for an even N, N below 3, or an N above the longest length's limit.
+pub fn choose(n: &Integer, a: u64, w: u32) -> Result<Bound> {
+    if *n < 3 || n.is_even() {
+        return Err(format!("the general engine takes odd N from 3 on, not {}", if *n < 3 { n.to_string() } else { "an even N".into() }));
+    }
+    let mut d = D_MIN;
+    while d <= D_MAX {
+        if n.significant_bits() as usize <= w as usize * d {
+            let b = bound(w, d, a).ok_or_else(|| format!("the general engine has no proved bound for w = {w}, D = {d}, a = {a}"))?;
+            if *n <= n_limit(&b) {
+                return Ok(b);
+            }
+        }
+        d *= 2;
+    }
+    let digits = (f64::from(n.significant_bits()) * 2f64.log10()).ceil() as u64;
+    Err(format!(
+        "N of about {digits} digits is above the largest the general engine takes with a = {a} ({} bits: D = 2^23 digits of {w} \
+         bits, transform length 2^24, the longest the card builds)",
+        largest_bits(a, w)
+    ))
+}
+
+/// The bits of the largest N the engine takes with base a at digit size w (the limit at D = 2^23); 0 where the
+/// bound does not hold there.
+pub fn largest_bits(a: u64, w: u32) -> u64 {
+    bound(w, D_MAX, a).map_or(0, |b| u64::from(n_limit(&b).significant_bits()))
+}
+
+/// The D digits (below B) of N and of N' = −1/N mod R.
+pub fn modulus_digits(n: &Integer, b: &Bound) -> (Vec<u32>, Vec<u32>) {
+    let r = Integer::from(1) << (b.w as usize * b.d) as u32;
+    let inv = n.clone().invert(&r).expect("N is odd");
+    let np = r - inv;
+    (int_to_digits(n, b.w, b.d), int_to_digits(&np, b.w, b.d))
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The plain model of the card's step: the same products (exact, by GMP), the same carries, the same flags.
+
+/// The acyclic product of two digit vectors, every coefficient exact (each below 2^128), padded to `len`.
+fn convolution(x: &[u32], y: &[u32], len: usize) -> Vec<u128> {
+    let pack = |z: &[u32]| -> Integer {
+        let words: Vec<u64> = z.iter().flat_map(|&v| [u64::from(v), 0]).collect();
+        Integer::from_digits(&words, Order::Lsf)
+    };
+    let prod = pack(x) * pack(y);
+    let words = prod.to_digits::<u64>(Order::Lsf);
+    (0..len)
+        .map(|j| {
+            let lo = words.get(2 * j).copied().unwrap_or(0);
+            let hi = words.get(2 * j + 1).copied().unwrap_or(0);
+            u128::from(lo) | u128::from(hi) << 64
+        })
+        .collect()
+}
+
+/// Piece k of v (bits k·w to k·w + w − 1).
+fn piece(v: u128, k: u32, w: u32) -> u64 {
+    if k * w >= 128 {
+        0
+    } else {
+        ((v >> (k * w)) & ((1u128 << w) - 1)) as u64
+    }
+}
+
+/// The carries of the kernels for values `v` (index i, zero outside [0, v.len())): s(j) = Σ_k piece(v(j − k), k),
+/// digit(j) = (s(j) mod B) + ⌊s(j − 1)/B⌋.
+struct Carry<'v> {
+    v: &'v [u128],
+    k: u32,
+    w: u32,
+}
+
+impl Carry<'_> {
+    fn s(&self, j: i64) -> u64 {
+        (0..self.k)
+            .filter_map(|k| {
+                let i = j - i64::from(k);
+                (i >= 0 && (i as usize) < self.v.len()).then(|| piece(self.v[i as usize], k, self.w))
+            })
+            .sum()
+    }
+    fn digit(&self, j: i64) -> u32 {
+        let mask = (1u64 << self.w) - 1;
+        ((self.s(j) & mask) + (self.s(j - 1) >> self.w)) as u32
+    }
+    /// Whether a value with index in [from, v.len()) does not fit k pieces.
+    fn over(&self, from: usize) -> bool {
+        self.v[from..].iter().any(|&x| self.k * self.w < 128 && x >> (self.k * self.w) != 0)
+    }
+    /// Whether anything lands at or above place v.len() (the kernels' top check).
+    fn past_top(&self) -> bool {
+        let top = self.v.len() as i64;
+        if self.s(top - 1) >> self.w != 0 {
+            return true;
+        }
+        (top - i64::from(self.k) + 1..top).filter(|&i| i >= 0).any(|i| (top - i..i64::from(self.k)).any(|k| piece(self.v[i as usize], k as u32, self.w) != 0))
+    }
+}
+
+/// What the model's step makes: T's 2D digits, m's D digits, U's D digits, the flag, and the largest coefficient of
+/// the first product.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Trace {
+    pub t: Vec<u32>,
+    pub m: Vec<u32>,
+    pub out: Vec<u32>,
+    pub flag: bool,
+    pub max_coef: u128,
+}
+
+/// The model of the card's step for one number with N's and N''s digits `nd`, `npd` (from [`modulus_digits`]): the
+/// inputs x, y (D digits each, any digits up to the bound's h), the factor f (1 or a). Word for word what the card
+/// does (digits and flag), as long as every coefficient stays below P1·P2·P3 (the bound).
+pub fn model_trace(b: &Bound, nd: &[u32], npd: &[u32], x: &[u32], y: &[u32], f: u64) -> Trace {
+    let (d, w) = (b.d, b.w);
+    let len = 2 * d;
+    let c1 = convolution(x, y, len);
+    let max_coef = c1.iter().copied().max().unwrap_or(0);
+    let vt: Vec<u128> = c1.iter().map(|&c| c * u128::from(f)).collect();
+    let ct = Carry { v: &vt, k: b.kt, w };
+    let t: Vec<u32> = (0..len as i64).map(|j| ct.digit(j)).collect();
+    let mut flag = ct.over(0) || ct.past_top();
+    let c2 = convolution(&t[..d], npd, len);
+    let vm = &c2[..d];
+    let cm = Carry { v: vm, k: b.km, w };
+    let m: Vec<u32> = (0..d as i64).map(|j| cm.digit(j)).collect();
+    flag |= cm.over(0);
+    let c3 = convolution(&m, nd, len);
+    let vu: Vec<u128> = c3.iter().zip(&t).map(|(&c, &tj)| c + u128::from(tj)).collect();
+    let cu = Carry { v: &vu, k: b.ku, w };
+    let mut out: Vec<u32> = (0..d as i64).map(|q| cu.digit(d as i64 + q)).collect();
+    if cu.digit(d as i64 - 1) != 0 {
+        out[0] += 1;
+    }
+    flag |= cu.over((d as i64 - i64::from(b.ku) - 1).max(0) as usize) || cu.past_top();
+    Trace { t, m, out, flag, max_coef }
+}
+
+/// The model's output digits and flag ([`model_trace`]).
+pub fn model_step(b: &Bound, nd: &[u32], npd: &[u32], x: &[u32], y: &[u32], f: u64) -> (Vec<u32>, bool) {
+    let tr = model_trace(b, nd, npd, x, y, f);
+    (tr.out, tr.flag)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The card.
+
+const SRC: &str = concat!(include_str!("kernels.cl"), "\n", include_str!("general.cl"));
+
+/// The transform's settings for length `len` with three primes: the table's row where it has one with an outer pass
+/// or wholly local up to 2^12; below 2^12 wholly local (one block, the local kernels reading the digits); at 2^13
+/// one outer pass of 3 stages and 10 local stages (as the base family's chain). None outside 32 to 2^24.
+pub fn general_arith(len: usize) -> Option<Arith> {
+    if !len.is_power_of_two() || !(2 * D_MIN..=2 * D_MAX).contains(&len) {
+        return None;
+    }
+    let all = rows(3);
+    let r14 = all.iter().find(|a| a.len == 1 << 14)?.clone();
+    if let Some(a) = all.iter().find(|a| a.len == len && (!a.outer.is_empty() || a.local <= 12)) {
+        return Some(a.clone());
+    }
+    let ll = len.trailing_zeros();
+    Some(if ll <= 12 {
+        Arith { len, outer: vec![], local: ll, lwg: if ll >= 12 { 256 } else { 64 }, batch: 1, ..r14 }
+    } else {
+        Arith { len, outer: vec![3], local: ll - 3, lwg: 64, batch: 1, ..r14 }
+    })
+}
+
+/// The card memory of a batch of `b` numbers at length `len` (digits D = len/2), with the product's buffers or
+/// without, and `bw` words of exponent bits per number, in bytes.
+pub fn general_memory(len: usize, b: usize, products: bool, bw: usize) -> u64 {
+    let half = len / 2;
+    let big = 3 * b * len;
+    let words = (4 + usize::from(products)) * b * half + (3 + usize::from(products)) * big + 6 * len + b * bw + b;
+    4 * words as u64
+}
+
+fn powmod(mut a: u64, mut e: u64, p: u64) -> u64 {
+    let mut r = 1u64;
+    a %= p;
+    while e > 0 {
+        if e & 1 == 1 {
+            r = r * a % p;
+        }
+        a = a * a % p;
+        e >>= 1;
+    }
+    r
+}
+
+fn inv32(p: u32) -> u32 {
+    let mut x = p;
+    for _ in 0..5 {
+        x = x.wrapping_mul(2u32.wrapping_sub(p.wrapping_mul(x)));
+    }
+    x
+}
+
+fn to_mont(x: u64, p: u64) -> u32 {
+    (((x % p) << 32) % p) as u32
+}
+
+/// A kernel with its global size and its work-group size (None: the driver chooses).
+type Kn = (Kernel, usize, Option<usize>);
+
+enum Arg {
+    Mem(cl_mem),
+    U(cl_uint),
+}
+use Arg::{Mem, U};
+
+fn kern(prog: &Program, name: &str, args: &[Arg], gws: usize, lws: Option<usize>) -> Result<Kn> {
+    let k = Kernel::create(prog, name).map_err(cl_err("making a kernel"))?;
+    for (i, arg) in args.iter().enumerate() {
+        unsafe {
+            match arg {
+                Mem(m) => k.set_arg(i as cl_uint, m),
+                U(u) => k.set_arg(i as cl_uint, u),
+            }
+        }
+        .map_err(cl_err("setting a kernel argument"))?;
+    }
+    let lws = lws.or(Some(64).filter(|l| gws.is_multiple_of(*l)));
+    Ok((k, gws, lws))
+}
+
+fn run(queue: &CommandQueue, k: &Kn) -> Result<()> {
+    unsafe { queue.enqueue_nd_range_kernel(k.0.get(), 1, ptr::null(), &k.1, k.2.as_ref().map_or(ptr::null(), |x| x as *const usize), &[]) }
+        .map(drop)
+        .map_err(cl_err("running a kernel"))
+}
+
+/// The programs, buffers and kernels of one batch.
+struct Setup {
+    progs: Vec<Program>,
+    /// The main program's index in `progs`, and the outer and middle passes' (None without them).
+    outer: Option<usize>,
+    mid: Option<usize>,
+    zx: Buffer<cl_uint>,
+    zy: Option<Buffer<cl_uint>>,
+    bits: Buffer<cl_uint>,
+    flags: Buffer<cl_uint>,
+    am: Buffer<cl_uint>,
+    twf: Buffer<cl_uint>,
+    twi: Buffer<cl_uint>,
+    square: Vec<Kn>,
+    gtcar: Kn,
+    rest: Vec<Kn>,
+    product: Vec<Kn>,
+    /// T's halves, m, the transforms of N and N' and the product's second transform (kept alive while the kernels
+    /// hold them).
+    _bufs: Vec<Buffer<cl_uint>>,
+}
+
+/// Test hook: a fault in the card's chain: at step `step` (counted over the chain's steps, the check's included),
+/// before it, digit `digit` of lane `lane` changes by `delta` (as a 32-bit word).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DigitFault {
+    pub lane: usize,
+    pub step: u64,
+    pub digit: usize,
+    pub delta: i64,
+}
+
+/// The verdict of one number: whether a^(N−1) ≡ 1 (mod N), the residue a^(N−1) mod N, and the counts
+/// (`gerbicz_checks` 1 where the card's chain was checked; `fft_fallbacks` or `gerbicz_failures` 1 where the number
+/// went to GMP).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Verdict {
+    pub prp: bool,
+    pub residue: Integer,
+    pub stats: ArithStats,
+}
+
+/// A batch of residues on the card, one modulus per lane, all of D digits: the chain x ← x²·a^bit (and products) in
+/// Montgomery form, with the processor's copy of the digits and values.
+pub struct GeneralChain<'c> {
+    card: &'c Card,
+    b: Bound,
+    arith: Arith,
+    batch: usize,
+    used: usize,
+    bw: usize,
+    moduli: Vec<Integer>,
+    /// R mod N and 1/R mod N per lane.
+    rm: Vec<Integer>,
+    ri: Vec<Integer>,
+    host: Vec<Vec<u32>>,
+    host_fresh: bool,
+    card_fresh: bool,
+    values: Vec<Option<Integer>>,
+    failed: Vec<bool>,
+    stats: Vec<ArithStats>,
+    steps_done: u64,
+    fault: Option<DigitFault>,
+    set: Setup,
+}
+
+impl<'c> GeneralChain<'c> {
+    /// A chain for the moduli `ns` (1 to `batch` of them, each odd and taken by [`choose`] with base a at 30 bits per
+    /// digit; the batch's D is the largest any of them needs), its kernels built for `batch` numbers and calls of up
+    /// to `block` steps.
+    pub fn new(card: &'c Card, ns: &[Integer], a: u64, batch: usize, block: u64) -> Result<GeneralChain<'c>> {
+        let mut d = D_MIN;
+        for n in ns {
+            d = d.max(choose(n, a, W_MAX)?.d);
+        }
+        Self::new_at(card, ns, a, d, batch, block)
+    }
+
+    /// [`GeneralChain::new`] at D digits (a power of two whose bound takes every N of `ns`).
+    pub fn new_at(card: &'c Card, ns: &[Integer], a: u64, d: usize, batch: usize, block: u64) -> Result<GeneralChain<'c>> {
+        if ns.is_empty() || ns.len() > batch {
+            return Err(format!("graphics card: {} numbers in a batch of {batch}", ns.len()));
+        }
+        let b = bound(W_MAX, d, a).ok_or_else(|| format!("graphics card: the general engine has no proved bound at D = {d} with a = {a}"))?;
+        let lim = n_limit(&b);
+        if let Some(n) = ns.iter().find(|n| **n < 3 || n.is_even() || **n > lim) {
+            return Err(format!("graphics card: N of {} bits is not an odd number from 3 to the limit of D = {d}", n.significant_bits()));
+        }
+        let arith = general_arith(2 * d).ok_or("graphics card: no length for this D")?;
+        let bw = (block as usize).div_ceil(32).max(1);
+        let lanes: Vec<&Integer> = (0..batch).map(|i| &ns[if i < ns.len() { i } else { 0 }]).collect();
+        let digits: Vec<(Vec<u32>, Vec<u32>)> = lanes.par_iter().map(|n| modulus_digits(n, &b)).collect();
+        let set = Self::load(card, &b, &arith, batch, bw, &digits)?;
+        let r = Integer::from(1) << (b.w as usize * d) as u32;
+        let (rm, ri): (Vec<Integer>, Vec<Integer>) =
+            ns.par_iter().map(|n| (Integer::from(&r % n), r.clone().invert(n).expect("N is odd"))).unzip();
+        let one0 = int_to_digits(&rm[0], b.w, d);
+        let mut ch = GeneralChain {
+            card,
+            b,
+            arith,
+            batch,
+            used: ns.len(),
+            bw,
+            moduli: ns.to_vec(),
+            rm,
+            ri,
+            host: vec![one0; batch],
+            host_fresh: true,
+            card_fresh: false,
+            values: vec![None; ns.len()],
+            failed: vec![false; ns.len()],
+            stats: vec![ArithStats::default(); ns.len()],
+            steps_done: 0,
+            fault: None,
+            set,
+        };
+        for lane in 0..ch.used {
+            ch.set_one(lane)?;
+        }
+        Ok(ch)
+    }
+
+    /// Builds the programs, buffers and kernels and the transforms of N and N'.
+    fn load(card: &Card, b: &Bound, a: &Arith, batch: usize, bw: usize, nds: &[(Vec<u32>, Vec<u32>)]) -> Result<Setup> {
+        let (ctx, queue, device) = card.general_parts();
+        let (len, half, npr) = (a.len, a.len / 2, 3usize);
+        let len_log = len.trailing_zeros();
+        let lfirst = a.outer.is_empty();
+        let memory = device.global_mem_size().map_err(cl_err("asking the memory"))?;
+        let need = general_memory(len, batch, false, bw);
+        if need > memory {
+            return Err(format!(
+                "graphics card: a batch of {batch} numbers at length {len} needs {} MB of card memory; the card has {} MB",
+                need >> 20,
+                memory >> 20
+            ));
+        }
+        let max_alloc = device.max_mem_alloc_size().map_err(cl_err("asking the largest allocation"))?;
+        if 4 * (npr * batch * len) as u64 > max_alloc {
+            return Err(format!(
+                "graphics card: a batch of {batch} numbers at length {len} needs one buffer of {} MB; the card's largest \
+                 allocation is {} MB (a smaller batch fits)",
+                (4 * (npr * batch * len) as u64) >> 20,
+                max_alloc >> 20
+            ));
+        }
+        let max_wg = device.max_work_group_size().map_err(cl_err("asking the work-group size"))?;
+        let lmem = device.local_mem_size().map_err(cl_err("asking the local memory"))?;
+        let lnp = (1u64 << a.local) + ((1u64 << a.local) >> 5);
+        let lneed = if lfirst { 8 * lnp } else { 4 * lnp };
+        if a.lwg > max_wg || lneed > lmem {
+            return Err(format!("graphics card: the kernels need {} threads per group and {lneed} bytes of local memory; the card has {max_wg} and {lmem}", a.lwg));
+        }
+        let (p1, p2, p3) = (PRIMES[0], PRIMES[1], PRIMES[2]);
+        let leninv = |p: u64| powmod(len as u64, p - 2, p);
+        let sc = |p: u64| to_mont(to_mont(leninv(p), p) as u64, p);
+        let g12 = to_mont(powmod(p1, p2 - 2, p2), p2);
+        let c13 = to_mont(p1 % p3, p3);
+        let g3 = to_mont(powmod(p1 % p3 * (p2 % p3) % p3, p3 - 2, p3), p3);
+        // The K·2^m numbers' options (NK, J2, D, Q0, LB) are needed by kernels.cl and not used by this engine.
+        let opts_base = format!(
+            "-DP1={p1}u -DP2={p2}u -DNK={NK} -DJ2={J2} -DLEN_LOG={len_log} -DB={batch} -DD=21 -DQ0={} -DLB={LB} \
+             -DP1INV={}u -DP2INV={}u -DSC1={}u -DSC2={}u -DG12={g12}u -DP3={p3}u -DP3INV={}u -DSC3={}u -DC13={c13}u -DG3={g3}u \
+             -DGW={}",
+            (half / 21).max(1),
+            inv32(p1 as u32),
+            inv32(p2 as u32),
+            sc(p1),
+            sc(p2),
+            inv32(p3 as u32),
+            sc(p3),
+            b.w
+        );
+        let r = a.outer.first().copied().unwrap_or(0);
+        let mid = a.outer.get(1).copied();
+        let mut opts = vec![format!("{opts_base} -DLOGM={s} -DLS={s} -DLWG={}{}", a.lwg, if lfirst { " -DLFIRST" } else { "" }, s = a.local)];
+        if !lfirst {
+            opts.push(format!("{opts_base} -DLOGR={r}"));
+        }
+        if let Some(r2) = mid {
+            opts.push(format!("{opts_base} -DLOGR={r2}"));
+        }
+        let progs = opts
+            .iter()
+            .map(|o| Program::create_and_build_from_source(ctx, SRC, o).map_err(|log| format!("graphics card: building the kernels failed:\n{log}")))
+            .collect::<Result<Vec<_>>>()?;
+        let mk = |count: usize| -> Result<Buffer<cl_uint>> {
+            unsafe { Buffer::<cl_uint>::create(ctx, CL_MEM_READ_WRITE, count.max(1), ptr::null_mut()) }.map_err(|e| {
+                format!(
+                    "graphics card: making a buffer of {} MB for a batch of {batch} numbers at length {len} ({} MB in all) failed: {e}",
+                    (4 * count as u64) >> 20,
+                    need >> 20
+                )
+            })
+        };
+        let zx = mk(batch * half)?;
+        let tl = mk(batch * half)?;
+        let th = mk(batch * half)?;
+        let mut mz = mk(batch * half)?;
+        let am = mk(npr * batch * len)?;
+        let nh = mk(npr * batch * len)?;
+        let nph = mk(npr * batch * len)?;
+        let bits = mk(batch * bw)?;
+        let mut flags = mk(batch)?;
+        let (twf, twi) = general_twiddles(len, 3);
+        let mut twfb = mk(twf.len())?;
+        let mut twib = mk(twi.len())?;
+        unsafe {
+            queue.enqueue_write_buffer(&mut flags, CL_BLOCKING, 0, &vec![0u32; batch], &[]).map_err(cl_err("writing flags"))?;
+            queue.enqueue_write_buffer(&mut twfb, CL_BLOCKING, 0, &twf, &[]).map_err(cl_err("writing twiddles"))?;
+            queue.enqueue_write_buffer(&mut twib, CL_BLOCKING, 0, &twi, &[]).map_err(cl_err("writing twiddles"))?;
+        }
+        let (zxm, tlm, thm, mzm, amm, nhm, nphm, bm, fm, tfm, tim) =
+            (zx.get(), tl.get(), th.get(), mz.get(), am.get(), nh.get(), nph.get(), bits.get(), flags.get(), twfb.get(), twib.get());
+        let main = &progs[0];
+        let (outer, midp) = (if lfirst { None } else { Some(1) }, mid.map(|_| 2));
+        let gloc = npr * batch * (len >> a.local) * a.lwg;
+        let gouter = npr * batch * (len >> r);
+        // The forward transform of digits `src` into `dst` up to the local steps (nothing with LFIRST, where the local
+        // kernels read the digits), and the inverse passes after them.
+        let fwd_to = |src: cl_mem, dst: cl_mem| -> Result<Vec<Kn>> {
+            let mut v = Vec::new();
+            if let Some(o) = outer {
+                v.push(kern(&progs[o], "fwd0", &[Mem(src), Mem(dst), Mem(tfm)], gouter, None)?);
+            }
+            if let (Some(m), Some(r2)) = (midp, mid) {
+                v.push(kern(&progs[m], "fwd", &[Mem(dst), Mem(tfm), U(a.local)], npr * batch * (len >> r2), None)?);
+            }
+            Ok(v)
+        };
+        let inv_back = || -> Result<Vec<Kn>> {
+            let mut v = Vec::new();
+            if let (Some(m), Some(r2)) = (midp, mid) {
+                v.push(kern(&progs[m], "inv", &[Mem(amm), Mem(tim), U(a.local)], npr * batch * (len >> r2), None)?);
+            }
+            if let Some(o) = outer {
+                v.push(kern(&progs[o], "inv", &[Mem(amm), Mem(tim), U(len_log - r)], gouter, None)?);
+            }
+            Ok(v)
+        };
+        // The transforms of N and N': their digits through mz, the forward passes and the local forward steps.
+        for (i, dst) in [nhm, nphm].into_iter().enumerate() {
+            let words: Vec<u32> = nds.iter().flat_map(|(n, np)| if i == 0 { n.clone() } else { np.clone() }).collect();
+            unsafe { queue.enqueue_write_buffer(&mut mz, CL_BLOCKING, 0, &words, &[]) }.map_err(cl_err("writing N"))?;
+            let mut ks = fwd_to(mzm, dst)?;
+            ks.push(kern(main, "lfwdc", &[Mem(dst), Mem(tfm), Mem(mzm)], gloc, Some(a.lwg))?);
+            for k in &ks {
+                run(queue, k)?;
+            }
+            queue.finish().map_err(cl_err("waiting for the card"))?;
+        }
+        let cat = |parts: Vec<Vec<Kn>>| -> Vec<Kn> { parts.into_iter().flatten().collect() };
+        let square = cat(vec![fwd_to(zxm, amm)?, vec![kern(main, "lsq", &[Mem(amm), Mem(tfm), Mem(tim), Mem(zxm)], gloc, Some(a.lwg))?], inv_back()?]);
+        let gtcar = kern(
+            main,
+            "gtcar",
+            &[Mem(amm), Mem(tlm), Mem(thm), Mem(bm), Mem(fm), U(bw as cl_uint), U(0), U(1), U(b.a as cl_uint), U(b.kt)],
+            batch * (len / 16),
+            None,
+        )?;
+        let rest = cat(vec![
+            fwd_to(tlm, amm)?,
+            vec![kern(main, "lmulc", &[Mem(amm), Mem(nphm), Mem(tfm), Mem(tim), Mem(tlm)], gloc, Some(a.lwg))?],
+            inv_back()?,
+            vec![kern(main, "gmcar", &[Mem(amm), Mem(mzm), Mem(fm), U(b.km)], batch * (half / 16), None)?],
+            fwd_to(mzm, amm)?,
+            vec![kern(main, "lmulc", &[Mem(amm), Mem(nhm), Mem(tfm), Mem(tim), Mem(mzm)], gloc, Some(a.lwg))?],
+            inv_back()?,
+            vec![kern(main, "gucar", &[Mem(amm), Mem(tlm), Mem(thm), Mem(zxm), Mem(fm), U(b.ku)], batch * (half / 16), None)?],
+        ]);
+        Ok(Setup {
+            progs,
+            outer,
+            mid: midp,
+            zx,
+            zy: None,
+            bits,
+            flags,
+            am,
+            twf: twfb,
+            twi: twib,
+            square,
+            gtcar,
+            rest,
+            product: Vec::new(),
+            _bufs: vec![tl, th, mz, nh, nph],
+        })
+    }
+
+    /// The product's buffers and kernels, made the first time a product is asked for.
+    fn product_kernels(&mut self) -> Result<()> {
+        if self.set.zy.is_some() {
+            return Ok(());
+        }
+        let card = self.card;
+        let (ctx, _, device) = card.general_parts();
+        let (a, batch) = (&self.arith, self.batch);
+        let (len, half) = (a.len, a.len / 2);
+        let memory = device.global_mem_size().map_err(cl_err("asking the memory"))?;
+        let need = general_memory(len, batch, true, self.bw);
+        if need > memory {
+            return Err(format!("graphics card: products of a batch of {batch} at length {len} need {} MB of card memory", need >> 20));
+        }
+        let mk = |count: usize| -> Result<Buffer<cl_uint>> {
+            unsafe { Buffer::<cl_uint>::create(ctx, CL_MEM_READ_WRITE, count.max(1), ptr::null_mut()) }.map_err(cl_err("making a buffer"))
+        };
+        let zy = mk(batch * half)?;
+        let b2 = mk(3 * batch * len)?;
+        let s = &self.set;
+        let (zxm, zym, amm, b2m, tfm, tim) = (s.zx.get(), zy.get(), s.am.get(), b2.get(), s.twf.get(), s.twi.get());
+        let lfirst = a.outer.is_empty();
+        let r = a.outer.first().copied().unwrap_or(0);
+        let gloc = 3 * batch * (len >> a.local) * a.lwg;
+        let gouter = 3 * batch * (len >> r);
+        let mut v = Vec::new();
+        if let Some(o) = s.outer {
+            v.push(kern(&s.progs[o], "fwd0", &[Mem(zxm), Mem(amm), Mem(tfm)], gouter, None)?);
+            v.push(kern(&s.progs[o], "fwd0", &[Mem(zym), Mem(b2m), Mem(tfm)], gouter, None)?);
+        }
+        if let (Some(m), Some(&r2)) = (s.mid, a.outer.get(1)) {
+            for buf in [amm, b2m] {
+                v.push(kern(&s.progs[m], "fwd", &[Mem(buf), Mem(tfm), U(a.local)], 3 * batch * (len >> r2), None)?);
+            }
+        }
+        v.push(kern(&s.progs[0], "lmul", &[Mem(amm), Mem(b2m), Mem(tfm), Mem(tim), Mem(zxm), Mem(zym)], gloc, Some(a.lwg))?);
+        if let (Some(m), Some(&r2)) = (s.mid, a.outer.get(1)) {
+            v.push(kern(&s.progs[m], "inv", &[Mem(amm), Mem(tim), U(a.local)], 3 * batch * (len >> r2), None)?);
+        }
+        if !lfirst {
+            let o = s.outer.expect("an outer pass");
+            v.push(kern(&s.progs[o], "inv", &[Mem(amm), Mem(tim), U(len.trailing_zeros() - r)], gouter, None)?);
+        }
+        self.set.product = v;
+        self.set.zy = Some(zy);
+        self.set._bufs.push(b2);
+        Ok(())
+    }
+
+    /// The bound of the batch.
+    pub fn bound(&self) -> &Bound {
+        &self.b
+    }
+
+    /// The numbers in the batch.
+    pub fn used(&self) -> usize {
+        self.used
+    }
+
+    /// N of a lane.
+    pub fn modulus(&self, lane: usize) -> &Integer {
+        &self.moduli[lane]
+    }
+
+    /// The lane's counts.
+    pub fn stats(&self, lane: usize) -> ArithStats {
+        self.stats[lane]
+    }
+
+    /// Test hook: the fault of the next steps (see [`DigitFault`]).
+    #[doc(hidden)]
+    pub fn inject(&mut self, f: DigitFault) {
+        self.fault = Some(f);
+    }
+
+    fn sync_host(&mut self) -> Result<()> {
+        if !self.host_fresh {
+            let card = self.card;
+        let (_, queue, _) = card.general_parts();
+            let half = self.b.d;
+            let mut words = vec![0u32; self.batch * half];
+            unsafe { queue.enqueue_read_buffer(&self.set.zx, CL_BLOCKING, 0, &mut words, &[]) }.map_err(cl_err("reading digits"))?;
+            self.host = words.chunks(half).map(|c| c.to_vec()).collect();
+            self.host_fresh = true;
+        }
+        Ok(())
+    }
+
+    fn sync_card(&mut self) -> Result<()> {
+        if !self.card_fresh {
+            let card = self.card;
+        let (_, queue, _) = card.general_parts();
+            let words: Vec<u32> = self.host.iter().flatten().copied().collect();
+            unsafe { queue.enqueue_write_buffer(&mut self.set.zx, CL_BLOCKING, 0, &words, &[]) }.map_err(cl_err("writing digits"))?;
+            self.card_fresh = true;
+        }
+        Ok(())
+    }
+
+    /// The lane's residue becomes x (0 ≤ x < N); a failed lane is usable again.
+    pub fn set(&mut self, lane: usize, x: &Integer) -> Result<()> {
+        assert!(*x >= 0 && *x < self.moduli[lane], "graphics card: residue out of range");
+        self.sync_host()?;
+        let xr = Integer::from(x * &self.rm[lane]) % &self.moduli[lane];
+        self.host[lane] = int_to_digits(&xr, self.b.w, self.b.d);
+        self.card_fresh = false;
+        self.values[lane] = Some(x.clone());
+        self.failed[lane] = false;
+        Ok(())
+    }
+
+    /// The lane's residue becomes 1.
+    pub fn set_one(&mut self, lane: usize) -> Result<()> {
+        self.set(lane, &Integer::from(1u32))
+    }
+
+    /// Test hook: lane `lane` holds these D digits (each up to the bound's h) as they are; its value is read back as
+    /// their value times 1/R mod N.
+    #[doc(hidden)]
+    pub fn set_digits(&mut self, lane: usize, z: &[u32]) -> Result<()> {
+        if z.len() != self.b.d || z.iter().any(|&v| u64::from(v) > self.b.h) {
+            return Err(format!("graphics card: a start of {} digits outside 0 to {}", z.len(), self.b.h));
+        }
+        self.sync_host()?;
+        self.host[lane] = z.to_vec();
+        self.card_fresh = false;
+        self.values[lane] = None;
+        self.failed[lane] = false;
+        Ok(())
+    }
+
+    /// Test hook: the lane's digits as the card holds them.
+    #[doc(hidden)]
+    pub fn digits(&mut self, lane: usize) -> Result<Vec<u32>> {
+        self.sync_host()?;
+        Ok(self.host[lane].clone())
+    }
+
+    /// The lane's residue in [0, N).
+    pub fn get(&mut self, lane: usize) -> Result<Integer> {
+        if let Some(v) = &self.values[lane] {
+            return Ok(v.clone());
+        }
+        self.sync_host()?;
+        let (host, ri, moduli, w) = (&self.host, &self.ri, &self.moduli, self.b.w);
+        let got: Vec<Integer> = (0..self.used).into_par_iter().map(|l| digits_to_int(&host[l], w) * &ri[l] % &moduli[l]).collect();
+        for (slot, v) in self.values.iter_mut().zip(got) {
+            *slot = Some(v);
+        }
+        Ok(self.values[lane].clone().expect("just made"))
+    }
+
+    /// Whether a kernel flagged this lane since its last `set`.
+    pub fn failed(&mut self, lane: usize) -> Result<bool> {
+        Ok(self.failed[lane])
+    }
+
+    /// Reads and clears the flags; marks the lanes flagged.
+    fn read_flags(&mut self, was: &[bool], count: u64) -> Result<()> {
+        let card = self.card;
+        let (_, queue, _) = card.general_parts();
+        let mut f = vec![0u32; self.batch];
+        unsafe { queue.enqueue_read_buffer(&self.set.flags, CL_BLOCKING, 0, &mut f, &[]) }.map_err(cl_err("reading flags"))?;
+        if f.iter().any(|&x| x != 0) {
+            let zero = vec![0u32; self.batch];
+            unsafe { queue.enqueue_write_buffer(&mut self.set.flags, CL_BLOCKING, 0, &zero, &[]) }.map_err(cl_err("writing flags"))?;
+        }
+        for lane in 0..self.used {
+            if was[lane] {
+                continue;
+            }
+            self.stats[lane].fft_squarings += count;
+            if f[lane] != 0 {
+                self.failed[lane] = true;
+            }
+        }
+        Ok(())
+    }
+
+    /// Steps of one call to the card (at most 32·bw), then its flags.
+    fn run_steps(&mut self, range: std::ops::Range<u64>, bit: &dyn Fn(usize, u64) -> bool) -> Result<()> {
+        let count = (range.end - range.start) as usize;
+        if count == 0 {
+            return Ok(());
+        }
+        self.sync_card()?;
+        let mut words = vec![0u32; self.batch * self.bw];
+        for lane in 0..self.batch {
+            let src = if lane < self.used { lane } else { 0 };
+            for (j, i) in range.clone().enumerate() {
+                if bit(src, i) {
+                    words[lane * self.bw + j / 32] |= 1 << (j % 32);
+                }
+            }
+        }
+        let was = self.failed.clone();
+        let card = self.card;
+        let (_, queue, _) = card.general_parts();
+        unsafe { queue.enqueue_write_buffer(&mut self.set.bits, CL_BLOCKING, 0, &words, &[]) }.map_err(cl_err("writing the exponent's bits"))?;
+        let s = &self.set;
+        for i in 0..count as u32 {
+            for k in &s.square {
+                run(queue, k)?;
+            }
+            unsafe { s.gtcar.0.set_arg(6, &i) }.map_err(cl_err("setting a kernel argument"))?;
+            run(queue, &s.gtcar)?;
+            for k in &s.rest {
+                run(queue, k)?;
+            }
+            if i % 16 == 15 {
+                queue.flush().map_err(cl_err("flushing"))?;
+            }
+        }
+        queue.flush().map_err(cl_err("flushing"))?;
+        self.host_fresh = false;
+        self.values.iter_mut().for_each(|v| *v = None);
+        self.read_flags(&was, count as u64)?;
+        self.steps_done += count as u64;
+        Ok(())
+    }
+
+    /// Steps x ← x²·a^(bit(lane, i)) for i in `range`, in order, in every lane.
+    pub fn steps(&mut self, range: std::ops::Range<u64>, bit: &dyn Fn(usize, u64) -> bool) -> Result<()> {
+        let call = 32 * self.bw as u64;
+        let mut i = range.start;
+        while i < range.end {
+            let mut end = range.end.min(i + call);
+            // A fault due inside this call: run up to it, change the digit, go on.
+            if let Some(f) = self.fault {
+                if let Some(off) = f.step.checked_sub(self.steps_done).filter(|&o| o < end - i) {
+                    self.run_steps(i..i + off, bit)?;
+                    i += off;
+                    self.sync_host()?;
+                    let v = &mut self.host[f.lane][f.digit];
+                    *v = (i64::from(*v) + f.delta) as u32;
+                    self.card_fresh = false;
+                    self.values[f.lane] = None;
+                    self.fault = None;
+                    end = range.end.min(i + call);
+                }
+            }
+            self.run_steps(i..end, bit)?;
+            i = end;
+        }
+        Ok(())
+    }
+
+    /// x ← x·y mod N in every lane (y in [0, N), one per lane in use), by the card's product.
+    pub fn multiply(&mut self, ys: &[Integer]) -> Result<()> {
+        if ys.len() != self.used {
+            return Err(format!("graphics card: {} factors for {} numbers", ys.len(), self.used));
+        }
+        let (rm, moduli, w, d) = (&self.rm, &self.moduli, self.b.w, self.b.d);
+        let zs: Vec<Vec<u32>> = ys.iter().enumerate().map(|(l, y)| int_to_digits(&(Integer::from(y * &rm[l]) % &moduli[l]), w, d)).collect();
+        self.multiply_digits(&zs)
+    }
+
+    /// Test hook: x ← Mont(x, y) in every lane with the second factor's digits as they are (each up to h).
+    #[doc(hidden)]
+    pub fn multiply_digits(&mut self, ys: &[Vec<u32>]) -> Result<()> {
+        if ys.len() != self.used || ys.iter().any(|z| z.len() != self.b.d || z.iter().any(|&v| u64::from(v) > self.b.h)) {
+            return Err("graphics card: factors of the wrong length or outside the bound".into());
+        }
+        self.product_kernels()?;
+        self.sync_card()?;
+        let words: Vec<u32> = (0..self.batch).flat_map(|l| ys[if l < self.used { l } else { 0 }].iter().copied()).collect();
+        let card = self.card;
+        let (_, queue, _) = card.general_parts();
+        let zy = self.set.zy.as_mut().expect("made");
+        unsafe { queue.enqueue_write_buffer(zy, CL_BLOCKING, 0, &words, &[]) }.map_err(cl_err("writing digits"))?;
+        let s = &self.set;
+        let zero = 0u32;
+        unsafe { s.gtcar.0.set_arg(7, &zero) }.map_err(cl_err("setting a kernel argument"))?;
+        for k in s.product.iter().chain([&s.gtcar]).chain(&s.rest) {
+            run(queue, k)?;
+        }
+        let one = 1u32;
+        unsafe { s.gtcar.0.set_arg(7, &one) }.map_err(cl_err("setting a kernel argument"))?;
+        queue.flush().map_err(cl_err("flushing"))?;
+        self.host_fresh = false;
+        self.values.iter_mut().for_each(|v| *v = None);
+        let was = self.failed.clone();
+        self.read_flags(&was, 0)
+    }
+}
+
+/// What one checkpoint product (reading the batch back, its conversions and the GMP products) costs in steps of the
+/// card's batch: sets the blocks. An estimate, not measured in a recorded test; it does not touch the check's
+/// soundness.
+pub const PRODUCT_COST: f64 = 60.0;
+
+/// The blocks (t, L) of a checked test with `bits` bits of exponent.
+pub fn blocks(bits: u64) -> (u64, u64) {
+    let t = ((bits as f64 / PRODUCT_COST).sqrt().round() as u64).clamp(1, bits.max(1));
+    (t, bits.div_ceil(t).max(1))
+}
+
+/// The checked Fermat test to base a of each N of `ns` (odd, each taken by [`choose`]; at most `batch` of them,
+/// tested together at the largest D any needs) on the card: per N whether a^(N−1) ≡ 1 (mod N), the residue and the
+/// counts.
+pub fn fermat_checked_general(card: &Card, ns: &[Integer], a: u64, batch: usize) -> Result<Vec<Verdict>> {
+    fermat_checked_general_with(card, ns, a, batch, None)
+}
+
+/// [`fermat_checked_general`] with a test fault in the chain.
+///
+/// **The chain.** E = N − 1 by left-to-right binary exponentiation, y ← y²·a^bit, every exponent written with T bits
+/// (T the longest of the batch). With (t, L) = [`blocks`]`(T)` the bits are read as t·L bits from the top (the
+/// leading steps where every lane holds 1 skipped), in t chunks c_i of L bits: y_(i+1) = y_i^(2^L)·a^(c_i), y_0 = 1.
+/// **The check (Gerbicz–Li).** d_i = d_(i−1)·y_i mod N with GMP (d_0 = 1); then d_t = (d_(t−1)·a^(S_hi))^(2^L)·a^(S_lo)
+/// with S = Σ c_i = S_hi·2^L + S_lo: L more steps on the card from d_(t−1)·a^(S_hi). A wrong residue anywhere breaks
+/// the identity except by a chance of about 1/N; a zero d_t is a failed check. **Verdicts.** A lane flagged by a
+/// kernel or failing the check is tested with GMP (`fft_fallbacks` or `gerbicz_failures` 1) and takes GMP's verdict
+/// and residue; otherwise the verdict is y_t = 1 from a checked chain and the residue y_t. **Shared factors.** An N
+/// with gcd(a, N) > 1 never goes on the card (its chain would reach a d_t that is not a unit, which the check could
+/// not tell from a fault): it is tested with GMP before the chain and counted as a fallback (`fft_fallbacks` 1),
+/// not as a failed check. With gcd(a, N) = 1 every y_i and d_i is a unit, so a zero d_t can only come from a fault.
+/// A base at or above N needs nothing more: the factor a enters the step as it is, inside the bound. The fault's
+/// lane counts the numbers put on the card.
+#[doc(hidden)]
+pub fn fermat_checked_general_with(card: &Card, ns: &[Integer], a: u64, batch: usize, fault: Option<DigitFault>) -> Result<Vec<Verdict>> {
+    // The same refusals as the chain's (a base or an N the engine does not take), before any number goes to GMP.
+    for n in ns {
+        choose(n, a, W_MAX)?;
+    }
+    let coprime: Vec<bool> = ns.iter().map(|n| Integer::from(n.gcd_ref(&Integer::from(a))) == 1u32).collect();
+    let on_card: Vec<Integer> = ns.iter().zip(&coprime).filter(|(_, &c)| c).map(|(n, _)| n.clone()).collect();
+    let mut card_out = if on_card.is_empty() { Vec::new() } else { fermat_on_card(card, &on_card, a, batch, fault)? }.into_iter();
+    let mut out = Vec::with_capacity(ns.len());
+    for (n, &c) in ns.iter().zip(&coprime) {
+        if c {
+            out.push(card_out.next().expect("one verdict per number on the card"));
+        } else {
+            let residue = Integer::from(a).pow_mod(&Integer::from(n - 1u32), n).expect("positive modulus");
+            let stats = ArithStats { fft_fallbacks: 1, ..ArithStats::default() };
+            out.push(Verdict { prp: residue == 1u32, residue, stats });
+        }
+    }
+    Ok(out)
+}
+
+/// The chain and check of [`fermat_checked_general_with`] for numbers prime to a.
+fn fermat_on_card(card: &Card, ns: &[Integer], a: u64, batch: usize, fault: Option<DigitFault>) -> Result<Vec<Verdict>> {
+    let moduli: Vec<Integer> = ns.to_vec();
+    let exps: Vec<Integer> = moduli.iter().map(|v| Integer::from(v - 1u32)).collect();
+    let bits = exps.iter().map(|e| u64::from(e.significant_bits())).max().unwrap_or(1).max(1);
+    let (t, l) = blocks(bits);
+    let mut ch = GeneralChain::new(card, ns, a, batch, l)?;
+    if let Some(f) = fault {
+        ch.inject(f);
+    }
+    let used = ch.used();
+    let total = t * l;
+    let skip = total - bits;
+    let bit_of = |e: &Integer, i: u64| -> bool {
+        let pos = total - 1 - i;
+        pos < bits && e.get_bit(pos as u32)
+    };
+    let all_failed = |ch: &mut GeneralChain| -> Result<bool> {
+        for lane in 0..used {
+            if !ch.failed(lane)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    };
+    let mut d: Vec<Integer> = vec![Integer::from(1u32); used];
+    let mut before = d.clone();
+    let mut end = d.clone();
+    let mut sums: Vec<Integer> = vec![Integer::new(); used];
+    for block in 0..t {
+        ch.steps((block * l).max(skip)..(block + 1) * l, &|lane, i| bit_of(&exps[lane], i))?;
+        if all_failed(&mut ch)? {
+            break;
+        }
+        for lane in 0..used {
+            let lo = (t - 1 - block) * l;
+            let chunk = Integer::from(&exps[lane] >> lo as u32).keep_bits(l as u32);
+            sums[lane] += chunk;
+            if ch.failed(lane)? {
+                continue;
+            }
+            let y = ch.get(lane)?;
+            if block == t - 1 {
+                before[lane] = d[lane].clone();
+                end[lane] = y.clone();
+            }
+            d[lane] *= &y;
+            d[lane] %= &moduli[lane];
+        }
+    }
+    let mut lost = vec![false; used];
+    for (lane, x) in lost.iter_mut().enumerate() {
+        *x = ch.failed(lane)?;
+    }
+    let s_lo: Vec<Integer> = sums.iter().map(|s| Integer::from(s.keep_bits_ref(l as u32))).collect();
+    for lane in (0..used).filter(|&lane| !lost[lane]) {
+        let s_hi = Integer::from(&sums[lane] >> l as u32);
+        let n = &moduli[lane];
+        let mut start = Integer::from(a).pow_mod(&s_hi, n).expect("positive modulus");
+        start *= &before[lane];
+        start %= n;
+        ch.set(lane, &start)?;
+    }
+    if !all_failed(&mut ch)? {
+        ch.steps(0..l, &|lane, i| s_lo[lane].get_bit((l - 1 - i) as u32))?;
+    }
+    let mut out = Vec::with_capacity(used);
+    for lane in 0..used {
+        let mut stats = ch.stats(lane);
+        let n = &moduli[lane];
+        let gmp = || Integer::from(a).pow_mod(&exps[lane], n).expect("positive modulus");
+        let failed = ch.failed(lane)?;
+        let residue = if lost[lane] || failed {
+            stats.fft_fallbacks = 1;
+            gmp()
+        } else {
+            stats.gerbicz_checks = 1;
+            let right = ch.get(lane)?;
+            if right != d[lane] || d[lane].is_zero() {
+                stats.gerbicz_failures = 1;
+                gmp()
+            } else {
+                end[lane].clone()
+            }
+        };
+        out.push(Verdict { prp: residue == 1u32, residue, stats });
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The carries keep the value: Σ digit(j)·B^j = Σ v_i·B^i for values at the largest K pieces hold, every digit
+    /// at most B + K − 2. Needs no card.
+    #[test]
+    fn carries_keep_the_value() {
+        let w = 30;
+        for k in 1..=5u32 {
+            let top = if k * w >= 128 { u128::MAX } else { (1u128 << (k * w)) - 1 };
+            let v: Vec<u128> = (0..40).map(|i| if i % 3 == 0 { top } else { top / (i as u128 + 1) }).collect();
+            let c = Carry { v: &v, k, w };
+            assert!(!c.over(0));
+            let digits: Vec<u32> = (0..(v.len() as i64 + i64::from(k) + 1)).map(|j| c.digit(j)).collect();
+            assert!(digits.iter().all(|&dg| u64::from(dg) <= (1u64 << w) + u64::from(k) - 2), "k = {k}");
+            let mut want = Integer::new();
+            for (i, &x) in v.iter().enumerate() {
+                want += Integer::from(x) << (w as usize * i) as u32;
+            }
+            assert_eq!(digits_to_int(&digits, w), want, "k = {k}");
+        }
+    }
+}

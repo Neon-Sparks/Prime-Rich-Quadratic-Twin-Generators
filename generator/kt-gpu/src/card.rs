@@ -1035,6 +1035,18 @@ impl Card {
     }
 }
 
+// The general engine (`general.rs`) builds its own programs and buffers on this card's context and queue.
+impl Card {
+    pub(crate) fn general_parts(&self) -> (&Context, &CommandQueue, &Device) {
+        (&self.ctx, &self.queue, &self.device)
+    }
+}
+
+/// The twiddle tables of [`twiddles`], for the general engine.
+pub(crate) fn general_twiddles(len: usize, primes: u32) -> (Vec<u32>, Vec<u32>) {
+    twiddles(len, primes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

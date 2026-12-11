@@ -72,3 +72,182 @@ No test is to run longer than 30 minutes; most should take under a minute.
 - The growth of the three-term fold must be proved, or digits carried between the two folds.
 - If the generator of the norm is not primitive the ring map fails; such numbers go to the processor.
 - Conversions on the host at each checkpoint of the check add cost.
+
+## General engine (step 4)
+
+Built 11 December 2026 in `generator/kt-gpu/src/general.rs` and `general.cl` (crate `kt-gpu`); not yet used by any
+hunt or by the command line. Timings below are rough and unregistered: the card and the processor were shared
+with another agent's tests while they were taken.
+
+### Design as built
+
+- **Residue.** D unsigned digits base B = 2^w, w = 30 (the engine takes w from 16 to 30), R = B^D, D a power of
+  two from 16 to 2^23. The chain keeps x·R mod N (Montgomery form) as such a vector whose value is below 2N. Every
+  digit is at most h, a little above B − 1 (h = 2^30 + 2 at w = 30), and below the smallest prime P3 = 1711276033,
+  so a digit enters the transform as it is.
+- **One step** U = (f·X·Y + m·N)/R, f = 1 or the Fermat base a, N' = −1/N mod R, m ≡ f·X·Y·N' (mod R). Three
+  exact products of length D on the card's existing three-prime transform (zero-padded cyclic, length 2D,
+  P = P1·P2·P3 ≈ 2^92.6), each coefficient rebuilt whole in 128 bits by Garner:
+  1. T = f·X·Y (the square, or a product of two residues), carried into 2D digits (`gtcar`);
+  2. m = the low D digits of T_low·N', carries out of the top dropped, since they are multiples of R (`gmcar`);
+  3. S = m·N + T and U = the digits of S from place D on, plus c = 1 where S's low half is R (`gucar`).
+  The transforms of N and N' are made once per batch (`lfwdc`) and multiplied in pointwise (`lmulc`), so a squaring
+  costs three forward and three inverse transforms and a product of two residues four forward. The transform
+  kernels (`fwd0`, `fwd`, `inv`, `lsq`, `lmul`) are those of `kernels.cl`, built into the same programs; the five
+  new kernels are in `general.cl`.
+- **Carries.** Two parallel rounds: each value v (below B^K) is cut into K pieces of w bits; place j sums the
+  pieces landing on it, s_j = Σ_k piece_k(v_(j−k)) ≤ K·(B − 1); the digit is d_j = (s_j mod B) + ⌊s_(j−1)/B⌋ ≤
+  B + K − 2. Each work item writes 16 digits and rebuilds the 16 + K coefficients it needs.
+- **The c of step 3** needs no reduction across the vector: the low half L = Σ_(j<D) d_j·B^j of S is ≡ 0 (mod R)
+  and below 2R, so it is 0 or R; if 0 every low digit is 0, if R then digit D − 1 is at least 1 (below). So
+  c = [d_(D−1) ≠ 0], which the item writing U's digit 0 computes itself.
+- **Why Montgomery and not Barrett:** with R a power of the digit base, the reductions modulo R and the division
+  by R are taking digits, which costs nothing; Barrett needs the same three products plus a correction step whose
+  size depends on the quotient's error, and a final comparison with N that needs a carry along the whole vector.
+  Montgomery's output needs no comparison here: values below 2N are kept as they are.
+- **Check.** The same Gerbicz–Li scheme as `kt_core::vsq::base::fermat_with` and `base.rs` (blocks of L steps, d_i
+  on the processor with GMP, L more steps from d_(t−1)·a^(S_hi)), with the base a (3 by default) in place of 3. A
+  flagged number or a failed check is tested with GMP and takes GMP's verdict and residue. Conversions: x·R mod N
+  in, value·(1/R mod N) out, on the processor at each checkpoint. An N sharing a factor with a (gcd(a, N) > 1) is
+  not put on the card (added after review): its d_t need not be a unit (N = 3, a = 3 gives d_t = 0, which read as a
+  failed check), so it is tested with GMP before the chain and counted as a fallback (`fft_fallbacks` 1), never as
+  a failed check. With gcd(a, N) = 1 every y_i and d_i is a unit, so a zero d_t can only come from a fault. Hunts
+  sieve out small factors first, so this costs nothing there. A base at or above N needs nothing more: a enters the
+  step as it is, inside the bound.
+
+### The bound and its proof
+
+All in integer arithmetic (`general::bound`, `general::n_limit`); a w, D or a it does not cover is refused.
+
+Write B = 2^w, P = P1·P2·P3 = 7,340,824,261,672,365,305,960,071,169 (about 2^92.57), h the digit bound of a residue.
+Start from h = B − 1 (the processor writes normalised digits) and repeat until h no longer grows:
+
+1. **First product.** Digits of X and Y are in [0, h], so each coefficient c_j of X·Y is in [0, D·h²]. Require
+   D·h² ≤ P − 1: Garner's value is then c_j itself (an unsigned integer below P has one residue triple). T's
+   values f·c_j ≤ a·D·h² < 2^125 (c < 2^93, a < 2^32) fit 128 bits; kt is the least K with a·D·h² < B^K, and T's
+   digits are at most ht = B + kt − 2 (s ≤ kt·(B − 1), so ⌊s/B⌋ ≤ kt − 1).
+2. **Second product.** T_low's digits ≤ ht, N''s digits ≤ B − 1: coefficients ≤ D·ht·(B − 1) ≤ P − 1; km
+   pieces; m's digits ≤ hm = B + km − 2.
+3. **Third product.** m's digits ≤ hm, N's ≤ B − 1: coefficients ≤ D·hm·(B − 1) ≤ P − 1; with T's digit added,
+   values ≤ D·hm·(B − 1) + ht, ku pieces; S's digits ≤ hl = B + ku − 2. U's digits are S's from place D, the first
+   plus c ≤ 1, so the next h is hl + 1.
+4. **Digits into the transform**: h, ht, hm < P3 (they are read as residues modulo each prime, P3 the smallest).
+   K ≤ 8 (the kernels' loops). hl ≤ 2(B − 1).
+
+At w = 30 and a = 3 the rule settles at h = 2^30 + 2 with kt = km = ku = 3 at every D from 16 to 2^23; at
+a = 2^31 − 1, kt = 4. The largest coefficient, D·h² at D = 2^23, is about 2^83.0, about 2^9.6 below P.
+
+**Exactness of S.** S = m·N + T; after the carries Σ d_j·B^j = S exactly (both rounds keep the value; every
+value is below B^K by the bound; the kernel checks this for the values it carries, see below). The low half L = Σ_(j<D) d_j·B^j satisfies L ≡ S ≡ 0 (mod R) (m was
+made so) and 0 ≤ L ≤ hl·(R − 1)/(B − 1) < 2R (hl ≤ 2(B − 1)), so L ∈ {0, R}. If L = R: d_(D−1)·B^(D−1) =
+R − Σ_(j<D−1) d_j·B^j ≥ R − hl·(B^(D−1) − 1)/(B − 1) > R − 2·B^(D−1) ≥ 0, so d_(D−1) ≥ 1; if L = 0 every low digit
+is 0. Hence U = Σ_(j≥D) d_j·B^(j−D) + [d_(D−1) ≠ 0] = S/R exactly, as long as no digit lies at place 2D or above,
+which the kernel checks (`gtcar` for T, `gucar` for S: the high part of s_(2D−1) and every piece landing at 2D or
+above must be zero) and flags otherwise. On a sound card this holds for any input digits up to h: the range
+argument below only shows that a sound chain is never flagged.
+
+**What the flag covers (corrected after review).** The kernels check against B^K only the values they carry:
+`gtcar` every value of T, `gmcar` every value of m's product below place D (the rest are multiples of R and
+dropped), `gucar` only S's values from place D − ku − 1 on, the ones that reach U's digits. S's lower values enter U
+only through c (the claim that S's low half is 0 or R) and are never read. So on a faulty card a wrong low value of
+S, even one between B^ku and P, goes unflagged; the flag is not a proof that the step is right, and such a fault is
+left to the Gerbicz–Li check, as is any wrong value that still fits its pieces. Checking every value of S was
+weighed and not done: it adds D more rebuilds per step to `gucar` (about 16 more per work item, which now does
+about 20), not free, and it could not be timed while another agent used the card.
+
+**Range.** Let X, Y < 2N. Then f·X·Y < 4a·N², m ≤ hm·(R − 1)/(B − 1) < hm·R/(B − 1), and
+U = (f·X·Y + m·N)/R < 4a·N²/R + hm·N/(B − 1). This is at most 2N when 4a·N·(B − 1) + hm·R ≤ 2R·(B − 1), that is
+N ≤ ⌊R·(2(B − 1) − hm)/(4a·(B − 1))⌋ = `n_limit`. Then U < 2N, and U < 2N < R means no digit at place 2D or above,
+and T = f·X·Y < 4aN² < R² likewise. The processor writes residues below N. By induction every value stays below
+2N and no step of a sound card is flagged.
+
+**Sizes.** `choose` takes the least power-of-two D whose limit takes N; a batch runs at the largest D of its
+numbers. The limit is about R/(4a), so N may have up to 30·D − 3 bits with a = 3. The largest D is 2^23
+(transform length 2^24, the longest the card's table builds and the longest the first prime P1 = 127·2^24 + 1 has
+roots for): **N up to 251,658,237 bits, about 75,756,677 decimal digits, with a = 3.** Above it the engine
+refuses N in plain words. Card memory: about 58 bytes per transform word per number (three transform buffers of
+three primes, four digit buffers; the product's buffers only when a product is asked for), so about 0.97 GB per
+number at the largest length: a batch of about ten on a 12 GB card.
+
+**Not covered and refused:** w above 30 (h passes P3) or below 16, D not a power of two or outside 16 to 2^23,
+a below 2 or at or above 2^32, an even N or N below 3, N above the limit of D = 2^23.
+
+### What the tests show (`kt-gpu/tests/general_card.rs`, `general.rs` unit test)
+
+- **Bound** (no card): holds at every D from 16 to 2^23 for a = 2, 3, 5, 2^20 and 2^31 − 1; the digit bounds below
+  P3 and at most five pieces; refused at w = 31 and 15, D = 8, 1000 and 2^24, a = 0, 1 and 2^32, even N, N below 3,
+  N one bit above the largest. The limit of each D is exact (N at the limit takes that D, the next odd number the
+  next D). For D = 16, 32 and 64 the all-h vector reaches the largest coefficient D·h² exactly.
+- **Model against GMP** (a): random odd N of 5 to 30,000 bits, three `gmult` numbers, the `gm-norm` number of
+  p = 1367 and two roof numbers, bases 3, 2 and 65,537, inputs below N and below 2N, f = 1 and a: T = f·x·y,
+  T + m·N ≡ 0 (mod R), U·R = T + m·N, U < 2N, every digit within h, no flag; 40 squarings in Montgomery form equal
+  GMP's. Worst-case digits (all h, alternating h and 0, the top digit alone, all h − 1) at D = 16 to 4096, a = 3
+  and 2^31 − 1: never silently wrong; the all-h starts with the factor pass R and are flagged.
+- **Card against model, word for word** (b): D = 16, 64, 256, 2^11, 2^12 (wholly local), 2^13 (one outer pass of
+  3), 2^15 (one of 4) and 2^17 (two outer passes): a square with and without the factor and a product, from a
+  residue, from every digit h and from random digits up to h: digits and flags equal.
+- **Card against GMP** (c): products and 30 squarings with the factor where a random bit is 1, bases 3 and 5, for
+  every number of (a), batches of four random odd N of about 700, 15,000, 120,000 and 500,000 bits, and a batch of
+  two `gmult` numbers (L = 2^14) and a roof number of 80,000 bits: equal.
+- **Whole checked tests** (d): the Mersenne primes of p = 1279, 2203, 4423, 9689 and the `gm-norm` primes of
+  p = 1367, 3041, 10141 (up to 3,053 digits) are probable primes; 91, 121, 1105 and 2465 (Fermat pseudoprimes to
+  base 3) pass as GMP says; 2^1279 + 1, 2^4423 − 3, a roof and a `gmult` number and two products of two primes are
+  composite; bases 2 and 5 as well. One batch at D = 2048: 2^44497 − 1 (13,395 digits) and the `gm-norm` number of
+  p = 27529 (8,288 digits) prime, 2^33219 − 1 (10,000 digits) and a random odd number of 33,000 bits composite.
+  Every verdict and every final residue equals GMP's, every number checked on the card, no fallback.
+- **Large sizes** (e): the first 600 steps of real tests at about 100,000 digits (two random odd N, D = 2^14) and
+  the first 120 at about 1,000,000 digits (a random odd N of 3,321,928 bits, the `gmult` number j = 1, z = 3 + 5i,
+  L = 2^19, about 803,000 digits, and a roof number of 3,321,928 bits; D = 2^17): equal to GMP.
+- **Faults** (f): a digit changed by 1 in the middle of the blocks, by −5 in another lane, by 1 during the check's
+  own L steps: the check fails (`gerbicz_failures` 1); the top digit raised by 2^30: the kernels flag it
+  (`fft_fallbacks` 1). Each time the number is tested with GMP and its verdict and residue are GMP's; the other
+  numbers of the batch are untouched.
+- **Mutation check**: with the c of step 3 removed from `gucar`, the word-for-word test and the GMP test fail.
+- **Added after review** (each seen to fail first, or with the code changed on purpose):
+  - `card_matches_model_with_the_largest_factor`: a = 2^31 − 1 (kt = 4) at D = 16, 256, 2^12 and 2^13, so the fourth
+    piece (bits 90 to 119) and the check against B^4 run on the card: digits and flags equal the model's. With the
+    fourth piece made zero in `gpiece` it fails.
+  - `shared_factor_and_base_above_n`: 3, 9, 21 and 3·(2^127 − 1) with a = 3, in a batch with two primes: GMP's
+    verdicts, counted as fallbacks, the primes checked on the card; 3 and 15 alone build no chain. Before the change
+    N = 3 was counted as a failed check. Bases at or above N (7 for 5, 2^31 − 1 for 7, 1,000,003 for 101 and 103):
+    checked on the card, equal to GMP.
+  - `whole_tests_mixed_lengths`: numbers that alone take D = 16, 64, 128, 256 and 2048 in one checked batch: equal
+    to GMP, all checked on the card. With the batch's D taken from its first number it fails.
+  - `faults_in_the_check_and_whole_batch_failed`: the top digit raised by 2^30 inside the check's own L steps is
+    flagged (`fft_fallbacks` 1, not a failed check; with the kernels' flag writes removed it becomes a failed check
+    and the test fails); a batch of one number flagged mid-chain stops early and skips the check's steps (a panic
+    put in that path was reached).
+  - `limit_n_near_2n_against_gmp`: N at `n_limit` (or the odd number just below) at D = 16, 256, 2^12, 2^13 for
+    a = 3 and D = 256, 2^12 for a = 2^31 − 1; 40 rounds of single steps from inputs 1 to 2^60 below 2N, with and
+    without the factor, then 300 steps from 2N − 1: U below 2N, no flag, equal to GMP. With `n_limit` doubled it
+    fails (U passes 2N).
+  - `steps_at_d_2_18`: a product and 20 steps at D = 2^18 (transform length 2^19, N of 6,000,000 bits): equal to
+    GMP.
+  - `whole_tests_small` and `whole_tests_batch_10000_digits` now expect a fallback for an N divisible by a: 2^1279 + 1
+    and the random 33,000-bit number are divisible by 3, so they are GMP's now.
+- The unit test `carries_keep_the_value`: the two rounds keep the value and the digit bound for K = 1 to 5.
+- The largest sizes (D = 2^19 to 2^23) were not run on the card; they rest on the proof, on the same kernels and on
+  the transform table's lengths, which the base family's tests use.
+
+### Rough timings (unregistered; shared card and processor)
+
+Milliseconds per modular squaring per number on the card (best batch of 1 to 32), against GMP's x² mod N on one
+processor thread, test `timing_probe` (release build, run once by hand, 11 Dec 2026):
+
+| Size | D | Card, best batch | Batch | GMP, one thread | GMP / card |
+|---|---|---|---|---|---|
+| 10,000 digits | 2,048 | 0.0075 ms | 32 (still falling at 32) | 0.128 ms | about 17 |
+| 100,000 digits | 16,384 | 0.049 ms | 16 | 2.88 ms | about 59 |
+| 1,000,000 digits | 131,072 | 0.52 ms | 2 | 42.3 ms | about 81 |
+
+At batch 1 the card took 0.27, 0.36 and 0.67 ms. These figures are rough: the card ran another agent's tests at
+the same time. Not measured: the base-b step of `gfermat` at the same sizes, so the expected ratio of about 3 to
+3.5 is not yet checked. D is a power of two, so a number just above a limit pays for twice the digits (the
+1,000,000-digit case uses 84% of D = 2^17).
+
+### Left for later
+
+- Wiring into hunts, the trial and the command line (after the shared files are merged).
+- Batch sizes above 32 at small sizes; lengths between powers of two (D need not equal LEN/2: any D with 2D ≤ LEN
+  works with the same kernels, which would save the carries' share but not the transforms').
+- Saving a transform: the low half of T·N' and the high half of m·N are each only half of a full product.
