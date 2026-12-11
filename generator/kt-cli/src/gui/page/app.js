@@ -255,8 +255,7 @@
     power2: { letters: 'K and m are whole numbers the program chooses. K is odd; 2^m means 2 multiplied by itself m times.',
               cpu: 'Why only the processor? The graphics card part of kt tests numbers of the form K·2^m − 1; this form starts with K·2^m + 1.' },
     base: { letters: 'b is the base, a whole number the program chooses; n is the level. b^(2^n) means b multiplied by itself 2^n times.',
-            cpu: 'Why only the processor? The graphics card part of kt tests b^(2^n) + 1 and b^(2^n) − b^(2^(n−1)) + 1; this form starts with b^(2^n) − b^(2^(n−1)) − 1, which kt tests on the processor.',
-            gpu: 'On the graphics card: the Fermat tests of the first number, for n from 11 to 23 and b up to a limit proved for each n (every b of the kind, up to 2,147,483,647, at every n); the rest, and every proof, on the processor. Give n and a range of b to use the card.' },
+            gpu: 'On the graphics card: the Fermat tests of each number, for n from 11 to 23 and b up to a limit proved for each n (every b of the kind, up to 2,147,483,647, at every n); every proof, and any b the card does not take, on the processor. Give n and a range of b to use the card.' },
     sparse: { letters: 'k, m and p are whole numbers the program chooses, p a prime. 3^p means 3 multiplied by itself p times; i is the square root of −1 and ω a complex cube root of 1.',
               cpu: 'Why only the processor? This form is a sum of a few powers of 2 or 3; kt tests it with GMP on the processor, and the graphics card does not take it yet.' },
     spiral: { letters: 'z = a + b·i is a point of the square grid (i is the square root of −1), or z = a + b·ω of the triangular grid (ω is a cube root of 1 other than 1); a and b are whole numbers the program chooses. z^L means z multiplied by itself L times; |x|² is the square of the size of x, and Norm is the same for the triangular grid. Each probable prime is proved with an elliptic curve, a proof that costs about forty tests of the same size in short trials; not yet measured in a recorded test.',
@@ -369,7 +368,7 @@
     var k = kindOf(S.kind), g = cardLimits(k);
     var proc = 'Processor: any size; above about 20,000 digits the processor is slow.';
     var card = !g ? '' : g.n_min !== undefined
-      ? 'Graphics card: the first number of each b, for n from ' + g.n_min + ' to ' + g.n_max + ' and b up to ' + (g.b_max[String(g.n_min)] === g.b_max[String(g.n_max)] ? num(g.b_max[String(g.n_min)]) + ' at every n' : num(g.b_max[String(g.n_min)]) + ' at n = ' + g.n_min + ' down to ' + num(g.b_max[String(g.n_max)]) + ' at n = ' + g.n_max) + '. '
+      ? 'Graphics card: the numbers of each b, for n from ' + g.n_min + ' to ' + g.n_max + ' and b up to ' + (g.b_max[String(g.n_min)] === g.b_max[String(g.n_max)] ? num(g.b_max[String(g.n_min)]) + ' at every n' : num(g.b_max[String(g.n_min)]) + ' at n = ' + g.n_min + ' down to ' + num(g.b_max[String(g.n_max)]) + ' at n = ' + g.n_max) + '. '
       : 'Graphics card: ' + num(g.digits_min) + ' to about ' + num(g.digits_max) + ' digits. ';
     $('limits').textContent = card + proc;
   }

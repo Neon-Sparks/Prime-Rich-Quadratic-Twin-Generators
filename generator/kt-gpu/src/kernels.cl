@@ -20,7 +20,7 @@
 // the two-prime code as it was.
 // With PLUS the numbers are K*2^m + 1 in place of K*2^m - 1: only the fold changes (FOLD_CORE); without PLUS the
 // code is that of K*2^m - 1 as it was.
-// With BASE (1: b^(2^n) + 1, 2: Phi_(3*2^n)(b) = b^(2^n) - b^(2^(n-1)) + 1) the numbers are those of the base
+// With BASE (1: b^(2^n) + 1, 2: Phi_(3*2^n)(b) = b^(2^n) - b^(2^(n-1)) + 1, 3: b^(2^n) - b^(2^(n-1)) - 1) the numbers are those of the base
 // family: digits base b are signed (a negative digit d is read into the transform as p + d, DIGIT_IN), and the
 // kernel bstep (at the end) does the rebuild, the reduction modulo X^D + 1 or Phi(X), the factor 3 and the carries
 // base b. With BASE and P3 the same on three primes: the rebuild keeps each coefficient whole in 128 bits and the
@@ -838,9 +838,12 @@ void foldtfwd(__global const uint* tb, __global const uint* kd, __global const u
 // coefficient within (P1*P2 - 1)/2 in size), reduces modulo P(X):
 //   BASE 1, P = X^D + 1:              e_j = c_j - c_(j+D)
 //   BASE 2, P = X^D - X^M + 1 (M = D/2): e_j = c_j - c_(j+D) - c_(j+D+M) (j < M), e_j = c_j + c_(j+M) (j >= M)
+//   BASE 3, P = X^D - X^M - 1:           e_j = c_j + c_(j+D) + c_(j+D+M) (j < M), e_j = c_j + c_(j+M) + 2 c_(j+D) (j >= M)
+//     (with Y = X^M, Y^2 = Y + 1 and Y^3 = 2Y + 1: blocks C0 + C2 + C3 and C1 + C2 + 2 C3)
 // multiplies by 3 where the step's bit is 1, splits each value into K balanced digits base b and sums the digits
-// of each place (a digit past place D - 1 comes back as -digit at place - D, and with BASE 2 also +digit at place
-// - D + M), then splits each sum once more (round two). Every value is an exact integer: below 2^63 with two primes, held in 128 bits with three (the host's
+// of each place (a digit past place D - 1 comes back as -digit at place - D (BASE 1, 2) or +digit (BASE 3), and with
+// BASE 2 and 3 also +digit at place - D + M), then splits each sum once more (round two; the carry out of place D - 1
+// comes back by the same rule). Every value is an exact integer: below 2^63 with two primes, held in 128 bits with three (the host's
 // bound). Per number bp holds b, K, ceil(b/2) and the digit bound h after the carries; a split whose last quotient
 // passes ceil(b/2), or a digit that passes h, sets the number's flag (never with a sound card inside the bound).
 // One work item writes BLB digits of one number.
@@ -849,6 +852,12 @@ void foldtfwd(__global const uint* tb, __global const uint* kd, __global const u
 #define MH (DN / 2)
 #define BLB 16
 #define P12 ((ulong)P1 * (ulong)P2)
+// The sign with which a digit past the top comes back at place - D: X^D = -1 (BASE 1), X^M - 1 (BASE 2), X^M + 1 (BASE 3).
+#if BASE == 3
+#define WRAP_SIGN 1
+#else
+#define WRAP_SIGN (-1)
+#endif
 
 #ifndef P3
 #define HALFP ((P12 - 1UL) / 2UL)
@@ -868,10 +877,14 @@ inline long bred(RPAR, const int s, const long m3)
 {
 #if BASE == 1
     const long e = bcoef(RARG, s) - bcoef(RARG, s + DN);
-#else
+#elif BASE == 2
     long e;
     if (s < MH) e = bcoef(RARG, s) - bcoef(RARG, s + DN) - bcoef(RARG, s + DN + MH);
     else e = bcoef(RARG, s) + bcoef(RARG, s + MH);
+#else
+    long e;
+    if (s < MH) e = bcoef(RARG, s) + bcoef(RARG, s + DN) + bcoef(RARG, s + DN + MH);
+    else e = bcoef(RARG, s) + bcoef(RARG, s + MH) + 2 * bcoef(RARG, s + DN);
 #endif
     return e * m3;
 }
@@ -937,10 +950,17 @@ inline i128 bred(RPAR, const int s, const long m3)
 {
 #if BASE == 1
     i128 e = isub(bcoef(RARG, s), bcoef(RARG, s + DN));
-#else
+#elif BASE == 2
     i128 e;
     if (s < MH) e = isub(isub(bcoef(RARG, s), bcoef(RARG, s + DN)), bcoef(RARG, s + DN + MH));
     else e = iadd(bcoef(RARG, s), bcoef(RARG, s + MH));
+#else
+    i128 e;
+    if (s < MH) e = iadd(iadd(bcoef(RARG, s), bcoef(RARG, s + DN)), bcoef(RARG, s + DN + MH));
+    else {
+        const i128 c3 = bcoef(RARG, s + DN);
+        e = iadd(iadd(bcoef(RARG, s), bcoef(RARG, s + MH)), iadd(c3, c3));
+    }
 #endif
     if (m3 == 3) e = iadd(iadd(e, e), e);
     return e;
@@ -1018,10 +1038,10 @@ inline long btval(RPAR, const int p, const long m3, const int k, const long b, c
     for (int i = 0; i < k; ++i) {
         int s = p - i;
         long sg = 1;
-        if (s < 0) { s += DN; sg = -1; }
+        if (s < 0) { s += DN; sg = WRAP_SIGN; }
         t += sg * bdig(RARG, s, m3, i, k, b, hb, bad);
     }
-#if BASE == 2
+#if BASE >= 2
     // A digit past the top at place D + u (u = p - M) comes back as +digit at M + u as well.
     const int u = p - MH;
     if (u >= 0 && u < k - 1)
@@ -1052,7 +1072,7 @@ __kernel void bstep(__global const uint* a, __global uint* zd, __global const ui
     long tt[BLB + 1];
     tt[0] = btval(RARG, (j0 == 0) ? DN - 1 : j0 - 1, m3, k, b, hb, &bad);
     for (int q = 0; q < BLB; ++q) tt[q + 1] = btval(RARG, j0 + q, m3, k, b, hb, &bad);
-#if BASE == 2
+#if BASE >= 2
     // Place M takes the carry out of place D - 1 as well.
     long hitop = 0;
     if (j0 <= MH && MH < j0 + BLB) (void)bsplit(btval(RARG, DN - 1, m3, k, b, hb, &bad), b, &hitop);
@@ -1064,8 +1084,8 @@ __kernel void bstep(__global const uint* a, __global uint* zd, __global const ui
         const int p = j0 + q;
         long hi;
         const long lo = bsplit(tt[q + 1], b, &hi);
-        long dg = lo + ((p == 0) ? -hprev : hprev);
-#if BASE == 2
+        long dg = lo + ((p == 0) ? WRAP_SIGN * hprev : hprev);
+#if BASE >= 2
         if (p == MH) dg += hitop;
 #endif
         if (dg > h || dg < -h) bad = 1u;

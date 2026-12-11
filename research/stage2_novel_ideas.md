@@ -661,3 +661,71 @@ its batch choice steadier; not measured to a gain yet). What the probe does show
 much as the transform at n = 16 and more at n = 14, because each place recomputes the K digits of every value that
 reaches it (Garner and the splits again for each place); computing each value's digits once per work item is the
 clear next speed-up of this path, and matters most for small b (large K) and for three primes.
+
+### The card's test of the −1 cyclotomic member (design and proof, 11 Dec 2026)
+
+**Aim.** Let the card take N₋ = b^(2^n) − b^(2^(n−1)) − 1, the number of `cyclo-minus` and the second member of
+`cyclo`, which ran on the processor with GMP only (the processor's chain needs a wrap X^k ± 1 that P(X) divides,
+and X^D − X^M − 1 divides none). The card's step does not need one: its transform gives the whole acyclic square,
+so any P(X) whose reduction is a few additions will do.
+
+**Method.** A third member code of `bstep` (BASE 3), P(X) = X^D − X^M − 1, M = D/2, P(b) = N₋. With Y = X^M:
+Y² ≡ Y + 1 and Y³ = Y·Y² ≡ Y² + Y ≡ 2Y + 1. Cut the acyclic square (degree at most 2D − 2) into four blocks of M
+coefficients, C = C0 + Y·C1 + Y²·C2 + Y³·C3; then C ≡ (C0 + C2 + C3) + Y·(C1 + C2 + 2·C3), that is
+e_j = c_j + c_(j+D) + c_(j+D+M) for j < M and e_j = c_j + c_(j+M) + 2·c_(j+D) for j ≥ M. A digit carried past
+place D − 1 is a multiple of X^D ≡ X^M + 1: it comes back as +digit at place 0 and +digit at place M (in both
+carry rounds). The processor's conversion of a residue into digits (`residue_digits`) uses the same rule; it ends
+because D balanced digits hold b^D consecutive values, a whole set of residues modulo N₋ < b^D, so one turn takes a
+value above that range to x − N₋ inside it. The Gerbicz–Li check, the blocks, the products and the fallbacks to
+GMP are the shared code, unchanged (3 is prime to N₋: N₋ ≡ 2 mod 3 for every b).
+
+**Bound (a proof, not a measurement).** The same rule as for Φ with one number changed. Every digit |a| ≤ h gives
+|c_k| ≤ (number of products in c_k)·h² ≤ D·h². For j = M + u (0 ≤ u < M) the value
+e_j = c_(M+u) + c_(D+u) + 2·c_(D+M+u) has at most (M + u + 1) + (D − 1 − u) + 2·(M − 1 − u) = 5D/2 − 2 − 2u
+products, at most 5D/2 − 2; for j = u < M at most (u + 1) + (D − 1 − u) + (M − 1 − u) ≤ D + M − 1. So
+|3e| ≤ 3·T·h² with T = 5D/2 (Φ: 3D/2). The carry: a place takes at most 2K digits in the first round (its own K,
+and for places M to M + K − 2 also the digits wrapped from the top, with sign + where Φ has −, which does not
+change their size), and in the second round its own remainder and at most two quotients (place M: from M − 1 and
+from D − 1; place 0: one), so c = 2 and h = ⌈b/2⌉ + 2·H exactly as for Φ. Conditions: two primes, D·h² ≤
+(P1·P2 − 1)/2 and 3·T·h² ≤ 2^63 − 1; three primes, D·h² ≤ (P1·P2·P3 − 1)/2, ⌊(3·T·h² + ⌈b/2⌉)/b⌋ < 2^62 and
+h < P3; K ≤ 16 on both. The kernel's 64-bit sum e is bounded by the sum of the sizes of its terms, ≤ T·h², so no
+partial sum overflows. In code: `bound` and `bound3` of `kt-gpu/src/base.rs` with T = 5D/2 for code 3.
+
+Limits, exact integers (test `bound_and_limits`; they agree with a separate Python recomputation): the
+two-prime limit on b is 49,009,372 (n = 11), 34,654,856, 24,504,680, 17,327,422, 12,252,334, 8,663,704,
+6,126,160, 4,331,846 and 3,063,074 (n = 19), each log2(5/3)/2 ≈ 0.368 bit below Φ's (the 64-bit condition
+binds: h grows as b, so b scales as T^(−1/2)). On three primes every b below 2^31 is taken at every n from 11 to
+23, as for the other members, except the smallest b whose carries need more than 16 digits: b = 3 at every n,
+b = 4 from n = 19, b = 5 at n = 23 (those go to the processor).
+
+| n | b, two primes (N₋) | b, three primes | largest N₋ taken (digits) |
+|---|---|---|---|
+| 11 to 19 | 4 (5 at n = 19) up to 49.0 million (n = 11) … 3.06 million (n = 19) | above, up to 2,147,483,647 | — |
+| 20 to 23 | — | 5 (6 at n = 23) up to 2,147,483,647 | as for Φ, 9.8 to 78.3 million |
+
+**Routing.** `--device gpu` now takes `cyclo-minus` (its only member on the card) and, for `cyclo`, the −1
+member as well: after a +1 member is proved, its −1 member's Fermat test goes to the card where the card takes
+that b and n (one number per call, as these tests are rare: one per prime +1 member), else to GMP. The session's
+`card_tests` and `card_to_processor` count every member's tests.
+
+**Tests.** A plain model of the step (written apart from the kernel, the fold by blocks, the carries in scatter
+form) equals GMP for all three members at n = 5 to 10 from the bound's worst-case digits and random digits, each
+claim of the bound checked on the way (`fold_model_matches_gmp`, no card). On the card: the chain after every step
+for n = 11 to 20 with batches on two and on three primes; the worst-case starts (every digit b/2, +h, −h,
+alternating) at the top of both paths for n = 11 to 20; whole checked tests at n = 11 to 13 including the limits;
+faults caught by the check on two and three primes and the number tested again with GMP; hunts of `cyclo-minus`
+and `cyclo` on the card equal to the processor's.
+
+**Mutations.** Dropping the factor 2 on c(j+D) in the fold of the high half (two-prime path), or the doubling of the
+same coefficient in the three-prime path, makes `minus_steps_match_gmp_quick` fail in seconds; both were put back.
+
+**Finds.** A hunt of `cyclo-minus` at n = 11 on the card (b from 3 to 76,000, sieved to 100,294,616; 1,997 tests,
+none sent to the processor, no failed check) found and proved three primes, 20165^2048 − 20165^1024 − 1 (8,816
+digits), 57524^2048 − 57524^1024 − 1 (9,749 digits) and 61932^2048 − 61932^1024 − 1 (9,814 digits), in 19.5
+minutes; their certificates pass the separate re-check. No b below 700 at n = 11, nor below 400 at n = 12, gives a
+base-3 probable prime of the form (a GMP scan).
+
+**Timing (unregistered, one run on one machine).** `minus_timing`: b from 100,000, one batch of 64 whole checked
+tests on the card against GMP's Fermat tests of 12 b at once on 12 threads (GMP is the processor's only test of
+N₋). n = 12 (20,480 digits): card 6.50 tests/s, processor 0.21 (ratio 30.7). n = 14 (81,920 digits): card 0.33,
+processor 0.0084 (ratio 39.1). Not pre-registered and not repeated; a guide only.

@@ -598,7 +598,7 @@ impl Card {
     }
 
     /// Builds the kernels of the base family's chain (`kernels.cl` built with BASE = `base`: 1 for b^(2^n) + 1, 2 for
-    /// Φ_(3·2^n)(b)) for the transform of the arithmetic `a` (two or three primes; its outer passes, local stages and work
+    /// Φ_(3·2^n)(b), 3 for b^(2^n) − b^(2^(n−1)) − 1) for the transform of the arithmetic `a` (two or three primes; its outer passes, local stages and work
     /// group; its digit size is not used) and a batch of `params.len()` numbers, each with its [b, K, ⌈b/2⌉, h]
     /// (`crate::base`), and `bw` words of exponent bits per number per call of [`Card::base_steps`]. Replaces an
     /// earlier batch of either chain.
@@ -611,8 +611,8 @@ impl Card {
         if b == 0 || bw == 0 {
             return Err("graphics card: an empty batch".into());
         }
-        if !(1..=2).contains(&base) || !(2..=3).contains(&a.primes) {
-            return Err("graphics card: the base family's chain takes b^(2^n)+1 or the +1 cyclotomic member, with two or three primes".into());
+        if !(1..=3).contains(&base) || !(2..=3).contains(&a.primes) {
+            return Err("graphics card: the base family's chain takes b^(2^n)+1 and the two cyclotomic members, with two or three primes".into());
         }
         let npr = a.primes as usize;
         let len = a.len;

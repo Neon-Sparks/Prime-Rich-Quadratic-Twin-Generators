@@ -4,6 +4,19 @@ Each version's section is also the text of its release on GitHub.
 
 ## Unreleased
 
+- **The card takes the −1 cyclotomic number.** With `--device gpu`, hunts of `cyclo-minus` now run the Fermat tests
+  of b^(2^n) − b^(2^(n−1)) − 1 on the graphics card, and hunts of `cyclo` run both of their numbers there (the −1
+  number of each b whose +1 number is proved prime), at levels n from 11 to 23 and every b these kinds take up to
+  2,147,483,647, except the smallest few (b = 3, and 4 or 5 at the largest n). Before, these numbers ran on the
+  processor with GMP only. The card's exact arithmetic folds the square with a few additions (b^(2^n) is
+  b^(2^(n−1)) + 1 modulo this number), under the same Gerbicz check; a failed check is tested again with GMP. Its
+  two-prime arithmetic reaches about 0.37 bit less far in b than for the +1 number (49,009,372 at n = 11 down to
+  3,063,074 at n = 19); above that it uses three primes. The bound is proved in the research notes. The sessions'
+  `card_tests` and `card_to_processor` now count the tests of every number, not only the first. A first hunt of
+  `cyclo-minus` at n = 11 on the card found and proved 20165^2048 − 20165^1024 − 1, 57524^2048 − 57524^1024 − 1 and
+  61932^2048 − 61932^1024 − 1 (8,816 to 9,814 digits). A first timing on one machine, not registered: at b =
+  100,000 the card made 6.5 tests per second at n = 12 (20,480 digits) and 0.33 at n = 14 (81,920 digits), GMP on
+  12 threads 0.21 and 0.0084, about 31 and 39 times fewer.
 - **The card's test for the powers of a base reaches record sizes.** The card now takes `gfermat` and the +1
   numbers of `cyclo-plus` and `cyclo` at levels n from 11 to 23 (was 11 to 19) and every b these kinds take, up
   to 2,147,483,647, at every n (was 64,723,556 at n = 11 down to 4,045,218 at n = 19). Above the old limits, and

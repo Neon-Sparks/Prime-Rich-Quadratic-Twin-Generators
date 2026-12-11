@@ -617,7 +617,7 @@ pub fn fermat_with<C: BaseSteps + ?Sized>(ch: &mut C) -> Result<Vec<(bool, Arith
 
 /// The balanced digits (each in (−b/2, b/2]) of a residue 0 ≤ x < N of the member at level n, base b, D = 2^n of
 /// them, whose value Σ d_j·b^j is x modulo N (the carry out of the top comes back as in the chain:
-/// −c at place 0, and for `cyclo-plus` also +c at place D/2). `pows[k]` = b^(2^k), k = 0..=n; b ≥ 3 (with b = 2
+/// −c at place 0, and for `cyclo-plus` also +c at place D/2; +c at place 0 and at place D/2 for `cyclo-minus`). `pows[k]` = b^(2^k), k = 0..=n; b ≥ 3 (with b = 2
 /// the digits 0 and 1 cannot hold every residue). For the card's chain.
 pub fn residue_digits(member: BaseMember, x: &Integer, pows: &[Integer], n: u32) -> Vec<i64> {
     let d = 1usize << n;
@@ -626,12 +626,13 @@ pub fn residue_digits(member: BaseMember, x: &Integer, pows: &[Integer], n: u32)
     let (q, r) = x.clone().div_rem_euc(top.clone());
     let mut digits = vec![0i64; d];
     split(&r, pows, &mut digits);
-    // q is 0, or 1 for x = b^D (gfermat): b^D ≡ −1.
+    // q is 0, or 1 for x = b^D (gfermat): b^D ≡ −1. (N₋ < b^D, so there q is 0.)
     digits[0] -= q.to_i64().expect("q is 0 or 1");
-    let cyclo = member == BaseMember::CycloPlus;
     for _ in 0..64 {
-        // One pass from the bottom, digits balanced; the carry c out of the top is c·b^D ≡ −c (gfermat) or
-        // c·(b^M − 1) (cyclo-plus), and the pass is made again until nothing leaves the top.
+        // One pass from the bottom, digits balanced; the carry c out of the top is c·b^D ≡ −c (gfermat),
+        // c·(b^M − 1) (cyclo-plus) or c·(b^M + 1) (cyclo-minus), and the pass is made again until nothing leaves the
+        // top. (D balanced digits hold b^D consecutive values, a whole class of each residue modulo N < b^D; for
+        // cyclo-minus one turn takes x above that range to x − N inside it.)
         let mut c = 0i64;
         for v in digits.iter_mut() {
             let (q, r) = balanced(*v + c, b);
@@ -641,9 +642,16 @@ pub fn residue_digits(member: BaseMember, x: &Integer, pows: &[Integer], n: u32)
         if c == 0 {
             return digits;
         }
-        digits[0] -= c;
-        if cyclo {
-            digits[d / 2] += c;
+        match member {
+            BaseMember::GFermat => digits[0] -= c,
+            BaseMember::CycloPlus => {
+                digits[0] -= c;
+                digits[d / 2] += c;
+            }
+            BaseMember::CycloMinus => {
+                digits[0] += c;
+                digits[d / 2] += c;
+            }
         }
     }
     panic!("vsq: a residue below N always settles");
@@ -858,7 +866,7 @@ mod tests {
     #[test]
     fn residue_digits_round_trip() {
         let mut rng = Rng(5);
-        for member in [GFermat, CycloPlus] {
+        for member in [GFermat, CycloPlus, CycloMinus] {
             for (b, n) in [(4u64, 3u32), (10, 4), (1000, 6), (65_536, 7), (4_000_000, 5), (4_000_001, 6), (3, 8)] {
                 if member == GFermat && b % 2 == 1 {
                     continue;
@@ -874,6 +882,10 @@ mod tests {
                     xs.push(pows[n as usize].clone());
                 }
                 xs.extend((0..20).map(|_| random_below(&mut rng, &modulus)));
+                // Around N/2 and the top of the digits' range: the residues whose digits leave the top.
+                let half = Integer::from(&modulus >> 1);
+                xs.extend([Integer::from(&half - 1u32), half.clone(), Integer::from(&half + 1u32), Integer::from(&modulus - 2u32)]);
+                xs.extend((0..20).map(|i| Integer::from(&half + &random_below(&mut rng, &pows[n as usize - 1])) + i));
                 for x in xs.iter().filter(|x| **x < modulus) {
                     let d = residue_digits(member, x, &pows, n);
                     assert_eq!(d.len(), 1 << n);

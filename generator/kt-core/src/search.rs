@@ -1521,9 +1521,11 @@ pub struct Session {
     /// existed ran on the processor.
     #[serde(default = "device_before_field")]
     pub device: String,
-    /// Hunts of the base family on a card (after 0.5.0): the first-member Fermat tests of this session the card made
-    /// and decided, and those it handed to the processor (a flagged digit or a failed check, tested again with GMP,
-    /// or a b outside the card's bound). Absent for every other session.
+    /// Hunts of the base family on a card (after 0.5.0): the Fermat tests of this session the card made and decided,
+    /// and those it handed to the processor (a flagged digit or a failed check, tested again with GMP, or a b outside
+    /// the card's bound). Every member's tests count: the first member's of each survivor and, for `cyclo`, those of
+    /// its −1 member after a proved +1 member (before the card took the −1 member, the first member's only). Absent for every other
+    /// session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card_tests: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2766,12 +2768,12 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
     if matches!(cfg.target.mode, ModeSpec::Family { .. }) && cfg.next_window == Some(true) {
         return Err("a family hunt has one range of c; only record hunts go on in a next window".into());
     }
-    // A hunt of the base family runs on a device that has the base family's checked test (a card made for it), for
-    // the kinds whose first member has one (b^(2^n) + 1 or Φ); else on the processor only.
+    // A hunt of the base family runs on a device that has the base family's checked test (a card made for it; it
+    // has one for every member); else on the processor only.
     let base_card = match (&cfg.base, device) {
         (Some(spec), Some(d)) => match d.base() {
-            Some(bd) if spec.kind.members()[0] != crate::kind::base::BaseMember::CycloMinus => Some(bd),
-            _ => {
+            Some(bd) => Some(bd),
+            None => {
                 return Err(format!(
                     "kind {} runs on the processor only, with GMP; the device {} does not take it",
                     spec.kind.name(),

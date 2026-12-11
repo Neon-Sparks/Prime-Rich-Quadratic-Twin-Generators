@@ -9,7 +9,7 @@ Gaussian and Eisenstein Mersenne norms. The fourth is spiral primes: |z^L ∓ i|
 a + b·i of the square grid or z = a + b·ω of the triangular grid, proved with an elliptic curve. `kt` sieves a
 range of candidates, tests what is left with checked arithmetic, proves every find, and writes a certificate for
 each find that a separate small Python program re-checks. The first family runs on the processor or a graphics
-card; of the other three, the powers of a base can use a graphics card for the tests of their first number, and the rest run on the processor only. It can be used through a window (`kt gui`) or from the command
+card; of the other three, the powers of a base can use a graphics card for the tests of their numbers, and the rest run on the processor only. It can be used through a window (`kt gui`) or from the command
 line.
 
 **Status (11 Dec 2026): work in progress.** The first release (7 Dec 2026) reached 5,000 digits; version 2, in
@@ -70,12 +70,12 @@ criterion), and its certificate holds the curve, the point and the point's order
 The nine kinds of K·2^m ± 1 run on the processor, and on a graphics card from 5,000 digits up (the card tests the
 first number of each candidate; the other numbers are tested and every find is proved on the processor). The
 eleven newer kinds run on the processor, except that with `--device gpu` the card makes the Fermat tests of
-`gfermat` and of the +1 numbers of `cyclo-plus` and `cyclo` at levels n from 11 to 23, for b up to a limit proved
+`gfermat`, `cyclo-plus`, `cyclo-minus` and of both numbers of `cyclo` at levels n from 11 to 23, for b up to a limit proved
 for each n (every b of these kinds, up to 2,147,483,647, at every n), with exact arithmetic under the
 Gerbicz check; the proofs run on the processor. On the processor `gfermat` and the +1 numbers of `cyclo-plus` and `cyclo` get the
 program's own checked test (several numbers at once), used up to a limit on b set in the program for each n (about
 5 million at n = 7 down to about 740,000 at n = 16); a failed check is repeated with GMP. Outside the limit, and
-for `cyclo-minus` and the −1 numbers of `cyclo`, GMP is used; the other kinds use GMP. Family hunts (twins kn² ±
+off the card for `cyclo-minus` and the −1 numbers of `cyclo`, GMP is used; the other kinds use GMP. Family hunts (twins kn² ±
 1, below) search twins only. A spiral probable prime on the few lines of the grid where c·z^L is a whole number
 times a unit (the axes and diagonals of the square grid, six lines through 0 on the triangular grid) cannot be
 proved by the elliptic-curve method unless the power of the ramified prime is odd; it is recorded and counted as

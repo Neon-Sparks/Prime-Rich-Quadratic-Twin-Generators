@@ -4,7 +4,7 @@
 //! no graphics card is found, and run one at a time.
 
 use kt_core::basehunt::BaseSpec;
-use kt_core::kind::base::{BaseKind, CYCLO, CYCLO_MINUS, GFERMAT};
+use kt_core::kind::base::{BaseKind, BaseMember, CYCLO, CYCLO_MINUS, GFERMAT};
 use kt_core::proof::Reduce;
 use kt_core::search::{hunt_with, Chain, DepthRule, HuntConfig, HuntRecord, ModeSpec, Target};
 use kt_gpu::base::BaseCardDevice;
@@ -86,18 +86,35 @@ fn cert_body(dir: &Path, name: &str) -> String {
         .join("\n")
 }
 
-/// gfermat and cyclo (whose −1 member stays on the processor) at n = 11: the card's hunt and the processor's give
-/// the same record apart from time, device and path, and the same certificates apart from their time lines; the
-/// card's record says where its tests ran.
+/// gfermat, cyclo (b from 900 to 950, with the +1 prime of b = 947, both members on the card) and cyclo-minus at n = 11 (b around 61,932, whose −1 number is prime): the card's hunt and the processor's give the
+/// same record apart from time, device and path (and for cyclo-minus, whose processor hunt is GMP alone, the
+/// chain's counts), and the same certificates apart from their time lines; the card's record says where its tests
+/// ran, and its session counts every test the card made: each survivor's first member and, for cyclo, the −1
+/// member of each proved +1 member.
 #[test]
 fn card_hunt_equals_processor_hunt() {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(dev) = card() else { return };
-    for (kind, n, lo, hi) in [(&GFERMAT, 11, 2, 1200), (&CYCLO, 11, 3, 400)] {
+    for (kind, n, lo, hi) in [(&GFERMAT, 11, 2, 1200), (&CYCLO, 11, 900, 950), (&CYCLO_MINUS, 11, 61_800, 62_000)] {
         let (rc, rp) = (results(&format!("{}_card", kind.name())), results(&format!("{}_cpu", kind.name())));
         let on_card = hunt_with(&config(kind, n, lo, hi, &rc), &AtomicBool::new(false), Some(&dev)).unwrap();
         let on_cpu = hunt_with(&config(kind, n, lo, hi, &rp), &AtomicBool::new(false), None).unwrap();
-        assert_eq!(comparable(&on_card), comparable(&on_cpu), "{}", kind.name());
+        let minus = kind.members()[0] == BaseMember::CycloMinus;
+        let (mut a, mut b) = (comparable(&on_card), comparable(&on_cpu));
+        if minus {
+            // The processor has no checked test of N- (GMP): its record has no chain counts and says chain gmp.
+            assert_eq!((on_cpu.gerbicz_checks, on_card.gerbicz_checks), (0, on_card.next_index - card_counts(&on_card).1));
+            assert_eq!((on_cpu.settings.chain.as_str(), on_card.settings.chain.as_str()), ("gmp", "checked"));
+            for v in [&mut a, &mut b] {
+                v.as_object_mut().unwrap().remove("gerbicz_checks");
+                v["settings"].as_object_mut().unwrap().remove("chain");
+            }
+        }
+        assert_eq!(a, b, "{}", kind.name());
+        if minus {
+            // 61932^2048 - 61932^1024 - 1 (9,814 digits), a prime of the form, found and proved by the card's hunt.
+            assert!(on_card.twins.iter().any(|t| t.k == "61932"), "{:?}", on_card.twins);
+        }
         assert!(on_card.minus_primes + on_card.tests_minus + on_card.tests_plus > 0);
         assert_eq!(on_card.status, "survivors exhausted");
         assert_eq!((on_card.settings.reduce_resolved.as_str(), on_card.settings.chain.as_str()), ("card", "checked"));
@@ -109,7 +126,26 @@ fn card_hunt_equals_processor_hunt() {
         let m = kind.members()[0];
         let left = survivors(&rc, &on_card);
         let taken = left.iter().filter(|&&b| kt_gpu::base::card_takes(m, b, n)).count() as u64;
-        assert_eq!(card_counts(&on_card), (taken, left.len() as u64 - taken), "{}", kind.name());
+        // cyclo: the −1 member of each proved +1 member, on the card where it takes that b.
+        let later: Vec<u64> = if kind.members().len() == 2 {
+            left.iter().copied().filter(|&b| kind.members()[0].value(b, n).is_probably_prime(30) != rug::integer::IsPrime::No).collect()
+        } else {
+            Vec::new()
+        };
+        let later_taken = later.iter().filter(|&&b| kt_gpu::base::card_takes(BaseMember::CycloMinus, b, n)).count() as u64;
+        if kind.members().len() == 2 {
+            assert_eq!(later.len() as u64, on_card.tests_minus, "cyclo: one -1 test per +1 prime");
+            // b = 424, 696 and 947 give the only +1 primes at n = 11 with b below 3000 (a hunt of cyclo-plus); only
+            // 947 survives the sieve of both numbers.
+            assert_eq!(later, [947], "cyclo: the +1 primes");
+            assert_eq!(later_taken, 1, "cyclo: the -1 test on the card");
+        }
+        assert_eq!(
+            card_counts(&on_card),
+            (taken + later_taken, left.len() as u64 - taken + later.len() as u64 - later_taken),
+            "{}",
+            kind.name()
+        );
         assert!(taken + 1 >= left.len() as u64, "{}: at most one b outside the bound", kind.name());
         assert_eq!((on_cpu.sessions[0].card_tests, on_cpu.sessions[0].card_to_processor), (None, None));
         for (a, b) in on_card.twins.iter().zip(&on_cpu.twins) {
@@ -215,14 +251,14 @@ fn card_hunt_stops_and_resumes() {
     std::fs::remove_dir_all(&rs).ok();
 }
 
-/// The device refuses the −1 cyclotomic kind, and a level the card does not take, with a plain reason.
+/// The device refuses a level the card does not take, for each kind of a base b, with a plain reason.
 #[test]
 fn card_hunt_refusals() {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(dev) = card() else { return };
     let r = results("refused");
-    let e = hunt_with(&config(&CYCLO_MINUS, 11, 3, 100, &r), &AtomicBool::new(false), Some(&dev)).unwrap_err();
-    assert!(e.contains("processor only"), "{e}");
+    let e = hunt_with(&config(&CYCLO_MINUS, 10, 3, 100, &r), &AtomicBool::new(false), Some(&dev)).unwrap_err();
+    assert!(e.contains("does not take") && e.contains("--device cpu"), "{e}");
     let e = hunt_with(&config(&GFERMAT, 8, 2, 100, &r), &AtomicBool::new(false), Some(&dev)).unwrap_err();
     assert!(e.contains("does not take") && e.contains("--device cpu"), "{e}");
     std::fs::remove_dir_all(&r).ok();

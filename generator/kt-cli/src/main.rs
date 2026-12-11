@@ -606,17 +606,17 @@ struct HuntOpts {
     /// on is the default (T48). off: all threads test at the level of KT_SIMD.
     #[arg(long, value_parser = ["on", "off"], default_value = "on")]
     load_trial: String,
-    /// Where the tests of the first member run (the checked tests; the proofs of probable primes and the tests of
-    /// later members run on the processor). auto (default): the graphics card where one is found, the hunt is one
+    /// Where the tests of the first member run (the checked tests; the proofs of probable primes and, except for the
+    /// kinds of a base b, the tests of later members run on the processor). auto (default): the graphics card where one is found, the hunt is one
     /// it can run (as for gpu), it passes its check and it makes more tests per second in its batch trial than the
     /// processor in its load trial; otherwise the processor, and one line says why. cpu: the processor. gpu: the graphics card
     /// that --card names, for record hunts in the checked order inside the card's table (5000 to about 75,700,000
     /// digits, K below 2^47); the card's kernels are checked at the hunt's size and a short batch trial picks the
     /// batch and gives the test time the sieve depth is set by; no card, or a failed check, is an error. The device
-    /// may change when a tag is resumed. The kinds of a base b: gpu runs the Fermat tests of the first member of
-    /// gfermat, cyclo-plus and cyclo on the card at n = 11 to 23 and b up to its proved limit at that n (give --n
-    /// and a range of b; outside it gpu is refused), auto gives the processor. cyclo-minus, the sparse and the
-    /// spiral kinds run on the processor only: auto gives the processor and gpu is refused.
+    /// may change when a tag is resumed. The kinds of a base b: gpu runs the Fermat tests of every member of
+    /// gfermat, cyclo-plus, cyclo-minus and cyclo on the card at n = 11 to 23 and b up to its proved limit at that n
+    /// (give --n and a range of b; outside it gpu is refused), auto gives the processor. The sparse and the spiral
+    /// kinds run on the processor only: auto gives the processor and gpu is refused.
     #[arg(long, value_parser = ["cpu", "gpu", "auto"], default_value = "auto")]
     device: String,
     /// With --device gpu or auto: the graphics card's number in `kt devices`. A number with no card is an error.
@@ -818,12 +818,11 @@ fn kinds_text() -> String {
     }
     s.push('\n');
     for note in [
-        "gfermat, cyclo-plus and cyclo take the graphics card (--device gpu) for the Fermat tests of their first member \
-         at n = 11 to 23, for b up to a limit proved for each n (2,147,483,647, the largest b of these kinds, at every n; \
-         kt kinds --json lists them all), with exact arithmetic under the Gerbicz check; the proofs, the later \
-         members and every b the card does not take run on the processor. The kind cyclo-minus runs on the processor only. On \
-         the processor b^(2^n)+1 and the +1 cyclotomic member have the program's own checked test (--reduce vfft, \
-         where it takes n and b), the rest GMP",
+        "gfermat, cyclo-plus, cyclo-minus and cyclo take the graphics card (--device gpu) for the Fermat tests of their \
+         members at n = 11 to 23, for b up to a limit proved for each n (2,147,483,647, the largest b of these kinds, at \
+         every n; kt kinds --json lists them all), with exact arithmetic under the Gerbicz check; the proofs and every \
+         b the card does not take run on the processor. On the processor b^(2^n)+1 and the +1 cyclotomic member have \
+         the program's own checked test (--reduce vfft, where it takes n and b), the rest GMP",
         "roof, gm-norm and em-norm run on the processor only, with GMP: one test per candidate, which is also the proof \
          (Proth's test; for em-norm Pocklington's with F = 3^((p+1)/2), cubings under the Gerbicz check) (no graphics \
          card)",
@@ -1842,17 +1841,13 @@ fn base_card_for_hunt(cfg: &mut HuntConfig, spec: &BaseSpec, index: usize) -> Re
 }
 
 /// `kt hunt record` for a kind of the base family: on the processor (GMP or the program's own checked test), or
-/// with --device gpu the Fermat tests of the first member on the graphics card where it takes them.
+/// with --device gpu the Fermat tests of its members on the graphics card where it takes them.
 fn cmd_hunt_base(t: Target, spec: BaseSpec, o: &HuntOpts, tag: String) -> Result<(), String> {
     let kind = spec.kind;
     let any = AnyKind::Base(kind);
     if o.device == "gpu" {
         if let Some(why) = front::base_card_refusal(&t, &spec)? {
-            return Err(if kind.members()[0] == kt_core::kind::base::BaseMember::CycloMinus {
-                format!("{why} (use --device cpu or auto)")
-            } else {
-                format!("--device gpu: {why}; use --device cpu")
-            });
+            return Err(format!("--device gpu: {why}; use --device cpu"));
         }
         if o.card > 0 && o.card >= kt_gpu::devices().len() {
             return Err(kt_gpu::card::no_such_card(o.card, kt_gpu::devices().len()));
@@ -3106,7 +3101,7 @@ mod tests {
         for k in ["gfermat", "cyclo-plus", "cyclo-minus", "cyclo"] {
             assert!(text.lines().any(|l| l.split(' ').next() == Some(k)), "{k}: {text}");
         }
-        assert!(text.contains("cyclo-minus runs on the processor only"));
+        assert!(text.contains("gfermat, cyclo-plus, cyclo-minus and cyclo take the graphics card"));
         let j = front::kinds_json();
         let find = |name: &str| j["kinds"].as_array().unwrap().iter().find(|k| k["name"] == name).unwrap().clone();
         let cyclo = find("cyclo");
@@ -3118,8 +3113,8 @@ mod tests {
         assert_eq!((g["b_max"]["11"].as_u64(), g["b_max"]["23"].as_u64()), (Some(2_147_483_647), Some(2_147_483_647)));
         assert_eq!(find("cyclo-plus")["limits"]["gpu"]["b_max"]["16"].as_u64(), Some(2_147_483_647));
         let minus = find("cyclo-minus");
-        assert_eq!(minus["devices"], json!(["cpu"]));
-        assert!(minus["limits"]["gpu"].is_null());
+        assert_eq!(minus["devices"], json!(["cpu", "gpu"]));
+        assert_eq!(minus["limits"]["gpu"]["b_max"]["11"].as_u64(), Some(2_147_483_647));
         let parse = |a: &[&str]| Cli::try_parse_from(a.iter().copied());
         let record = |a: &[&str]| match parse(a).unwrap().cmd {
             Cmd::Hunt { mode: HuntMode::Record { a, o } } => (a, o),
@@ -3404,13 +3399,14 @@ mod tests {
             card: 0,
         };
         assert!(front::estimate_base(&ask(&t, spec, "gpu", Some(1.0), true), &mut |_| {}).unwrap_err().contains("does not take"));
-        // The −1 cyclotomic member: the processor only, as before.
+        // The −1 cyclotomic member: the card takes it from n = 11, so 50 digits (a smaller n) are refused with the
+        // level it needs.
         let cli = Cli::try_parse_from(["kt", "hunt", "record", "--kind", "cyclo-minus", "--digits", "50", "--device", "gpu"]).unwrap();
         let Cmd::Hunt { mode: HuntMode::Record { a, o } } = cli.cmd else { panic!() };
         let (tm, sm) = base_request(&kt_core::kind::base::CYCLO_MINUS, &a).unwrap();
         let e = cmd_hunt_base(tm.clone(), sm, &o, "never_made".into()).unwrap_err();
-        assert!(e.contains("processor only") && e.contains("graphics card"), "{e}");
-        assert!(front::estimate_base(&ask(&tm, sm, "gpu", Some(1.0), true), &mut |_| {}).unwrap_err().contains("processor only"));
+        assert!(e.contains("does not take") && e.contains("--device cpu"), "{e}");
+        assert!(front::estimate_base(&ask(&tm, sm, "gpu", Some(1.0), true), &mut |_| {}).unwrap_err().contains("does not take"));
         // At a level the card takes: a given rate is used, and with --no-trial and no rate it is not estimated.
         let cli = Cli::try_parse_from(["kt", "estimate", "--kind", "gfermat", "--n", "11", "--b-lo", "1000", "--b-hi", "2000"]).unwrap();
         let Cmd::Estimate { a, .. } = cli.cmd else { panic!() };

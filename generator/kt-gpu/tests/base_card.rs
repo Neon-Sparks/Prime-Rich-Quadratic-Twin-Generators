@@ -47,6 +47,10 @@ impl Rng {
 /// b^(2^n) + 1 and Φ.
 const GFERMAT_LIMITS: [u64; 9] = [64_723_556, 45_766_464, 32_361_776, 22_883_230, 16_180_886, 11_441_612, 8_090_440, 5_720_804, 4_045_218];
 const CYCLO_LIMITS: [u64; 9] = [63_270_830, 44_739_230, 31_635_408, 22_369_608, 15_817_698, 11_184_798, 7_908_842, 5_592_392, 3_954_414];
+/// The same for the −1 cyclotomic member b^(2^n) − b^(2^(n−1)) − 1 (computed with exact integers): its fold has
+/// T = 5D/2 products in place of 3D/2, so the 64-bit condition 3·T·h² ≤ 2^63 − 1 lowers each limit by
+/// log2(5/3)/2 ≈ 0.37 bit.
+const CYCLO_MINUS_LIMITS: [u64; 9] = [49_009_372, 34_654_856, 24_504_680, 17_327_422, 12_252_334, 8_663_704, 6_126_160, 4_331_846, 3_063_074];
 
 /// The two-prime bound gives these limits up to n = 19 (it holds at the limit and not one above it); above them,
 /// and at every n from 20 to 23, the three-prime bound holds up to the kind's largest b (B_LIMIT − 1), for every b
@@ -55,7 +59,7 @@ const CYCLO_LIMITS: [u64; 9] = [63_270_830, 44_739_230, 31_635_408, 22_369_608, 
 /// need more than 16 digits). Needs no card.
 #[test]
 fn bound_and_limits() {
-    for (member, limits) in [(GFermat, GFERMAT_LIMITS), (CycloPlus, CYCLO_LIMITS)] {
+    for (member, limits) in [(GFermat, GFERMAT_LIMITS), (CycloPlus, CYCLO_LIMITS), (CycloMinus, CYCLO_MINUS_LIMITS)] {
         for n in N_CARD_MIN..=N_CARD_MAX {
             let lim = card_limit(member, n).expect("a limit");
             assert_eq!(lim, B_LIMIT - 1, "{member:?} n {n}: the card takes every b of the kind's range");
@@ -71,7 +75,9 @@ fn bound_and_limits() {
                 assert!(two.is_none(), "no two-prime length at n {n}");
                 assert_eq!(card_primes(member, 1000, n), Some(3));
             }
-            let low: Vec<u64> = (5..5000).chain(lim - 20_000..=lim).chain(2_000_000..2_010_000).collect();
+            // b = 5 of the −1 member at n = 23 needs more than 16 digits per split.
+            let from = if member == CycloMinus && n == 23 { 6 } else { 5 };
+            let low: Vec<u64> = (from..5000).chain(lim - 20_000..=lim).chain(2_000_000..2_010_000).collect();
             assert!(low.par_iter().all(|&b| card_takes(member, b, n)), "{member:?} n {n}: a b below the limit not taken");
             assert!(!card_takes(member, 2, n));
             let bd = card_bound(member, lim, n).unwrap();
@@ -81,8 +87,10 @@ fn bound_and_limits() {
         assert!(!card_takes(member, 1000, 10) && !card_takes(member, 1000, 24));
         assert!(bound3(member, B_LIMIT, 20).is_none(), "nothing at or above the kind's B_LIMIT");
     }
-    assert!((1..30).all(|n| card_limit(CycloMinus, n).is_none() && !card_takes(CycloMinus, 1000, n)));
     assert!(card_takes(GFermat, B_MIN + 1, N_CARD_MIN) && card_takes(CycloPlus, B_MIN, N_CARD_MIN));
+    assert!(!card_takes(CycloMinus, 3, N_CARD_MIN) && card_takes(CycloMinus, 4, N_CARD_MIN));
+    assert!(!card_takes(CycloMinus, 5, 23) && card_takes(CycloMinus, 6, 23) && card_takes(CycloMinus, 5, 22));
+    assert_eq!(kt_gpu::base::member_code(CycloMinus), Some(3));
     assert!(!card_takes(CycloPlus, 3, 12) && !card_takes(GFermat, 4, 23) && card_takes(GFermat, 4, 20));
     // The processor's chain at n = 16 stops at 741,455; the card's two-prime bound is about fifteen times higher.
     assert!(two_prime_limit(GFermat, 16).unwrap() > 15 * 741_455);
@@ -95,17 +103,186 @@ fn bound_and_limits() {
 /// below 2^62 and h below the third prime; both hold far beyond the kind's b, so only B_LIMIT stops the card.
 #[test]
 fn three_prime_bound_margins() {
-    for member in [GFermat, CycloPlus] {
+    for member in [GFermat, CycloPlus, CycloMinus] {
         for n in N_CARD_MIN..=N_CARD_MAX {
             let bd = bound3(member, B_LIMIT - 1, n).unwrap();
             let d = 1u128 << n;
-            let t = if member == GFermat { d } else { 3 * d / 2 };
+            let t = match member {
+                GFermat => d,
+                CycloPlus => 3 * d / 2,
+                CycloMinus => 5 * d / 2,
+            };
             let h2 = u128::from(bd.h) * u128::from(bd.h);
             let p: u128 = 2130706433u128 * 2013265921 * 1711276033;
             assert!(d * h2 <= (p - 1) / 2 / 16, "{member:?} n {n}: Garner's margin is at least 16 times");
             assert!((3 * t * h2 + u128::from(bd.hb)) / u128::from(B_LIMIT - 1) < 1 << 57, "{member:?} n {n}");
         }
     }
+}
+
+/// A plain model of one step of the card (y ← y²·m3 modulo N) for the member, written apart from the kernel: the
+/// acyclic square in i128, the fold by blocks of M = D/2 coefficients (X^D + 1: C0 − C2 + Y·(C1 − C3); Φ: Y² ≡ Y − 1,
+/// Y³ ≡ −1; N₋: Y² ≡ Y + 1, Y³ ≡ 2Y + 1, so C0 + C2 + C3 + Y·(C1 + C2 + 2·C3)), the factor m3, then the two carry
+/// rounds in scatter form (each value split into K balanced digits that land at s, s + 1, …; a digit at D + u comes
+/// back as −digit at u for X^D + 1, −digit at u and +digit at M + u for Φ, +digit at u and at M + u for N₋; then each
+/// place's sum split once and its quotient carried one place up, the top's wrapped the same way). Every claim of the
+/// bound is checked on the way: |c| ≤ D·h², |m3·e| ≤ 3·T·h², each last quotient ≤ hb, each place's sum ≤ 2·K·hb (K·hb
+/// for X^D + 1) and each new digit ≤ h. Err names the first claim that fails.
+fn model_step(member: BaseMember, b: u64, n: u32, digits: &[i64], m3: i128) -> Result<Vec<i64>, String> {
+    let bd = card_bound_any(member, b, n).ok_or("no bound")?;
+    let (d, m) = (1usize << n, 1usize << (n - 1));
+    let (bb, hb, h, k) = (i128::from(b), i128::from(bd.hb), i128::from(bd.h), bd.k as usize);
+    let mut c = vec![0i128; 2 * d];
+    for (i, &x) in digits.iter().enumerate() {
+        for (j, &y) in digits.iter().enumerate() {
+            c[i + j] += i128::from(x) * i128::from(y);
+        }
+    }
+    if c.iter().any(|v| v.abs() > d as i128 * h * h) {
+        return Err("a coefficient above D·h²".into());
+    }
+    let blk = |q: usize, u: usize| c[q * m + u];
+    let mut e = vec![0i128; d];
+    let terms: i128 = match member {
+        GFermat => d as i128,
+        CycloPlus => 3 * d as i128 / 2,
+        CycloMinus => 5 * d as i128 / 2,
+    };
+    for u in 0..m {
+        let (lo, hi) = match member {
+            GFermat => (blk(0, u) - blk(2, u), blk(1, u) - blk(3, u)),
+            CycloPlus => (blk(0, u) - blk(2, u) - blk(3, u), blk(1, u) + blk(2, u)),
+            CycloMinus => (blk(0, u) + blk(2, u) + blk(3, u), blk(1, u) + blk(2, u) + 2 * blk(3, u)),
+        };
+        e[u] = lo * m3;
+        e[m + u] = hi * m3;
+    }
+    if e.iter().any(|v| v.abs() > 3 * terms * h * h) {
+        return Err("a reduced value above 3·T·h²".into());
+    }
+    let split = |v: i128| -> (i128, i128) {
+        let (mut q, mut r) = (v.div_euclid(bb), v.rem_euclid(bb));
+        if 2 * r > bb {
+            r -= bb;
+            q += 1;
+        }
+        (q, r)
+    };
+    // Adds v at place p (p < 2D), a place at or above D wrapped by the member's rule.
+    let put = |t: &mut Vec<i128>, p: usize, v: i128| {
+        if p < d {
+            t[p] += v;
+            return;
+        }
+        let u = p - d;
+        match member {
+            GFermat => t[u] -= v,
+            CycloPlus => {
+                t[u] -= v;
+                t[m + u] += v;
+            }
+            CycloMinus => {
+                t[u] += v;
+                t[m + u] += v;
+            }
+        }
+    };
+    let mut t = vec![0i128; d];
+    for (s, &v) in e.iter().enumerate() {
+        let mut q = v;
+        for i in 0..k {
+            let dig = if i + 1 < k {
+                let (qq, r) = split(q);
+                q = qq;
+                r
+            } else {
+                if q.abs() > hb {
+                    return Err("a last quotient above hb".into());
+                }
+                q
+            };
+            put(&mut t, s + i, dig);
+        }
+    }
+    let cc: i128 = if member == GFermat { 1 } else { 2 };
+    if t.iter().any(|v| v.abs() > cc * k as i128 * hb) {
+        return Err("a place's sum above c·K·hb".into());
+    }
+    let mut out = vec![0i128; d];
+    for (p, &v) in t.iter().enumerate() {
+        let (q, r) = split(v);
+        out[p] += r;
+        put(&mut out, p + 1, q);
+    }
+    if out.iter().any(|v| v.abs() > h) {
+        return Err("a digit above h".into());
+    }
+    Ok(out.into_iter().map(|v| v as i64).collect())
+}
+
+/// The bound of either path at any n (the model runs below the card's levels): two primes where they hold, else three.
+fn card_bound_any(member: BaseMember, b: u64, n: u32) -> Option<kt_gpu::base::Bound> {
+    bound(member, b, n).or_else(|| bound3(member, b, n))
+}
+
+/// The largest b at level n whose bound holds by `holds` (from b = 64, by halving).
+fn largest_b(holds: impl Fn(u64) -> bool) -> u64 {
+    let (mut lo, mut hi) = (64u64, B_LIMIT - 1);
+    assert!(holds(lo));
+    while lo < hi {
+        let mid = lo + (hi - lo).div_ceil(2);
+        if holds(mid) {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    lo
+}
+
+/// The plain model of the fold and the carries ([`model_step`]) equals GMP's y²·m3 mod N for every member at n = 5
+/// to 10 (the kernel's index rules hold from M ≥ K − 1, so from n = 5), at the top of the two-prime bound and of the
+/// three-prime bound (B_LIMIT − 1, or the largest even b), at small b, from the bound's worst-case starts (every
+/// digit +h, −h, alternating, b/2) and random digits within ±h, with factor 1 and 3, each claim of the bound
+/// holding. Needs no card.
+#[test]
+fn fold_model_matches_gmp() {
+    let mut rng = Rng(77);
+    let mut compared = 0u64;
+    for member in [GFermat, CycloPlus, CycloMinus] {
+        for n in 5..=10u32 {
+            let even = |b: u64| if member == GFermat { b & !1 } else { b };
+            let two = even(largest_b(|b| bound(member, b, n).is_some()));
+            let three = even(largest_b(|b| bound3(member, b, n).is_some()));
+            for b in [two, three, even(1001), 10, 7] {
+                let Some(bd) = card_bound_any(member, b, n) else { continue };
+                let d = 1usize << n;
+                let h = bd.h as i64;
+                let modulus = member.value(b, n);
+                let pows: Vec<Integer> = (0..=n).map(|k| Integer::from(b).pow(1u32 << k)).collect();
+                let mut starts: Vec<Vec<i64>> = vec![
+                    vec![h; d],
+                    vec![-h; d],
+                    (0..d).map(|j| if j % 2 == 0 { h } else { -h }).collect(),
+                    vec![(b / 2) as i64; d],
+                ];
+                for _ in 0..3 {
+                    starts.push((0..d).map(|_| (rng.next() % (2 * h as u64 + 1)) as i64 - h).collect());
+                }
+                for start in &starts {
+                    for m3 in [1i128, 3] {
+                        let got = model_step(member, b, n, start, m3).unwrap_or_else(|e| panic!("{member:?} n {n} b {b}: {e}"));
+                        let x = digits_value(start, &pows);
+                        let want = (Integer::from(&x * &x) * m3 as i64) % &modulus;
+                        let v = (digits_value(&got, &pows) - want) % &modulus;
+                        assert_eq!(v, 0, "{member:?} n {n} b {b} m3 {m3}");
+                        compared += 1;
+                    }
+                }
+            }
+        }
+    }
+    println!("{compared} model steps equal to GMP's");
 }
 
 /// x²·3^t mod N.
@@ -155,7 +332,7 @@ fn chain_at(ns: std::ops::RangeInclusive<u32>) {
     let Some(mut c) = card() else { return };
     let mut rng = Rng(11);
     let mut compared = 0u64;
-    for member in [GFermat, CycloPlus] {
+    for member in [GFermat, CycloPlus, CycloMinus] {
         for n in ns.clone() {
             let steps = if n <= 13 { 6 } else if n <= 16 { 3 } else if n <= 20 { 2 } else { 1 };
             let all = bs_for(member, n);
@@ -228,7 +405,7 @@ fn worst_case_at(ns: std::ops::RangeInclusive<u32>) {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(mut c) = card() else { return };
     let mut compared = 0u64;
-    for member in [GFermat, CycloPlus] {
+    for member in [GFermat, CycloPlus, CycloMinus] {
         for n in ns.clone() {
         let tops = [two_prime_limit(member, n), Some((card_limit(member, n).unwrap()) & !1)];
         for b in tops.into_iter().flatten() {
@@ -285,11 +462,16 @@ fn gmp_verdicts(member: BaseMember, n: u32, bs: &[u64]) -> Vec<bool> {
 /// n = 11 for b = 3, 9, 27, 81, 243 and 424 below 600, at n = 12 for b = 9, 27, 81, 243 and 484 from 5 to 600).
 /// GMP's verdict on every b is the expected one.
 const CYCLO_12: [u64; 11] = [9, 27, 81, 243, 484, 485, 486, 487, 488, 489, 490];
-const GROUPS: [(BaseMember, u32, [u64; 11]); 4] = [
+const GROUPS: [(BaseMember, u32, [u64; 11]); 6] = [
     (GFermat, 11, [150, 152, 154, 156, 158, 160, 162, 164, 166, 168, 170]),
     (CycloPlus, 11, [3, 9, 27, 81, 243, 424, 425, 426, 427, 428, 429]),
     (GFermat, 12, [1534, 1536, 1538, 1540, 1542, 1544, 1546, 1548, 1550, 1552, 1554]),
     (CycloPlus, 12, CYCLO_12),
+    // The −1 member: no base-3 probable prime for b below 700 at n = 11 nor below 400 at n = 12 (a GMP scan);
+    // 61932^2048 − 61932^1024 − 1 (9,814 digits) is a prime, found and proved by the card's hunt of `cyclo-minus`
+    // (with 20165 and 57524, the first three primes of that hunt of b below 76,000).
+    (CycloMinus, 11, [61_932, 61_933, 61_934, 61_935, 61_936, 61_937, 61_938, 61_939, 61_940, 61_941, 61_942]),
+    (CycloMinus, 12, [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110]),
 ];
 
 /// Whole checked tests on the card give GMP's verdicts for groups of primes and composites at n = 11 and 12, every
@@ -301,7 +483,7 @@ fn fermat_matches_gmp() {
     let mut counted = (0u64, 0u64);
     for (member, n, bs) in GROUPS {
         let want = gmp_verdicts(member, n, &bs);
-        assert!(want.iter().any(|&p| p), "{member:?} n {n}: no prime in the group");
+        assert!(want.iter().any(|&p| p) || (member, n) == (CycloMinus, 12), "{member:?} n {n}: no prime in the group");
         for batch in [3, 8] {
             for (group, want) in bs.chunks(batch).zip(want.chunks(batch)) {
                 let got = fermat_checked_card(&mut c, member, group, n, batch).unwrap();
@@ -332,8 +514,12 @@ fn faults_are_caught() {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(mut c) = card() else { return };
     let n = 11;
-    for member in [GFermat, CycloPlus] {
-        let small: Vec<u64> = if member == GFermat { vec![150, 152, 154] } else { vec![424, 425, 426] };
+    for member in [GFermat, CycloPlus, CycloMinus] {
+        let small: Vec<u64> = match member {
+            GFermat => vec![150, 152, 154],
+            CycloPlus => vec![424, 425, 426],
+            CycloMinus => vec![20_165, 20_166, 20_167],
+        };
         let big = (two_prime_limit(member, n).unwrap() + 2) & !1;
         let want_big = prp(&member.value(big, n));
         for primes in [2, 3] {
@@ -607,4 +793,145 @@ fn whole_test_at_the_limit_n13() {
     assert_eq!(ch.get(0).unwrap(), r, "the card's residue 3^(N-1) mod N");
     assert_eq!(got[0].0, r == 1u32, "the checked test's verdict");
     println!("n = 13, b = {lim}: verdict {} and residue equal to GMP's; the fault in the b = 4 lane caught", got[0].0);
+}
+
+/// Whole checked tests of the −1 member on the card, each in a batch of its own: per case whether the check passed
+/// and the residue after the last block (3^(N−1) mod N), against GMP's residue computed on other threads meanwhile.
+/// `three`: on three primes even where two would do.
+fn whole_minus(cases: &[(u32, Vec<u64>, bool)]) {
+    let Some(mut c) = card() else { return };
+    let start = std::time::Instant::now();
+    let refs: Vec<Vec<std::thread::JoinHandle<Integer>>> = cases
+        .iter()
+        .map(|(n, bs, _)| {
+            bs.iter()
+                .map(|&b| {
+                    let n = *n;
+                    std::thread::spawn(move || {
+                        let v = CycloMinus.value(b, n);
+                        Integer::from(3u32).pow_mod(&Integer::from(&v - 1u32), &v).unwrap()
+                    })
+                })
+                .collect()
+        })
+        .collect();
+    let mut got = Vec::new();
+    for (n, bs, three) in cases {
+        let bits = bs.iter().map(|&b| u64::from(CycloMinus.value(b, *n).significant_bits())).max().unwrap();
+        let (t, l) = kt_gpu::base::card_blocks(bits);
+        let mut ch = if *three {
+            CardChain::new_three(&mut c, CycloMinus, bs, *n, bs.len(), l).unwrap()
+        } else {
+            CardChain::new(&mut c, CycloMinus, bs, *n, bs.len(), l).unwrap()
+        };
+        let primes = ch.primes();
+        let mut w = Watch { ch: &mut ch, total: t * l, last_end: 0, at_end: vec![None; bs.len()] };
+        let out = kt_core::vsq::base::fermat_with(&mut w).unwrap();
+        got.push((out, w.at_end.clone(), primes));
+    }
+    for (((n, bs, _), (out, ends, primes)), r) in cases.iter().zip(got).zip(refs) {
+        for (i, (&b, r)) in bs.iter().zip(r).enumerate() {
+            let want = r.join().unwrap();
+            let (prime, st) = &out[i];
+            assert_eq!((st.gerbicz_checks, st.gerbicz_failures, st.fft_fallbacks), (1, 0, 0), "n {n} b {b}");
+            assert_eq!(ends[i].as_ref().unwrap(), &want, "n {n} b {b}: the residue");
+            assert_eq!(*prime, want == 1u32, "n {n} b {b}: the verdict");
+            println!("N- n {n} b {b} ({primes} primes): check passed, residue and verdict ({prime}) equal to GMP's");
+        }
+    }
+    println!("{:.0} s", start.elapsed().as_secs_f64());
+}
+
+/// The −1 member, whole checked tests on the card at n = 11 to 13: small b on three primes (forced) and on two, and at
+/// n = 11 and 12 the top of both paths (the two-prime limit, and b = 2^31 − 1 on three primes). Residues and
+/// verdicts equal GMP's. About a minute, most of it GMP at n = 12, b = 2^31 − 1.
+#[test]
+fn whole_tests_minus_n11_to_13() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut cases = Vec::new();
+    for n in 11..=13u32 {
+        cases.push((n, vec![6u64, 7], true));
+        cases.push((n, vec![10u64, 11], false));
+    }
+    for n in [11u32, 12] {
+        cases.push((n, vec![two_prime_limit(CycloMinus, n).unwrap()], false));
+        cases.push((n, vec![B_LIMIT - 1], false));
+    }
+    whole_minus(&cases);
+}
+
+/// [`whole_tests_minus_n11_to_13`] at the limits of n = 13 (two-prime limit 24,504,680 and 2^31 − 1, about 200,000
+/// and 254,000 bits): GMP's references take about five minutes here. Run by hand.
+#[test]
+#[ignore]
+fn whole_tests_minus_n13_limits() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    whole_minus(&[(13, vec![two_prime_limit(CycloMinus, 13).unwrap()], false), (13, vec![B_LIMIT - 1], false)]);
+}
+
+/// Tests per second of the −1 member, card against processor (unregistered timing): at n = 12 and 14 with b from
+/// 100,000, the card's whole checked tests in one batch of the arithmetic's size, and GMP's Fermat tests (the
+/// processor's only test of this member) of one b per thread, all at once. Prints the rates. Most
+/// of it GMP at n = 14 (28 minutes in all here); run by hand with nothing else loading the card or the processor.
+#[test]
+#[ignore]
+fn minus_timing() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut c) = card() else { return };
+    for n in [12u32, 14] {
+        let batch = kt_gpu::base::base_arith(n).unwrap().batch;
+        let bs: Vec<u64> = (0..batch as u64).map(|i| 100_000 + i).collect();
+        let t = std::time::Instant::now();
+        let got = fermat_checked_card(&mut c, CycloMinus, &bs, n, batch).unwrap();
+        let card_rate = bs.len() as f64 / t.elapsed().as_secs_f64();
+        assert!(got.iter().all(|(_, st)| st.gerbicz_failures == 0 && st.fft_fallbacks == 0));
+        let threads = rayon::current_num_threads();
+        let some: Vec<u64> = bs.iter().copied().take(threads.max(1)).collect();
+        let t = std::time::Instant::now();
+        let want = gmp_verdicts(CycloMinus, n, &some);
+        let cpu_rate = some.len() as f64 / t.elapsed().as_secs_f64();
+        for (i, w) in want.iter().enumerate() {
+            assert_eq!(got[i].0, *w, "n {n} b {}", some[i]);
+        }
+        let digits = kt_core::kind::base::digits_of(&CycloMinus.value(bs[0], n));
+        println!(
+            "TIMING N- n {n} b from 100000 ({digits} digits): card {card_rate:.2} tests/s (batch {batch}), processor GMP \
+             {cpu_rate:.2} tests/s ({threads} threads, {} tests); ratio {:.1}",
+            some.len(),
+            card_rate / cpu_rate
+        );
+    }
+}
+
+/// The −1 member's chain at n = 11 to 13 against GMP after every step, in a short form of [`chain_matches_gmp`]:
+/// one batch on two primes (b from 4 up to the two-prime limit) and one on three (b above it, up to 2^31 − 1), random
+/// residues and N − 1, 0, 1, factor 3 at random. Seconds; the quick check of the new fold.
+#[test]
+fn minus_steps_match_gmp_quick() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut c) = card() else { return };
+    let mut rng = Rng(23);
+    for n in 11..=13u32 {
+        let two = two_prime_limit(CycloMinus, n).unwrap();
+        for (bs, primes) in [(vec![two, two - 1, 4, 5, 1000, 65_537], 2), (vec![two + 1, B_LIMIT - 1, B_LIMIT - 2, 1 << 30], 3)] {
+            let mut ch = CardChain::new(&mut c, CycloMinus, &bs, n, bs.len(), 64).unwrap();
+            assert_eq!(ch.primes(), primes);
+            let mut xs: Vec<Integer> = (0..bs.len()).map(|l| rng.below(ch.modulus(l))).collect();
+            xs[0] = Integer::from(ch.modulus(0) - 1u32);
+            xs[1] = Integer::new();
+            xs[2] = Integer::from(1u32);
+            for (l, x) in xs.iter().enumerate() {
+                ch.set(l, x).unwrap();
+            }
+            for s in 0..6u64 {
+                let pattern: Vec<bool> = (0..bs.len()).map(|_| rng.next() & 1 == 1).collect();
+                ch.steps(s..s + 1, &|l, _| pattern[l]).unwrap();
+                for l in 0..bs.len() {
+                    xs[l] = step_gmp(&xs[l], ch.modulus(l), pattern[l]);
+                    assert!(!ch.failed(l).unwrap(), "n {n} b {} step {s}: flagged", bs[l]);
+                    assert_eq!(ch.get(l).unwrap(), xs[l], "n {n} b {} step {s}", bs[l]);
+                }
+            }
+        }
+    }
 }

@@ -123,8 +123,7 @@ fn kinds_lists_the_kinds() {
     assert_eq!(o.status.code(), Some(0), "{out}");
     let joined = out.split_whitespace().collect::<Vec<_>>().join(" ");
     for note in [
-        "gfermat, cyclo-plus and cyclo take the graphics card (--device gpu) for the Fermat tests of their first member at n = 11 to 23",
-        "cyclo-minus runs on the processor only",
+        "gfermat, cyclo-plus, cyclo-minus and cyclo take the graphics card (--device gpu) for the Fermat tests of their members at n = 11 to 23",
         "roof, gm-norm and em-norm run on the processor only, with GMP",
         "gspiral, gspiral-mirror, gmult and espiral run on the processor only, with GMP",
     ] {
@@ -688,7 +687,7 @@ fn hunt_gpu_three_primes_at_125000() {
 
 /// gfermat on the card from the command line: the hunt checks the card at its n and b, runs its batch trial, finds
 /// 150^2048 + 1 in [140, 200) and writes a record that names the card; `kt estimate --device gpu` measures the card
-/// (or with --no-trial gives no estimate); cyclo-minus and a level the card does not take are refused, and with no
+/// (or with --no-trial gives no estimate); a level the card does not take is refused (cyclo-minus at n = 10 as well), and with no
 /// card the hunt fails before its sieve.
 #[test]
 fn base_hunt_on_the_card() {
@@ -699,10 +698,10 @@ fn base_hunt_on_the_card() {
     let out = text(&o);
     assert_eq!(o.status.code(), Some(1), "{out}");
     assert!(!dir.join("g.json").exists() && !dir.join("sieve").join("g.sieve").exists(), "{out}");
-    let o = kt(&["hunt", "record", "--kind", "cyclo-minus", "--n", "11", "--b-lo", "3", "--b-hi", "50", "--device", "gpu", "--results", r], true);
+    let o = kt(&["hunt", "record", "--kind", "cyclo-minus", "--n", "10", "--b-lo", "3", "--b-hi", "50", "--device", "gpu", "--results", r], true);
     let out = text(&o);
     assert_eq!(o.status.code(), Some(1), "{out}");
-    assert!(out.contains("processor only"), "{out}");
+    assert!(out.contains("does not take") && out.contains("n from 11 to 23"), "{out}");
     let o = kt(&["hunt", "record", "--kind", "gfermat", "--n", "9", "--b-lo", "2", "--b-hi", "50", "--device", "gpu", "--results", r], true);
     let out = text(&o);
     assert_eq!(o.status.code(), Some(1), "{out}");
