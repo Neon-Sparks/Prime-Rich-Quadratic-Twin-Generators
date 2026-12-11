@@ -158,12 +158,21 @@ impl Mont {
         self.from_m(self.pow_m(self.to_m(a), e))
     }
 
-    /// A square root of the plain residue a (a ≢ 0 must be a quadratic residue), returned as a plain number.
-    pub(crate) fn sqrt_residue(&self, a: u64) -> u64 {
+    /// A square root of the plain residue a, as a plain number; None when the result is not a root (a not a
+    /// residue, or a modulus that is not prime: every loop is bounded, so a composite fed in by a fault gives None,
+    /// never a hang).
+    pub(crate) fn sqrt_residue(&self, a: u64) -> Option<u64> {
+        let p = self.p;
+        let a = a % p;
+        let x = self.sqrt_unchecked(a)?;
+        (self.from_m(self.mul(self.to_m(x), self.to_m(x))) == a).then_some(x)
+    }
+
+    fn sqrt_unchecked(&self, a: u64) -> Option<u64> {
         let p = self.p;
         let am = self.to_m(a);
         if p % 4 == 3 {
-            return self.from_m(self.pow_m(am, (p + 1) / 4));
+            return Some(self.from_m(self.pow_m(am, (p + 1) / 4)));
         }
         if p % 8 == 5 {
             // Atkin: v = (2a)^((p−5)/8), i = 2a·v² (a square root of −1), x = a·v·(i − 1).
@@ -171,15 +180,12 @@ impl Mont {
             let v = self.pow_m(a2, (p - 5) / 8);
             let i = self.mul(a2, self.mul(v, v));
             let im1 = if i >= self.one { i - self.one } else { i + p - self.one };
-            return self.from_m(self.mul(self.mul(am, v), im1));
+            return Some(self.from_m(self.mul(self.mul(am, v), im1)));
         }
         // Tonelli–Shanks with the smallest non-residue z.
         let s = (p - 1).trailing_zeros();
         let q = (p - 1) >> s;
-        let mut z = 2u64;
-        while jacobi_u64(z, p) != -1 {
-            z += 1;
-        }
+        let z = (2..p.min(1 << 16)).find(|&z| jacobi_u64(z, p) == -1)?;
         let mut c = self.pow_m(self.to_m(z), q);
         let mut t = self.pow_m(am, q);
         let mut r = self.pow_m(am, q.div_ceil(2));
@@ -190,8 +196,10 @@ impl Mont {
             while tt != self.one {
                 tt = self.mul(tt, tt);
                 i += 1;
+                if i >= m {
+                    return None; // not a residue, or p not prime
+                }
             }
-            debug_assert!(i < m, "not a residue");
             let mut b = c;
             for _ in 0..(m - i - 1) {
                 b = self.mul(b, b);
@@ -201,7 +209,7 @@ impl Mont {
             t = self.mul(t, c);
             r = self.mul(r, b);
         }
-        self.from_m(r)
+        Some(self.from_m(r))
     }
 }
 
@@ -248,7 +256,10 @@ pub(crate) fn clear_progression(bits: &[AtomicU64], n: u64, i0: u64, p: u64) {
 /// The pieces the primes of [lo, hi) are cut into for `threads` workers: one per 2^18 numbers of the span, at least
 /// 1 and at most 16 per worker.
 fn pieces_of(lo: u64, hi: u64, threads: usize) -> u64 {
-    (hi.saturating_sub(lo) >> 18).clamp(1, threads.max(1) as u64 * 16)
+    // Each segment walks the base primes; once those above the cache bound are in use, a piece is at least one
+    // large segment (2^24 numbers), so that walk is not repeated for short pieces.
+    let shift = if crate::primes::uses_large_base(hi) { 24 } else { 18 };
+    (hi.saturating_sub(lo) >> shift).clamp(1, threads.max(1) as u64 * 16)
 }
 
 /// How many of `threads` workers a stage over the primes of [lo, hi) keeps busy on average, taking its pieces as
@@ -306,7 +317,8 @@ pub(crate) fn for_each_prime_1_mod<F: Fn(u64) + Sync>(m: u64, lo: u64, hi: u64, 
         return Ok(());
     }
     let span = k_hi - k_lo;
-    let n_pieces = (span >> 16).clamp(1, threads as u64 * 16);
+    let shift = if crate::primes::uses_large_base(hi) { 23 } else { 16 };
+    let n_pieces = (span >> shift).clamp(1, threads as u64 * 16);
     let width = span.div_ceil(n_pieces);
     let pieces: Vec<(u64, u64)> =
         (0..n_pieces).map(|j| (k_lo + j * width, (k_lo + (j + 1) * width).min(k_hi))).filter(|(a, b)| a < b).collect();
@@ -314,16 +326,13 @@ pub(crate) fn for_each_prime_1_mod<F: Fn(u64) + Sync>(m: u64, lo: u64, hi: u64, 
     Ok(())
 }
 
-/// Refuses a sieve bound deeper than the prime generator takes in sensible memory (see [`crate::primes`]):
-/// [`crate::primes::PROGRESSION_LIMIT`] where the sieve uses only the primes of one progression, else
-/// [`crate::primes::GENERIC_LIMIT`].
-pub(crate) fn check_bound(to: u64, progression: bool) -> Result<()> {
-    let (limit, bits) =
-        if progression { (crate::primes::PROGRESSION_LIMIT, 56) } else { (crate::primes::GENERIC_LIMIT, 52) };
-    if to > limit {
+/// Refuses a sieve bound above [`crate::primes::SIEVE_LIMIT`] = 2^62: the trial factors' arithmetic (Montgomery
+/// form, sums of two residues) needs primes below 2^63 with room. The prime generation itself needs about 150 MB
+/// shared plus 8 MB per worker at that depth (see [`crate::primes`]).
+pub(crate) fn check_bound(to: u64) -> Result<()> {
+    if to > crate::primes::SIEVE_LIMIT {
         return Err(format!(
-            "sieve bound {to} above 2^{bits}: the prime generator keeps every prime up to the square root of the bound \
-             in memory, and above 2^{bits} that list is too large (a deeper sieve needs a bucket sieve, not built yet)"
+            "sieve bound {to} above 2^62: the modular arithmetic of the trial factors needs primes below 2^63"
         ));
     }
     Ok(())
@@ -598,10 +607,10 @@ impl Sieve for FamilySieve {
                 let t = mt.from_m(tm);
                 if jacobi_u64(t, p) == 1 {
                     let s = inv(t, p).expect("t is a unit");
-                    let x = mt.sqrt_residue(s);
-                    let y = mt.sqrt_residue(p - s);
-                    roots = [x, p - x, y, p - y];
-                    nr = 4;
+                    if let (Some(x), Some(y)) = (mt.sqrt_residue(s), mt.sqrt_residue(p - s)) {
+                        roots = [x, p - x, y, p - y];
+                        nr = 4;
+                    }
                 }
             }
             let f = c_lo % p;
@@ -1117,7 +1126,7 @@ mod tests {
                 assert_eq!(mt.pow(a, e), crate::modp::powmod(a, e, p), "mont pow mod {p}");
                 let x = next() % (p - 1) + 1;
                 let a = mulmod(x, x, p);
-                let r = mt.sqrt_residue(a);
+                let r = mt.sqrt_residue(a).unwrap();
                 assert_eq!(mulmod(r, r, p), a, "mont sqrt {a} mod {p}");
             }
         }
@@ -1129,7 +1138,7 @@ mod tests {
             let mt = Mont::new(p);
             for x in 1..p {
                 let a = (x * x) % p;
-                let r = mt.sqrt_residue(a);
+                let r = mt.sqrt_residue(a).unwrap();
                 assert_eq!((r * r) % p, a, "mont sqrt {a} mod {p}");
                 assert_eq!(mt.pow(x, p - 2) * x % p, 1);
             }

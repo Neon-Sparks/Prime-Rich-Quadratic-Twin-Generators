@@ -30,14 +30,19 @@ Each version's section is also the text of its release on GitHub.
     prime directly.
   - gm-norm and em-norm: one power per trial factor instead of two, and trial factors with a small prime factor
     are skipped before any power.
-  - `--depth auto` for these families now goes up to 2^52 (it stopped at 2^40, reached at about 102,000 digits).
+  - `gmult` finds its classes with the same faster arithmetic: one root of each equation, then all the others
+    from it, instead of a tree of square roots.
+  - Every kind of these families now sieves to 2^62 in bounded memory (before, the spiral kinds stopped at 2^40,
+    and deep bounds of the others could not be reached in practice). The sieving primes are made once and shared
+    by all threads: those up to 2^26 as numbers, the larger ones as the gap to the one before, one byte each. At
+    2^62 that is about 150 MB in all, plus 8 MB for each thread. A bound above 2^62 is refused, with the reason
+    (the arithmetic needs primes below 2^63).
+  - `--depth auto` for these families now goes up to 2^62 (it stopped at 2^40, reached at about 102,000 digits).
     The rule itself is unchanged.
-  - The spiral kinds no longer refuse a bound above 2^40. A bound given with `--depth` is now refused above 2^56
-    (`gfermat`, `cyclo-plus`, `gspiral`, `gspiral-mirror`, `espiral`) or 2^52 (`cyclo-minus`, `cyclo`, roof,
-    `gmult`), with the reason: the list of sieving primes would be too large. Before, the base family and roof
-    allowed bounds to 2^62 that could not be reached in practice. gm-norm and em-norm keep 2^62.
-  - The prime generator no longer builds an array of one byte per number up to the square root of the bound for
-    each piece of work; it lists those primes with the segmented sieve itself.
+  - New: candidates whose number has an algebraic factor are removed before the sieve. `gfermat`: b a perfect odd
+    power. `cyclo-plus` and `cyclo`: b = c^k with k prime to 6. Roof: k = c² + 2 (m even) or k = 2d² − 2 (m odd),
+    where the number splits into two factors. These numbers are always composite; the other kinds have no such
+    factors (`research/sieve_techniques.md` says why).
 
 ## 0.5.0
 

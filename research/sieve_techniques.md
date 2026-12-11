@@ -406,3 +406,57 @@ ignored in the direct path, pre-sieve striking q = s, the mirror's roots swapped
 
 **Not done:** bucket sieve (2.5), so depth stays below 2^52/2^56; measured depth rule; `gmult` classes in
 Montgomery form; 2.4(d); 2.7 to 2.16.
+
+## 6. Built (second sieve batch, 11 Dec 2026): depth to 2^62, gmult, algebraic factors
+
+- **Depth to 2^62 in bounded memory (2.5, a simpler form).** The base primes (up to √B, at most 2^31) are made
+  once per process and shared by every thread and every later stage (the largest list made so far is kept). Those
+  up to 2^26 are kept as 4-byte numbers (16 MB); the larger ones as half the gap to the one before, one byte each
+  (gaps below 2^32 are far below 510), about 101 MB more at 2^62. A progression keeps the class of each prime up
+  to 2^26 (31 MB) and works out the class of a larger prime when it meets it: with M = 2^e·c, s⁻¹ mod 2^e by
+  Newton's iteration and mod c from a table, then (1 + s·v)/M with v = −s⁻¹ mod M is M⁻¹ mod s. Where primes above
+  2^26 are in use, a segment covers 2^23 bytes (8 MB per thread) and a piece of work at least one segment, so the
+  walk over the large primes is spread over many numbers. So: about 150 MB shared plus 8 MB per thread at 2^62.
+  This is not a true bucket sieve: each segment still walks every large prime (one division each), which at 2^62
+  costs a few operations per number sieved; a bucket sieve, which touches only the primes that hit a segment, would
+  remove that cost but needs a bucket entry per prime per thread. The refusals above 2^52 and 2^56 are gone; above
+  2^62 is refused (Montgomery form and sums of two residues need primes below 2^63).
+- **`gmult` classes in Montgomery form.** With q − 1 = 2^v·o and g = z^o for a non-residue z: r = g^(2^(v−2)) is
+  √−1; the roots of x^(2^k) = t come from one root x0 = t^w·g^(e/2^k) (w = 2^(−k) mod o, e the discrete log of
+  t^(1 − w·2^k) in the 2-part, bit by bit) times the powers of an element of order 2^min(k, v). No tree of square
+  roots, no list, no sort.
+- **Algebraic factors (2.14).** Removed before the sieve, once per window:
+  - `gfermat`: b = c^k, k odd ≥ 3: c^(2^n) + 1 divides b^(2^n) + 1.
+  - `cyclo-plus`, and so the twin `cyclo`: b = c^k, k prime to 6 and ≥ 5: Φ(3·2^n, c) divides Φ(3·2^n, c^k).
+    k = 3 gives Φ(3·2^n·3, c), with no factor.
+  - roof, N = x² − k·x + 1 with x = 2^m: m even, y = 2^(m/2), k = c² + 2 (3 ∤ c): N = (y² + cy − 1)(y² − cy − 1);
+    m odd, y = 2^((m−1)/2), k = 2d² − 2 (3 ∤ d): N = (2y² + 2dy + 1)(2y² − 2dy + 1). The other two
+    factorisations of this shape need k = c² − 2 or 2d² + 2, never a multiple of 3.
+  - None: `cyclo-minus` (y^(2k) − y^k − 1 is irreducible, checked for odd k up to 15; b = c² is only the next
+    level), gm-norm and em-norm (p prime: the only algebraic divisor of (1+i)^p − 1 or (1−ω)^p − 1 is from d = 1,
+    a unit).
+  - Exist but not built: the spiral kinds when z = a + bi (or a + bω) is a perfect odd power w^k (z^L ∓ i is then
+    divisible by w^L ∓ i, chosen by k mod 4; Eisenstein with k prime to 6; `gmult` also needs k | j). In a row of
+    fixed b only a handful of a qualify (Im(w^k) = b forces y | b), so the gain is negligible; left out.
+  - Not mine to build: the K·2^m tuple kinds (K·2^m − 1 with K a square and m even splits as a difference of
+    squares; K·2^m + 1 with K a cube and 3 | m as a sum of cubes).
+- **Item 2.7 (one pass for many windows): not built.** The survivors per window would be the same (each window
+  gets the same primes and its own guard), but the hunts sieve a window only when the one before is used up, and
+  the base family's hunt loop is shared with the graphics-card route, which another job is changing. A pass over
+  the next few windows at once would share the prime generation and each prime's roots; left for later.
+
+**Tests.** The memory-bounded base primes against the plain list and both generators with a small cache forced;
+every prime of short ranges near 2^56, 2^61 and just below 2^62 and of progressions there against Miller–Rabin.
+Deep stages near 2^40, 2^56 and 2^61 for gfermat, cyclo-plus, cyclo, gspiral, espiral, gmult and roof, each on a
+window centred on a root or class (below 2^31) of a prime of the stage, against trial division (GMP or the ring
+arithmetic mod q); gm-norm and em-norm against the reference at the same depths. `gmult` classes against the old
+lists, including primes with 2^20 | q − 1 near 2^40 and 2^61. Algebraic removals against a direct test of every
+candidate (perfect powers; both roof factorisations multiplied out by GMP), each removed number composite by GMP.
+
+**Breaks checked (batch two).** Each deliberate break below was applied on its own, and its test failed: a wrong
+progression class (streamed and deep-range tests); half-gaps not advanced; large base primes skipped; the wrong
+order of root of unity in `gmult`; even powers taken as algebraic (base); d = y taken for the roof. The first
+break showed that the progression test compared the generator with itself, so it now compares with every prime
+filtered by p mod m = 1. That break also made the square-root routines loop forever on a composite modulus. Every
+square-root and root-of-unity search is now bounded, and each result is checked; a composite gives "no root" (a
+test feeds Carmichael numbers and products of primes 1 mod 2^k). Before the fix, that test hung under a time limit.

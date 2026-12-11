@@ -199,7 +199,8 @@ impl BaseMember {
         match self {
             BaseMember::GFermat | BaseMember::CycloPlus => {
                 let (m, qs) = self.order(n);
-                let c = mt.to_m(element_of_order_mont(&mt, p, m, qs));
+                let Some(c) = element_of_order_mont(&mt, p, m, qs) else { return };
+                let c = mt.to_m(c);
                 // b^(2^n) + 1: c^j, j odd < 2^(n+1). N₊: c^j, j < 3·2^n with j ≡ 1 or 5 (mod 6).
                 let (firsts, stride, count): (&[u64], u64, u64) = if self == BaseMember::GFermat {
                     (&[1], 2, 1u64 << n)
@@ -217,7 +218,7 @@ impl BaseMember {
             }
             BaseMember::CycloMinus => {
                 // r = (1 ± √5)/2 must be a 2^(n−1)-th power: r^((p−1)/gcd(p−1, 2^(n−1))) = 1. Then n − 1 square roots.
-                let s = mt.sqrt_residue(5 % p);
+                let Some(s) = mt.sqrt_residue(5 % p) else { return };
                 let half = mt.to_m(p.div_ceil(2));
                 let one = mt.one();
                 let sm = mt.to_m(s);
@@ -238,9 +239,11 @@ impl BaseMember {
                         if x == 0 {
                             next.push(0);
                         } else if mt.pow_m(x, (p - 1) / 2) == one {
-                            let y = mt.to_m(mt.sqrt_residue(mt.from_m(x)));
-                            next.push(y);
-                            next.push(mt.sub(0, y));
+                            if let Some(y) = mt.sqrt_residue(mt.from_m(x)) {
+                                let y = mt.to_m(y);
+                                next.push(y);
+                                next.push(mt.sub(0, y));
+                            }
                         }
                     }
                     level = next;
@@ -290,13 +293,11 @@ fn element_of_order(p: u64, m: u64, qs: &[u64]) -> u64 {
 }
 
 /// [`element_of_order`] with Montgomery arithmetic (the same element: the same a and the same power), plain result.
-fn element_of_order_mont(mt: &Mont, p: u64, m: u64, qs: &[u64]) -> u64 {
+/// The search stops at a = 2^16 (for a prime p the first a is far smaller): a composite p fed in by a fault gives
+/// None, not a hang.
+fn element_of_order_mont(mt: &Mont, p: u64, m: u64, qs: &[u64]) -> Option<u64> {
     let one = mt.one();
-    (2..p)
-        .map(|a| mt.pow_m(mt.to_m(a), (p - 1) / m))
-        .find(|&c| qs.iter().all(|&q| mt.pow_m(c, m / q) != one))
-        .map(|c| mt.from_m(c))
-        .expect("the multiplicative group mod p is cyclic of order p − 1, which m divides")
+    (2..p.min(1 << 16)).map(|a| mt.pow_m(mt.to_m(a), (p - 1) / m)).find(|&c| qs.iter().all(|&q| mt.pow_m(c, m / q) != one)).map(|c| mt.from_m(c))
 }
 
 /// Every y with y² ≡ x (mod p): none, one (x = 0) or two.

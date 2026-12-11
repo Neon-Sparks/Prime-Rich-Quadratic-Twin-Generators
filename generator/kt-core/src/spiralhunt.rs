@@ -24,9 +24,9 @@
 //! (`gmult`), with the classes of [`SpiralKind::a_classes`] (inert primes divide N only squared and are left to the
 //! test). A candidate whose N equals q is never cleared. Where the law is one progression (all but `gmult`) only its
 //! primes are generated ([`crate::primes::Progression`]), and the classes come by Montgomery arithmetic without a
-//! list ([`SpiralKind::for_each_a_class`]). Bounds up to 2^56 (`gmult`: 2^52, as it uses every prime) are taken;
-//! deeper ones are refused (see [`crate::primes`]). **Depth rule:** `--depth auto` is the base family's,
-//! 2^20·(D/100)² within [2^20, 2^52].
+//! list ([`SpiralKind::for_each_a_class`]). Bounds up to 2^62 are taken, in bounded memory
+//! (see [`crate::primes`]); deeper ones are refused. **Depth rule:** `--depth auto` is the base family's,
+//! 2^20·(D/100)² within [2^20, 2^62].
 //!
 //! **Tests and counts.** The survivors in a seeded order, in batches on the hunt's threads. Each:
 //! [`crate::kind::cm_proof::prp_checked`] (Fermat base 3 under the Gerbicz–Li check, which guards every "composite"
@@ -327,13 +327,13 @@ pub fn plan_spiral(t: &Target, spec: &SpiralSpec) -> Result<SpiralPlan> {
     Ok(plan)
 }
 
-/// The depth of `--depth auto`: the base family's rule, 2^20·(D/100)² within [2^20, 2^52].
+/// The depth of `--depth auto`: the base family's rule, 2^20·(D/100)² within [2^20, 2^62].
 pub fn auto_depth(digits: u64) -> u64 {
     crate::basehunt::auto_depth(digits)
 }
 
 /// The rule of `--depth auto` in words, for the record.
-pub const AUTO_DEPTH_RULE: &str = "fixed rule of the spiral family: B = 2^20 x (D/100)^2 within [2^20, 2^52], D the \
+pub const AUTO_DEPTH_RULE: &str = "fixed rule of the spiral family: B = 2^20 x (D/100)^2 within [2^20, 2^62], D the \
 digits of the window's first candidate; every window sieved to the first window's depth";
 
 // ---------------------------------------------------------------------------------------------------------
@@ -421,7 +421,7 @@ impl SpiralSieve {
             return Err(format!("the sieve is of kind {}, not {}", self.kind, kind.name()));
         }
         let law = kind.law_modulus(self.l);
-        crate::sieve::check_bound(to, law.is_some())?;
+        crate::sieve::check_bound(to)?;
         let n_cand = self.candidates();
         let before = count_ones(&self.bits);
         let atoms: Vec<AtomicU64> = self.bits.iter().map(|&w| AtomicU64::new(w)).collect();

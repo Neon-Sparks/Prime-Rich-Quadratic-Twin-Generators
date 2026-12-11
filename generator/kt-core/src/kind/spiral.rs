@@ -708,9 +708,7 @@ impl SpiralKind {
             SpiralForm::Mirror => (4 * l64, &[2], [3, 1]),
             SpiralForm::Eisenstein => (6 * l64, &[2, 3], [5, 1]),
             SpiralForm::Mult => {
-                for a in self.a_classes(q, b, l, j) {
-                    f(a);
-                }
+                self.mult_classes(q, b, l, j, f);
                 return;
             }
         };
@@ -745,6 +743,74 @@ impl SpiralKind {
             for _ in 0..l64 {
                 f(mt.from_m(mt.sub(x, br)));
                 x = mt.mul(x, step);
+            }
+        }
+    }
+}
+
+impl SpiralKind {
+    /// The multiplier's classes with Montgomery arithmetic (q ≡ 1 mod 4, below 2^63; L = 2^k). With q − 1 = 2^v·o
+    /// (o odd) and g = z^o for a non-residue z (a generator of the 2-part S, of order 2^v): r = g^(2^(v−2)) is a
+    /// square root of −1. For each of ±r, t = r·c⁻¹ with c = (1 + r)^j, and the roots of x^(2^k) = t are found
+    /// without a tree of square roots: with w = 2^(−k) mod o, h = t^(1 − w·2^k) lies in S; its discrete log e to the
+    /// base g (bit by bit, v² products) gives y = g^(e/2^k) when 2^k | e, and x0 = t^w·y is a root (checked: x0^(2^k)
+    /// = t, else there is none). The roots are then x0·μ^i, i < d = 2^min(k, v), μ = g^(2^(v − min(k, v))) of order
+    /// d: all of them, as x^(2^k) = t has exactly gcd(2^k, q − 1) = d roots when it has one. The class of a is
+    /// x − b·r (as in `a_classes`).
+    fn mult_classes(&self, q: u64, b: u64, l: u32, j: u32, mut f: impl FnMut(u64)) {
+        if q % 4 != 1 || !l.is_power_of_two() {
+            return;
+        }
+        let k = l.trailing_zeros();
+        let mt = Mont::new(q);
+        let one = mt.one();
+        let v = (q - 1).trailing_zeros();
+        let o = (q - 1) >> v;
+        // Bounded search: a composite q (a fault) gives nothing rather than a hang.
+        let Some(z) = (2..q.min(1 << 16)).find(|&z| crate::modp::jacobi_u64(z, q) == -1) else { return };
+        let g = mt.pow_m(mt.to_m(z), o);
+        let r = (0..v - 2).fold(g, |x, _| mt.mul(x, x));
+        let ginv = mt.pow_m(g, (1u64 << v) - 1);
+        let pow2k = |mut x: u64, times: u32| {
+            for _ in 0..times {
+                x = mt.mul(x, x);
+            }
+            x
+        };
+        // w = 2^(−k) mod o, and the exponent (1 − w·2^k) mod (q − 1).
+        let w = if o == 1 { 0 } else { crate::modp::inv((1u64 << k) % o, o).expect("2^k is prime to the odd o") };
+        let n1 = u128::from(q - 1);
+        let ex = ((1 + n1 * n1 - (u128::from(w) << k) % n1) % n1) as u64;
+        let dm = k.min(v);
+        let mu = pow2k(g, v - dm);
+        let bm = mt.to_m(b % q);
+        for rr in [r, mt.sub(0, r)] {
+            let c = mt.pow_m(mt.add(one, rr), u64::from(j));
+            let t = mt.mul(rr, mt.pow_m(c, q - 2));
+            let h = mt.pow_m(t, ex);
+            // e = log_g h, bit by bit: cur = h·g^(−e).
+            let (mut e, mut cur, mut gi) = (0u64, h, ginv);
+            for i in 0..v {
+                if pow2k(cur, v - 1 - i) != one {
+                    e |= 1 << i;
+                    cur = mt.mul(cur, gi);
+                }
+                gi = mt.mul(gi, gi);
+            }
+            // y^(2^k) = h needs 2^min(k, v) | e.
+            if e & ((1u64 << dm) - 1) != 0 {
+                continue;
+            }
+            let y = if k < v { mt.pow_m(g, e >> k) } else { one };
+            let x0 = mt.mul(mt.pow_m(t, w), y);
+            if pow2k(x0, k) != t {
+                continue;
+            }
+            let br = mt.mul(bm, rr);
+            let mut x = x0;
+            for _ in 0..(1u64 << dm) {
+                f(mt.from_m(mt.sub(x, br)));
+                x = mt.mul(x, mu);
             }
         }
     }
@@ -912,7 +978,8 @@ mod tests {
     }
 
     /// The sieve's Montgomery classes are the set of [`SpiralKind::a_classes`], for every kind, several L, j and b,
-    /// over the split primes below 30,000 and primes of each law's progression near 2^40.
+    /// over the split primes below 30,000, primes of each law's progression near 2^40, and primes with q − 1 divisible
+    /// by 2^20 (many roots of unity of order a power of 2: the multiplier's hard case) near 2^40 and 2^61.
     #[test]
     fn montgomery_classes_match() {
         let mut compared = 0;
@@ -925,6 +992,10 @@ mod tests {
                 let m = kind.law_modulus(l).unwrap_or(4);
                 let mut qs: Vec<u64> = (5..30_000u64).filter(|&q| is_prime_u64(q) && kind.splits(q)).collect();
                 qs.extend(crate::primes::primes_1_mod(m, (1 << 40) - (m << 10), 1 << 40).into_iter().take(10));
+                let m2 = (m << 20) / gcd_u64(m, 1 << 20);
+                for top in [1u64 << 40, 1 << 61] {
+                    qs.extend(crate::primes::primes_1_mod(m2, top - (m2 << 12), top).into_iter().take(4));
+                }
                 for q in qs {
                     for b in [0u64, 1, 2, 5, 12, 1 << 30] {
                         let want = kind.a_classes(q, b, l, j);
