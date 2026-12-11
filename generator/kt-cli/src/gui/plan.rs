@@ -401,7 +401,7 @@ pub fn form_from_json(v: &Value) -> Result<HuntForm, Vec<FieldError>> {
         if digits > 0 {
             size = size_from_json(v, any, digits, &mut errors);
         }
-        // A kind of a base b on the card: the level n from 11 to 19 and the start of the range of b inside the
+        // A kind of a base b on the card: the level n from 11 to 23 and the start of the range of b inside the
         // card's limit at that n (the hunt checks the whole range again when it starts).
         if let (Some(bk), "gpu") = (any.base(), device.as_str()) {
             use kt_gpu::base::{card_limit, N_CARD_MAX, N_CARD_MIN};
@@ -825,8 +825,8 @@ mod tests {
         let mut w = v.clone();
         w["n"] = json!(30);
         assert_eq!(field(&w), ["n"]);
-        // The card: refused at n = 8 (it takes n from 11 to 19) and without n, taken at n = 12 with b inside its
-        // limit, refused for cyclo-minus at any n.
+        // The card: refused at n = 8 (it takes n from 11 to 23) and without n, taken at n = 12 with b inside its
+        // limit (on two primes and on three), refused at n = 24, refused for cyclo-minus at any n.
         let mut w = v.clone();
         w["device"] = json!("gpu");
         assert_eq!(field(&w), ["device"]);
@@ -834,9 +834,13 @@ mod tests {
         (w["device"], w["n"], w["b_lo"], w["b_hi"]) = (json!("gpu"), json!(12), json!(100_000), json!(101_000));
         let a = hunt_args(&form_from_json(&w).unwrap(), Path::new("r"));
         assert!(a.windows(2).any(|p| p == ["--device", "gpu"]), "{a:?}");
+        // b = 50 million at n = 12: above the two-prime limit, on three primes.
         w["b_lo"] = json!(50_000_000);
         w["b_hi"] = json!(50_001_000);
-        assert_eq!(field(&w), ["device"], "above the card's limit at n = 12");
+        let a = hunt_args(&form_from_json(&w).unwrap(), Path::new("r"));
+        assert!(a.windows(2).any(|p| p == ["--device", "gpu"]), "{a:?}");
+        w["n"] = json!(24);
+        assert_eq!(field(&w), ["device"], "above the card's levels");
         let mut w = form();
         (w["kind"], w["device"], w["digits"]) = (json!("gfermat"), json!("gpu"), json!(1000));
         assert_eq!(field(&w), ["device"], "no level n given");

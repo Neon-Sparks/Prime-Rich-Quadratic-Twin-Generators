@@ -131,27 +131,35 @@ fn survivors(dir: &Path, r: &HuntRecord) -> Vec<u64> {
     kt_core::basehunt::BaseSieve::load(&dir.join(r.window_sieve_file())).unwrap().survivors()
 }
 
-/// A range across the card's limit at n = 11: the b up to the limit are tested on the card under its check, those
-/// above it on the processor (GMP), counted as such. (The processor's own hunt of the same range is not run here:
-/// at b this large it is all GMP and takes minutes; the records of the two devices are compared at smaller b above.)
+/// Ranges at n = 11 across the card's two-prime limit (the b above it on three primes) and at the top of the kinds'
+/// range of b (2^31 − 1, three primes): every survivor is tested on the card under a passed check, none handed to
+/// the processor. (The processor's own hunt of the same ranges is not run here: at b this large it is all GMP and
+/// takes minutes; the records of the two devices are compared at smaller b above.)
 #[test]
 fn card_hunt_across_the_limit() {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(dev) = card() else { return };
-    let lim = kt_gpu::base::card_limit(GFERMAT.members()[0], 11).unwrap();
-    let (lo, hi) = (lim - 16, lim + 8);
-    let rc = results("across_card");
-    let on_card = hunt_with(&config(&GFERMAT, 11, lo, hi, &rc), &AtomicBool::new(false), Some(&dev)).unwrap();
-    let left = survivors(&rc, &on_card);
-    let below = left.iter().filter(|&&b| b <= lim).count() as u64;
-    let above = left.len() as u64 - below;
-    assert!(below > 0 && above > 0, "the range has survivors on both sides of the limit ({below}, {above})");
-    assert_eq!(on_card.next_index, below + above);
-    assert_eq!(card_counts(&on_card), (below, above));
-    assert_eq!((on_card.gerbicz_checks, on_card.gerbicz_failures), (below, 0), "one check per test the card made");
-    assert_eq!(on_card.settings.reduce_resolved, "card");
-    println!("across the limit: {below} tests on the card, {above} on the processor");
-    std::fs::remove_dir_all(&rc).ok();
+    let m = GFERMAT.members()[0];
+    let two = kt_gpu::base::two_prime_limit(m, 11).unwrap();
+    let top = kt_core::kind::base::B_LIMIT - 1;
+    assert_eq!(kt_gpu::base::card_limit(m, 11), Some(top));
+    for (lo, hi) in [(two - 16, two + 8), (top - 40, top)] {
+        let rc = results("across_card");
+        let on_card = hunt_with(&config(&GFERMAT, 11, lo, hi, &rc), &AtomicBool::new(false), Some(&dev)).unwrap();
+        let left = survivors(&rc, &on_card);
+        let three = left.iter().filter(|&&b| kt_gpu::base::card_primes(m, b, 11) == Some(3)).count() as u64;
+        let all = left.len() as u64;
+        assert!(three > 0, "survivors on three primes");
+        if lo < two {
+            assert!(three < all, "survivors on both sides of the two-prime limit");
+        }
+        assert_eq!(on_card.next_index, all);
+        assert_eq!(card_counts(&on_card), (all, 0));
+        assert_eq!((on_card.gerbicz_checks, on_card.gerbicz_failures, on_card.fft_fallbacks), (all, 0, 0), "one check per test");
+        assert_eq!(on_card.settings.reduce_resolved, "card");
+        println!("b in [{lo}, {hi}): {all} tests on the card, {three} of them with b needing three primes");
+        std::fs::remove_dir_all(&rc).ok();
+    }
 }
 
 /// A short hunt at n = 13 with b in the millions: 16 tests, every one made on the card under a passed check. Then a

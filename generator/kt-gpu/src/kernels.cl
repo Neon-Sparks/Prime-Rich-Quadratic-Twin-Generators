@@ -23,7 +23,9 @@
 // With BASE (1: b^(2^n) + 1, 2: Phi_(3*2^n)(b) = b^(2^n) - b^(2^(n-1)) + 1) the numbers are those of the base
 // family: digits base b are signed (a negative digit d is read into the transform as p + d, DIGIT_IN), and the
 // kernel bstep (at the end) does the rebuild, the reduction modulo X^D + 1 or Phi(X), the factor 3 and the carries
-// base b. Without BASE, DIGIT_IN is the digit itself and every line is the code of K*2^m -+ 1 as it was.
+// base b. With BASE and P3 the same on three primes: the rebuild keeps each coefficient whole in 128 bits and the
+// first split of each value is a 128-bit division. Without BASE, DIGIT_IN is the digit itself and every line is
+// the code of K*2^m -+ 1 as it was.
 
 #if !defined(P1) || !defined(P2) || !defined(NK) || !defined(J2) || !defined(LEN_LOG) || !defined(B) \
     || !defined(D) || !defined(Q0) || !defined(LB) || !defined(P1INV) || !defined(P2INV)          \
@@ -42,9 +44,6 @@
 #define MASK ((1UL << D) - 1UL)
 
 #ifdef BASE
-#ifdef P3
-#error "the base family's kernels take two primes"
-#endif
 // A digit as a residue modulo p: a signed digit d (|d| < p) is p + d when negative.
 #define DIGIT_IN(u, p) ((((int)(u)) < 0) ? (uint)((int)(u) + (int)(p)) : (u))
 #else
@@ -841,7 +840,7 @@ void foldtfwd(__global const uint* tb, __global const uint* kd, __global const u
 //   BASE 2, P = X^D - X^M + 1 (M = D/2): e_j = c_j - c_(j+D) - c_(j+D+M) (j < M), e_j = c_j + c_(j+M) (j >= M)
 // multiplies by 3 where the step's bit is 1, splits each value into K balanced digits base b and sums the digits
 // of each place (a digit past place D - 1 comes back as -digit at place - D, and with BASE 2 also +digit at place
-// - D + M), then splits each sum once more (round two). Every value is an exact integer below 2^63 (the host's
+// - D + M), then splits each sum once more (round two). Every value is an exact integer: below 2^63 with two primes, held in 128 bits with three (the host's
 // bound). Per number bp holds b, K, ceil(b/2) and the digit bound h after the carries; a split whose last quotient
 // passes ceil(b/2), or a digit that passes h, sets the number's flag (never with a sound card inside the bound).
 // One work item writes BLB digits of one number.
@@ -850,27 +849,103 @@ void foldtfwd(__global const uint* tb, __global const uint* kd, __global const u
 #define MH (DN / 2)
 #define BLB 16
 #define P12 ((ulong)P1 * (ulong)P2)
+
+#ifndef P3
 #define HALFP ((P12 - 1UL) / 2UL)
+// The residue arrays of one number, as the functions below take them.
+#define RPAR __global const uint *r1, __global const uint *r2
+#define RARG r1, r2
 
 // Coefficient x (0 <= x < LEN) of the acyclic square, centred.
-inline long bcoef(__global const uint* r1, __global const uint* r2, const int x)
+inline long bcoef(RPAR, const int x)
 {
     const ulong c = garner(r1[x], r2[x]);
     return (c > HALFP) ? (long)c - (long)P12 : (long)c;
 }
 
 // The reduced coefficient e_s (0 <= s < DN) times m3.
-inline long bred(__global const uint* r1, __global const uint* r2, const int s, const long m3)
+inline long bred(RPAR, const int s, const long m3)
 {
 #if BASE == 1
-    const long e = bcoef(r1, r2, s) - bcoef(r1, r2, s + DN);
+    const long e = bcoef(RARG, s) - bcoef(RARG, s + DN);
 #else
     long e;
-    if (s < MH) e = bcoef(r1, r2, s) - bcoef(r1, r2, s + DN) - bcoef(r1, r2, s + DN + MH);
-    else e = bcoef(r1, r2, s) + bcoef(r1, r2, s + MH);
+    if (s < MH) e = bcoef(RARG, s) - bcoef(RARG, s + DN) - bcoef(RARG, s + DN + MH);
+    else e = bcoef(RARG, s) + bcoef(RARG, s + MH);
 #endif
     return e * m3;
 }
+#else
+// With three primes a coefficient (below P1*P2*P3, about 2^92.6) and the reduced values are signed 128-bit integers
+// (two's complement: lo the low 64 bits, hi the high 64 bits as signed).
+#define RPAR __global const uint *r1, __global const uint *r2, __global const uint *r3
+#define RARG r1, r2, r3
+typedef struct { ulong lo; long hi; } i128;
+
+inline i128 iadd(const i128 a, const i128 b)
+{
+    i128 r;
+    r.lo = a.lo + b.lo;
+    r.hi = a.hi + b.hi + ((r.lo < a.lo) ? 1L : 0L);
+    return r;
+}
+
+inline i128 isub(const i128 a, const i128 b)
+{
+    i128 r;
+    r.lo = a.lo - b.lo;
+    r.hi = a.hi - b.hi - ((a.lo < b.lo) ? 1L : 0L);
+    return r;
+}
+
+// P1*P2*P3 as a 128-bit integer.
+inline i128 p123(void)
+{
+    i128 r;
+    r.lo = P12 * (ulong)P3;
+    r.hi = (long)mul_hi(P12, (ulong)P3);
+    return r;
+}
+
+// Coefficient x of the acyclic square, centred: Garner's c in [0, P1*P2*P3) (as the three-prime rebuild makes it,
+// without the split at bit D), then c - P1*P2*P3 where c > (P1*P2*P3 - 1)/2.
+inline i128 bcoef(RPAR, const int x)
+{
+    const uint a1 = r1[x], a2 = r2[x], a3 = r3[x];
+    const uint a1r = (a1 >= P2) ? a1 - P2 : a1;
+    const uint df = (a2 >= a1r) ? a2 - a1r : a2 + P2 - a1r;
+    const uint t2 = mm(df, G12, P2, P2INV);
+    const ulong A = (ulong)a1 + (ulong)P1 * t2;
+    const uint a1s = (a1 >= P3) ? a1 - P3 : a1;
+    const uint t2s = (t2 >= P3) ? t2 - P3 : t2;
+    const uint A3 = addm(a1s, mm(t2s, C13, P3, P3INV), P3);
+    const uint t3 = mm(subm(a3, A3, P3), G3, P3, P3INV);
+    i128 c;
+    c.lo = P12 * (ulong)t3;
+    c.hi = (long)mul_hi(P12, (ulong)t3);
+    c.lo += A;
+    c.hi += (c.lo < A) ? 1L : 0L;
+    const i128 p = p123();
+    // c > (p - 1)/2 = p >> 1 (p is odd); both are below 2^93, so hi compares as unsigned.
+    const ulong hl = (p.lo >> 1) | ((ulong)p.hi << 63), hh = (ulong)p.hi >> 1;
+    if ((ulong)c.hi > hh || ((ulong)c.hi == hh && c.lo > hl)) c = isub(c, p);
+    return c;
+}
+
+// The reduced coefficient e_s (0 <= s < DN) times m3.
+inline i128 bred(RPAR, const int s, const long m3)
+{
+#if BASE == 1
+    i128 e = isub(bcoef(RARG, s), bcoef(RARG, s + DN));
+#else
+    i128 e;
+    if (s < MH) e = isub(isub(bcoef(RARG, s), bcoef(RARG, s + DN)), bcoef(RARG, s + DN + MH));
+    else e = iadd(bcoef(RARG, s), bcoef(RARG, s + MH));
+#endif
+    if (m3 == 3) e = iadd(iadd(e, e), e);
+    return e;
+}
+#endif
 
 // v = q*b + r with r in (-b/2, b/2].
 inline long bsplit(long v, const long b, long* q)
@@ -893,22 +968,64 @@ inline long bdigit(long v, const int i, const int k, const long b, const long hb
     return q;
 }
 
+#ifndef P3
+// Digit i of the reduced coefficient e_s times m3.
+inline long bdig(RPAR, const int s, const long m3, const int i, const int k, const long b, const long hb, uint* bad)
+{
+    return bdigit(bred(RARG, s, m3), i, k, b, hb, bad);
+}
+#else
+// Digit i of the reduced coefficient v = e_s times m3 (128 bits): the first split v = q*b + r (r balanced) by long
+// division of |v| in 32-bit pieces (b < 2^31), q below 2^62 (the host's bound; flagged otherwise), then digit i - 1
+// of q's K - 1 digits in 64 bits. With K = 1, v itself is the digit (flagged above hb).
+inline long bdig(RPAR, const int s, const long m3, const int i, const int k, const long b, const long hb, uint* bad)
+{
+    const i128 v = bred(RARG, s, m3);
+    const int neg = v.hi < 0;
+    ulong lo = v.lo, hi = (ulong)v.hi;
+    if (neg) {
+        lo = ~lo + 1UL;
+        hi = ~hi + ((lo == 0UL) ? 1UL : 0UL);
+    }
+    const ulong ub = (ulong)b;
+    const ulong qh = hi / ub;
+    ulong r = hi % ub;
+    const ulong mid = (r << 32) | (lo >> 32);
+    const ulong q1 = mid / ub;
+    r = mid % ub;
+    const ulong low = (r << 32) | (lo & 0xffffffffUL);
+    const ulong q0 = low / ub;
+    r = low % ub;
+    const ulong uq = (q1 << 32) + q0;
+    if (qh != 0UL || uq >= (1UL << 62)) *bad = 1u;
+    if (k == 1) {
+        if (qh != 0UL || uq != 0UL || (long)r > hb) *bad = 1u;
+        return neg ? -(long)r : (long)r;
+    }
+    long q = neg ? -(long)uq : (long)uq;
+    long rr = neg ? -(long)r : (long)r;
+    if (2 * rr > b) { rr -= b; q += 1; }
+    else if (2 * rr <= -b) { rr += b; q -= 1; }
+    if (i == 0) return rr;
+    return bdigit(q, i - 1, k - 1, b, hb, bad);
+}
+#endif
+
 // The sum t_p (0 <= p < DN) of the first round: every digit that lands on place p.
-inline long btval(__global const uint* r1, __global const uint* r2, const int p, const long m3, const int k,
-                  const long b, const long hb, uint* bad)
+inline long btval(RPAR, const int p, const long m3, const int k, const long b, const long hb, uint* bad)
 {
     long t = 0;
     for (int i = 0; i < k; ++i) {
         int s = p - i;
         long sg = 1;
         if (s < 0) { s += DN; sg = -1; }
-        t += sg * bdigit(bred(r1, r2, s, m3), i, k, b, hb, bad);
+        t += sg * bdig(RARG, s, m3, i, k, b, hb, bad);
     }
 #if BASE == 2
     // A digit past the top at place D + u (u = p - M) comes back as +digit at M + u as well.
     const int u = p - MH;
     if (u >= 0 && u < k - 1)
-        for (int i = u + 1; i < k; ++i) t += bdigit(bred(r1, r2, DN + u - i, m3), i, k, b, hb, bad);
+        for (int i = u + 1; i < k; ++i) t += bdig(RARG, DN + u - i, m3, i, k, b, hb, bad);
 #endif
     return t;
 }
@@ -922,6 +1039,9 @@ __kernel void bstep(__global const uint* a, __global uint* zd, __global const ui
     const int j0 = (int)(g % per) * BLB;
     __global const uint* r1 = a + (size_t)nb * LEN;
     __global const uint* r2 = a + (size_t)(B + nb) * LEN;
+#ifdef P3
+    __global const uint* r3 = a + (size_t)(2 * B + nb) * LEN;
+#endif
     const long b = (long)bp[4 * nb];
     const int k = (int)bp[4 * nb + 1];
     const long hb = (long)bp[4 * nb + 2];
@@ -930,12 +1050,12 @@ __kernel void bstep(__global const uint* a, __global uint* zd, __global const ui
     uint bad = 0u;
     // t of the place below each digit: t_(j0-1) (place D - 1 when j0 = 0), then t_j0 .. t_(j0+BLB-1).
     long tt[BLB + 1];
-    tt[0] = btval(r1, r2, (j0 == 0) ? DN - 1 : j0 - 1, m3, k, b, hb, &bad);
-    for (int q = 0; q < BLB; ++q) tt[q + 1] = btval(r1, r2, j0 + q, m3, k, b, hb, &bad);
+    tt[0] = btval(RARG, (j0 == 0) ? DN - 1 : j0 - 1, m3, k, b, hb, &bad);
+    for (int q = 0; q < BLB; ++q) tt[q + 1] = btval(RARG, j0 + q, m3, k, b, hb, &bad);
 #if BASE == 2
     // Place M takes the carry out of place D - 1 as well.
     long hitop = 0;
-    if (j0 <= MH && MH < j0 + BLB) (void)bsplit(btval(r1, r2, DN - 1, m3, k, b, hb, &bad), b, &hitop);
+    if (j0 <= MH && MH < j0 + BLB) (void)bsplit(btval(RARG, DN - 1, m3, k, b, hb, &bad), b, &hitop);
 #endif
     __global uint* z = zd + (size_t)nb * DN + j0;
     long hprev;

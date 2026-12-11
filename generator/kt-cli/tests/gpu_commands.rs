@@ -123,7 +123,7 @@ fn kinds_lists_the_kinds() {
     assert_eq!(o.status.code(), Some(0), "{out}");
     let joined = out.split_whitespace().collect::<Vec<_>>().join(" ");
     for note in [
-        "gfermat, cyclo-plus and cyclo take the graphics card (--device gpu) for the Fermat tests of their first member at n = 11 to 19",
+        "gfermat, cyclo-plus and cyclo take the graphics card (--device gpu) for the Fermat tests of their first member at n = 11 to 23",
         "cyclo-minus runs on the processor only",
         "roof, gm-norm and em-norm run on the processor only, with GMP",
         "gspiral, gspiral-mirror, gmult and espiral run on the processor only, with GMP",
@@ -706,7 +706,7 @@ fn base_hunt_on_the_card() {
     let o = kt(&["hunt", "record", "--kind", "gfermat", "--n", "9", "--b-lo", "2", "--b-hi", "50", "--device", "gpu", "--results", r], true);
     let out = text(&o);
     assert_eq!(o.status.code(), Some(1), "{out}");
-    assert!(out.contains("does not take") && out.contains("n from 11 to 19"), "{out}");
+    assert!(out.contains("does not take") && out.contains("n from 11 to 23"), "{out}");
     std::fs::remove_dir_all(&dir).ok();
     let cards = kt_gpu::devices();
     if cards.is_empty() {

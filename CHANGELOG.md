@@ -5,32 +5,36 @@ Each version's section is also the text of its release on GitHub.
 ## Unreleased
 
 - **The graphics card for the powers of a base.** With `--device gpu`, hunts of `gfermat`, `cyclo-plus` and
-  `cyclo` make the Fermat tests of their first number (b^(2^n) + 1, or b^(2^n) − b^(2^(n−1)) + 1) on the card,
-  several numbers at once, at levels n from 11 to 19 and b up to a limit proved for each n (64,723,556 at n = 11
-  down to 4,045,218 at n = 19 for b^(2^n) + 1; `kt kinds --json` lists them). The card computes in the digits of
-  base b with exact whole-number arithmetic, under the same Gerbicz check as the processor's test; a failed check,
-  and every b the card does not take, is tested on the processor. The proofs, the −1 numbers of `cyclo` and
-  `cyclo-minus` stay on the processor, and the certificates do not change. Before a hunt the card's test is
+  `cyclo` run the Fermat tests of their first number (b^(2^n) + 1, or b^(2^n) − b^(2^(n−1)) + 1) on the card,
+  several numbers at once, at levels n from 11 to 23 and for every b a hunt takes (below 2^31), apart from a few
+  of the smallest b at some levels. Up to a proved limit per n (n up to 19) the card uses two primes, above it and
+  from n = 20 three. The arithmetic is exact and under the same Gerbicz check as the processor's test. A failed
+  check, and every b the card does not take, goes to the processor. Whole tests have been compared with GMP up to
+  n = 16; above that only short pieces have been (the hardest starting values at every n, n = 21 to 23 in a test
+  run by hand). `--device auto` still gives the processor for these kinds. The proofs, `cyclo-minus` and the −1
+  number of `cyclo` stay on the processor, and the certificates do not change. Before a hunt the card's test is
   compared with GMP at the hunt's n and b, and a short batch trial picks the batch. The record's
   `settings.reduce_resolved` says `card` when the card made a test in the last run (else `vfft`); its sessions
   name the card and count the tests the card made (`card_tests`) and those it handed to the processor
   (`card_to_processor`). A new tag on the card measures its test time (`t_test`) with one batch on the card, not
-  with three GMP tests, which at large n took minutes before the card started. If the card fails during a hunt,
-  the hunt stops with the error, as for the other kinds.
-  `--device auto` still gives the processor for these kinds.
+  with three GMP tests, which was slow at large n. If the card fails during a hunt, the hunt stops with the
+  error, as for the other kinds. `kt kinds --json` gives `limits.gpu`.
 - `kt estimate --device gpu` for these kinds measures the card with the same short trial, or gives no estimate
   with `--no-trial` and no `--rate`. `kt kinds` and `kt kinds --json` (`devices`, `limits.gpu`) and the window's
   device choice say which kinds take the card and where.
+- Square-root and root-of-unity searches in the sieves can no longer loop forever when a fault gives them a
+  composite modulus; they now answer 'no root'.
 - **Faster and deeper sieves for the powers of a base, roof, gm-norm, em-norm and the spiral kinds.** The sieve
-  keeps exactly the candidates it kept before at every depth; it gets there with less work:
-  - `gfermat`, `cyclo-plus`, `gspiral`, `gspiral-mirror` and `espiral` generate only the primes their factor law
-    allows (p = 1 mod 2^(n+1), 3·2^n, 4L or 6L), not every prime.
-  - Roots and classes are found with the faster modular arithmetic of the K·2^m sieve, without building and
+  keeps exactly the candidates it kept before at every depth, apart from the numbers with an algebraic factor
+  (last point below); it gets there with less work:
+  - `gfermat`, `cyclo-plus`, `gspiral`, `gspiral-mirror` and `espiral` generate only the primes that can divide
+    these numbers (p = 1 mod 2^(n+1), 3·2^n, 4L or 6L), not every prime.
+  - Roots and classes are found with the K·2^m sieve's arithmetic, without building and
     sorting a list. Where the window holds few b against the roots of a prime, each b is tested against that
     prime directly.
   - gm-norm and em-norm: one power per trial factor instead of two, and trial factors with a small prime factor
     are skipped before any power.
-  - `gmult` finds its classes with the same faster arithmetic: one root of each equation, then all the others
+  - `gmult` finds its classes with the same arithmetic: one root of each equation, then all the others
     from it, instead of a tree of square roots.
   - Every kind of these families now sieves to 2^62 in bounded memory (before, the spiral kinds stopped at 2^40,
     and deep bounds of the others could not be reached in practice). The sieving primes are made once and shared

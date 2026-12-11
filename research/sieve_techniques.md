@@ -1,6 +1,8 @@
 # Sieve techniques for `kt`: what exists, what could make the sieve faster or deeper, and what to build first
 
-Written 11 Dec 2026. Read-only research: no code was changed, nothing was run.
+Written 11 Dec 2026. Sections 1 to 4 were written before the two sieve batches of 11 Dec 2026
+and describe the code as it was then;
+sections 5 and 6 say what was built.
 
 **How to read the gains.** Every gain below is a **hypothesis**, with the source or the arithmetic it rests on.
 None is measured. "Our arithmetic" means a count made for this note from the code and textbook facts, not a
@@ -387,7 +389,7 @@ What was built, and what the tests show. Timings are rough and are kept out of t
   N₋) and takes the cheaper.
 - **Rank 3 (2.6), partly.** The measured cost rule was **not** adopted: a window of the base family at record
   size holds a few hundred b, so most stages remove none and a cost per removed b cannot be measured; it would
-  need a modelled removal count instead (a later job). The fixed rule stays; its ceiling is now 2^52. The hard
+  need a modelled removal count instead (a later job). The fixed rule stays; its ceiling is now 2^52 (raised to 2^62 in section 6). The hard
   limits are now those of the generator: 2^56 where one progression is used, 2^52 where every prime is (the base
   primes of each piece above that are too many), gm-norm and em-norm 2^62 (they generate no primes). Deeper bounds
   are refused with the reason. The spiral family's 2^40 limit is gone.
@@ -438,7 +440,7 @@ Montgomery form; 2.4(d); 2.7 to 2.16.
   - Exist but not built: the spiral kinds when z = a + bi (or a + bω) is a perfect odd power w^k (z^L ∓ i is then
     divisible by w^L ∓ i, chosen by k mod 4; Eisenstein with k prime to 6; `gmult` also needs k | j). In a row of
     fixed b only a handful of a qualify (Im(w^k) = b forces y | b), so the gain is negligible; left out.
-  - Not mine to build: the K·2^m tuple kinds (K·2^m − 1 with K a square and m even splits as a difference of
+  - Outside this work: the K·2^m tuple kinds (K·2^m − 1 with K a square and m even splits as a difference of
     squares; K·2^m + 1 with K a cube and 3 | m as a sum of cubes).
 - **Item 2.7 (one pass for many windows): not built.** The survivors per window would be the same (each window
   gets the same primes and its own guard), but the hunts sieve a window only when the one before is used up, and
