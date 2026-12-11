@@ -299,6 +299,7 @@ dependencies = [
  "opencl3",
  "rayon",
  "rug",
+ "serde_json",
 ]
 
 [[package]]

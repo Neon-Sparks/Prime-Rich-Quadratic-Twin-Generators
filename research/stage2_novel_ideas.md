@@ -541,3 +541,43 @@ Facts from `CHANGELOG.md`, `README.md` and `spiral_cm_proof.md`; the rows above 
 | G5 | refused (above), the roof formula included |
 | — | **Open:** the Fermat and generalised Fermat divisor check on finds K·2^m + 1 (`new_prime_forms_round2.md` §4, an option, not a kind); the graphics card for the kinds of a base b, the sparse kinds and the spiral kinds (all run on the processor only); the items of `speedup_survey.md`, left for the speed phase |
 | — | **Targets for the speed phase**, besides the survey: the cost of the spiral proof, about forty tests of the same size in short trials; not yet measured in a recorded test (`spiral_cm_proof.md` §9); and the limit on b of the base family's own checked test (above, P2) |
+
+### The card's checked Fermat test for `gfermat` and `cyclo-plus` (design, 11 Dec 2026)
+
+**Method.** The residue modulo N = P(b), P(X) = X^D + 1 (`gfermat`, D = 2^n) or Φ(X) = X^D − X^M + 1
+(`cyclo-plus`, M = D/2), is kept as D signed digits base b, as in `vsq/base.rs`. One step y ← y²·3^bit:
+the card's existing two-prime transform (T50: exact, modulo 2130706433 and 2013265921, zero-padded cyclic
+length LEN = 2D, no weighting) gives the acyclic square exactly; a new kernel (`bstep`) rebuilds each
+coefficient by Garner, centres it (c > (P−1)/2 → c − P, P = P1·P2), reduces it modulo P(X) with additions
+only (`gfermat`: e_j = c_j − c_(j+D); `cyclo-plus`: e_j = c_j − c_(j+D) − c_(j+D+M) for j < M,
+e_j = c_j + c_(j+M) for j ≥ M, both read off X^D ≡ X^M − 1 and X^(3M) ≡ −1), multiplies by 3 where the
+exponent's bit is 1, and carries in two parallel rounds base b (each e split into K balanced digits, the
+digits of each place summed, then one more split; a carry past place D − 1 comes back as −c at 0, and for
+`cyclo-plus` also +c at M). Digits enter the transform as residues (a negative digit d as p + d); the only
+change to the shared kernels is that read, under a build option, so the K·2^m kernels are unchanged token
+for token.
+
+**Bound (a proof, not a measurement).** With every digit |a| ≤ h, every acyclic coefficient has
+|c| ≤ D·h², and the reduced, tripled value |3e| ≤ 3·T·h² with T = D (`gfermat`) or 3D/2 (`cyclo-plus`).
+The card takes b at level n only where D·h² ≤ (P − 1)/2 (Garner's value is then the coefficient itself)
+and 3·T·h² ≤ 2^63 − 1 (the kernel's 64-bit integers do not overflow), with h the digit bound after the
+carries: starting from h = ⌈b/2⌉, K = 1 + the number of balanced splits until the quotient is at most ⌈b/2⌉,
+the first round's sums at most c·K·⌈b/2⌉ (c = 1, or 2 for `cyclo-plus`, whose place M also takes the
+wrapped carries), H = ⌊(c·K·⌈b/2⌉ + ⌈b/2⌉)/b⌋, h = ⌈b/2⌉ + c·H, repeated until h no longer grows; and
+K ≤ 16. Every step is integer arithmetic, so a b inside the bound gives the exact residue; nothing is
+measured. The kernel still checks that each split's last quotient and each output digit keep these bounds,
+and flags the number if not (a fault, never seen with a sound card). Result: b up to 64.7 million at n = 11
+down to 4.05 million at n = 19 (`gfermat`; `cyclo-plus` about 2% lower), about 15 times the processor
+chain's measured limit at n = 16. Levels n = 11 to 19 (LEN 2^12 to 2^20, the two-prime lengths built); every
+other n, every b outside the bound (b = 2 always; b = 3 at n ≥ 16 for `gfermat` and n ≥ 12 for `cyclo-plus`,
+and b = 4 at n = 19 for `cyclo-plus`, where the balanced digits of b = 2 cannot hold N − 1 or the carry bound
+fails), and `cyclo-minus` go to the processor, never to the card.
+
+**Check and verdicts.** The processor's Gerbicz–Li check of `vsq/base.rs` unchanged (blocks, products with
+GMP on the processor, the check's L steps on the card), written once for both devices; a failed check or a
+flagged number is tested again on the processor with GMP. Proofs and certificates as before.
+
+**Reused / new.** Reused: the transform kernels (`fwd0`, `fwd`, `lsq`, `inv`), twiddles, Garner, the
+card's table of passes per length, the Gerbicz chain's logic. New: `bstep`, the signed digit read, the card
+chain and device (`kt-gpu/src/base.rs`), the bound, a short trial for the batch, the hunt's routing.
+Correctness first: products and conversions run on the processor between blocks; no speed work.

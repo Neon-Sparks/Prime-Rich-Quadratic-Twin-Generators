@@ -195,10 +195,12 @@ impl AnyKind {
         }
     }
 
-    /// The devices that take the kind's tests.
+    /// The devices that take the kind's tests: the card for the kinds of K·2^m and for the kinds of a base b whose
+    /// first member is b^(2^n) + 1 or the +1 cyclotomic member (its Fermat tests, inside the card's bound).
     pub fn devices(&self) -> &'static [&'static str] {
         match self {
             AnyKind::Power2(_) => &["cpu", "gpu"],
+            AnyKind::Base(k) if k.members()[0] != base::BaseMember::CycloMinus => &["cpu", "gpu"],
             AnyKind::Base(_) | AnyKind::Sparse(_) | AnyKind::Spiral(_) => &["cpu"],
         }
     }

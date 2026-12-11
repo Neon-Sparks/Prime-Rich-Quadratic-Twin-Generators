@@ -232,8 +232,10 @@ fn kinds_json() {
         for key in ["plain_name", "description", "line", "proof", "size_word"] {
             assert!(!k[key].as_str().unwrap_or("").is_empty(), "{key}: {k}");
         }
-        // The kinds of a base b, the sparse kinds and the spiral kinds run on the processor only.
-        let devices = if k["base"] == true || k["sparse"] == true || k["spiral"] == true { serde_json::json!(["cpu"]) } else { serde_json::json!(["cpu", "gpu"]) };
+        // cyclo-minus, the sparse kinds and the spiral kinds run on the processor only; the card takes the other
+        // kinds of a base b (their first member) and the kinds of K·2^m ± 1.
+        let cpu_only = k["name"] == "cyclo-minus" || k["sparse"] == true || k["spiral"] == true;
+        let devices = if cpu_only { serde_json::json!(["cpu"]) } else { serde_json::json!(["cpu", "gpu"]) };
         assert_eq!(k["devices"], devices, "{k}");
     }
     assert_eq!(kinds[0]["plain_name"], "Twin primes");

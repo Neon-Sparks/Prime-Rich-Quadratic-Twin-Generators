@@ -1521,6 +1521,13 @@ pub struct Session {
     /// existed ran on the processor.
     #[serde(default = "device_before_field")]
     pub device: String,
+    /// Hunts of the base family on a card (after 0.5.0): the first-member Fermat tests of this session the card made
+    /// and decided, and those it handed to the processor (a flagged digit or a failed check, tested again with GMP,
+    /// or a b outside the card's bound). Absent for every other session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card_tests: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card_to_processor: Option<u64>,
 }
 
 fn device_before_field() -> String {
@@ -2759,13 +2766,21 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
     if matches!(cfg.target.mode, ModeSpec::Family { .. }) && cfg.next_window == Some(true) {
         return Err("a family hunt has one range of c; only record hunts go on in a next window".into());
     }
-    if let (Some(spec), Some(d)) = (&cfg.base, device) {
-        return Err(format!(
-            "kind {} runs on the processor only, with GMP; the device {} does not take it",
-            spec.kind.name(),
-            d.name()
-        ));
-    }
+    // A hunt of the base family runs on a device that has the base family's checked test (a card made for it), for
+    // the kinds whose first member has one (b^(2^n) + 1 or Φ); else on the processor only.
+    let base_card = match (&cfg.base, device) {
+        (Some(spec), Some(d)) => match d.base() {
+            Some(bd) if spec.kind.members()[0] != crate::kind::base::BaseMember::CycloMinus => Some(bd),
+            _ => {
+                return Err(format!(
+                    "kind {} runs on the processor only, with GMP; the device {} does not take it",
+                    spec.kind.name(),
+                    d.name()
+                ))
+            }
+        },
+        _ => None,
+    };
     if let (Some(spec), Some(d)) = (&cfg.sparse, device) {
         return Err(format!(
             "kind {} runs on the processor only, with GMP; the device {} does not take it",
@@ -2801,7 +2816,7 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
     let r = std::thread::scope(|s| {
         s.spawn(|| watch_control(cfg, &control, stop, &by_control, &done));
         let r = match (&cfg.base, &cfg.sparse, &cfg.spiral) {
-            (Some(spec), _, _) => crate::basehunt::hunt_base_locked(cfg, spec, stop, &by_control),
+            (Some(spec), _, _) => crate::basehunt::hunt_base_locked(cfg, spec, stop, &by_control, base_card),
             (None, Some(spec), _) => crate::sparsehunt::hunt_sparse_locked(cfg, spec, stop, &by_control),
             (None, None, Some(spec)) => crate::spiralhunt::hunt_spiral_locked(cfg, spec, stop, &by_control),
             (None, None, None) => hunt_locked(cfg, stop, device, &by_control),
@@ -3213,6 +3228,8 @@ fn hunt_locked(
             spot_check: spot,
             simd: simd.clone(),
             device: device_name.clone(),
+            card_tests: None,
+            card_to_processor: None,
         });
         match save(rec, &format!("error: {e}")) {
             Ok(()) => e,
@@ -3685,6 +3702,8 @@ fn hunt_locked(
         spot_check: spot,
         simd,
         device: device_name,
+        card_tests: None,
+        card_to_processor: None,
     });
     save(&mut rec, reason)?;
     if printed_at.get() != Some(rec.first_tests()) {

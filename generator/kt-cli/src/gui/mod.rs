@@ -357,8 +357,9 @@ pub(crate) struct EstimatePlan {
 /// ([`plan::size_args`]), the stop rules as `--finds` and `--hours`, and the rate: given (`rate`), measured now
 /// (`measure`), or the rate file's for this kind's first number ([`rates::rate_key`]) on the device asked for. A
 /// hunt sized by a range of b, k or p is only measured: it has no size in digits to keep a rate under or to scale
-/// one to. The kinds of a base b and the sparse kinds run on the processor only. `Ok(None)`: no rate yet ("not
-/// measured on this PC yet").
+/// one to. The kinds of a base b whose first number the card takes are estimated on the card when it is asked for
+/// (as `kt hunt record` runs them there only with `--device gpu`); the other kinds of a base b and the sparse kinds
+/// on the processor. `Ok(None)`: no rate yet ("not measured on this PC yet").
 pub(crate) fn estimate_plan(v: &Value, rates: &[rates::Rate], today: &str) -> Result<Option<EstimatePlan>, String> {
     let kind = kt_core::kind::any_by_name(v["kind"].as_str().unwrap_or("")).map_err(|_| "Pick a form of prime.".to_string())?;
     let digits = v["digits"].as_u64().filter(|&d| d >= 2).ok_or("Give a size in digits.")?;
@@ -369,7 +370,8 @@ pub(crate) fn estimate_plan(v: &Value, rates: &[rates::Rate], today: &str) -> Re
         return Err(e.message.clone());
     }
     let power2 = kind.power2().is_some();
-    let device = if power2 { v["device"].as_str().unwrap_or("auto") } else { "cpu" };
+    let base_card = kind.base().is_some() && kind.devices().contains(&"gpu") && v["device"].as_str() == Some("gpu");
+    let device = if power2 { v["device"].as_str().unwrap_or("auto") } else if base_card { "gpu" } else { "cpu" };
     let card = v["card"].as_u64().unwrap_or(0);
     let key = rates::rate_key(kind);
     let exact = v["exact_digits"].as_bool().unwrap_or(true);
@@ -403,7 +405,7 @@ pub(crate) fn estimate_plan(v: &Value, rates: &[rates::Rate], today: &str) -> Re
         EstimatePlan { args, basis: "given", basis_digits: Value::Null, basis_date: Value::Null, keep: None }
     } else if measure {
         args.extend(["--device".into(), device.into()]);
-        if power2 && device != "cpu" && card > 0 {
+        if (power2 || base_card) && device != "cpu" && card > 0 {
             args.extend(["--card".into(), card.to_string()]);
         }
         let keep = (!by_range).then_some((key, digits));

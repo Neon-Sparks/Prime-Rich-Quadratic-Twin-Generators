@@ -20,6 +20,10 @@
 // the two-prime code as it was.
 // With PLUS the numbers are K*2^m + 1 in place of K*2^m - 1: only the fold changes (FOLD_CORE); without PLUS the
 // code is that of K*2^m - 1 as it was.
+// With BASE (1: b^(2^n) + 1, 2: Phi_(3*2^n)(b) = b^(2^n) - b^(2^(n-1)) + 1) the numbers are those of the base
+// family: digits base b are signed (a negative digit d is read into the transform as p + d, DIGIT_IN), and the
+// kernel bstep (at the end) does the rebuild, the reduction modulo X^D + 1 or Phi(X), the factor 3 and the carries
+// base b. Without BASE, DIGIT_IN is the digit itself and every line is the code of K*2^m -+ 1 as it was.
 
 #if !defined(P1) || !defined(P2) || !defined(NK) || !defined(J2) || !defined(LEN_LOG) || !defined(B) \
     || !defined(D) || !defined(Q0) || !defined(LB) || !defined(P1INV) || !defined(P2INV)          \
@@ -36,6 +40,16 @@
 
 #define LEN (1u << LEN_LOG)
 #define MASK ((1UL << D) - 1UL)
+
+#ifdef BASE
+#ifdef P3
+#error "the base family's kernels take two primes"
+#endif
+// A digit as a residue modulo p: a signed digit d (|d| < p) is p + d when negative.
+#define DIGIT_IN(u, p) ((((int)(u)) < 0) ? (uint)((int)(u) + (int)(p)) : (u))
+#else
+#define DIGIT_IN(u, p) (u)
+#endif
 
 // The prime of residue array pn (number pn mod B), and that prime's constants.
 #ifdef P3
@@ -252,7 +266,7 @@ __kernel void fwd0(__global const uint* zd, __global uint* a, __global const uin
     __global const uint* t = tw + (size_t)pr * LEN;
     uint v[RR];
     for (uint k = 0; k < RR / 2; ++k) {
-        const uint u = s[k << lu0];
+        const uint u = DIGIT_IN(s[k << lu0], p);
         v[k] = u;
         v[k + RR / 2] = mm(u, t[(u0 << (LOGR - 1)) + i + (k << lu0)], p, pinv);
     }
@@ -481,7 +495,7 @@ void lsq(__global uint* a, __global const uint* twf, __global const uint* twi,
     __global const uint* ti = twi + (size_t)pr * LEN;
 #ifdef LFIRST
     __global const uint* src = zd + (size_t)(pn - pr * B) * (LEN / 2);
-    for (uint k = tid; k < LN; k += LWG) s[PADI(k)] = (k < LN / 2) ? src[k] : 0u;
+    for (uint k = tid; k < LN; k += LWG) s[PADI(k)] = (k < LN / 2) ? DIGIT_IN(src[k], p) : 0u;
 #else
     for (uint k = tid; k < LN; k += LWG) s[PADI(k)] = x[k];
 #endif
@@ -815,5 +829,129 @@ void foldtfwd(__global const uint* tb, __global const uint* kd, __global const u
         __global uint* x = dst + (size_t)(pr * B + nb) * LEN + i;
         for (uint k2 = 0; k2 < RR; ++k2) x[k2 << lu0] = v[k2];
     }
+}
+#endif
+
+// ---------------------------------------------------------------------------
+// The base family (BASE): one step y <- y^2 * 3^bit modulo N = P(b), the residue as D = LEN/2 signed digits base b.
+// After the transform (fwd0 / fwd / lsq / inv, or lsq alone) the residue arrays of `a` hold the acyclic square's
+// coefficients modulo P1 and P2. bstep rebuilds each (Garner), centres it (the host's bound keeps every
+// coefficient within (P1*P2 - 1)/2 in size), reduces modulo P(X):
+//   BASE 1, P = X^D + 1:              e_j = c_j - c_(j+D)
+//   BASE 2, P = X^D - X^M + 1 (M = D/2): e_j = c_j - c_(j+D) - c_(j+D+M) (j < M), e_j = c_j + c_(j+M) (j >= M)
+// multiplies by 3 where the step's bit is 1, splits each value into K balanced digits base b and sums the digits
+// of each place (a digit past place D - 1 comes back as -digit at place - D, and with BASE 2 also +digit at place
+// - D + M), then splits each sum once more (round two). Every value is an exact integer below 2^63 (the host's
+// bound). Per number bp holds b, K, ceil(b/2) and the digit bound h after the carries; a split whose last quotient
+// passes ceil(b/2), or a digit that passes h, sets the number's flag (never with a sound card inside the bound).
+// One work item writes BLB digits of one number.
+#ifdef BASE
+#define DN (LEN / 2)
+#define MH (DN / 2)
+#define BLB 16
+#define P12 ((ulong)P1 * (ulong)P2)
+#define HALFP ((P12 - 1UL) / 2UL)
+
+// Coefficient x (0 <= x < LEN) of the acyclic square, centred.
+inline long bcoef(__global const uint* r1, __global const uint* r2, const int x)
+{
+    const ulong c = garner(r1[x], r2[x]);
+    return (c > HALFP) ? (long)c - (long)P12 : (long)c;
+}
+
+// The reduced coefficient e_s (0 <= s < DN) times m3.
+inline long bred(__global const uint* r1, __global const uint* r2, const int s, const long m3)
+{
+#if BASE == 1
+    const long e = bcoef(r1, r2, s) - bcoef(r1, r2, s + DN);
+#else
+    long e;
+    if (s < MH) e = bcoef(r1, r2, s) - bcoef(r1, r2, s + DN) - bcoef(r1, r2, s + DN + MH);
+    else e = bcoef(r1, r2, s) + bcoef(r1, r2, s + MH);
+#endif
+    return e * m3;
+}
+
+// v = q*b + r with r in (-b/2, b/2].
+inline long bsplit(long v, const long b, long* q)
+{
+    long qq = v / b;
+    long r = v - qq * b;
+    if (2 * r > b) { r -= b; qq += 1; }
+    else if (2 * r <= -b) { r += b; qq -= 1; }
+    *q = qq;
+    return r;
+}
+
+// Digit i (0 <= i < K) of v's K balanced digits base b; the last is what is left after K - 1 splits.
+inline long bdigit(long v, const int i, const int k, const long b, const long hb, uint* bad)
+{
+    long q = v;
+    for (int j = 0; j < i; ++j) (void)bsplit(q, b, &q);
+    if (i < k - 1) return bsplit(q, b, &q);
+    if (q > hb || q < -hb) *bad = 1u;
+    return q;
+}
+
+// The sum t_p (0 <= p < DN) of the first round: every digit that lands on place p.
+inline long btval(__global const uint* r1, __global const uint* r2, const int p, const long m3, const int k,
+                  const long b, const long hb, uint* bad)
+{
+    long t = 0;
+    for (int i = 0; i < k; ++i) {
+        int s = p - i;
+        long sg = 1;
+        if (s < 0) { s += DN; sg = -1; }
+        t += sg * bdigit(bred(r1, r2, s, m3), i, k, b, hb, bad);
+    }
+#if BASE == 2
+    // A digit past the top at place D + u (u = p - M) comes back as +digit at M + u as well.
+    const int u = p - MH;
+    if (u >= 0 && u < k - 1)
+        for (int i = u + 1; i < k; ++i) t += bdigit(bred(r1, r2, DN + u - i, m3), i, k, b, hb, bad);
+#endif
+    return t;
+}
+
+__kernel void bstep(__global const uint* a, __global uint* zd, __global const uint* bp, __global const uint* bits,
+                    __global uint* flags, const uint bw, const uint step)
+{
+    const size_t g = get_global_id(0);
+    const uint per = DN / BLB;
+    const uint nb = (uint)(g / per);
+    const int j0 = (int)(g % per) * BLB;
+    __global const uint* r1 = a + (size_t)nb * LEN;
+    __global const uint* r2 = a + (size_t)(B + nb) * LEN;
+    const long b = (long)bp[4 * nb];
+    const int k = (int)bp[4 * nb + 1];
+    const long hb = (long)bp[4 * nb + 2];
+    const long h = (long)bp[4 * nb + 3];
+    const long m3 = ((bits[(size_t)nb * bw + (step >> 5)] >> (step & 31u)) & 1u) ? 3 : 1;
+    uint bad = 0u;
+    // t of the place below each digit: t_(j0-1) (place D - 1 when j0 = 0), then t_j0 .. t_(j0+BLB-1).
+    long tt[BLB + 1];
+    tt[0] = btval(r1, r2, (j0 == 0) ? DN - 1 : j0 - 1, m3, k, b, hb, &bad);
+    for (int q = 0; q < BLB; ++q) tt[q + 1] = btval(r1, r2, j0 + q, m3, k, b, hb, &bad);
+#if BASE == 2
+    // Place M takes the carry out of place D - 1 as well.
+    long hitop = 0;
+    if (j0 <= MH && MH < j0 + BLB) (void)bsplit(btval(r1, r2, DN - 1, m3, k, b, hb, &bad), b, &hitop);
+#endif
+    __global uint* z = zd + (size_t)nb * DN + j0;
+    long hprev;
+    (void)bsplit(tt[0], b, &hprev);
+    for (int q = 0; q < BLB; ++q) {
+        const int p = j0 + q;
+        long hi;
+        const long lo = bsplit(tt[q + 1], b, &hi);
+        long dg = lo + ((p == 0) ? -hprev : hprev);
+#if BASE == 2
+        if (p == MH) dg += hitop;
+#endif
+        if (dg > h || dg < -h) bad = 1u;
+        z[q] = (uint)(int)dg;
+        hprev = hi;
+    }
+    if (bad) flags[nb] = 1u;
 }
 #endif

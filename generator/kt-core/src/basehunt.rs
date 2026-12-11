@@ -434,12 +434,25 @@ pub fn test_candidate(kind: &BaseKind, b: u64, n: u32) -> Result<BaseOutcome> {
 /// others GMP's; everything after the first Fermat test as in [`test_candidate`]. The verdicts are GMP's or those
 /// of a checked chain, so the outcomes do not depend on the path. The group's time is shared equally.
 pub fn test_group(kind: &BaseKind, bs: &[u64], n: u32, path: BasePath) -> Result<Vec<BaseOutcome>> {
+    test_group_given(kind, bs, n, path, &vec![None; bs.len()], 0.0)
+}
+
+/// [`test_group`] where some first members' Fermat tests are already made (`given`, by a device: a card), whose time
+/// (`given_secs` in all) is shared among them; the others as [`test_group`] does with `path`.
+pub fn test_group_given(
+    kind: &BaseKind,
+    bs: &[u64],
+    n: u32,
+    path: BasePath,
+    given: &[Option<(bool, ArithStats)>],
+    given_secs: f64,
+) -> Result<Vec<BaseOutcome>> {
     let t0 = Instant::now();
     let first = kind.members()[0];
-    let mut fermat: Vec<Option<(bool, ArithStats)>> = vec![None; bs.len()];
+    let mut fermat: Vec<Option<(bool, ArithStats)>> = given.to_vec();
     if path == BasePath::Fast {
         let w = vsq::lanes(crate::fftsq::simd_in_use()).unwrap_or(1);
-        let taken: Vec<usize> = (0..bs.len()).filter(|&i| fast_takes(first, bs[i], n)).collect();
+        let taken: Vec<usize> = (0..bs.len()).filter(|&i| fermat[i].is_none() && fast_takes(first, bs[i], n)).collect();
         for group in taken.chunks(w) {
             let gb: Vec<u64> = group.iter().map(|&i| bs[i]).collect();
             for (&i, r) in group.iter().zip(fermat_checked(first, &gb, n)?) {
@@ -476,8 +489,9 @@ pub fn test_group(kind: &BaseKind, bs: &[u64], n: u32, path: BasePath) -> Result
         outs.push(out);
     }
     let share = t0.elapsed().as_secs_f64() / bs.len().max(1) as f64;
-    for o in &mut outs {
-        o.seconds = share;
+    let given_count = given.iter().filter(|g| g.is_some()).count().max(1) as f64;
+    for (o, g) in outs.iter_mut().zip(given) {
+        o.seconds = share + if g.is_some() { given_secs / given_count } else { 0.0 };
     }
     Ok(outs)
 }
@@ -592,6 +606,19 @@ fn progress_line(kind: &BaseKind, rec: &HuntRecord, session_tests: u64, secs: f6
     }
 }
 
+/// The line of a hunt whose Fermat tests of the first member run on a card (`name`).
+pub fn card_path_line(kind: &BaseKind, name: &str) -> String {
+    format!(
+        "kind {}: the Fermat tests to base 3 of {} run on the graphics card {name} (its own checked test, exact \
+         arithmetic, where it takes n and b; any failed check, and every b it does not take, on the processor), then \
+         each probable prime proved on the processor with GMP by {}, and every {} gets a certificate that is re-checked",
+        kind.name(),
+        kind.members()[0].label(),
+        kind.proofs_text(),
+        kind.words().0
+    )
+}
+
 /// The line that says plainly where the tests run and how the finds are proved (`kt prove` uses GMP throughout).
 pub fn path_line(kind: &BaseKind) -> String {
     format!(
@@ -610,7 +637,13 @@ pub fn path_line(kind: &BaseKind) -> String {
 // The hunt.
 
 /// The hunt of the base family once [`crate::search::hunt_with`] holds the tag's lock; see the module notes.
-pub(crate) fn hunt_base_locked(cfg: &HuntConfig, spec: &BaseSpec, stop: &AtomicBool, by_control: &AtomicBool) -> Result<HuntRecord> {
+pub(crate) fn hunt_base_locked(
+    cfg: &HuntConfig,
+    spec: &BaseSpec,
+    stop: &AtomicBool,
+    by_control: &AtomicBool,
+    card: Option<&dyn crate::device::BaseDevice>,
+) -> Result<HuntRecord> {
     let t0 = Instant::now();
     let started_utc = crate::proof::utc_now();
     let say = |s: &str| say_in(cfg, s);
@@ -618,6 +651,28 @@ pub(crate) fn hunt_base_locked(cfg: &HuntConfig, spec: &BaseSpec, stop: &AtomicB
     let plan = plan_base(&cfg.target, spec)?;
     let kind = plan.kind;
     let one = kind.words().0;
+    if let Some(d) = card {
+        let m = kind.members()[0];
+        let last = plan.b_of(plan.candidates - 1);
+        if cfg.reduce == Reduce::Generic {
+            return Err(format!("kind {}: --reduce generic runs GMP on the processor; give --device cpu with it", kind.name()));
+        }
+        if !d.takes(m, plan.lo, plan.n) && !d.takes(m, last, plan.n) {
+            return Err(format!(
+                "kind {}: the graphics card {} does not take {} at n = {} for b in [{}, {}); use --device cpu",
+                kind.name(),
+                d.base_name(),
+                m.label(),
+                plan.n,
+                plan.lo,
+                plan.hi
+            ));
+        }
+    }
+    let line = || match card {
+        Some(d) => card_path_line(kind, &d.base_name()),
+        None => path_line(kind),
+    };
     let next_window = cfg.next_window.unwrap_or(!plan.explicit);
     let json_path = cfg.results.join(format!("{}.json", cfg.tag));
     let certs = cfg.results.join("certs");
@@ -681,7 +736,7 @@ pub(crate) fn hunt_base_locked(cfg: &HuntConfig, spec: &BaseSpec, stop: &AtomicB
                 "expected_tests_per_find": rec.expected_tests_per_twin,
             }),
         );
-        say(&format!("[{}] {}", cfg.tag, path_line(kind)));
+        say(&format!("[{}] {}", cfg.tag, line()));
         let prior = rec.total_seconds;
         (rec, sieve, prior)
     } else {
@@ -689,10 +744,23 @@ pub(crate) fn hunt_base_locked(cfg: &HuntConfig, spec: &BaseSpec, stop: &AtomicB
             std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
         }
         say(&format!("[{}] {}", cfg.tag, plan.describe()));
-        say(&format!("[{}] {}", cfg.tag, path_line(kind)));
-        let t_samples = time_tests(&plan, BasePath::Gmp);
+        say(&format!("[{}] {}", cfg.tag, line()));
+        // The test time of a new tag: three GMP tests, or on a card one batch of the card's tests (whose first b it
+        // takes) per test, so that a card hunt does not wait minutes on GMP at large n before it starts.
+        let m = kind.members()[0];
+        let on_card: Vec<u64> = card.map_or_else(Vec::new, |d| {
+            (0..plan.candidates.min(d.batch(m, plan.n) as u64)).map(|i| plan.b_of(i)).filter(|&b| d.takes(m, b, plan.n)).collect()
+        });
+        let (t_samples, timed_on) = match card {
+            Some(d) if !on_card.is_empty() => {
+                let t = Instant::now();
+                d.fermat(m, &on_card, plan.n).map_err(|e| format!("graphics card {}: {e}", d.base_name()))?;
+                (vec![t.elapsed().as_secs_f64() / on_card.len() as f64], "the card, per test of a batch")
+            }
+            _ => (time_tests(&plan, BasePath::Gmp), "GMP"),
+        };
         let t_test = median(&t_samples);
-        say(&format!("[{}] t_test = {t_test:.6} s (median of {t_samples:?}, GMP)", cfg.tag));
+        say(&format!("[{}] t_test = {t_test:.6} s (median of {t_samples:?}, {timed_on})", cfg.tag));
         let depth = match cfg.depth {
             DepthRule::Fixed(b) => b,
             DepthRule::Auto => auto_depth(plan.digit_range.0),
@@ -751,7 +819,7 @@ pub(crate) fn hunt_base_locked(cfg: &HuntConfig, spec: &BaseSpec, stop: &AtomicB
             fermat_prp: 0,
             fermat_pseudoprimes: 0,
             trial: None,
-            device: None,
+            device: card.and(cfg.device_report.clone()),
             windows: Vec::new(),
         };
         say(&format!(
@@ -775,14 +843,24 @@ pub(crate) fn hunt_base_locked(cfg: &HuntConfig, spec: &BaseSpec, stop: &AtomicB
     };
     rec.threads = cfg.threads;
     rec.twins_target = cfg.twins;
-    // The path of this session (the record does not depend on it: see `test_group`).
-    let (path, why) = choose_path(&plan, cfg.reduce, rec.t_test)?;
+    // The path of this session (the record does not depend on it: see `test_group`). On a card the b it does not
+    // take go to the processor's checked test where that takes them, else to GMP.
+    let (path, why) = match card {
+        Some(d) => (
+            BasePath::Fast,
+            format!("the graphics card {} (exact arithmetic, checked), the b it does not take on the processor", d.base_name()),
+        ),
+        None => choose_path(&plan, cfg.reduce, rec.t_test)?,
+    };
     say(&format!("[{}] Fermat tests of {}: {why}", cfg.tag, kind.members()[0].label()));
     // 0.5.0 (T57): the record says what this session runs: the reduction asked for, the path taken ("vfft", the
     // program's own checked test, or "generic", GMP) and its order ("checked": each test under the Gerbicz check).
-    let (resolved, chain) = match path {
-        BasePath::Fast => ("vfft", "checked"),
-        BasePath::Gmp => ("generic", "gmp"),
+    // On a card it says "vfft" (the processor's path for the b the card hands over) until the card has made a test
+    // of this run, then "card".
+    let (resolved, chain) = match (card, path) {
+        (Some(_), _) => ("vfft", "checked"),
+        (None, BasePath::Fast) => ("vfft", "checked"),
+        (None, BasePath::Gmp) => ("generic", "gmp"),
     };
     (rec.settings.reduce, rec.settings.reduce_resolved, rec.settings.chain) = (cfg.reduce.name().into(), resolved.into(), chain.into());
     let group = match path {
@@ -792,7 +870,10 @@ pub(crate) fn hunt_base_locked(cfg: &HuntConfig, spec: &BaseSpec, stop: &AtomicB
     let mut survivors = sieve.survivors();
     drop(sieve);
     let pool = rayon::ThreadPoolBuilder::new().num_threads(cfg.threads).build().map_err(|e| format!("thread pool: {e}"))?;
-    let batch = cfg.batch.unwrap_or_else(|| auto_batch(cfg.threads, rec.t_test).max(cfg.threads * group));
+    let batch = cfg.batch.unwrap_or_else(|| {
+        let b = auto_batch(cfg.threads, rec.t_test).max(cfg.threads * group);
+        card.map_or(b, |d| b.max(d.batch(kind.members()[0], plan.n)))
+    });
     if let Some(p) = &cfg.progress {
         p.stage("testing");
     }
@@ -807,6 +888,9 @@ pub(crate) fn hunt_base_locked(cfg: &HuntConfig, spec: &BaseSpec, stop: &AtomicB
         rec.total_seconds = prior_total + t0.elapsed().as_secs_f64();
         write_record(&json_path, rec)
     };
+    // On a card: this session's first-member tests the card made, and those it handed to the processor.
+    let card_made = std::cell::Cell::new(0u64);
+    let card_handed = std::cell::Cell::new(0u64);
     let session = |rec: &HuntRecord, stop: String| Session {
         started_utc: started_utc.clone(),
         threads: cfg.threads,
@@ -815,11 +899,14 @@ pub(crate) fn hunt_base_locked(cfg: &HuntConfig, spec: &BaseSpec, stop: &AtomicB
         seconds: t0.elapsed().as_secs_f64(),
         stop,
         spot_check: 0,
-        simd: match path {
-            BasePath::Fast => format!("vfft {}", crate::fftsq::simd_name(crate::fftsq::simd_in_use())),
-            BasePath::Gmp => String::new(),
+        simd: match (card, path) {
+            (Some(_), _) => "card".into(),
+            (None, BasePath::Fast) => format!("vfft {}", crate::fftsq::simd_name(crate::fftsq::simd_in_use())),
+            (None, BasePath::Gmp) => String::new(),
         },
-        device: "cpu".into(),
+        device: card.map_or_else(|| "cpu".into(), |d| d.base_name()),
+        card_tests: card.map(|_| card_made.get()),
+        card_to_processor: card.map(|_| card_handed.get()),
     };
     let fail = |rec: &mut HuntRecord, e: String| -> String {
         rec.sessions.push(session(rec, format!("error: {e}")));
@@ -864,10 +951,33 @@ pub(crate) fn hunt_base_locked(cfg: &HuntConfig, spec: &BaseSpec, stop: &AtomicB
             if let Some(mx) = cfg.max_tests {
                 end = end.min(start + (mx - rec.first_tests()) as usize);
             }
+            let slice = &order[start - base..end - base];
+            // On a card: the Fermat tests of the b it takes, in one call, before the rest on the processor's threads.
+            let mut given: Vec<Option<(bool, ArithStats)>> = vec![None; slice.len()];
+            let mut given_secs = 0.0;
+            if let Some(d) = card {
+                let m = kind.members()[0];
+                let idx: Vec<usize> = (0..slice.len()).filter(|&i| d.takes(m, slice[i], plan.n)).collect();
+                let bs: Vec<u64> = idx.iter().map(|&i| slice[i]).collect();
+                let tc = Instant::now();
+                let got = match d.fermat(m, &bs, plan.n) {
+                    Ok(g) => g,
+                    Err(e) => return Err(fail(&mut rec, format!("graphics card {}: {e}", d.base_name()))),
+                };
+                given_secs = tc.elapsed().as_secs_f64();
+                for (&i, r) in idx.iter().zip(got) {
+                    given[i] = Some(r);
+                }
+            }
+            // The card decided a test when it made it and its check passed with no flag.
+            let decided: Vec<bool> =
+                given.iter().map(|g| g.as_ref().is_some_and(|(_, st)| st.gerbicz_failures == 0 && st.fft_fallbacks == 0)).collect();
+            let given = &given;
             let outs: Vec<Result<BaseOutcome>> = pool.install(|| {
-                order[start - base..end - base]
+                slice
                     .par_chunks(group)
-                    .map(|bs| test_group(kind, bs, plan.n, path))
+                    .zip(given.par_chunks(group))
+                    .map(|(bs, g)| test_group_given(kind, bs, plan.n, path, g, given_secs * g.len() as f64 / given.len().max(1) as f64))
                     .collect::<Vec<_>>()
                     .into_iter()
                     .flat_map(|r| match r {
@@ -883,6 +993,15 @@ pub(crate) fn hunt_base_locked(cfg: &HuntConfig, spec: &BaseSpec, stop: &AtomicB
                     Ok(o) => o,
                     Err(e) => return Err(fail(&mut rec, format!("b = {b} (position {idx}): {e}"))),
                 };
+                let card_before = (card_made.get(), card_handed.get());
+                if card.is_some() {
+                    if decided[j] {
+                        card_made.set(card_made.get() + 1);
+                        rec.settings.reduce_resolved = "card".into();
+                    } else {
+                        card_handed.set(card_handed.get() + 1);
+                    }
+                }
                 let before = (rec.next_index, rec.tests_minus, rec.tests_plus, rec.minus_primes, rec.fermat_prp, rec.fermat_pseudoprimes);
                 let counts = (rec.gerbicz_checks, rec.gerbicz_failures, rec.fft_fallbacks, rec.max_fft_error);
                 rec.gerbicz_checks += out.stats.gerbicz_checks;
@@ -955,6 +1074,8 @@ pub(crate) fn hunt_base_locked(cfg: &HuntConfig, spec: &BaseSpec, stop: &AtomicB
                         (rec.next_index, rec.tests_minus, rec.tests_plus, rec.minus_primes, rec.fermat_prp, rec.fermat_pseudoprimes) =
                             before;
                         (rec.gerbicz_checks, rec.gerbicz_failures, rec.fft_fallbacks, rec.max_fft_error) = counts;
+                        card_made.set(card_before.0);
+                        card_handed.set(card_before.1);
                         return Err(fail(&mut rec, e));
                     }
                     Err(e) => {

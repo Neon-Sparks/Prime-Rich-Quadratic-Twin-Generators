@@ -2,6 +2,26 @@
 
 Each version's section is also the text of its release on GitHub.
 
+## Unreleased
+
+- **The graphics card for the powers of a base.** With `--device gpu`, hunts of `gfermat`, `cyclo-plus` and
+  `cyclo` make the Fermat tests of their first number (b^(2^n) + 1, or b^(2^n) − b^(2^(n−1)) + 1) on the card,
+  several numbers at once, at levels n from 11 to 19 and b up to a limit proved for each n (64,723,556 at n = 11
+  down to 4,045,218 at n = 19 for b^(2^n) + 1; `kt kinds --json` lists them). The card computes in the digits of
+  base b with exact whole-number arithmetic, under the same Gerbicz check as the processor's test; a failed check,
+  and every b the card does not take, is tested on the processor. The proofs, the −1 numbers of `cyclo` and
+  `cyclo-minus` stay on the processor, and the certificates do not change. Before a hunt the card's test is
+  compared with GMP at the hunt's n and b, and a short batch trial picks the batch. The record's
+  `settings.reduce_resolved` says `card` when the card made a test in the last run (else `vfft`); its sessions
+  name the card and count the tests the card made (`card_tests`) and those it handed to the processor
+  (`card_to_processor`). A new tag on the card measures its test time (`t_test`) with one batch on the card, not
+  with three GMP tests, which at large n took minutes before the card started. If the card fails during a hunt,
+  the hunt stops with the error, as for the other kinds.
+  `--device auto` still gives the processor for these kinds.
+- `kt estimate --device gpu` for these kinds measures the card with the same short trial, or gives no estimate
+  with `--no-trial` and no `--rate`. `kt kinds` and `kt kinds --json` (`devices`, `limits.gpu`) and the window's
+  device choice say which kinds take the card and where.
+
 ## 0.5.0
 
 11 December 2026. A pre-release: it works and is checked, but it is still being developed. The user guide

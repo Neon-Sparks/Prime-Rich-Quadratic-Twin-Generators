@@ -120,6 +120,8 @@ pub struct BaseChain {
     failed: [bool; 8],
     stats: [ArithStats; 8],
     threshold: f64,
+    /// Steps since the chain was made (the test-only fault hook counts by them).
+    steps_done: u64,
     #[cfg(test)]
     faults: Vec<(usize, usize, f64)>,
 }
@@ -183,6 +185,7 @@ impl BaseChain {
             failed: [false; 8],
             stats: [ArithStats::default(); 8],
             threshold: fft_threshold(),
+            steps_done: 0,
             #[cfg(test)]
             faults: Vec::new(),
         })
@@ -450,12 +453,85 @@ fn run(ch: &mut BaseChain, times3: &[bool], step: &mut u64) {
     *step += 1;
 }
 
+/// A group of residues modulo the members' numbers on some device, as the checked test needs them: the
+/// processor's [`BaseChain`], or the graphics card's chain (crate `kt-gpu`). [`fermat_with`] runs the same test,
+/// with the same check and fallbacks, on either.
+pub trait BaseSteps {
+    /// The numbers in the group.
+    fn used(&self) -> usize;
+    /// N of a lane.
+    fn modulus(&self, lane: usize) -> &Integer;
+    /// The lane's residue becomes x (0 ≤ x < N); a failed lane is usable again.
+    fn set(&mut self, lane: usize, x: &Integer) -> Result<(), String>;
+    /// The lane's residue becomes 1.
+    fn set_one(&mut self, lane: usize) -> Result<(), String>;
+    /// The lane's residue in [0, N).
+    fn get(&mut self, lane: usize) -> Result<Integer, String>;
+    /// Whether a check of the chain failed in this lane since its last `set`.
+    fn failed(&mut self, lane: usize) -> Result<bool, String>;
+    /// The lane's counts.
+    fn stats(&self, lane: usize) -> ArithStats;
+    /// Steps x ← x²·3^(bit(lane, i)) for i in `range`, in order, in every lane.
+    fn steps(&mut self, range: std::ops::Range<u64>, bit: &dyn Fn(usize, u64) -> bool) -> Result<(), String>;
+    /// The blocks (t, L) of a test with `bits` bits of exponent: by default [`blocks`], the processor's balance of
+    /// products and squarings. A device whose products cost another number of its steps gives its own; the check
+    /// holds for any blocks.
+    fn blocks(&self, bits: u64) -> (u64, u64) {
+        blocks(bits)
+    }
+}
+
+impl BaseSteps for BaseChain {
+    fn used(&self) -> usize {
+        self.used
+    }
+    fn modulus(&self, lane: usize) -> &Integer {
+        BaseChain::modulus(self, lane)
+    }
+    fn set(&mut self, lane: usize, x: &Integer) -> Result<(), String> {
+        BaseChain::set(self, lane, x);
+        Ok(())
+    }
+    fn set_one(&mut self, lane: usize) -> Result<(), String> {
+        BaseChain::set_one(self, lane);
+        Ok(())
+    }
+    fn get(&mut self, lane: usize) -> Result<Integer, String> {
+        Ok(BaseChain::get(self, lane))
+    }
+    fn failed(&mut self, lane: usize) -> Result<bool, String> {
+        Ok(BaseChain::failed(self, lane))
+    }
+    fn stats(&self, lane: usize) -> ArithStats {
+        BaseChain::stats(self, lane)
+    }
+    fn steps(&mut self, range: std::ops::Range<u64>, bit: &dyn Fn(usize, u64) -> bool) -> Result<(), String> {
+        let mut times3 = vec![false; self.used];
+        for i in range {
+            for (lane, t) in times3.iter_mut().enumerate() {
+                *t = bit(lane, i);
+            }
+            let mut step = self.steps_done;
+            run(self, &times3, &mut step);
+            self.steps_done = step;
+        }
+        Ok(())
+    }
+}
+
 /// [`fermat_checked`] on a chain already made (the tests make one without the limit).
 fn fermat_on(ch: &mut BaseChain) -> Result<Vec<(bool, ArithStats)>, String> {
-    let used = ch.used;
-    let exps: Vec<Integer> = ch.modulus.iter().map(|v| Integer::from(v - 1u32)).collect();
+    fermat_with(ch)
+}
+
+/// The checked Fermat test of [`fermat_checked`] on any [`BaseSteps`] (the processor's chain or the card's): the
+/// same blocks, check, verdicts and fallbacks to GMP.
+pub fn fermat_with<C: BaseSteps + ?Sized>(ch: &mut C) -> Result<Vec<(bool, ArithStats)>, String> {
+    let used = ch.used();
+    let moduli: Vec<Integer> = (0..used).map(|lane| ch.modulus(lane).clone()).collect();
+    let exps: Vec<Integer> = moduli.iter().map(|v| Integer::from(v - 1u32)).collect();
     let bits = exps.iter().map(|e| u64::from(e.significant_bits())).max().unwrap_or(1);
-    let (t, l) = blocks(bits);
+    let (t, l) = ch.blocks(bits);
     let total = t * l;
     let skip = total - bits;
     // Bit i from the top of the padded exponent of a lane.
@@ -464,26 +540,24 @@ fn fermat_on(ch: &mut BaseChain) -> Result<Vec<(bool, ArithStats)>, String> {
         pos < bits && e.get_bit(pos as u32)
     };
     for lane in 0..used {
-        ch.set_one(lane);
+        ch.set_one(lane)?;
     }
-    let mut step = 0u64;
+    let all_failed = |ch: &mut C| -> Result<bool, String> {
+        for lane in 0..used {
+            if !ch.failed(lane)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    };
     let mut d: Vec<Integer> = vec![Integer::from(1u32); used];
     let mut before = d.clone();
     let mut end = d.clone();
     // S = Σ c_i per lane.
     let mut sums: Vec<Integer> = vec![Integer::new(); used];
-    let mut times3 = vec![false; used];
     for block in 0..t {
-        for i in block * l..(block + 1) * l {
-            if i < skip {
-                continue;
-            }
-            for (lane, e) in exps.iter().enumerate() {
-                times3[lane] = bit_of(e, i);
-            }
-            run(ch, &times3, &mut step);
-        }
-        if ch.all_failed() {
+        ch.steps((block * l).max(skip)..(block + 1) * l, &|lane, i| bit_of(&exps[lane], i))?;
+        if all_failed(ch)? {
             break;
         }
         for lane in 0..used {
@@ -491,55 +565,93 @@ fn fermat_on(ch: &mut BaseChain) -> Result<Vec<(bool, ArithStats)>, String> {
             let lo = (t - 1 - block) * l;
             let chunk = Integer::from(&exps[lane] >> lo as u32).keep_bits(l as u32);
             sums[lane] += chunk;
-            if ch.failed(lane) {
+            if ch.failed(lane)? {
                 continue;
             }
-            let y = ch.get(lane);
+            let y = ch.get(lane)?;
             if block == t - 1 {
                 before[lane] = d[lane].clone();
                 end[lane] = y.clone();
             }
             d[lane] *= &y;
-            d[lane] %= &ch.modulus[lane];
+            d[lane] %= &moduli[lane];
         }
     }
-    let lost: Vec<bool> = (0..used).map(|lane| ch.failed(lane)).collect();
+    let mut lost = vec![false; used];
+    for (lane, x) in lost.iter_mut().enumerate() {
+        *x = ch.failed(lane)?;
+    }
     // The check's L steps: from d_(t−1)·3^(S_hi), the bits of S_lo.
     let s_lo: Vec<Integer> = sums.iter().map(|s| Integer::from(s.keep_bits_ref(l as u32))).collect();
     for lane in (0..used).filter(|&lane| !lost[lane]) {
         let s_hi = Integer::from(&sums[lane] >> l as u32);
-        let n = &ch.modulus[lane];
+        let n = &moduli[lane];
         let mut start = Integer::from(3u32).pow_mod(&s_hi, n).expect("positive modulus");
         start *= &before[lane];
         start %= n;
-        ch.set(lane, &start);
+        ch.set(lane, &start)?;
     }
-    if !ch.all_failed() {
-        for i in 0..l {
-            for lane in 0..used {
-                times3[lane] = s_lo[lane].get_bit((l - 1 - i) as u32);
-            }
-            run(ch, &times3, &mut step);
+    if !all_failed(ch)? {
+        ch.steps(0..l, &|lane, i| s_lo[lane].get_bit((l - 1 - i) as u32))?;
+    }
+    let mut out = Vec::with_capacity(used);
+    for lane in 0..used {
+        let mut stats = ch.stats(lane);
+        let gmp = || crate::kind::base_proof::prp(&moduli[lane]);
+        if lost[lane] || ch.failed(lane)? {
+            stats.fft_fallbacks = 1;
+            out.push((gmp(), stats));
+            continue;
+        }
+        stats.gerbicz_checks = 1;
+        let right = ch.get(lane)?;
+        if right != d[lane] || d[lane].is_zero() {
+            stats.gerbicz_failures = 1;
+            out.push((gmp(), stats));
+            continue;
+        }
+        out.push((end[lane] == 1u32, stats));
+    }
+    Ok(out)
+}
+
+/// The balanced digits (each in (−b/2, b/2]) of a residue 0 ≤ x < N of the member at level n, base b, D = 2^n of
+/// them, whose value Σ d_j·b^j is x modulo N (the carry out of the top comes back as in the chain:
+/// −c at place 0, and for `cyclo-plus` also +c at place D/2). `pows[k]` = b^(2^k), k = 0..=n; b ≥ 3 (with b = 2
+/// the digits 0 and 1 cannot hold every residue). For the card's chain.
+pub fn residue_digits(member: BaseMember, x: &Integer, pows: &[Integer], n: u32) -> Vec<i64> {
+    let d = 1usize << n;
+    let b = pows[0].to_i64().expect("b fits");
+    let top = &pows[n as usize];
+    let (q, r) = x.clone().div_rem_euc(top.clone());
+    let mut digits = vec![0i64; d];
+    split(&r, pows, &mut digits);
+    // q is 0, or 1 for x = b^D (gfermat): b^D ≡ −1.
+    digits[0] -= q.to_i64().expect("q is 0 or 1");
+    let cyclo = member == BaseMember::CycloPlus;
+    for _ in 0..64 {
+        // One pass from the bottom, digits balanced; the carry c out of the top is c·b^D ≡ −c (gfermat) or
+        // c·(b^M − 1) (cyclo-plus), and the pass is made again until nothing leaves the top.
+        let mut c = 0i64;
+        for v in digits.iter_mut() {
+            let (q, r) = balanced(*v + c, b);
+            *v = r;
+            c = q;
+        }
+        if c == 0 {
+            return digits;
+        }
+        digits[0] -= c;
+        if cyclo {
+            digits[d / 2] += c;
         }
     }
-    let member_value = |lane: usize| ch.modulus[lane].clone();
-    Ok((0..used)
-        .map(|lane| {
-            let mut stats = ch.stats(lane);
-            let gmp = || crate::kind::base_proof::prp(&member_value(lane));
-            if lost[lane] || ch.failed(lane) {
-                stats.fft_fallbacks = 1;
-                return (gmp(), stats);
-            }
-            stats.gerbicz_checks = 1;
-            let right = ch.get(lane);
-            if right != d[lane] || d[lane].is_zero() {
-                stats.gerbicz_failures = 1;
-                return (gmp(), stats);
-            }
-            (end[lane] == 1u32, stats)
-        })
-        .collect())
+    panic!("vsq: a residue below N always settles");
+}
+
+/// The value Σ d_j·b^j of D = 2^n digits (`pows[k]` = b^(2^k)), not reduced. For the card's chain.
+pub fn digits_value(digits: &[i64], pows: &[Integer]) -> Integer {
+    value_of(digits, pows)
 }
 
 /// t = q·b + r with r in (−b/2, b/2].
@@ -736,6 +848,38 @@ mod tests {
                             assert_eq!(caught, (0, 1), "{member:?} at {at} lane {lane}: round-off not seen");
                         }
                     }
+                }
+            }
+        }
+    }
+
+    /// The digits handed to the card: balanced, and their value is the residue modulo N, for N − 1, b^D, 0, 1 and
+    /// random residues, even and odd b (from 3), both members, small and large b.
+    #[test]
+    fn residue_digits_round_trip() {
+        let mut rng = Rng(5);
+        for member in [GFermat, CycloPlus] {
+            for (b, n) in [(4u64, 3u32), (10, 4), (1000, 6), (65_536, 7), (4_000_000, 5), (4_000_001, 6), (3, 8)] {
+                if member == GFermat && b % 2 == 1 {
+                    continue;
+                }
+                let modulus = member.value(b, n);
+                let mut pows = vec![Integer::from(b)];
+                for k in 1..=n as usize {
+                    let s = Integer::from(&pows[k - 1] * &pows[k - 1]);
+                    pows.push(s);
+                }
+                let mut xs = vec![Integer::new(), Integer::from(1u32), Integer::from(&modulus - 1u32)];
+                if member == GFermat {
+                    xs.push(pows[n as usize].clone());
+                }
+                xs.extend((0..20).map(|_| random_below(&mut rng, &modulus)));
+                for x in xs.iter().filter(|x| **x < modulus) {
+                    let d = residue_digits(member, x, &pows, n);
+                    assert_eq!(d.len(), 1 << n);
+                    assert!(d.iter().all(|&v| 2 * v.abs() <= b as i64), "{member:?} b {b} n {n}: {d:?}");
+                    let v = (digits_value(&d, &pows) - x) % &modulus;
+                    assert_eq!(v, 0, "{member:?} b {b} n {n} x {x}");
                 }
             }
         }

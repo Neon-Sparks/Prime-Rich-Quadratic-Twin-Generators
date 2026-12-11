@@ -24,6 +24,7 @@ use kt_core::sparsehunt::SparseSpec;
 use kt_core::kind::spiral::{SpiralKind, SpiralParams};
 use kt_core::spiralhunt::SpiralSpec;
 use kt_core::search::{self, Chain, DepthRule, HuntConfig, HuntRecord, ModeSpec, Need, Target};
+use kt_core::device::BaseDevice;
 use kt_gpu::batch::CardDevice;
 use rug::Integer;
 use std::path::{Path, PathBuf};
@@ -269,7 +270,8 @@ enum Cmd {
         a: RecordArgs,
         /// Where the rate is measured: cpu (the processor's load trial, or threads / its test time), gpu (the
         /// card's batch trial after its check at the size) or auto (default: the faster of the two; the processor
-        /// where no card is found). The kinds of a base b and the sparse kinds: the processor only.
+        /// where no card is found). The kinds of a base b: gpu for gfermat, cyclo-plus and cyclo at n = 11 to 19
+        /// (with --no-trial and no --rate: not estimated), auto the processor. The sparse kinds: the processor only.
         #[arg(long, value_parser = ["cpu", "gpu", "auto"], default_value = "auto")]
         device: String,
         /// The graphics card's number in `kt devices`.
@@ -611,8 +613,10 @@ struct HuntOpts {
     /// that --card names, for record hunts in the checked order inside the card's table (5000 to about 75,700,000
     /// digits, K below 2^47); the card's kernels are checked at the hunt's size and a short batch trial picks the
     /// batch and gives the test time the sieve depth is set by; no card, or a failed check, is an error. The device
-    /// may change when a tag is resumed. The kinds of a base b, the sparse and the spiral kinds run on the processor
-    /// only: auto gives the processor and gpu is refused.
+    /// may change when a tag is resumed. The kinds of a base b: gpu runs the Fermat tests of the first member of
+    /// gfermat, cyclo-plus and cyclo on the card at n = 11 to 19 and b up to its proved limit at that n (give --n
+    /// and a range of b; outside it gpu is refused), auto gives the processor. cyclo-minus, the sparse and the
+    /// spiral kinds run on the processor only: auto gives the processor and gpu is refused.
     #[arg(long, value_parser = ["cpu", "gpu", "auto"], default_value = "auto")]
     device: String,
     /// With --device gpu or auto: the graphics card's number in `kt devices`. A number with no card is an error.
@@ -814,8 +818,12 @@ fn kinds_text() -> String {
     }
     s.push('\n');
     for note in [
-        "gfermat, cyclo-plus, cyclo-minus and cyclo run on the processor only (no graphics card): b^(2^n)+1 and the +1 \
-         cyclotomic member have the program's own checked test (--reduce vfft, where it takes n and b), the rest GMP",
+        "gfermat, cyclo-plus and cyclo take the graphics card (--device gpu) for the Fermat tests of their first member \
+         at n = 11 to 19, for b up to a limit proved for each n (b^(2^n)+1: 64,723,556 at n = 11 down to 4,045,218 at \
+         n = 19; kt kinds --json lists them all), with exact arithmetic under the Gerbicz check; the proofs, the later \
+         members and every b the card does not take run on the processor. cyclo-minus runs on the processor only. On \
+         the processor b^(2^n)+1 and the +1 cyclotomic member have the program's own checked test (--reduce vfft, \
+         where it takes n and b), the rest GMP",
         "roof, gm-norm and em-norm run on the processor only, with GMP: one test per candidate, which is also the proof \
          (Proth's test; for em-norm Pocklington's with F = 3^((p+1)/2), cubings under the Gerbicz check) (no graphics \
          card)",
@@ -1793,15 +1801,62 @@ fn range_target(any: AnyKind, o: &HuntOpts, tag: &str, ranged: bool) -> Result<O
     })
 }
 
-/// `kt hunt record` for a kind of the base family: on the processor with GMP; --device gpu is refused.
+/// The card for a hunt of the base family (`--device gpu`): the refusals of [`front::base_card_refusal`], card number
+/// `index` opened, its chain checked against GMP at the hunt's n and b, the batch trial, and the device with the
+/// trial's batch; `cfg` gets the report. Every reason not to use the card is an error.
+fn base_card_for_hunt(cfg: &mut HuntConfig, spec: &BaseSpec, index: usize) -> Result<kt_gpu::base::BaseCardDevice, String> {
+    let tag = cfg.tag.clone();
+    if let Some(why) = front::base_card_refusal(&cfg.target, spec)? {
+        return Err(format!("--device gpu: {why}; use --device cpu"));
+    }
+    let plan = kt_core::basehunt::plan_base(&cfg.target, spec)?;
+    let m = spec.kind.members()[0];
+    let b0 = if kt_gpu::base::card_takes(m, plan.lo, plan.n) { plan.lo } else { plan.b_of(plan.candidates - 1) };
+    let mut card = kt_gpu::Card::open(index)?;
+    let name = card.info().name.clone();
+    kt_gpu::base::check_at(&mut card, m, b0, plan.n, 64)
+        .map_err(|e| format!("--device gpu: the graphics card {name} failed its check at the hunt's size ({e}); use --device cpu"))?;
+    human(&format!("[{tag}] the graphics card {name} passed its check at n = {}, b = {b0} (64 steps against GMP)", plan.n));
+    let report = kt_gpu::base::base_trial(&mut card, m, b0, plan.n, 1.0)?;
+    human(&format!("[{tag}] the card's arithmetic at this size: {}", report.arith));
+    for &(b, rate) in &report.trial {
+        let taken = if b == report.batch { "  <- taken" } else { "" };
+        human(&format!("[{tag}] batch trial on {name}: batch {b}: {rate:.3} tests/s{taken}"));
+    }
+    emit(
+        "trial",
+        json!({
+            "device": "gpu",
+            "name": name,
+            "card": index,
+            "arith": report.arith,
+            "rows": report.trial.iter().map(|&(b, r)| json!({ "batch": b, "tests_per_second": r })).collect::<Vec<_>>(),
+            "batch": report.batch,
+            "tests_per_second": report.tests_per_second,
+            "kept": false,
+        }),
+    );
+    let dev = kt_gpu::base::BaseCardDevice::new(card).with_batch(plan.n, report.batch);
+    cfg.device_report = Some(report);
+    Ok(dev)
+}
+
+/// `kt hunt record` for a kind of the base family: on the processor (GMP or the program's own checked test), or
+/// with --device gpu the Fermat tests of the first member on the graphics card where it takes them.
 fn cmd_hunt_base(t: Target, spec: BaseSpec, o: &HuntOpts, tag: String) -> Result<(), String> {
     let kind = spec.kind;
     let any = AnyKind::Base(kind);
     if o.device == "gpu" {
-        return Err(format!(
-            "kind {} runs on the processor only (the program's own checked test or GMP): the graphics card does not take it (use --device cpu or auto)",
-            kind.name()
-        ));
+        if let Some(why) = front::base_card_refusal(&t, &spec)? {
+            return Err(if kind.members()[0] == kt_core::kind::base::BaseMember::CycloMinus {
+                format!("{why} (use --device cpu or auto)")
+            } else {
+                format!("--device gpu: {why}; use --device cpu")
+            });
+        }
+        if o.card > 0 && o.card >= kt_gpu::devices().len() {
+            return Err(kt_gpu::card::no_such_card(o.card, kt_gpu::devices().len()));
+        }
     }
     let results = o.results.clone().unwrap_or_else(default_results);
     let threads = threads_or_all(o.threads);
@@ -1837,10 +1892,22 @@ fn cmd_hunt_base(t: Target, spec: BaseSpec, o: &HuntOpts, tag: String) -> Result
         "off" => Some(false),
         _ => None,
     };
-    let why = if o.device == "auto" { "the processor: this kind runs there only (GMP, or the program's own checked test for its +1 members)" } else { "asked for (--device cpu)" };
+    let card = if o.device == "gpu" { Some(base_card_for_hunt(&mut cfg, &spec, o.card)?) } else { None };
+    let why = match (o.device.as_str(), &card) {
+        ("gpu", _) => "asked for (--device gpu)",
+        ("auto", _) => "the processor: --device auto runs the kinds of a base b on the processor (GMP, or the program's own checked test for the +1 members); give --device gpu for the graphics card",
+        _ => "asked for (--device cpu)",
+    };
     emit(
         "device",
-        json!({ "device": "cpu", "asked": o.device, "name": null, "card": null, "threads": threads, "why": why }),
+        json!({
+            "device": if card.is_some() { "gpu" } else { "cpu" },
+            "asked": o.device,
+            "name": card.as_ref().map(|c| c.base_name()),
+            "card": card.is_some().then_some(o.card),
+            "threads": threads,
+            "why": why,
+        }),
     );
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
@@ -1854,7 +1921,7 @@ fn cmd_hunt_base(t: Target, spec: BaseSpec, o: &HuntOpts, tag: String) -> Result
         }
     });
     cfg.progress = PROGRESS.get().cloned();
-    let rec = search::hunt_with(&cfg, &stop, None)?;
+    let rec = search::hunt_with(&cfg, &stop, card.as_ref().map(|c| c as &dyn FermatDevice))?;
     human(&format!(
         "{}: {}, {} tests of the first member {} ({} prime), {} tests of later members, depth {}, {:.2} s",
         rec.tag,
@@ -2345,7 +2412,7 @@ fn run() -> Result<(), String> {
         }
         Cmd::Kinds { json: true } => print_json(&front::kinds_json()),
         Cmd::Selftest { card, json, .. } => cmd_selftest(card, json),
-        Cmd::Estimate { kind: AnyKind::Base(bk), a, device, threads, depth, rate, no_trial, hours, finds, json, .. } => {
+        Cmd::Estimate { kind: AnyKind::Base(bk), a, device, card, threads, depth, rate, no_trial, hours, finds, json } => {
             let (target, spec) = base_request(bk, &a)?;
             let ask = front::BaseEstimateAsk {
                 target,
@@ -2357,6 +2424,7 @@ fn run() -> Result<(), String> {
                 trial: !no_trial,
                 hours,
                 finds: finds.and_then(Finds::count),
+                card,
             };
             let v = front::estimate_base(&ask, &mut |line| eprintln!("{line}"))?;
             if json {
@@ -3029,7 +3097,8 @@ mod tests {
         }
     }
 
-    /// The kinds of a base b on the command line: listed by `kt kinds` (and --json, processor only), their options
+    /// The kinds of a base b on the command line: listed by `kt kinds` (and --json, with the card's levels and limits
+    /// on b for the kinds whose first member it takes), their options
     /// parsed and checked, the other commands refusing them plainly.
     #[test]
     fn base_kinds_on_the_command_line() {
@@ -3037,12 +3106,20 @@ mod tests {
         for k in ["gfermat", "cyclo-plus", "cyclo-minus", "cyclo"] {
             assert!(text.lines().any(|l| l.split(' ').next() == Some(k)), "{k}: {text}");
         }
-        assert!(text.contains("run on the processor only, with GMP"));
+        assert!(text.contains("cyclo-minus runs on the processor only"));
         let j = front::kinds_json();
-        let cyclo = j["kinds"].as_array().unwrap().iter().find(|k| k["name"] == "cyclo").unwrap().clone();
-        assert_eq!((cyclo["count"].as_u64(), cyclo["devices"].clone()), (Some(2), json!(["cpu"])));
-        let gf = j["kinds"].as_array().unwrap().iter().find(|k| k["name"] == "gfermat").unwrap().clone();
+        let find = |name: &str| j["kinds"].as_array().unwrap().iter().find(|k| k["name"] == name).unwrap().clone();
+        let cyclo = find("cyclo");
+        assert_eq!((cyclo["count"].as_u64(), cyclo["devices"].clone()), (Some(2), json!(["cpu", "gpu"])));
+        let gf = find("gfermat");
         assert_eq!((gf["count"].as_u64(), gf["base"].as_bool()), (Some(1), Some(true)));
+        let g = &gf["limits"]["gpu"];
+        assert_eq!((g["n_min"].as_u64(), g["n_max"].as_u64(), g["b_min"].as_u64()), (Some(11), Some(19), Some(3)));
+        assert_eq!((g["b_max"]["11"].as_u64(), g["b_max"]["19"].as_u64()), (Some(64_723_556), Some(4_045_218)));
+        assert_eq!(find("cyclo-plus")["limits"]["gpu"]["b_max"]["16"].as_u64(), Some(11_184_798));
+        let minus = find("cyclo-minus");
+        assert_eq!(minus["devices"], json!(["cpu"]));
+        assert!(minus["limits"]["gpu"].is_null());
         let parse = |a: &[&str]| Cli::try_parse_from(a.iter().copied());
         let record = |a: &[&str]| match parse(a).unwrap().cmd {
             Cmd::Hunt { mode: HuntMode::Record { a, o } } => (a, o),
@@ -3311,20 +3388,38 @@ mod tests {
         let cli = Cli::try_parse_from(["kt", "hunt", "record", "--kind", "gfermat", "--digits", "50", "--device", "gpu"]).unwrap();
         let Cmd::Hunt { mode: HuntMode::Record { a, o } } = cli.cmd else { panic!() };
         let (t, spec) = base_request(&GFERMAT, &a).unwrap();
+        // 50 digits is far below the card's levels (n from 11 to 19): refused, with the card's own reason.
         let e = cmd_hunt_base(t.clone(), spec, &o, "never_made".into()).unwrap_err();
-        assert!(e.contains("processor only") && e.contains("graphics card"), "{e}");
-        let ask = |device: &str, rate: Option<f64>| front::BaseEstimateAsk {
+        assert!(e.contains("does not take") && e.contains("graphics card") && e.contains("n from 11 to 19"), "{e}");
+        let ask = |t: &Target, spec: BaseSpec, device: &str, rate: Option<f64>, trial: bool| front::BaseEstimateAsk {
             target: t.clone(),
             spec,
             device: device.into(),
             threads: Some(4),
             depth: None,
             rate,
-            trial: true,
+            trial,
             hours: None,
             finds: None,
+            card: 0,
         };
-        assert!(front::estimate_base(&ask("gpu", Some(1.0)), &mut |_| {}).unwrap_err().contains("processor only"));
+        assert!(front::estimate_base(&ask(&t, spec, "gpu", Some(1.0), true), &mut |_| {}).unwrap_err().contains("does not take"));
+        // The −1 cyclotomic member: the processor only, as before.
+        let cli = Cli::try_parse_from(["kt", "hunt", "record", "--kind", "cyclo-minus", "--digits", "50", "--device", "gpu"]).unwrap();
+        let Cmd::Hunt { mode: HuntMode::Record { a, o } } = cli.cmd else { panic!() };
+        let (tm, sm) = base_request(&kt_core::kind::base::CYCLO_MINUS, &a).unwrap();
+        let e = cmd_hunt_base(tm.clone(), sm, &o, "never_made".into()).unwrap_err();
+        assert!(e.contains("processor only") && e.contains("graphics card"), "{e}");
+        assert!(front::estimate_base(&ask(&tm, sm, "gpu", Some(1.0), true), &mut |_| {}).unwrap_err().contains("processor only"));
+        // At a level the card takes: a given rate is used, and with --no-trial and no rate it is not estimated.
+        let cli = Cli::try_parse_from(["kt", "estimate", "--kind", "gfermat", "--n", "11", "--b-lo", "1000", "--b-hi", "2000"]).unwrap();
+        let Cmd::Estimate { a, .. } = cli.cmd else { panic!() };
+        let (tc, sc) = base_request(&GFERMAT, &a).unwrap();
+        let v = front::estimate_base(&ask(&tc, sc, "gpu", Some(5.0), true), &mut |_| {}).unwrap();
+        assert_eq!((v["device"].as_str(), v["rate_source"].as_str(), v["n"].as_u64()), (Some("gpu"), Some("given"), Some(11)));
+        let v = front::estimate_base(&ask(&tc, sc, "gpu", None, false), &mut |_| {}).unwrap();
+        assert!(v["rate"].is_null() && v["seconds_per_find"].is_null() && v["chance"].is_null(), "{v}");
+        let ask = |device: &str, rate: Option<f64>| ask(&t, spec, device, rate, true);
         let v = front::estimate_base(&ask("auto", Some(10.0)), &mut |_| {}).unwrap();
         assert_eq!((v["device"].as_str(), v["digits"].as_u64(), v["depth_source"].as_str()), (Some("cpu"), Some(50), Some("fixed rule")));
         assert!(v["tests_per_find"].as_f64().unwrap() > 1.0);

@@ -5,10 +5,12 @@
 //! product ([`model`]), checked against GMP, and the card itself ([`card`]): OpenCL loaded when the program
 //! runs, the kernels of T50's two-prime transform with T51's joins, checked against the model word for word; the
 //! whole checked test of a batch and [`batch::CardDevice`], in three stages a hunt overlaps; the self-test and the
-//! bench ([`selftest`]); and the batch trial at the start of a hunt on the card ([`trial`]).
+//! bench ([`selftest`]); the batch trial at the start of a hunt on the card ([`trial`]); and the checked test of
+//! b^(2^n) + 1 and Φ_(3·2^n)(b) on the card ([`base`]).
 #![deny(unsafe_code)]
 
 pub mod arith;
+pub mod base;
 pub mod batch;
 #[allow(unsafe_code)] // OpenCL buffers and kernel launches go through unsafe calls of opencl3.
 pub mod card;

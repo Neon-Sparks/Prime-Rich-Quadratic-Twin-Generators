@@ -395,11 +395,33 @@ pub fn form_from_json(v: &Value) -> Result<HuntForm, Vec<FieldError>> {
     let exact_digits = v["exact_digits"].as_bool().unwrap_or(true);
     let mut size = SizeFields::default();
     if let Ok(any) = kt_core::kind::any_by_name(&kind) {
-        if any.power2().is_none() && device == "gpu" {
+        if !any.devices().contains(&"gpu") && device == "gpu" {
             errors.push(FieldError::new("device", "This kind runs on the processor only. Choose Automatic or the processor."));
         }
         if digits > 0 {
             size = size_from_json(v, any, digits, &mut errors);
+        }
+        // A kind of a base b on the card: the level n from 11 to 19 and the start of the range of b inside the
+        // card's limit at that n (the hunt checks the whole range again when it starts).
+        if let (Some(bk), "gpu") = (any.base(), device.as_str()) {
+            use kt_gpu::base::{card_limit, N_CARD_MAX, N_CARD_MIN};
+            let m = bk.members()[0];
+            match (size.n, card_limit(m, size.n.unwrap_or(0))) {
+                _ if !any.devices().contains(&"gpu") => {}
+                (None, _) => errors.push(FieldError::new(
+                    "device",
+                    format!("The graphics card needs the level n (from {N_CARD_MIN} to {N_CARD_MAX}) and a range of b, under More settings."),
+                )),
+                (Some(_), None) => errors.push(FieldError::new(
+                    "device",
+                    format!("The graphics card takes this form at n from {N_CARD_MIN} to {N_CARD_MAX}. Choose another n, Automatic or the processor."),
+                )),
+                (Some(n), Some(lim)) if size.b_lo.is_some_and(|lo| lo > lim) => errors.push(FieldError::new(
+                    "device",
+                    format!("At n = {n} the graphics card takes b up to {lim}. Choose a smaller b, Automatic or the processor."),
+                )),
+                _ => {}
+            }
         }
     }
     if errors.is_empty() {
@@ -803,8 +825,23 @@ mod tests {
         let mut w = v.clone();
         w["n"] = json!(30);
         assert_eq!(field(&w), ["n"]);
+        // The card: refused at n = 8 (it takes n from 11 to 19) and without n, taken at n = 12 with b inside its
+        // limit, refused for cyclo-minus at any n.
         let mut w = v.clone();
         w["device"] = json!("gpu");
+        assert_eq!(field(&w), ["device"]);
+        let mut w = v.clone();
+        (w["device"], w["n"], w["b_lo"], w["b_hi"]) = (json!("gpu"), json!(12), json!(100_000), json!(101_000));
+        let a = hunt_args(&form_from_json(&w).unwrap(), Path::new("r"));
+        assert!(a.windows(2).any(|p| p == ["--device", "gpu"]), "{a:?}");
+        w["b_lo"] = json!(50_000_000);
+        w["b_hi"] = json!(50_001_000);
+        assert_eq!(field(&w), ["device"], "above the card's limit at n = 12");
+        let mut w = form();
+        (w["kind"], w["device"], w["digits"]) = (json!("gfermat"), json!("gpu"), json!(1000));
+        assert_eq!(field(&w), ["device"], "no level n given");
+        w["kind"] = json!("cyclo-minus");
+        (w["n"], w["b_lo"], w["b_hi"]) = (json!(12), json!(1000), json!(2000));
         assert_eq!(field(&w), ["device"]);
         // 3 digits at n = 8: no b gives it.
         let mut w = form();

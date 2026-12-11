@@ -255,7 +255,8 @@
     power2: { letters: 'K and m are whole numbers the program chooses. K is odd; 2^m means 2 multiplied by itself m times.',
               cpu: 'Why only the processor? The graphics card part of kt tests numbers of the form K·2^m − 1; this form starts with K·2^m + 1.' },
     base: { letters: 'b is the base, a whole number the program chooses; n is the level. b^(2^n) means b multiplied by itself 2^n times.',
-            cpu: 'Why only the processor? This form is built on powers of a base b; kt tests it with GMP on the processor, and the graphics card does not take it yet.' },
+            cpu: 'Why only the processor? The graphics card part of kt tests b^(2^n) + 1 and b^(2^n) − b^(2^(n−1)) + 1; this form starts with b^(2^n) − b^(2^(n−1)) − 1, which kt tests on the processor.',
+            gpu: 'On the graphics card: the Fermat tests of the first number, for n from 11 to 19 and b up to a limit proved for each n (about 64 million at n = 11, 4 million at n = 19); the rest, and every proof, on the processor. Give n and a range of b to use the card.' },
     sparse: { letters: 'k, m and p are whole numbers the program chooses, p a prime. 3^p means 3 multiplied by itself p times; i is the square root of −1 and ω a complex cube root of 1.',
               cpu: 'Why only the processor? This form is a sum of a few powers of 2 or 3; kt tests it with GMP on the processor, and the graphics card does not take it yet.' },
     spiral: { letters: 'z = a + b·i is a point of the square grid (i is the square root of −1), or z = a + b·ω of the triangular grid (ω is a cube root of 1 other than 1); a and b are whole numbers the program chooses. z^L means z multiplied by itself L times; |x|² is the square of the size of x, and Norm is the same for the triangular grid. Each probable prime is proved with an elliptic curve, a proof that costs about forty tests of the same size in short trials; not yet measured in a recorded test.',
@@ -292,7 +293,7 @@
           el('div', { class: 'small' }, eqNode(k.line)),
           el('div', { class: 'tags' },
             el('span', { class: 'tag' }, eqNode('Proved by ' + proofLine(k))),
-            gpu ? el('span', { class: 'tag', text: 'Runs on the processor and the graphics card' })
+            gpu ? el('span', { class: 'tag', title: FAMILY[g].gpu || '', text: g === 'base' ? 'Runs on the processor and the graphics card (n from 11 to 19)' : 'Runs on the processor and the graphics card' })
                 : el('span', { class: 'tag cpu', title: FAMILY[g].cpu, text: 'Runs on the processor only' })));
         box.appendChild(label);
       });
@@ -367,7 +368,10 @@
   function renderLimits() {
     var k = kindOf(S.kind), g = cardLimits(k);
     var proc = 'Processor: any size; above about 20,000 digits the processor is slow.';
-    $('limits').textContent = g ? 'Graphics card: ' + num(g.digits_min) + ' to about ' + num(g.digits_max) + ' digits. ' + proc : proc;
+    var card = !g ? '' : g.n_min !== undefined
+      ? 'Graphics card: the first number of each b, for n from ' + g.n_min + ' to ' + g.n_max + ' and b up to ' + num(g.b_max[String(g.n_min)]) + ' at n = ' + g.n_min + ' down to ' + num(g.b_max[String(g.n_max)]) + ' at n = ' + g.n_max + '. '
+      : 'Graphics card: ' + num(g.digits_min) + ' to about ' + num(g.digits_max) + ' digits. ';
+    $('limits').textContent = card + proc;
   }
 
   // ---------------------------------------------------------------- devices
@@ -379,10 +383,19 @@
     var d = digits || S.digits;
     if (!g) {
       var fam = familyOf(k);
-      if (fam === 'base') return 'this form is built on powers of a base b, which the graphics card does not test yet';
+      if (fam === 'base') return 'this form starts with b^(2^n) − b^(2^(n−1)) − 1, which the graphics card does not test';
       if (fam === 'sparse') return 'this form is a sum of a few powers of 2 or 3, which the graphics card does not test yet';
       if (fam === 'spiral') return 'this form is proved with an elliptic curve on the processor, and the graphics card does not test it';
       return 'this form starts with K·2^m + 1, which the graphics card does not test';
+    }
+    if (g.n_min !== undefined) {
+      // A form of a base b: the card takes n from n_min to n_max and b up to b_max[n]; the hunt checks the range.
+      var n = fieldNumber('size-n');
+      if (n === null) return 'give the level n (from ' + g.n_min + ' to ' + g.n_max + ') and a range of b to use the graphics card';
+      if (n < g.n_min || n > g.n_max) return 'the graphics card takes n from ' + g.n_min + ' to ' + g.n_max;
+      var lo = fieldNumber('size-b-lo');
+      if (lo !== null && lo > g.b_max[String(n)]) return 'at n = ' + n + ' the graphics card takes b up to ' + num(g.b_max[String(n)]);
+      return null;
     }
     if (d < g.digits_min) return 'the graphics card takes ' + num(g.digits_min) + ' digits and more';
     if (d > g.digits_max) return 'the graphics card takes up to about ' + num(g.digits_max) + ' digits';
@@ -661,6 +674,8 @@
     $(id).addEventListener('input', formChanged);
     $(id).addEventListener('change', formChanged);
   });
+  // The card's choice for a form of a base b depends on n and b.
+  ['size-n', 'size-b-lo'].forEach(function (id) { $(id).addEventListener('change', renderDevices); });
   $('tag').addEventListener('input', function () { S.tagEdited = $('tag').value.trim() !== ''; planSoon(); });
   $('results').addEventListener('change', async function () {
     try { await api('/api/results', { path: $('results').value }); formChanged(); } catch (e) { /* shown by the bar */ }

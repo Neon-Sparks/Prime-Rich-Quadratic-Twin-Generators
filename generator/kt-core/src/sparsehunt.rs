@@ -837,6 +837,8 @@ pub(crate) fn hunt_sparse_locked(cfg: &HuntConfig, spec: &SparseSpec, stop: &Ato
         spot_check: 0,
         simd: String::new(),
         device: "cpu".into(),
+        card_tests: None,
+        card_to_processor: None,
     };
     let fail = |rec: &mut HuntRecord, e: String| -> String {
         rec.sessions.push(session(rec, format!("error: {e}")));

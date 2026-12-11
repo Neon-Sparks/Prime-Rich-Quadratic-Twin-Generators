@@ -85,6 +85,8 @@ pub struct Card {
     info: CardInfo,
     device: Device,
     set: Option<Setup>,
+    /// The base family's chain ([`Card::load_base`]).
+    bset: Option<BaseSetup>,
     queue: CommandQueue,
     ctx: Context,
     /// The programs built so far, by their whole build options (the arithmetic, the batch size and m's layout).
@@ -123,7 +125,7 @@ fn open_from(lib: Option<&OsStr>, index: usize) -> Result<Card, String> {
     let (dev, info) = list.swap_remove(index);
     let ctx = Context::from_device(&dev).map_err(cl_err("making a context"))?;
     let queue = CommandQueue::create_default_with_properties(&ctx, 0, 0).map_err(cl_err("making a queue"))?;
-    Ok(Card { info, device: dev, set: None, queue, ctx, programs: HashMap::new(), compiles: 0, reads: Cell::new(Reads::default()), calls: Cell::new(0) })
+    Ok(Card { info, device: dev, set: None, bset: None, queue, ctx, programs: HashMap::new(), compiles: 0, reads: Cell::new(Reads::default()), calls: Cell::new(0) })
 }
 
 /// A point in the card's queue ([`Card::mark`]).
@@ -237,6 +239,36 @@ struct Setup {
     _bufs: Vec<Buffer<cl_uint>>,
 }
 
+/// What the base family's chain keeps on the card (`kernels.cl`, BASE): the digits of every number (D = len/2 signed
+/// digits base b each), the bits of the exponent for the steps of one call, the numbers' flags, the transform's
+/// kernels of one square and the kernel `bstep`.
+struct BaseSetup {
+    batch: usize,
+    half: usize,
+    bw: usize,
+    digits: Buffer<cl_uint>,
+    bits: Buffer<cl_uint>,
+    flags: Buffer<cl_uint>,
+    square: Vec<Kn>,
+    bstep: Kn,
+    _bufs: Vec<Buffer<cl_uint>>,
+}
+
+/// The card memory of the base family's chain for a batch of `b` numbers at length `len` with `bw` words of
+/// exponent bits per number, in bytes; an error naming the batch when the card's memory is too small.
+pub fn base_memory_check(len: usize, b: usize, bw: usize, memory_bytes: u64) -> Result<u64, String> {
+    let words = b * len / 2 + 2 * 2 * b * len + 2 * 2 * len + b * bw + 5 * b;
+    let need = 4 * words as u64;
+    if need > memory_bytes {
+        return Err(format!(
+            "graphics card: a batch of {b} numbers at length {len} needs {} MB of card memory; the card has {} MB",
+            need >> 20,
+            memory_bytes >> 20
+        ));
+    }
+    Ok(need)
+}
+
 /// The card memory a batch of `b` numbers in the arithmetic `a` needs (the digit buffers, two transform buffers of
 /// one array per prime, t, the twiddles and K'), in bytes; an error naming the batch and the memory when the
 /// card's `memory_bytes` are too few. Needs no call to the card, so a batch can be refused before the processor's
@@ -317,6 +349,7 @@ impl Card {
     pub fn load_signed(&mut self, a: &Arith, ks: &[u64], m: u32, plus: bool) -> Result<(), String> {
         self.called();
         self.set = None;
+        self.bset = None;
         self.reads.set(Reads::default());
         let b = ks.len();
         if b == 0 {
@@ -561,6 +594,237 @@ impl Card {
             _bufs: vec![abuf, b2, tb, kdb, twfb, twib],
         });
         Ok(())
+    }
+
+    /// Builds the kernels of the base family's chain (`kernels.cl` built with BASE = `base`: 1 for b^(2^n) + 1, 2 for
+    /// Φ_(3·2^n)(b)) for the transform of the arithmetic `a` (two primes; its outer passes, local stages and work
+    /// group; its digit size is not used) and a batch of `params.len()` numbers, each with its [b, K, ⌈b/2⌉, h]
+    /// (`crate::base`), and `bw` words of exponent bits per number per call of [`Card::base_steps`]. Replaces an
+    /// earlier batch of either chain.
+    pub fn load_base(&mut self, a: &Arith, params: &[[u32; 4]], base: u32, bw: usize) -> Result<(), String> {
+        self.called();
+        self.set = None;
+        self.bset = None;
+        self.reads.set(Reads::default());
+        let b = params.len();
+        if b == 0 || bw == 0 {
+            return Err("graphics card: an empty batch".into());
+        }
+        if !(1..=2).contains(&base) || a.primes != 2 {
+            return Err("graphics card: the base family's chain takes b^(2^n)+1 or the +1 cyclotomic member, with two primes".into());
+        }
+        let len = a.len;
+        let len_log = len.trailing_zeros();
+        let lfirst = a.outer.is_empty();
+        if !len.is_power_of_two()
+            || len < 1 << 12
+            || a.outer.len() > 2
+            || a.outer.contains(&0)
+            || a.outer.iter().sum::<u32>() + a.local != len_log
+            || (lfirst && a.local != len_log)
+        {
+            return Err(format!("graphics card: passes {:?} and {} local stages do not make length {len}", a.outer, a.local));
+        }
+        let half = len / 2;
+        let need = base_memory_check(len, b, bw, self.info.memory_bytes)?;
+        let max_alloc = self.device.max_mem_alloc_size().map_err(cl_err("asking the largest allocation"))?;
+        if 4 * 2 * (b as u64) * (len as u64) > max_alloc {
+            return Err(format!(
+                "graphics card: a batch of {b} numbers at length {len} needs one buffer of {} MB; the card's largest \
+                 allocation is {} MB (a smaller batch fits)",
+                (8 * (b as u64) * (len as u64)) >> 20,
+                max_alloc >> 20
+            ));
+        }
+        let max_wg = self.device.max_work_group_size().map_err(cl_err("asking the work-group size"))?;
+        let lmem = self.device.local_mem_size().map_err(cl_err("asking the local memory"))?;
+        let lneed = 4 * ((1u64 << a.local) + ((1u64 << a.local) >> 5));
+        if a.lwg > max_wg || lneed > lmem {
+            return Err(format!(
+                "graphics card: the kernels need {} threads per group and {lneed} bytes of local memory; the card has {max_wg} and {lmem}",
+                a.lwg
+            ));
+        }
+        let r = a.outer.first().copied().unwrap_or(0);
+        let mid = a.outer.get(1).copied();
+        let ctx = &self.ctx;
+        let queue = &self.queue;
+        let (p1, p2) = (PRIMES[0], PRIMES[1]);
+        let leninv = |p: u64| powmod(len as u64, p - 2, p);
+        let sc = |p: u64| to_mont(to_mont(leninv(p), p) as u64, p);
+        let g12 = to_mont(powmod(p1, p2 - 2, p2), p2);
+        // The K·2^m numbers' options (NK, J2, D, Q0, LB) are needed by the source and not used by this chain.
+        let opts_base = format!(
+            "-DP1={p1}u -DP2={p2}u -DNK={NK} -DJ2={J2} -DLEN_LOG={len_log} -DB={b} -DD=21 -DQ0={} -DLB={LB} \
+             -DP1INV={}u -DP2INV={}u -DSC1={}u -DSC2={}u -DG12={g12}u -DBASE={base}",
+            half / 21,
+            inv32(p1 as u32),
+            inv32(p2 as u32),
+            sc(p1),
+            sc(p2)
+        );
+        let local = format!("-DLOGM={s} -DLS={s} -DLWG={}{}", a.lwg, if lfirst { " -DLFIRST" } else { "" }, s = a.local);
+        let mut opts = vec![format!("{opts_base} {local}")];
+        if !lfirst {
+            opts.push(format!("{opts_base} -DLOGR={r}"));
+        }
+        if let Some(r2) = mid {
+            opts.push(format!("{opts_base} -DLOGR={r2}"));
+        }
+        if self.programs.len() + opts.len() > PROGRAMS_KEPT {
+            self.programs.clear();
+        }
+        for o in &opts {
+            if !self.programs.contains_key(o) {
+                let p = Program::create_and_build_from_source(ctx, SRC, o)
+                    .map_err(|log| format!("graphics card: building the kernels failed:\n{log}"))?;
+                self.compiles += 1;
+                self.programs.insert(o.clone(), p);
+            }
+        }
+        let progs = &self.programs;
+        let main = &progs[&opts[0]];
+        let mk = |count: usize| -> Result<Buffer<cl_uint>, String> {
+            unsafe { Buffer::<cl_uint>::create(ctx, CL_MEM_READ_WRITE, count, ptr::null_mut()) }.map_err(|e| {
+                format!(
+                    "graphics card: making a buffer of {} MB for a batch of {b} numbers at length {len} ({} MB in all) failed: {e}",
+                    (4 * count as u64) >> 20,
+                    need >> 20
+                )
+            })
+        };
+        let digits = mk(b * half)?;
+        let abuf = mk(2 * b * len)?;
+        let bits = mk(b * bw)?;
+        let mut flags = mk(b)?;
+        let mut bpb = mk(4 * b)?;
+        let (twf, twi) = twiddles(len, 2);
+        let mut twfb = mk(twf.len())?;
+        let mut twib = mk(twi.len())?;
+        let bp: Vec<u32> = params.iter().flatten().copied().collect();
+        unsafe {
+            queue.enqueue_write_buffer(&mut bpb, CL_BLOCKING, 0, &bp, &[]).map_err(cl_err("writing b"))?;
+            queue.enqueue_write_buffer(&mut flags, CL_BLOCKING, 0, &vec![0u32; b], &[]).map_err(cl_err("writing flags"))?;
+            queue.enqueue_write_buffer(&mut twfb, CL_BLOCKING, 0, &twf, &[]).map_err(cl_err("writing twiddles"))?;
+            queue.enqueue_write_buffer(&mut twib, CL_BLOCKING, 0, &twi, &[]).map_err(cl_err("writing twiddles"))?;
+        }
+        let (zd, am, bm, fm, pm, tfm, tim) = (digits.get(), abuf.get(), bits.get(), flags.get(), bpb.get(), twfb.get(), twib.get());
+        enum Arg {
+            Mem(cl_mem),
+            U(cl_uint),
+        }
+        let lws_default = 64usize;
+        let kern = |prog: &Program, name: &str, args: &[Arg], gws: usize, lws: Option<usize>| -> Result<Kn, String> {
+            let k = Kernel::create(prog, name).map_err(cl_err("making a kernel"))?;
+            for (i, arg) in args.iter().enumerate() {
+                unsafe {
+                    match arg {
+                        Arg::Mem(m) => k.set_arg(i as cl_uint, m),
+                        Arg::U(u) => k.set_arg(i as cl_uint, u),
+                    }
+                }
+                .map_err(cl_err("setting a kernel argument"))?;
+            }
+            let lws = lws.or(Some(lws_default).filter(|l| gws.is_multiple_of(*l)));
+            Ok((k, gws, lws))
+        };
+        use Arg::{Mem, U};
+        let gloc = 2 * b * (len >> a.local) * a.lwg;
+        let lsq = kern(main, "lsq", &[Mem(am), Mem(tfm), Mem(tim), Mem(zd)], gloc, Some(a.lwg))?;
+        let square = if lfirst {
+            vec![lsq]
+        } else {
+            let outer = &progs[&opts[1]];
+            let gouter = 2 * b * (len >> r);
+            let mut v = vec![kern(outer, "fwd0", &[Mem(zd), Mem(am), Mem(tfm)], gouter, None)?];
+            if let Some(r2) = mid {
+                v.push(kern(&progs[&opts[2]], "fwd", &[Mem(am), Mem(tfm), U(a.local)], 2 * b * (len >> r2), None)?);
+            }
+            v.push(lsq);
+            if let Some(r2) = mid {
+                v.push(kern(&progs[&opts[2]], "inv", &[Mem(am), Mem(tim), U(a.local)], 2 * b * (len >> r2), None)?);
+            }
+            v.push(kern(outer, "inv", &[Mem(am), Mem(tim), U(len_log - r)], gouter, None)?);
+            v
+        };
+        let bstep = kern(
+            main,
+            "bstep",
+            &[Mem(am), Mem(zd), Mem(pm), Mem(bm), Mem(fm), U(bw as cl_uint), U(0)],
+            b * (half / 16),
+            None,
+        )?;
+        self.bset = Some(BaseSetup { batch: b, half, bw, digits, bits, flags, square, bstep, _bufs: vec![abuf, bpb, twfb, twib] });
+        Ok(())
+    }
+
+    fn base_setup(&self) -> Result<&BaseSetup, String> {
+        self.bset.as_ref().ok_or_else(|| "graphics card: no batch of the base family loaded".to_string())
+    }
+
+    /// Writes the digits of every number of the base family's batch (one lane of D signed digits per number).
+    pub fn base_write(&mut self, lanes: &[Vec<i32>]) -> Result<(), String> {
+        self.called();
+        let set = self.bset.as_mut().ok_or("graphics card: no batch of the base family loaded")?;
+        if lanes.len() != set.batch || lanes.iter().any(|z| z.len() != set.half) {
+            return Err(format!("graphics card: {} lanes written to a batch of {} of {} digits", lanes.len(), set.batch, set.half));
+        }
+        let words: Vec<u32> = lanes.iter().flat_map(|z| z.iter().map(|&v| v as u32)).collect();
+        unsafe { self.queue.enqueue_write_buffer(&mut set.digits, CL_BLOCKING, 0, &words, &[]) }
+            .map(drop)
+            .map_err(cl_err("writing digits"))
+    }
+
+    /// The digits of every number of the base family's batch (waits for the card).
+    pub fn base_read(&self) -> Result<Vec<Vec<i32>>, String> {
+        self.called();
+        let set = self.base_setup()?;
+        let mut words = vec![0u32; set.batch * set.half];
+        unsafe { self.queue.enqueue_read_buffer(&set.digits, CL_BLOCKING, 0, &mut words, &[]) }
+            .map_err(cl_err("reading digits"))?;
+        Ok(words.chunks(set.half).map(|c| c.iter().map(|&v| v as i32).collect()).collect())
+    }
+
+    /// The numbers' flags since the last call (waits for the card), and clears them: nonzero where a bound of the
+    /// chain was passed.
+    pub fn base_flags(&mut self) -> Result<Vec<u32>, String> {
+        self.called();
+        let set = self.bset.as_mut().ok_or("graphics card: no batch of the base family loaded")?;
+        let mut f = vec![0u32; set.batch];
+        unsafe { self.queue.enqueue_read_buffer(&set.flags, CL_BLOCKING, 0, &mut f, &[]) }.map_err(cl_err("reading flags"))?;
+        if f.iter().any(|&x| x != 0) {
+            let zero = vec![0u32; set.batch];
+            unsafe { self.queue.enqueue_write_buffer(&mut set.flags, CL_BLOCKING, 0, &zero, &[]) }
+                .map_err(cl_err("writing flags"))?;
+        }
+        Ok(f)
+    }
+
+    /// `count` steps x ← x²·3^bit of every number of the base family's batch, step i (0 ≤ i < count ≤ 32·bw) with
+    /// bit i of the number's `bw` words in `bits` (word w of number l at l·bw + w).
+    pub fn base_steps(&mut self, bits: &[u32], count: u32) -> Result<(), String> {
+        self.called();
+        let set = self.bset.as_mut().ok_or("graphics card: no batch of the base family loaded")?;
+        if bits.len() != set.batch * set.bw || count as usize > 32 * set.bw {
+            return Err(format!("graphics card: {} words of bits for {count} steps of a batch of {} ({} words each)", bits.len(), set.batch, set.bw));
+        }
+        if count == 0 {
+            return Ok(());
+        }
+        unsafe { self.queue.enqueue_write_buffer(&mut set.bits, CL_BLOCKING, 0, bits, &[]) }
+            .map_err(cl_err("writing the exponent's bits"))?;
+        let set = self.base_setup()?;
+        for i in 0..count {
+            for k in &set.square {
+                self.run(k)?;
+            }
+            unsafe { set.bstep.0.set_arg(6, &i) }.map_err(cl_err("setting a kernel argument"))?;
+            self.run(&set.bstep)?;
+            if i % 64 == 63 {
+                self.queue.flush().map_err(cl_err("flushing"))?;
+            }
+        }
+        self.queue.flush().map_err(cl_err("flushing"))
     }
 
     fn run(&self, k: &Kn) -> Result<(), String> {

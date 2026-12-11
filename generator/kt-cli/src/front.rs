@@ -25,6 +25,22 @@ pub const GROUP_NAMES: [&str; 4] = [
     "Spirals on the square and triangular grids (elliptic-curve proof)",
 ];
 
+/// The size limits of a kind of a base b: the processor's (none), and where the card takes the first member its
+/// levels n and its largest b per n (the proved bound of `kt_gpu::base`).
+fn base_limits(k: &kt_core::kind::base::BaseKind) -> Value {
+    use kt_gpu::base::{card_limit, N_CARD_MAX, N_CARD_MIN};
+    let m = k.members()[0];
+    if m == kt_core::kind::base::BaseMember::CycloMinus {
+        return json!({ "cpu": { "digits_min": 2, "digits_max": null } });
+    }
+    let b_max: serde_json::Map<String, Value> =
+        (N_CARD_MIN..=N_CARD_MAX).filter_map(|n| card_limit(m, n).map(|l| (n.to_string(), json!(l)))).collect();
+    json!({
+        "cpu": { "digits_min": 2, "digits_max": null },
+        "gpu": { "n_min": N_CARD_MIN, "n_max": N_CARD_MAX, "b_min": kt_gpu::base::B_MIN, "b_max": b_max, "applies_to": "the first member" },
+    })
+}
+
 /// `kt kinds --json`: every kind with its plain name, the number of its members and each member's equation and
 /// proof, its description, one plain line, how a find is proved, the devices that take it, the card's size limits
 /// and its family (`group`: power2, base, sparse or spiral, and `group_name` in plain words).
@@ -62,7 +78,7 @@ pub fn kinds_json() -> Value {
             })
         })
         .collect();
-    // The kinds of a base b: the processor only, no size limit of a card.
+    // The kinds of a base b: the processor with no size limit; the card for the first member where it takes it.
     let base = kt_core::kind::base::BASE_KINDS.iter().map(|&k| {
         let any = AnyKind::Base(k);
         json!({
@@ -86,9 +102,7 @@ pub fn kinds_json() -> Value {
             "group": "base",
             "group_name": GROUP_NAMES[1],
             "base": true,
-            "limits": {
-                "cpu": { "digits_min": 2, "digits_max": null },
-            },
+            "limits": base_limits(k),
         })
     });
     // The sparse kinds (roof, gm-norm, em-norm): one number per candidate, the processor only.
@@ -613,16 +627,19 @@ pub struct BaseEstimateAsk {
     pub trial: bool,
     pub hours: Option<f64>,
     pub finds: Option<u64>,
+    /// With --device gpu: the card's number in `kt devices`.
+    pub card: usize,
 }
 
 /// `kt estimate` for a kind of the base family: the tests per find of the heuristic
 /// ([`kt_core::kind::base::BaseKind::constant`]) at the depth given or of the fixed rule, and with a rate (given, or
 /// threads / the GMP test time of the first member on one thread) the time per find and the chances. The processor
-/// only: --device gpu is refused.
+/// only, except with --device gpu for the kinds whose first member the card takes: then the rate is the card's batch
+/// trial at the hunt's n and first b (after its check against GMP), or none ("not estimated") with --no-trial.
 pub fn estimate_base(ask: &BaseEstimateAsk, say: &mut dyn FnMut(String)) -> Result<Value, String> {
     let kind = ask.spec.kind;
     if ask.device == "gpu" {
-        return Err(format!("kind {} runs on the processor only: the graphics card does not take it", kind.name()));
+        return estimate_base_card(ask, say);
     }
     let plan = kt_core::basehunt::plan_base(&ask.target, &ask.spec)?;
     let threads = ask.threads.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1));
@@ -674,6 +691,112 @@ pub fn estimate_base(ask: &BaseEstimateAsk, say: &mut dyn FnMut(String)) -> Resu
         "rate": rate,
         "rate_source": rate_source,
         "t_test": t_test,
+        "depth": depth,
+        "depth_source": depth_source,
+        "survivors_expected": null,
+        "tests_per_find": tpf,
+        "seconds_per_find": rate.map(|r| tpf / r),
+        "chance": chance,
+        "formula": FORMULA,
+        "note": "the time to start, to measure and to sieve is not included",
+    }))
+}
+
+/// Why the graphics card does not take a hunt of the base family (its first member, its level n and the b of its
+/// first window), or None where it takes it: the card runs the checked Fermat test of b^(2^n) + 1 and of the +1
+/// cyclotomic member at n = 11 to 19 for b up to its proved limit at that n.
+pub fn base_card_refusal(t: &Target, spec: &kt_core::basehunt::BaseSpec) -> Result<Option<String>, String> {
+    use kt_gpu::base::{card_limit, card_takes, N_CARD_MAX, N_CARD_MIN};
+    let kind = spec.kind;
+    let m = kind.members()[0];
+    if m == kt_core::kind::base::BaseMember::CycloMinus {
+        return Ok(Some(format!(
+            "kind {} runs on the processor only (the program's own checked test or GMP): the graphics card does not take it",
+            kind.name()
+        )));
+    }
+    let plan = kt_core::basehunt::plan_base(t, spec)?;
+    let last = plan.b_of(plan.candidates - 1);
+    if card_takes(m, plan.lo, plan.n) || card_takes(m, last, plan.n) {
+        return Ok(None);
+    }
+    // The levels at which the card takes this many digits, for the message.
+    let fits: Vec<String> = (N_CARD_MIN..=N_CARD_MAX)
+        .filter(|&n| kt_core::kind::base::band(kind, n, plan.digit_range.0).is_ok_and(|(lo, _)| card_takes(m, lo, n)))
+        .map(|n| n.to_string())
+        .collect();
+    let limit = card_limit(m, plan.n).map_or_else(
+        || format!("it takes n from {N_CARD_MIN} to {N_CARD_MAX}"),
+        |l| format!("at n = {} it takes b up to {l}", plan.n),
+    );
+    let hint = if fits.is_empty() { String::new() } else { format!("; for {} digits give --n {}", plan.digit_range.0, fits.join(" or ")) };
+    Ok(Some(format!(
+        "the graphics card does not take {} at n = {} for b in [{}, {}) ({limit}){hint}",
+        m.label(),
+        plan.n,
+        plan.lo,
+        plan.hi
+    )))
+}
+
+/// `kt estimate --device gpu` for a kind of the base family whose first member the card takes: the refusals of
+/// [`base_card_refusal`], then the rate given, none with --no-trial ("not estimated"), or the card's batch trial at
+/// the hunt's n and first b after its check against GMP.
+fn estimate_base_card(ask: &BaseEstimateAsk, say: &mut dyn FnMut(String)) -> Result<Value, String> {
+    let kind = ask.spec.kind;
+    if let Some(why) = base_card_refusal(&ask.target, &ask.spec)? {
+        return Err(format!("--device gpu: {why}"));
+    }
+    let plan = kt_core::basehunt::plan_base(&ask.target, &ask.spec)?;
+    let m = kind.members()[0];
+    let b0 = if kt_gpu::base::card_takes(m, plan.lo, plan.n) { plan.lo } else { plan.b_of(plan.candidates - 1) };
+    let (rate, rate_source, name) = match ask.rate {
+        Some(r) if !(r > 0.0 && r.is_finite()) => return Err(format!("--rate {r}: give tests per second, above 0")),
+        Some(r) => (Some(r), Some("given"), None),
+        None if !ask.trial => {
+            say("graphics card: not estimated (--no-trial and no --rate)".to_string());
+            (None, None, None)
+        }
+        None => {
+            let mut card = kt_gpu::Card::open(ask.card)?;
+            let name = card.info().name.clone();
+            kt_gpu::base::check_at(&mut card, m, b0, plan.n, 64)?;
+            let r = kt_gpu::base::base_trial(&mut card, m, b0, plan.n, 1.0)?;
+            for &(b, rate) in &r.trial {
+                say(format!("graphics card {name}: batch {b}: {rate:.3} tests/s{}", if b == r.batch { "  <- taken" } else { "" }));
+            }
+            (Some(r.tests_per_second), Some("measured"), Some(name))
+        }
+    };
+    let (depth, depth_source) = match ask.depth {
+        Some(b) => (b, "given"),
+        None => (kt_core::basehunt::auto_depth(plan.digit_range.0), "fixed rule"),
+    };
+    let tpf = kind.tests_per_find(plan.n, plan.ln_n, depth);
+    let n = ask.finds.unwrap_or(1);
+    let chance_at = |r: f64, hours: f64| json!({ "hours": hours, "finds": n, "probability": chance_of_finds(hours * 3600.0 * r / tpf, n) });
+    let chance = match (rate, ask.hours) {
+        (None, _) => Value::Null,
+        (Some(r), Some(h)) => chance_at(r, h),
+        (Some(r), None) => Value::from(vec![chance_at(r, 24.0), chance_at(r, 24.0 * 7.0), chance_at(r, 24.0 * 30.0)]),
+    };
+    Ok(json!({
+        "v": FORMAT,
+        "kind": kind.name(),
+        "digits": plan.digit_range.0,
+        "m": null,
+        "n": plan.n,
+        "b_lo": plan.lo,
+        "b_hi": plan.hi,
+        "candidates": plan.candidates,
+        "constant": kind.constant(plan.n),
+        "device": "gpu",
+        "device_name": name,
+        "why": format!("asked for (--device gpu): the Fermat tests of {} on the graphics card, the proofs on the processor", m.label()),
+        "threads": null,
+        "rate": rate,
+        "rate_source": rate_source,
+        "t_test": null,
         "depth": depth,
         "depth_source": depth_source,
         "survivors_expected": null,
