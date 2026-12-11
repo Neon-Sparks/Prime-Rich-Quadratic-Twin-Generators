@@ -5,9 +5,10 @@ set "PATH=%~dp0;%PATH%"
 set "KT_RESULTS=%CD%"
 echo.
 kt --version
-echo Large primes of 16 kinds in three families: K*2^^m -/+ 1 (twins, single
+echo Large primes of 20 kinds in four families: K*2^^m -/+ 1 (twins, single
 echo primes, pairs, triples, chains, bi-twins), primes on powers of a base b,
-echo and sums of a few powers of 2 or 3: sieve, tests, proofs and certificates.
+echo sums of a few powers of 2 or 3, and spiral primes on the square and
+echo triangular grids: sieve, tests, proofs and certificates.
 echo.
 echo This window is open in the folder:
 echo   %CD%

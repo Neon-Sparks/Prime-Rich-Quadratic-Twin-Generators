@@ -16,8 +16,8 @@ pub(crate) fn card_digits(k_bits: u32) -> (u64, u64) {
     (5000, kt_core::family::Form { k, m: kt_gpu::arith::largest_m() }.digits())
 }
 
-/// The three families of kinds in plain words, as `kt kinds --json` names them (`group_name`): the kinds of K·2^m ± 1,
-/// those built on powers of a base b, and the sparse forms of a few powers of 2 or 3.
+/// The four families of kinds in plain words, as `kt kinds --json` names them (`group_name`): the kinds of K·2^m ± 1,
+/// those built on powers of a base b, the sparse forms of a few powers of 2 or 3, and the spirals.
 pub const GROUP_NAMES: [&str; 4] = [
     "Multiples of a power of two, plus or minus 1",
     "Powers of a base b",
@@ -173,8 +173,60 @@ pub fn devices_json() -> Value {
     })
 }
 
+/// The size of a hunt for `kt hunts`: the range of its parameter (null for the kinds of K·2^m, whose size is their
+/// digits), the digits its windows span so far, and the two in words ("p in [5, 40), 3 to 19 digits"; "300
+/// digits" for the kinds of K·2^m). The kinds of a base b, the sparse and the spiral kinds are sized by a range
+/// of b, k, p or a; the record's `digits` then holds one size only (the size asked for, or for a range given on
+/// the command line the digits of its first candidate, or 0), not the span of the numbers.
+fn hunt_size(rec: &HuntRecord) -> (Value, Value, String) {
+    let s = &rec.settings;
+    let by_digits = || (Value::Null, json!([rec.pair_digits[0], rec.pair_digits[1]]), format!("{} digits", s.digits));
+    // A record without a kind is a twin record.
+    let Some(kind) = rec.settings.kind.as_deref().and_then(|k| kt_core::kind::any_by_name(k).ok()) else {
+        return by_digits();
+    };
+    // The digits at a candidate c of the parameter, the step between candidates, the parameter's name and the
+    // fixed values written before the range.
+    type DigitsAt<'a> = Box<dyn Fn(u64) -> u64 + 'a>;
+    let (digits, step, param, fixed): (DigitsAt, u64, &str, String) = match kind {
+        AnyKind::Power2(_) => return by_digits(),
+        AnyKind::Base(bk) => {
+            let n = s.n.unwrap_or(0);
+            (Box::new(move |b| bk.digits(b, n)), bk.step(), "b", format!("n = {n}, "))
+        }
+        AnyKind::Sparse(sk) => {
+            let level = s.n.unwrap_or(0);
+            let fixed = if sk.form() == kt_core::kind::sparse::SparseForm::Roof { format!("m = {level}, ") } else { String::new() };
+            (Box::new(move |c| sk.digits(level, c)), sk.step(), sk.param(), fixed)
+        }
+        AnyKind::Spiral(zk) => {
+            let (l, j) = (s.n.unwrap_or(0), s.e.unwrap_or(0));
+            let b: i64 = s.k.as_deref().and_then(|b| b.parse().ok()).unwrap_or(0);
+            let jt = if zk.has_j() { format!(", j = {j}") } else { String::new() };
+            let at = move |a: u64| zk.digits(&kt_core::kind::spiral::SpiralParams { l, a: a as i64, b, j });
+            (Box::new(at), zk.step(), "a", format!("L = {l}, b = {b}{jt}, "))
+        }
+    };
+    // The first window (the settings' range, its digits in the record), then any later windows.
+    let mut lo = s.range_lo;
+    let mut hi = s.range_hi;
+    let (mut d0, mut d1) = (rec.pair_digits[0].min(rec.pair_digits[1]), rec.pair_digits[0].max(rec.pair_digits[1]));
+    for w in &rec.windows {
+        lo = lo.min(w.range_lo);
+        hi = hi.max(w.range_hi);
+        for c in [w.range_lo, w.range_lo + step * w.candidates.saturating_sub(1)] {
+            let d = digits(c);
+            d0 = d0.min(d);
+            d1 = d1.max(d);
+        }
+    }
+    let span = if d0 == d1 { format!("{d0} digits") } else { format!("{d0} to {d1} digits") };
+    (json!({ "param": param, "lo": lo, "hi": hi }), json!([d0, d1]), format!("{fixed}{param} in [{lo}, {hi}), {span}"))
+}
+
 /// The state of one hunt record in a results folder, for `kt hunts` (see docs/PROGRESS_JSON.md).
 fn hunt_entry(dir: &Path, rec: &HuntRecord, modified: u64) -> Value {
+    let (range, digits_range, size) = hunt_size(rec);
     let tag = &rec.tag;
     let status_path = search::status_file(dir, tag);
     let status: Value =
@@ -186,6 +238,9 @@ fn hunt_entry(dir: &Path, rec: &HuntRecord, modified: u64) -> Value {
         "kind": rec.kind_name(),
         "mode": rec.settings.mode,
         "digits": rec.settings.digits,
+        "range": range,
+        "digits_range": digits_range,
+        "size": size,
         "tests": rec.first_tests(),
         "tests_later": rec.later_tests(),
         "finds": rec.twins.len(),
@@ -320,7 +375,11 @@ pub fn hunts_text(dir: &Path, list: &[Value]) -> String {
             };
             [
                 h["tag"].as_str().unwrap_or("").to_string(),
-                format!("{} {} digits", h["kind"].as_str().unwrap_or(""), h["digits"]),
+                // The size in words; a list from before 0.5.0 has only the digits.
+                match h["size"].as_str() {
+                    Some(size) => format!("{} {size}", h["kind"].as_str().unwrap_or("")),
+                    None => format!("{} {} digits", h["kind"].as_str().unwrap_or(""), h["digits"]),
+                },
                 state(h),
                 tests,
                 match h["not_proved"].as_u64().filter(|&n| n > 0) {
@@ -577,10 +636,10 @@ pub fn estimate_base(ask: &BaseEstimateAsk, say: &mut dyn FnMut(String)) -> Resu
             v.sort_by(f64::total_cmp);
             let mut t = v[v.len() / 2].max(1e-9);
             say(format!("processor: {t:.6} s per Fermat test of {} on one thread (GMP, median of {v:?})", kind.members()[0].label()));
-            // A hunt's auto path takes the faster of GMP and the fast chain; so does the estimate.
+            // A hunt's auto path takes the faster of GMP and the program's own checked test; so does the estimate.
             if fast_takes_plan(&plan) {
                 let f = time_tests(&plan, BasePath::Fast)[0].max(1e-9);
-                say(format!("processor: {f:.6} s per Fermat test on one thread with the fast checked chain (a group, per number)"));
+                say(format!("processor: {f:.6} s per Fermat test on one thread with the program's own checked test (a group, per number)"));
                 t = t.min(f);
             }
             (Some(threads as f64 / t), Some("measured"), Some(t))
@@ -610,7 +669,7 @@ pub fn estimate_base(ask: &BaseEstimateAsk, say: &mut dyn FnMut(String)) -> Resu
         "constant": kind.constant(plan.n),
         "device": "cpu",
         "device_name": null,
-        "why": "this kind runs on the processor only (GMP, or the fast chain for its +1 members)",
+        "why": "this kind runs on the processor only (GMP, or the program's own checked test for its +1 members)",
         "threads": threads,
         "rate": rate,
         "rate_source": rate_source,
@@ -643,9 +702,10 @@ pub struct SparseEstimateAsk {
 /// `kt estimate` for a kind of the sparse family: the tests per find of the heuristic
 /// ([`kt_core::kind::sparse::SparseKind::prime_chance`]: for the roof 3/ln N times the Mertens product over the
 /// sieving primes from 5; for gm-norm and em-norm Wagstaff's heuristic for Mersenne numbers, the product to
-/// max(B, 4p + 1), max(B, 6p + 1)) at the
-/// window's middle candidate and the depth given or of the fixed rule, and with a rate (given, or threads / the GMP
-/// test time on one thread) the time per find and the chances. The processor only: --device gpu is refused.
+/// max(B, 4p + 1), max(B, 6p + 1)) at the roof's middle k, or for gm-norm and em-norm over every prime p of the window
+/// ([`kt_core::sparsehunt::window_tests_per_find`]), and the depth given or of the fixed rule, and with a rate (given,
+/// or threads / the GMP test time on one thread at the window's middle) the time per find and the chances. The
+/// processor only: --device gpu is refused.
 pub fn estimate_sparse(ask: &SparseEstimateAsk, say: &mut dyn FnMut(String)) -> Result<Value, String> {
     let kind = ask.spec.kind;
     if ask.device == "gpu" {
@@ -670,8 +730,8 @@ pub fn estimate_sparse(ask: &SparseEstimateAsk, say: &mut dyn FnMut(String)) -> 
         Some(b) => (b, "given"),
         None => (kt_core::sparsehunt::auto_depth(plan.digit_range.0), "fixed rule"),
     };
-    let mid = plan.c_of(plan.candidates / 2);
-    let tpf = kind.tests_per_find(plan.level, mid, depth);
+    // 0.5.0 (T57): over the whole window, p by p for gm-norm and em-norm (their window may span many sizes).
+    let tpf = kt_core::sparsehunt::window_tests_per_find(&plan, depth);
     let n = ask.finds.unwrap_or(1);
     let chance_at = |r: f64, hours: f64| json!({ "hours": hours, "finds": n, "probability": chance_of_finds(hours * 3600.0 * r / tpf, n) });
     let chance = match (rate, ask.hours) {
@@ -710,12 +770,14 @@ pub fn estimate_sparse(ask: &SparseEstimateAsk, say: &mut dyn FnMut(String)) -> 
             }
             kt_core::kind::sparse::SparseForm::GmNorm => {
                 "gm-norm: chance per prime p = prod over primes q < max(B, 4p+1) of (1 - 1/q)^-1 / ln N (Wagstaff's heuristic \
-                 for Mersenne numbers with factors q = 1 mod 4p); checked against the count of p < 3000"
+                 for Mersenne numbers with factors q = 1 mod 4p); checked against the count of p < 3000; tests per find = \
+                 the expected survivors of the sieve over the expected primes, summed over every prime p of the window"
             }
             kt_core::kind::sparse::SparseForm::EmNorm => {
                 "em-norm: chance per prime p = prod over primes q < max(B, 6p+1) of (1 - 1/q)^-1 / ln N (Wagstaff's heuristic \
                  for Mersenne numbers with factors q = 1 mod 6p); checked against the count of 5 <= p < 2100 (17 found, \
-                 13.5 expected): a weak check"
+                 13.5 expected): a weak check; tests per find = the expected survivors of the sieve over the expected \
+                 primes, summed over every prime p of the window"
             }
         },
         "note": "the time to start, to measure and to sieve is not included",
@@ -743,7 +805,7 @@ pub fn estimate_spiral(target: &kt_core::search::Target, spec: &kt_core::spiralh
         "window": plan.describe(),
         "reason": "no heuristic for how often these numbers are prime has been checked against a direct count, so the \
                    tests per find, the time and the chances are not given; a short hunt with --minutes shows the rate",
-        "proof_cost": format!("a proof costs about {} probable-prime tests of the same size", kt_core::spiralhunt::PROOF_COST),
+        "proof_cost": format!("a proof costs about {} tests of the same size in short trials; not yet measured in a recorded test", kt_core::spiralhunt::PROOF_COST),
     }))
 }
 

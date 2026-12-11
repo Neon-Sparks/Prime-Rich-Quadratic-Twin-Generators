@@ -338,7 +338,7 @@ impl SpiralKind {
         format!(
             "{}: a probable-prime test (Fermat, base 3, under the Gerbicz-Li check), then a proof by an elliptic curve \
              with complex multiplication (Goldwasser-Kilian: a point whose order s > (N^(1/4)+1)^2 is fully factored); \
-             a proof costs about forty tests of the same size",
+             a proof costs about forty tests of the same size in short trials; not yet measured in a recorded test",
             self.label()
         )
     }
@@ -556,16 +556,16 @@ impl SpiralKind {
         unit && self.gamma(p).is_multiple_of(2)
     }
 
-    /// Why the method cannot prove a number on the lines of the coverage rule, and which kind proves it.
+    /// Why the method cannot prove a number on the lines of the coverage rule. Whether another kind proves the
+    /// number depends on the number itself ([`crate::spiralhunt::other_kind`]), so it is not said here.
     pub fn line_note(&self) -> &'static str {
         if self.gaussian() {
             "z lies on a line where c·z^L is a unit times a whole number W (the axes and the diagonals a = ±b), so the \
-             group of the curve is far from cyclic and no point reaches the bound; there N = W^2 + 1 or a square, \
-             and with c = 1, N = b^(2^n) + 1: kind gfermat proves such numbers by N - 1"
+             group of the curve is far from cyclic and no point reaches the bound; there N = W^2 + 1 or a square"
         } else {
             "z lies on a line where z^L is a unit times a whole number W (b = 0, a = 0, a = b, or a unit times 1 - w), \
              so the group of the curve is far from cyclic and no point reaches the bound; there N = W^2 +/- W + 1 or \
-             a square: kind cyclo-plus proves such numbers by N - 1 when W is a power b^(2^(n-1))"
+             a square"
         }
     }
 

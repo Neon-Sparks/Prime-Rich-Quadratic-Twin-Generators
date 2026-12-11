@@ -582,9 +582,10 @@ pub fn count_text(kind: &SpiralKind, n: u64) -> String {
 pub fn path_line(kind: &SpiralKind) -> String {
     format!(
         "kind {} runs on the processor only, with GMP: a probable-prime test per candidate (Fermat, under the \
-         Gerbicz-Li check), then for each probable prime {}. A proof costs about {} tests of the same size; a \
-         probable prime on the lines where the method cannot reach (z a whole number times a unit) is reported \
-         'not proved', not as a find. Every proved prime gets a certificate that is checked again. The graphics card \
+         Gerbicz-Li check), then for each probable prime {}. A proof costs about {} tests of the same size in short trials; not yet measured in a recorded test. A \
+         probable prime on a line where c*z^L is a whole number times a unit (the axes and diagonals; six lines \
+         on the triangular grid) cannot be proved by this method unless the power of the ramified prime is odd, \
+         and is then reported 'not proved', not as a find. Every proved prime gets a certificate that is checked again. The graphics card \
          does not take this kind",
         kind.name(),
         kind.proof_name(),
@@ -604,6 +605,52 @@ fn cert_name(tag: &str, p: &SpiralParams) -> String {
 /// The probable primes of the record the method could not prove.
 pub fn not_proved(rec: &HuntRecord) -> usize {
     rec.rejected.iter().filter(|r| r.reason.starts_with("not proved")).count()
+}
+
+/// Another kind of the program that proves the number `n`, found from the number itself: `gfermat` when
+/// n = B^(2^k) + 1 with 2 <= B < 2^32 and 1 <= k <= 24, `cyclo-plus` when n = W² − W + 1 with W = B^(2^(k−1)),
+/// 2 <= B < 2^32 and 2 <= k <= 24 (the least B is given). The kind, B and k; None when the number is of neither form.
+pub fn other_kind(n: &Integer) -> Option<(&'static str, u64, u32)> {
+    use rug::ops::Pow;
+    // The least B with B^e = x, 2 <= B < 2^32, for e = 2^k (k from the largest down).
+    let root = |x: &Integer, ks: std::ops::RangeInclusive<u32>, shift: u32| -> Option<(u64, u32)> {
+        for k in ks.rev() {
+            let e = 1u32 << (k - shift);
+            // B < 2^32 needs x < 2^(32·e).
+            if x.significant_bits() > 32 * e || *x < 4 {
+                continue;
+            }
+            let r = Integer::from(x.root_ref(e));
+            if r >= 2 && Integer::from((&r).pow(e)) == *x {
+                return r.to_u64().map(|b| (b, k));
+            }
+        }
+        None
+    };
+    let n_max = crate::kind::base::N_MAX;
+    if n.is_odd() {
+        let m = Integer::from(n - 1u32);
+        if let Some((b, k)) = root(&m, 1..=n_max, 0) {
+            return Some(("gfermat", b, k));
+        }
+    }
+    // n = W² − W + 1: 4n − 3 = (2W − 1)².
+    let d = Integer::from(n * 4u32) - 3u32;
+    if d > 0 && d.is_perfect_square() {
+        let w = (d.sqrt() + 1u32) >> 1u32;
+        if let Some((b, k)) = root(&w, 2..=n_max, 1) {
+            return Some(("cyclo-plus", b, k));
+        }
+    }
+    None
+}
+
+/// Which kind of the program proves a number not proved here, in words for people: the command, or that none does.
+pub fn other_kind_text(n: &Integer) -> String {
+    match other_kind(n) {
+        Some((kind, b, k)) => format!("kind {kind} proves it: kt prove --kind {kind} --b {b} --n {k}"),
+        None => "no kind in this program proves it".into(),
+    }
 }
 
 /// The progress line of a hunt of the spiral family.
@@ -1031,13 +1078,31 @@ pub(crate) fn hunt_spiral_locked(cfg: &HuntConfig, spec: &SpiralSpec, stop: &Ato
     let np_text = if np == 0 {
         String::new()
     } else {
+        // 0.5.0 (T57): another kind is named only for a number that is of its form.
+        let others: Vec<String> = rec
+            .rejected
+            .iter()
+            .filter(|r| r.reason.starts_with("not proved"))
+            .filter_map(|r| {
+                let a: i64 = r.k.parse().ok()?;
+                let p = SpiralParams { l: r.m, a, b: plan.b, j: plan.j };
+                other_kind(&kind.value(&p)).map(|(k, b, n)| format!("a = {a}: kt prove --kind {k} --b {b} --n {n}"))
+            })
+            .collect();
+        let (it, them) = if np == 1 { ("it", "it") } else { ("them", "the others") };
+        let hint = if others.is_empty() {
+            format!("no kind in this program proves {it}")
+        } else if others.len() == np {
+            format!("another kind proves {it}: {}", others.join("; "))
+        } else {
+            format!("another kind proves {} of them: {}; no kind in this program proves {them}", others.len(), others.join("; "))
+        };
         format!(
-            "; {np} probable {} not proved by this method (listed under \"rejected\" in the record; {})",
+            "; {np} probable {} not proved by this method (listed under \"rejected\" in the record; {hint})",
             if np == 1 { "prime" } else { "primes" },
-            if kind.gaussian() { "on the axes and diagonals kind gfermat may prove them" } else { "kind cyclo-plus may prove some of them" }
         )
     };
-    say(&format!("[{}] stopped: {reason}; total {:.2} s; record {}{np_text}", cfg.tag, rec.total_seconds, json_path.display()));
+    say(&format!("[{}] stopped: {}; total {:.2} s; record {}{np_text}", cfg.tag, crate::progress::stop_words(reason), rec.total_seconds, json_path.display()));
     if let Some(p) = &cfg.progress {
         let by = (reason == "interrupted").then(|| if by_control.load(Ordering::SeqCst) { "control file" } else { "signal" });
         p.emit(

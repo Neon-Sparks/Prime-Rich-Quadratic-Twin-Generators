@@ -19,13 +19,13 @@ Every event has these fields:
 
 | event | when | fields besides the four above |
 |---|---|---|
-| `started` | first | `version`, `pid`, `kind`, `results` (folder), `record` (path of `<tag>.json`), `resume` (true when the record exists), `settings` (`mode`, `digits`, `seed`, `k_bits`, `k_count`, `exact_digits` or `k`/`c_lo`/`c_hi`, `depth` as a number or `"auto"`, `threads`, `twins`, `primes`, `finds` as a number, `"none"` or null, `minutes`, `max_tests`, `batch`, `reduce`, `chain`, `spot_check`, `load_trial`, `device`, `card`, `next_window`; for the base family also `n`, `b_lo`, `b_hi`; for the sparse family `m` and `k_lo`/`k_hi` (roof) or `p_lo`/`p_hi` (gm-norm, em-norm)), `command` (the arguments) |
+| `started` | first | `version`, `pid`, `kind`, `results` (folder), `record` (path of `<tag>.json`), `resume` (true when the record exists), `settings` (`mode`, `digits`, `seed`, `k_bits`, `k_count`, `exact_digits` or `k`/`c_lo`/`c_hi`, `depth` as a number or `"auto"`, `threads`, `twins`, `primes`, `finds` as a number, `"none"` or null, `minutes`, `max_tests`, `batch`, `reduce`, `chain`, `spot_check`, `load_trial`, `device`, `card`, `next_window`; for the base family also `n`, `b_lo`, `b_hi`; for the sparse family `m` and `k_lo`/`k_hi` (roof) or `p_lo`/`p_hi` (gm-norm, em-norm); for the spiral family `L`, `b`, `j`, `a_lo`, `a_hi`), `command` (the arguments) |
 | `trial` | a load trial on the processor, or a batch trial on the card | `device` (`cpu` or `gpu`), `rows`; for cpu also `chosen`, and `seconds` or `kept` and `tests_per_second`; for gpu also `name`, `card`, `arith`, `batch`, `tests_per_second`, `kept` (true when the tag's stored trial is used) |
 | `device` | the device is chosen | `device` (`cpu` or `gpu`), `asked` (`cpu`, `gpu` or `auto`), `name` (the card's name, or null), `card`, `threads`, `why` |
 | `resumed` | a record is read again | `next_index`, `tests_first`, `finds`, `window`, `depth`, `survivors`, `expected_tests_per_find` |
 | `sieve` | during the sieve, at each stage | `stage` (counted from 1), `from_p`, `bound`, `removed`, `survivors`, `seconds`, `value_factor`, `share_done` (0 to 1 for a fixed depth; null under the automatic rule), `window` |
 | `sieve_done` | the sieve is finished (or read back) | `window`, `depth`, `survivors`, `candidates`, `expected_tests_per_find`, `t_test`, `seconds` |
-| `progress` | about every 2 s while testing, and once at the end | `tests_first` (tests of the first member, one per candidate tested; what `--max-tests` counts), `tests_later` (tests of the later members, made only after the first is prime; 0 for single kinds; for twin the +1 tests), `first_primes` (first members found prime: for twin the -1 primes, for the other kinds the probable primes that were not pseudoprimes), `tests_minus`, `tests_plus`, `session_tests`, `rate` (tests per second in this session), `finds`, `target` (null when there is none), `expected_tests_per_find`, `expected_seconds_to_next_find`, `expected_seconds_to_target`, `next_index`, `window`, `window_survivor`, `window_survivors`, `session_seconds`, `total_seconds`, `checks` (`passed`, `failed` and the separate counts) |
+| `progress` | about every 2 s while testing, and once at the end | `tests_first` (tests of the first member, one per candidate tested; what `--max-tests` counts), `tests_later` (tests of the later members, made only after the first is prime; 0 for single kinds; for twin the +1 tests), `first_primes` (first members found prime: for twin the -1 primes, for the other kinds the probable primes that were not pseudoprimes), `tests_minus`, `tests_plus`, `session_tests`, `rate` (tests per second in this session), `finds`, `target` (null when there is none), `expected_tests_per_find`, `expected_seconds_to_next_find`, `expected_seconds_to_target`, `next_index`, `window`, `window_survivor`, `window_survivors`, `session_seconds`, `total_seconds`, `reduce` and `chain` (from 0.5.0: the arithmetic and the order the tests run with, as the record's `settings.reduce_resolved` and `settings.chain` say them), `checks` (`passed`, `failed` and the separate counts) |
 | `proving` | a member of a candidate is being proved | `k`, `m`, `index`, `member`, `member_index`, `members`, `digits` |
 | `find` | a find is proved and its certificate written | `kind`, `k`, `m`, `c`, `digits`, `index`, `text`, `members` (each with `label`, `text`, `digits`, `proof`), `certificate` (file name), `certificate_path`, `rechecked`, `seconds`, `finds` |
 | `check_failed` | a checked test failed its check and the number was tested again | `what` (`gerbicz`), `count`, `k`, `m`, `index`, `device`, `action`, `failed_total` |
@@ -33,7 +33,7 @@ Every event has these fields:
 | `window` | the hunt moves on to the next window of K | `window`, `range_lo`, `range_hi`, `candidates`, `depth` |
 | `warning` | something to report that does not stop the hunt | `code`, `message` |
 | `stopping` | a stop was asked for; the hunt finishes its batch | `by`: `control file` or `signal` (Ctrl+C) |
-| `stopped` | last, after a normal end | `code`, `reason`, `by` (for `interrupted`), `finds`, `tests_first`, `total_seconds`, `record`, `part_batch` |
+| `stopped` | last, after a normal end | `code`, `reason`, `by` (for `interrupted`), `finds`, `tests_first`, `total_seconds`, `record`, `part_batch`; for the spiral family also `not_proved` |
 | `error` | last, when the hunt ends with an error (the exit code is 1) | `code`, `message` |
 
 ### Stop codes (`stopped.code`)
@@ -60,7 +60,7 @@ Every event has these fields:
 | `needs_vector_width` | the record needs a vector width this processor does not have |
 | `other` | any other error; read `message` |
 
-Warning codes: `stale_lock_taken_over`, `control_not_understood`, `find_not_proven`.
+Warning codes: `stale_lock_taken_over`, `control_not_understood`, `find_not_proven`, and for the spiral family `not_proved` (a probable prime the elliptic-curve proof cannot reach; it is recorded under `rejected` in the record, counted, and is not a find).
 
 ## The status file `<results>/<tag>.status.json`
 
@@ -81,7 +81,7 @@ This file holds one JSON object: `program`, `host` (the computer's name), `pid`,
 
 ## `kt kinds --json`
 
-The document has `v` and `kinds`: 16 kinds in three families. Each kind gives:
+The document has `v` and `kinds`: 20 kinds in four families. Each kind gives:
 
 - `name`, `plain_name` and `count` (the number of members);
 - `size_word` (single, double, triple or quadruple);
@@ -89,8 +89,8 @@ The document has `v` and `kinds`: 16 kinds in three families. Each kind gives:
 - `equation`, `description`, `line` (one plain sentence) and `proof` (how a find is proved);
 - `find_word` and `find_words`;
 - `devices`: `["cpu", "gpu"]` for the kinds the card takes, else `["cpu"]`;
-- `group`, the family: `power2` (the 9 kinds of K·2^m ± 1: twin, proth, riesel, sophie, cunningham2, twin-sophie, chain3, chain3-2, bitwin), `base` (the 4 kinds built on powers of a base b: gfermat, cyclo-plus, cyclo-minus, cyclo) or `sparse` (the 3 kinds that are sums of a few powers of 2 or 3: roof, gm-norm, em-norm), and `group_name`, the family in plain words;
-- `family` (true when family hunts, K = k·c²·4^e, run the kind: twin only), `base` (true for the base family) and, for the sparse family, `sparse` (true) and `param` (`k` for roof, `p` for gm-norm and em-norm: the number a candidate is named by);
+- `group`, the family: `power2` (the 9 kinds of K·2^m ± 1: twin, proth, riesel, sophie, cunningham2, twin-sophie, chain3, chain3-2, bitwin), `base` (the 4 kinds built on powers of a base b: gfermat, cyclo-plus, cyclo-minus, cyclo) `sparse` (the 3 kinds that are sums of a few powers of 2 or 3: roof, gm-norm, em-norm) or `spiral` (the 4 kinds that are norms of Gaussian or Eisenstein integers near a power: gspiral, gspiral-mirror, gmult, espiral), and `group_name`, the family in plain words;
+- `family` (true when family hunts, K = k·c²·4^e, run the kind: twin only), `base` (true for the base family), `sparse` (true for the sparse family), `spiral` (true for the spiral family) and, for the sparse and spiral families, `param` (`k` for roof, `p` for gm-norm and em-norm, `a` for the spiral kinds: the number a candidate is named by); the spiral kinds also give `has_j` (true for gmult, whose multiplier (1 + i)^j takes `--j`);
 - `limits`: the processor from 2 digits up with no upper limit, and for the card the digits of the first member from 5,000 up to the largest length the card's table holds, for K of 40 bits.
 
 ## `kt devices --json`
@@ -113,7 +113,7 @@ The exit code is 1 when the self-test fails.
 
 ## `kt estimate --kind K --digits N [--json]`
 
-The size is given as for `kt hunt record`: by `--digits`, or for the base family with `--n` and `--b-lo`/`--b-hi`, for roof with `--m` and `--k-lo`/`--k-hi`, and for gm-norm and em-norm with `--p-lo`/`--p-hi`. This command writes no file. It works out the expected tests per find, `tests_per_find`, at the depth given with `--depth`. Without `--depth` it uses the depth that the automatic rule of a hunt is predicted to reach, from two small sieve samples and the test time.
+The size is given as for `kt hunt record`: by `--digits`, or for the base family with `--n` and `--b-lo`/`--b-hi`, for roof with `--m` and `--k-lo`/`--k-hi`, for gm-norm and em-norm with `--p-lo`/`--p-hi`, and for the spiral family with `--l`, `--b` and `--a-lo`/`--a-hi` (and `--j` for gmult). This command writes no file. It works out the expected tests per find, `tests_per_find`, at the depth given with `--depth`. Without `--depth` it uses the depth that the automatic rule of a hunt is predicted to reach, from two small sieve samples and the test time.
 
 It then needs a rate, in tests per second. The rate is given with `--rate`, or measured by a short trial on the processor or the card unless `--no-trial` is given. With a rate, `seconds_per_find = tests_per_find / rate`, and the chance of at least one find in a time t is
 
@@ -133,12 +133,16 @@ The fields are:
 
 The time taken to start, to measure and to sieve is not included.
 
+The spiral family is **not estimated**: no heuristic for how often these numbers are prime has been checked against a direct count. Its document gives `v`, `kind`, `estimated` (false), `digits`, `L`, `b`, `j` (gmult only, else null), `range_lo`, `range_hi`, `param` (`a`), `candidates`, `device` (`cpu`), `window` (the hunt's first line: the range it would search), `reason` and `proof_cost` (what a proof costs, in words). It measures nothing and has no `rate`, `tests_per_find` or `chance`.
+
 ## `kt hunts [--results DIR] [--json]`
 
 This command lists every hunt record in the folder, the one with the newest activity first. Each hunt gives:
 
-- `tag`, `kind`, `mode`, `digits`;
-- `tests` (tests of the first member at the last checkpoint), `tests_later` (tests of the later members), `finds`, `target`;
+- `tag`, `kind`, `mode`, `digits` (the size asked for with `--digits`; for a hunt over a range given on the command line it is the digits of the range's first candidate, or 0, not the size of the numbers searched);
+- `size`, the size in words: `300 digits` for the kinds of K·2^m ± 1, and for the other families the range of the hunt's windows so far and the digits they span, such as `p in [5, 40), 3 to 19 digits` or `n = 3, b in [2, 100), 3 to 16 digits` (new in 0.5.0);
+- `range`: for the base, sparse and spiral families `param` (`b`, `k`, `p` or `a`), `lo` and `hi` (the range [lo, hi) of the windows so far), else null; `digits_range`: the fewest and the most digits of the numbers in that range (for the kinds of K·2^m ± 1 the record's `pair_digits`) (both new in 0.5.0);
+- `tests` (tests of the first member at the last checkpoint), `tests_later` (tests of the later members), `finds`, `target`, `not_proved` (the spiral family's probable primes the proof could not reach; 0 for the other kinds);
 - `record_status`, `seconds`, `device`, `sessions`;
 - `last_activity` (UTC) and `last_activity_unix`;
 - `record`, `status` (the contents of the status file, or null), `stale_lock`;
@@ -165,9 +169,11 @@ When the environment variable `KT_TEST_DISK_FULL` is set to a file name, such as
 
 The hunt record (`<results>/<tag>.json`, format `kt-hunt-1` for twins and `kt-hunt-2` for the other kinds) was first made for twins, and three of its field names are kept for every kind so that older records still read: `twins` is the list of finds of the hunt's kind, `pair_digits` the digits of its first and last member, and `expected_tests_per_twin` the expected tests of the first member per find. `twins_target` is the target of finds and `minus_primes` the -1 primes of a twin hunt. The events and the `kt hunts` and `kt estimate` output use the general names (`finds`, `target`, `expected_tests_per_find`).
 
-## `kt prove --kind NAME --k K --m M` (or `--b B --n N`, or `--p P`)
+For the kinds of a base b the path of the tests is chosen again at the start of every run, so a resumed tag may use another: from 0.5.0 `settings.reduce` holds the `--reduce` of the last run (`auto`, `vfft` or `generic`), `settings.reduce_resolved` what it ran (`vfft`, the program's own checked test, or `generic`, GMP) and `settings.chain` its order (`checked`, each test under the Gerbicz check, or `gmp`); `sessions[].simd` says it for each run (`vfft avx512`, or empty for GMP). These three fields are not compared when a tag is resumed. Records written before 0.5.0 say `generic`, `generic` and `gmp` there whatever ran; they still resume, and the first run of 0.5.0 writes what it uses. The human stop line says `range used up` where the record's `status`, the session's `stop` and the `stopped` event's `reason` say `survivors exhausted` (its `code` is `range_used_up`).
 
-This command proves or disproves every member of the kind for one candidate, a line per member: K and m for the kinds of K·2^m ± 1, b and n for the base family, k and m for roof, p for gm-norm and em-norm. With every member prime it writes the certificate (`kt-cert-1` for kind twin, `kt-cert-2` for the other kinds of K·2^m ± 1, `kt-base-cert-1` for the base family, `kt-sparse-cert-1` for the sparse family) to `--cert FILE` or to `certs/prove_<kind>_<K>_<m>.cert` (`_<b>_<n>`, `_<k>_<m>`, `_<p>`) in the results folder, reads it back and re-checks it with GMP. For every kind the last line begins `verdict: `: for a find it names the certificate and its format and says it was written and re-checked, otherwise it begins `verdict: not a `. Before it, the base and sparse families print `prime proven: …` (or `twin proven: …`) and `certificate: …` for a find, or `not a prime: …` (`not a twin: …`) otherwise. It exits with 0 whether the number is prime or not, and with 1 on an error (such as K not below 2^m).
+## `kt prove --kind NAME --k K --m M` (or `--b B --n N`, `--p P`, or `--a A --b B --l L [--j J]`)
+
+This command proves or disproves every member of the kind for one candidate, a line per member: K and m for the kinds of K·2^m ± 1, b and n for the base family, k and m for roof, p for gm-norm and em-norm, a, b and L (and j for gmult) for the spiral family. With every member prime it writes the certificate (`kt-cert-1` for kind twin, `kt-cert-2` for the other kinds of K·2^m ± 1, `kt-base-cert-1` for the base family, `kt-sparse-cert-1` for the sparse family, `kt-cm-cert-1` for the spiral family) to `--cert FILE` or to `certs/prove_<kind>_<K>_<m>.cert` (`_<b>_<n>`, `_<k>_<m>`, `_<p>`, `_<a>_<b>_<L>`) in the results folder, reads it back and re-checks it. For every kind the last line begins `verdict: `: for a find it names the certificate and its format and says it was written and re-checked; otherwise it begins `verdict: not a `, or for the spiral family it is `verdict: a probable prime, not proved by this method (no certificate)` when the number passed the probable-prime test on a line the proof cannot reach. Before it, the base, sparse and spiral families print `prime proven: …` (or `twin proven: …`) and `certificate: …` for a find, `not a prime: …` (`not a twin: …`) for a composite, and the spiral family `not proved: …` for a probable prime it cannot prove. From 0.5.0 a missing option, or one the kind does not take, is refused when the command line is read, with one message that names the options the kind takes, and numbers outside the kind's rules (such as an odd b for gfermat, or K not below 2^m) with one message that names the rule. A spiral number not proved also gets a line `other kinds: …` before the verdict: `kind gfermat proves it: kt prove --kind gfermat --b B --n N` (or `cyclo-plus`) when the number is of that kind's form, else `no kind in this program proves it`. **Exit codes** (from 0.5.0, the same for every family): 0 a proven prime (every member; the certificate written and re-checked); 1 not a prime (`verdict: not a …`); 3 a probable prime not proved by this method (spiral family, `verdict: a probable prime, not proved …`); 2 a mistake on the command line, numbers outside the kind's rules, or any other error (no verdict line; the message on standard error begins `kt: error:` or, for options, is clap's). Before 0.5.0 it exited with 0 for every verdict and with 1 on an error.
 
 ## Files the window adds (`kt gui`)
 
@@ -177,4 +183,4 @@ A hunt started from the window at low priority is the same command started with 
 
 ## `kt recheck FILE [--json]`
 
-This command checks a certificate again with plain GMP: every member's proof is run again from the certificate's numbers (formats `kt-cert-1`, `kt-cert-2`, `kt-base-cert-1` and `kt-sparse-cert-1`). It prints `OK <file> (...)` or `FAIL <file>: <reason>` and exits with 1 when the check fails. With `--json` it prints one document: `v`, `ok`, `file`, `seconds`, and with `ok` true `format`, `kind` and `digits`, else `reason`. It writes no file.
+This command checks a certificate again with plain GMP: every member's proof is run again from the certificate's numbers (formats `kt-cert-1`, `kt-cert-2`, `kt-base-cert-1`, `kt-sparse-cert-1` and `kt-cm-cert-1`). It prints `OK <file> (...)` or `FAIL <file>: <reason>` and exits with 1 when the check fails. With `--json` it prints one document: `v`, `ok`, `file`, `seconds`, and with `ok` true `format`, `kind` and `digits`, else `reason`. It writes no file.

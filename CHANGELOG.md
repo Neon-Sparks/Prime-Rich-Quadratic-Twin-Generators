@@ -2,6 +2,84 @@
 
 Each version's section is also the text of its release on GitHub.
 
+## 0.5.0
+
+11 December 2026. A pre-release: it works and is checked, but it is still being developed. The user guide
+(`USER_GUIDE.md`) describes everything below.
+
+Kinds of prime: a fourth family of four kinds, 20 kinds in all (`kt kinds`).
+
+- **Spirals on the square and triangular grids**, from a point z = a + b·i (i the square root of −1) or
+  z = a + b·ω (ω a cube root of 1 other than 1) raised to a power L: `gspiral` (|z^L − i|², L a power of 2, a and
+  b both even or both odd), `gspiral-mirror` (|z^L + i|², the same conditions), `gmult` (|(1 + i)^j·z^L − i|²,
+  1 ≤ j ≤ 64) and `espiral` (Norm(z^L + ω), L = 2^k or 3·2^k). A hunt walks along one row b with a growing; the
+  row and the range of a are chosen from `--digits`, or given with `--l`, `--b`, `--a-lo` and `--a-hi` (and `--j`
+  for `gmult`).
+- Proof: each probable prime is proved by a point of large known order on an elliptic curve with complex
+  multiplication (the Goldwasser–Kilian criterion). The curve's extra symmetry tells the program in advance how
+  many points the curve has when N is prime, and a point whose order is a product of small known primes and larger
+  than (N^(1/4) + 1)² can exist only when N is prime. A proof costs about forty tests of the same size in short
+  trials; not yet measured in a recorded test.
+- New certificate format `kt-cm-cert-1`: the curve, the point and its order with the order's factors. The program
+  checks it before writing it and after, `kt recheck` reads it, and the separate checker `recheck_cert.py` checks
+  it with code of its own.
+- **"Not proved"**: on a few lines of the grid, where c·z^L is a whole number times a unit (on the square grid
+  the axes and the diagonals a = ±b; on the triangular grid six lines through 0), the proof cannot be made unless
+  the power of the ramified prime is odd. A probable prime there is recorded and counted as "not proved", gets no
+  certificate and is not a find. With c = 1 these numbers are generalised Fermat numbers B^(2^n) + 1 on the
+  square grid, which `kt prove --kind gfermat` proves when B is below 2^32 (on a diagonal B = 2b²); on the
+  triangular grid the lines a hunt meets (a = 0, a = b, a = 2b, 2a = b) give W² ± W + 1, which `cyclo-plus`
+  covers only as W² − W + 1 with W a power b^(2^(n−1)).
+- The four spiral kinds run on the processor only, with GMP. `kt estimate` gives no estimate for them: no rule
+  for how often they are prime has been checked against a direct count.
+- Checked in the program's own tests at small sizes: hunts prove every number GMP calls prime, or record it as
+  "not proved" exactly on the lines the rule names; no composite gets a certificate; forged and spoiled
+  certificates are refused; the program, the separate checker and an independent prototype agree on several
+  hundred primes of each kind. No recorded test has timed these kinds yet.
+- Not built: the step-changing spiral |z·(z + 1)···(z + h − 1) − i|², whose candidates would need a sieve of
+  their own.
+
+Commands:
+
+- `kt prove --kind NAME --a A --b B --l L` (and `--j J` for `gmult`) proves a spiral number. For every kind a
+  missing option, or one the kind does not take, is now refused as soon as the command line is read, with one
+  message that names the options the kind takes (exit code 2). The spiral kinds' last line is a `verdict:` line,
+  as for the other families.
+- `kt hunts` shows the size of a hunt of a base b, of the sparse kinds and of the spiral kinds as its range and
+  the digits the range spans (for example `p in [5, 40), 3 to 19 digits`), where before it showed the digits of
+  the range's first number only. `--json` adds the fields `size`, `range` and `digits_range` and keeps the old
+  ones. The window's list of hunts shows the same.
+- A hunt over a range given on the command line (b, k, p or a) that stops after one find by default now says so
+  in its first lines, with the options for more.
+- `kt kinds` keeps to 100 columns: each kind's description is on the lines under its equations.
+- The lines of the powers of a base call the program's own checked test by that name, as the guide does.
+- `kt recheck` and the help name all five certificate formats.
+
+Changes of behaviour, and faults found by the recorded test T57 that are mended:
+
+- **`kt prove` exit codes (a change of behaviour).** The exit code now says the verdict, the same for every
+  family: 0 a proven prime, 1 not a prime, 3 a probable prime not proved by this method (spiral kinds), 2 a
+  mistake (an option, numbers outside the kind's rules) or any other error. Before, it exited with 0 for every
+  verdict and with 1 on an error. A script that took 1 to mean an error should now take 2. The window reads the
+  new codes.
+- `kt prove --kind gfermat` refuses an odd b (b^(2^n) + 1 is then even), as its hunts never take one; before, it
+  answered "not a prime".
+- A spiral number that is not proved names another kind's command only when the number is of that kind's form
+  (B^(2^n) + 1 with B below 2^32 for gfermat, W² − W + 1 with W a power b^(2^(n−1)) for cyclo-plus); otherwise
+  it says that no kind in the program proves it. Before, a hunt's last line said gfermat "may prove" every such
+  number of the square grid, which was wrong for gmult and for B of 2^32 or more. `kt prove` gives the same line.
+- A hunt of a base b now records what its tests ran with: `reduce_resolved` `vfft` and `chain` `checked` for the
+  program's own checked test, `generic` and `gmp` for GMP, and the `--reduce` asked for. Before, every such record
+  said `generic` and `gmp`. These fields are no longer compared on a resume (the path is chosen in each run), so
+  older records resume as before. The progress event and the status file add `reduce` and `chain`.
+- gm-norm and em-norm: the expected tests per prime of a hunt and of `kt estimate` are worked out over every
+  prime p of the range (survivors expected over primes expected). Before, they were those of the range's middle p,
+  4 to 5 times too many over a wide range (T57). The test time is measured at the middle of the range, not at its
+  smallest p.
+- The stop line of a hunt says `range used up`, as `kt hunts` does, where it said `survivors exhausted`; the
+  record and the JSON keep `survivors exhausted` (code `range_used_up`).
+- Help: the spiral kinds are listed under `--primes`, and `kt prove --help` gives the exit codes.
+
 ## 0.4.0
 
 10 December 2026. A pre-release: it works and is checked, but it is still being developed. The user guide

@@ -113,20 +113,32 @@ fn record(dir: &std::path::Path, tag: &str) -> serde_json::Value {
     serde_json::from_str(&std::fs::read_to_string(dir.join(format!("{tag}.json"))).unwrap()).unwrap()
 }
 
-/// `kt kinds` lists the twenty kinds, one line each, with the number of members of each, and last lines that say
-/// the kinds of a base b, the sparse kinds and the spiral kinds run on the processor only.
+/// `kt kinds` lists the twenty kinds, each on one line that starts with its name and its number of members (its
+/// description on the lines under it), and ends with notes that say the kinds of a base b, the sparse kinds and
+/// the spiral kinds run on the processor only.
 #[test]
 fn kinds_lists_the_kinds() {
     let o = kt(&["kinds"], true);
     let out = text(&o);
     assert_eq!(o.status.code(), Some(0), "{out}");
-    assert!(out.lines().last().unwrap().contains("run on the processor only, with GMP"), "{out}");
+    let joined = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    for note in [
+        "gfermat, cyclo-plus, cyclo-minus and cyclo run on the processor only",
+        "roof, gm-norm and em-norm run on the processor only, with GMP",
+        "gspiral, gspiral-mirror, gmult and espiral run on the processor only, with GMP",
+    ] {
+        assert!(joined.contains(note), "{note}: {out}");
+    }
+    let sizes = ["single", "double", "triple", "quadruple"];
     let rows: Vec<(&str, &str)> = out
         .lines()
-        .filter(|l| !l.contains("processor only"))
-        .map(|l| {
+        .filter(|l| !l.starts_with(' '))
+        .filter_map(|l| {
             let mut w = l.split_whitespace();
-            (w.next().unwrap(), w.next().unwrap())
+            match (w.next(), w.next()) {
+                (Some(name), Some(size)) if sizes.contains(&size) => Some((name, size)),
+                _ => None,
+            }
         })
         .collect();
     assert_eq!(

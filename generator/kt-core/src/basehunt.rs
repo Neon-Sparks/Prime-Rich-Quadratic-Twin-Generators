@@ -411,7 +411,7 @@ pub struct BaseOutcome {
     /// The first member passed the Fermat test.
     pub prp: bool,
     pub seconds: f64,
-    /// Counts of the fast chain's Fermat test of the first member (all zero with GMP).
+    /// Counts of the program's own checked Fermat test of the first member (all zero with GMP).
     pub stats: ArithStats,
 }
 
@@ -528,24 +528,24 @@ pub fn choose_path(plan: &BasePlan, reduce: Reduce, gmp_seconds: f64) -> Result<
     };
     let no_fast = || {
         if m == BaseMember::CycloMinus {
-            "the fast chain does not take N- (no wrap reduces modulo it); GMP".to_string()
+            "the program's own checked test does not take N- (no wrap reduces modulo it); GMP".to_string()
         } else if vsq::lanes(crate::fftsq::simd_in_use()).is_none() {
-            "the fast chain needs AVX2 with FMA, or AVX-512; GMP".to_string()
+            "the program's own checked test needs AVX2 with FMA, or AVX-512; GMP".to_string()
         } else {
-            format!("the fast chain does not take {}; GMP", limit())
+            format!("the program's own checked test does not take {}; GMP", limit())
         }
     };
     match reduce {
         Reduce::Generic => Ok((BasePath::Gmp, "GMP, as asked (--reduce generic)".into())),
-        Reduce::Fft => Err(format!("kind {}: --reduce takes auto, vfft (the fast chain) or generic (GMP)", plan.kind.name())),
+        Reduce::Fft => Err(format!("kind {}: --reduce takes auto, vfft (the program's own checked test) or generic (GMP)", plan.kind.name())),
         _ if !takes => Ok((BasePath::Gmp, no_fast())),
-        Reduce::Vfft => Ok((BasePath::Fast, "the fast chain, as asked (--reduce vfft)".into())),
+        Reduce::Vfft => Ok((BasePath::Fast, "the program's own checked test, as asked (--reduce vfft)".into())),
         _ => {
             let fast = median(&time_tests(plan, BasePath::Fast));
             Ok(if fast < gmp_seconds {
-                (BasePath::Fast, format!("the fast chain: {fast:.6} s per test against {gmp_seconds:.6} s with GMP"))
+                (BasePath::Fast, format!("the program's own checked test: {fast:.6} s per test against {gmp_seconds:.6} s with GMP"))
             } else {
-                (BasePath::Gmp, format!("GMP: {gmp_seconds:.6} s per test against {fast:.6} s with the fast chain"))
+                (BasePath::Gmp, format!("GMP: {gmp_seconds:.6} s per test against {fast:.6} s with the program's own checked test"))
             })
         }
     }
@@ -595,8 +595,8 @@ fn progress_line(kind: &BaseKind, rec: &HuntRecord, session_tests: u64, secs: f6
 /// The line that says plainly where the tests run and how the finds are proved (`kt prove` uses GMP throughout).
 pub fn path_line(kind: &BaseKind) -> String {
     format!(
-        "kind {} runs on the processor only: a Fermat test to base 3 of {} (with GMP, or in a hunt with the fast \
-         checked chain where it takes the size, any failed check repeated with GMP), then each probable prime proved \
+        "kind {} runs on the processor only: a Fermat test to base 3 of {} (with GMP, or in a hunt with the \
+         program's own checked test where it takes the size, any failed check repeated with GMP), then each probable prime proved \
          with GMP by {}, and every {} gets a certificate that is re-checked. The graphics card does not take this \
          kind",
         kind.name(),
@@ -632,11 +632,16 @@ pub(crate) fn hunt_base_locked(cfg: &HuntConfig, spec: &BaseSpec, stop: &AtomicB
                 kind.name()
             ));
         }
-        if rec.settings != settings {
+        // The path of the tests (reduce, reduce_resolved, chain) is chosen again in each session, so it is not
+        // compared; records before 0.5.0 say "generic" and "gmp" there whatever ran.
+        let mut asked = settings.clone();
+        (asked.reduce, asked.reduce_resolved, asked.chain) =
+            (rec.settings.reduce.clone(), rec.settings.reduce_resolved.clone(), rec.settings.chain.clone());
+        if rec.settings != asked {
             return Err(format!(
                 "tag {} exists with other settings ({}); use another tag",
                 cfg.tag,
-                settings_diff(&rec.settings, &settings)
+                settings_diff(&rec.settings, &asked)
             ));
         }
         let wplan = match rec.windows.last() {
@@ -773,6 +778,13 @@ pub(crate) fn hunt_base_locked(cfg: &HuntConfig, spec: &BaseSpec, stop: &AtomicB
     // The path of this session (the record does not depend on it: see `test_group`).
     let (path, why) = choose_path(&plan, cfg.reduce, rec.t_test)?;
     say(&format!("[{}] Fermat tests of {}: {why}", cfg.tag, kind.members()[0].label()));
+    // 0.5.0 (T57): the record says what this session runs: the reduction asked for, the path taken ("vfft", the
+    // program's own checked test, or "generic", GMP) and its order ("checked": each test under the Gerbicz check).
+    let (resolved, chain) = match path {
+        BasePath::Fast => ("vfft", "checked"),
+        BasePath::Gmp => ("generic", "gmp"),
+    };
+    (rec.settings.reduce, rec.settings.reduce_resolved, rec.settings.chain) = (cfg.reduce.name().into(), resolved.into(), chain.into());
     let group = match path {
         BasePath::Fast => vsq::lanes(crate::fftsq::simd_in_use()).unwrap_or(1),
         BasePath::Gmp => 1,
@@ -1045,7 +1057,7 @@ pub(crate) fn hunt_base_locked(cfg: &HuntConfig, spec: &BaseSpec, stop: &AtomicB
     if let Some(p) = &cfg.progress {
         p.progress(progress_fields(&rec, rec.first_tests() - tests0, tl0.elapsed().as_secs_f64(), rec.total_seconds));
     }
-    say(&format!("[{}] stopped: {reason}; total {:.2} s; record {}", cfg.tag, rec.total_seconds, json_path.display()));
+    say(&format!("[{}] stopped: {}; total {:.2} s; record {}", cfg.tag, crate::progress::stop_words(reason), rec.total_seconds, json_path.display()));
     if let Some(p) = &cfg.progress {
         let by = (reason == "interrupted").then(|| if by_control.load(Ordering::SeqCst) { "control file" } else { "signal" });
         p.emit(
@@ -1292,9 +1304,13 @@ mod tests {
             (&crate::kind::base::CYCLO_MINUS, 7, 2, 1500),
             (&CYCLO, 7, 2, 40000),
         ];
-        // The record without what may differ: times, threads' sessions and the chain's counts.
+        // The record without what may differ: times, threads' sessions, the chain's counts and the path that ran.
         let key = |r: &HuntRecord| {
             let mut v = serde_json::to_value(r).unwrap();
+            let s = v["settings"].as_object_mut().unwrap();
+            for f in ["reduce", "reduce_resolved", "chain"] {
+                s.remove(f);
+            }
             let o = v.as_object_mut().unwrap();
             for f in ["sessions", "test_seconds", "total_seconds", "sieve_seconds", "t_test", "t_test_samples", "gerbicz_checks",
                 "gerbicz_failures", "fft_fallbacks", "max_fft_error", "sieve_stages"] {
@@ -1331,10 +1347,48 @@ mod tests {
             let want = if fast { f.first_tests() } else { 0 };
             assert_eq!((f.gerbicz_checks, f.gerbicz_failures, f.fft_fallbacks), (want, 0, 0), "{}", kind.name());
             assert_eq!(f.sessions[0].simd.starts_with("vfft"), fast, "{}", kind.name());
+            // 0.5.0 (T57): the record says what ran: the reduction asked for, the path taken and its order of tests.
+            let said = |r: &HuntRecord| (r.settings.reduce.clone(), r.settings.reduce_resolved.clone(), r.settings.chain.clone());
+            let s = |a: &str, b: &str, c: &str| (a.to_string(), b.to_string(), c.to_string());
+            assert_eq!(said(g), s("generic", "generic", "gmp"), "{}", kind.name());
+            let want = if fast { s("vfft", "vfft", "checked") } else { s("vfft", "generic", "gmp") };
+            assert_eq!(said(f), want, "{}", kind.name());
             for (_, d) in &recs {
                 std::fs::remove_dir_all(d).ok();
             }
         }
+    }
+
+    /// 0.5.0 (T57): the path of the tests is chosen again in every session, so a record made with GMP (as every
+    /// record before 0.5.0 says, "generic" and "gmp") resumes with the program's own checked test and then says so;
+    /// a resume with GMP says GMP again. The other settings are still compared.
+    #[test]
+    fn base_record_says_the_path_of_its_last_session() {
+        if vsq::lanes(crate::fftsq::simd_in_use()).is_none() {
+            eprintln!("base_record_says_the_path_of_its_last_session: no vector level here; skipped");
+            return;
+        }
+        let results = temp_results("path_resume");
+        let said = |r: &HuntRecord| (r.settings.reduce.clone(), r.settings.reduce_resolved.clone(), r.settings.chain.clone());
+        let s = |a: &str, b: &str, c: &str| (a.to_string(), b.to_string(), c.to_string());
+        let run = |reduce: Reduce, finds: u64| {
+            let mut cfg = config(ranged(&GFERMAT, 7, 2, 6000), 0, "p", &results);
+            cfg.reduce = reduce;
+            cfg.twins = Some(finds);
+            hunt(&cfg, &AtomicBool::new(false))
+        };
+        let a = run(Reduce::Generic, 1).unwrap();
+        assert_eq!(said(&a), s("generic", "generic", "gmp"));
+        let b = run(Reduce::Vfft, 2).unwrap();
+        assert_eq!((b.twins.len(), said(&b)), (2, s("vfft", "vfft", "checked")));
+        assert!(b.sessions[1].simd.starts_with("vfft"), "{:?}", b.sessions);
+        let c = run(Reduce::Generic, 3).unwrap();
+        assert_eq!((c.twins.len(), said(&c)), (3, s("generic", "generic", "gmp")));
+        // Another range under the same tag is still refused.
+        let mut cfg = config(ranged(&GFERMAT, 7, 2, 7000), 0, "p", &results);
+        cfg.twins = Some(4);
+        assert!(hunt(&cfg, &AtomicBool::new(false)).unwrap_err().contains("other settings"));
+        std::fs::remove_dir_all(&results).ok();
     }
 
     /// The sieve file round-trips, and a damaged one is refused.

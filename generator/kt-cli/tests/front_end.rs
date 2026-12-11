@@ -535,6 +535,73 @@ fn full_disk_while_a_certificate_is_written() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// 0.5.0: a hunt sized by a range says at its start that it stops after one find unless asked for more, and `kt
+/// hunts` shows its range and the digits the range spans (not the digits of its first candidate alone), in the
+/// lines and in new JSON fields beside the old ones. The lines of a hunt of a base b name the program's own checked
+/// test, not a "fast chain".
+#[test]
+fn ranged_hunts_say_their_size_and_target() {
+    let dir = results("ranged");
+    let r = dir.to_str().unwrap();
+    let hunt = |extra: &[&str]| {
+        let o = kt(&[&["hunt", "record", "--results", r, "--device", "cpu"][..], extra].concat());
+        assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+        text(&o)
+    };
+    let out = hunt(&["--kind", "em-norm", "--p-lo", "5", "--p-hi", "40", "--tag", "em"]);
+    let first: Vec<&str> = out.lines().take(4).collect();
+    assert!(
+        first.iter().any(|l| l.contains("stops after 1 prime") && l.contains("--primes N") && l.contains("--finds none")),
+        "{out}"
+    );
+    hunt(&["--kind", "gm-norm", "--p-lo", "100", "--p-hi", "400", "--tag", "gm"]);
+    let out = hunt(&["--kind", "gfermat", "--n", "3", "--b-lo", "2", "--b-hi", "100", "--tag", "gf", "--reduce", "vfft"]);
+    assert!(out.contains("the program's own checked test") && !out.contains("fast chain") && !out.contains("fast checked"), "{out}");
+    let out = hunt(&["--kind", "em-norm", "--p-lo", "5", "--p-hi", "40", "--finds", "2", "--tag", "em2"]);
+    assert!(!out.contains("stops after"), "a target given: {out}");
+    let o = kt(&["hunts", "--results", r, "--json"]);
+    let list: Value = serde_json::from_slice(&o.stdout).unwrap();
+    let by_tag = |t: &str| list["hunts"].as_array().unwrap().iter().find(|h| h["tag"] == t).unwrap_or_else(|| panic!("{t}: {list}")).clone();
+    let em = by_tag("em");
+    assert_eq!(em["digits"], 3, "the old field is kept: {em}");
+    assert_eq!(em["digits_range"], serde_json::json!([3, 19]), "{em}");
+    assert_eq!(em["range"], serde_json::json!({ "param": "p", "lo": 5, "hi": 40 }), "{em}");
+    assert_eq!(em["size"], "p in [5, 40), 3 to 19 digits", "{em}");
+    let gm = by_tag("gm");
+    assert_eq!((gm["digits_range"].clone(), gm["size"].as_str()), (serde_json::json!([31, 121]), Some("p in [101, 400), 31 to 121 digits")), "{gm}");
+    let gf = by_tag("gf");
+    assert_eq!(gf["size"], "n = 3, b in [2, 100), 3 to 16 digits", "{gf}");
+    let lines = String::from_utf8_lossy(&kt(&["hunts", "--results", r]).stdout).into_owned();
+    assert!(lines.contains("em-norm p in [5, 40), 3 to 19 digits") && !lines.contains("em-norm 3 digits"), "{lines}");
+    assert!(lines.contains("gm-norm p in [101, 400), 31 to 121 digits"), "{lines}");
+    // T57: a spiral hunt given its range shows the range and its digits, not "0 digits".
+    hunt(&["--kind", "gspiral", "--l", "4", "--b", "118", "--a-lo", "2", "--a-hi", "60", "--tag", "gs"]);
+    let gs = {
+        let o = kt(&["hunts", "--results", r, "--json"]);
+        let list: Value = serde_json::from_slice(&o.stdout).unwrap();
+        list["hunts"].as_array().unwrap().iter().find(|h| h["tag"] == "gs").unwrap().clone()
+    };
+    let size = gs["size"].as_str().unwrap();
+    assert!(size.starts_with("L = 4, b = 118, a in [2, 60), ") && !size.contains(" 0 digits"), "{gs}");
+    assert!(gs["digits_range"][0].as_u64().unwrap() > 0, "{gs}");
+    // T57: a range used up is said in the same words in the stop line as in `kt hunts`; the JSON keeps its reason.
+    let o = kt(&["hunt", "record", "--results", r, "--device", "cpu", "--kind", "gm-norm", "--p-lo", "3", "--p-hi", "200", "--finds", "none", "--tag", "all", "--progress", "json"]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    let ev = events(&o.stdout);
+    let stopped = ev.iter().find(|e| e["event"] == "stopped").unwrap();
+    assert_eq!((stopped["reason"].as_str(), stopped["code"].as_str()), (Some("survivors exhausted"), Some("range_used_up")), "{stopped}");
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("[all] stopped: range used up;") && !err.contains("survivors exhausted"), "{err}");
+    // T57: the stop line of a spiral hunt names a kind that proves a number not proved only when the number is of
+    // that kind's form: 242^4 + 1 on the diagonal of gspiral (b = 11, L = 4) is; 2^20·85^32 + 1 of gmult (j = 4) is not.
+    let out = hunt(&["--kind", "gspiral", "--l", "4", "--b", "11", "--a-lo", "1", "--a-hi", "30", "--finds", "none", "--tag", "d1"]);
+    assert!(out.contains("kt prove --kind gfermat --b 242 --n 2"), "{out}");
+    let out = hunt(&["--kind", "gmult", "--j", "4", "--l", "16", "--b", "85", "--a-lo", "80", "--a-hi", "90", "--finds", "none", "--tag", "d2"]);
+    let stop = out.lines().find(|l| l.contains("[d2] stopped: ")).unwrap();
+    assert!(stop.contains("no kind in this program proves") && !stop.contains("gfermat"), "{out}");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// The error codes a front end translates: no card, settings that differ, a full disk on writing the record or the
 /// sieve file (the record left as it was), each as the last JSON line with exit code 1.
 #[test]
@@ -580,6 +647,65 @@ fn error_codes() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// 0.5.0 (T57): `kt prove` ends with a `verdict:` line in every family and its exit code says the verdict: 0 a
+/// proven prime, 1 not a prime, 3 a probable prime not proved, 2 a mistake (the command line, or numbers outside the
+/// kind's rules, each refused with one message that names the rule). An odd b of gfermat is refused, not called
+/// composite. A spiral number that is not proved names the kind that proves it only when it is of that kind's form.
+#[test]
+fn prove_verdicts_exit_codes_and_rules() {
+    let dir = results("prove_codes");
+    let r = dir.to_str().unwrap();
+    let run = |args: &[&str]| {
+        let o = kt(&[&["prove", "--results", r][..], args].concat());
+        (o.status.code(), text(&o))
+    };
+    for (args, code, last) in [
+        // 2^4 + 1 = 17 and 3·2^4 + 1 = 49 = 7².
+        (&["--kind", "proth", "--k", "1", "--m", "4"][..], 0, "verdict: prime, proven"),
+        (&["--kind", "proth", "--k", "3", "--m", "4"][..], 1, "verdict: not a prime"),
+        (&["--kind", "gfermat", "--b", "2", "--n", "2"][..], 0, "verdict: prime, proven"),
+        (&["--kind", "gfermat", "--b", "2", "--n", "5"][..], 1, "verdict: not a prime"),
+        (&["--kind", "gm-norm", "--p", "5"][..], 0, "verdict: prime, proven"),
+        (&["--kind", "gm-norm", "--p", "13"][..], 1, "verdict: not a prime"),
+        (&["--kind", "em-norm", "--p", "5"][..], 0, "verdict: prime, proven"),
+        (&["--kind", "gspiral", "--a", "34", "--b", "118", "--l", "4"][..], 0, "verdict: prime, proven"),
+        (&["--kind", "gspiral", "--a", "2", "--b", "118", "--l", "4"][..], 1, "verdict: not a prime"),
+        (&["--kind", "gspiral", "--a", "11", "--b", "11", "--l", "4"][..], 3, "verdict: a probable prime, not proved"),
+    ] {
+        let (got, out) = run(args);
+        assert_eq!(got, Some(code), "{args:?}: {out}");
+        let l = out.trim_end().lines().last().unwrap_or("");
+        assert!(l.starts_with(last), "{args:?}: last line {l:?}\n{out}");
+    }
+    // 16·11^8 + 1 = 242^4 + 1: gfermat's form, so the program says which command proves it.
+    let (_, out) = run(&["--kind", "gspiral", "--a", "11", "--b", "11", "--l", "4"]);
+    assert!(out.contains("kt prove --kind gfermat --b 242 --n 2"), "{out}");
+    // |(1 + i)^4·(85 + 85i)^16 − i|² = 2^20·85^32 + 1 is a probable prime on the diagonal, but (2^5·85^8)^4 + 1 has
+    // B above 2^32: no kind proves it, and no kind is named.
+    let (code, out) = run(&["--kind", "gmult", "--a", "85", "--b", "85", "--l", "16", "--j", "4"]);
+    assert_eq!(code, Some(3), "{out}");
+    assert!(out.contains("no kind in this program proves it") && !out.contains("gfermat"), "{out}");
+    // Numbers outside each kind's rules: exit code 2, one message naming the rule, no verdict.
+    for (args, why) in [
+        (&["--kind", "gfermat", "--b", "3", "--n", "5"][..], "b must be even"),
+        (&["--kind", "gfermat", "--b", "1", "--n", "5"][..], "2 <= b < 2^32"),
+        (&["--kind", "cyclo-plus", "--b", "10", "--n", "1"][..], "n must be 2 to"),
+        (&["--kind", "cyclo-minus", "--b", "10", "--n", "1"][..], "n must be 2 to"),
+        (&["--kind", "roof", "--k", "4", "--m", "10"][..], "multiple of 3"),
+        (&["--kind", "gm-norm", "--p", "9"][..], "prime"),
+        (&["--kind", "em-norm", "--p", "3"][..], "5"),
+        (&["--kind", "gspiral", "--a", "1", "--b", "2", "--l", "4"][..], "both even or both odd"),
+        (&["--kind", "gmult", "--a", "1", "--b", "2", "--l", "4", "--j", "65"][..], "1 to 64"),
+        (&["--kind", "espiral", "--a", "1", "--b", "2", "--l", "5"][..], "3"),
+        (&["--kind", "proth", "--k", "3"][..], "--m is missing"),
+    ] {
+        let (got, out) = run(args);
+        assert_eq!(got, Some(2), "{args:?}: {out}");
+        assert!(out.contains(why) && !out.contains("verdict:"), "{args:?}: {why:?} not in\n{out}");
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// The spiral kinds from the command line: `kt prove` proves a prime and writes a certificate that `kt recheck`
 /// accepts, reports a probable prime on the line z = a·(1 + i) as "not proved" with no certificate, and calls a
 /// composite composite; `kt estimate` says the hunt is not estimated; a hunt finds and proves a prime, and its
@@ -593,6 +719,9 @@ fn spiral_kinds_from_the_command_line() {
     let out = text(&o);
     assert_eq!(o.status.code(), Some(0), "{out}");
     assert!(out.contains("prime proven: ") && out.contains("certificate: "), "{out}");
+    // 0.5.0: the last line is the verdict, as for every other family.
+    let last = out.trim_end().lines().last().unwrap();
+    assert!(last.starts_with("verdict: prime, proven") && last.contains("kt-cm-cert-1"), "{out}");
     let cert = dir.join("certs").join("prove_gspiral_34_118_4.cert");
     let body = std::fs::read_to_string(&cert).unwrap();
     assert!(body.contains("format = kt-cm-cert-1"), "{body}");
@@ -611,19 +740,31 @@ fn spiral_kinds_from_the_command_line() {
     // 16·11^8 + 1 = |(11 + 11i)^4 − i|² is prime, but z = 11·(1 + i) lies on a line the proof cannot reach.
     let o = kt(&["prove", "--kind", "gspiral", "--a", "11", "--b", "11", "--l", "4", "--results", r]);
     let out = text(&o);
-    assert_eq!(o.status.code(), Some(0), "{out}");
+    // 0.5.0: exit code 3, a probable prime not proved.
+    assert_eq!(o.status.code(), Some(3), "{out}");
     assert!(out.contains("not proved: ") && !out.contains("certificate: ") && !out.contains("prime proven"), "{out}");
     assert!(!dir.join("certs").join("prove_gspiral_11_11_4.cert").exists());
+    assert_eq!(out.trim_end().lines().last(), Some("verdict: a probable prime, not proved by this method (no certificate)"), "{out}");
     let o = kt(&["prove", "--kind", "gspiral", "--a", "2", "--b", "118", "--l", "4", "--results", r]);
     assert!(text(&o).contains("not a prime: "), "{}", text(&o));
-    // Wrong parameters are refused with a reason.
+    assert_eq!(text(&o).trim_end().lines().last(), Some("verdict: not a prime"), "{}", text(&o));
+    // Wrong parameters are refused with a reason (0.5.0: exit code 2, as a mistake).
     for (args, why) in [
         (&["prove", "--kind", "gspiral", "--a", "1", "--b", "2", "--l", "4"][..], "both even or both odd"),
         (&["prove", "--kind", "gspiral", "--a", "1", "--b", "1", "--l", "3"][..], "power of 2"),
-        (&["prove", "--kind", "gspiral", "--a", "1", "--b", "1", "--l", "4", "--j", "2"][..], "gmult"),
     ] {
         let o = kt(args);
-        assert_eq!(o.status.code(), Some(1), "{args:?}: {}", text(&o));
+        assert_eq!(o.status.code(), Some(2), "{args:?}: {}", text(&o));
+        assert!(text(&o).contains(why), "{args:?}: {}", text(&o));
+    }
+    // 0.5.0: options the kind does not take, or missing ones, are refused when the command line is parsed (exit
+    // code 2, as for any other mistake on the command line).
+    for (args, why) in [
+        (&["prove", "--kind", "gspiral", "--a", "1", "--b", "1", "--l", "4", "--j", "2"][..], "gmult"),
+        (&["prove", "--kind", "gspiral", "--b", "1"][..], "--a and --l are missing"),
+    ] {
+        let o = kt(args);
+        assert_eq!(o.status.code(), Some(2), "{args:?}: {}", text(&o));
         assert!(text(&o).contains(why), "{args:?}: {}", text(&o));
     }
     // Not estimated: the window is named and the proof's cost is said.

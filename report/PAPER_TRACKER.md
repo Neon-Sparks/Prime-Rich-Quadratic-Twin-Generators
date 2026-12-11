@@ -146,6 +146,29 @@ becomes the default; the longer table (T44), which is only worth its rows with t
 then the second mode for b^(2^n) − b^(2^(n−1)) ± 1, with a processor and a card back end. For the paper: the list of the largest known twins was read from the Prime Pages
 on 8 Dec 2026 (`research/prior_work.md`); the smallest twin on that list has 71,298 digits.
 
+## Kinds of prime, 10 to 11 Dec 2026 (versions 0.3.0 to 0.5.0)
+
+Facts from `CHANGELOG.md`, `TESTS.md` and `research/spiral_cm_proof.md`.
+
+- **Kinds.** Nine kinds of K·2^m ± 1 in 0.3.0; sixteen in three families in 0.4.0 (adding the powers of a base b
+  and the sums of a few powers of 2 or 3); twenty in four families in 0.5.0 (adding the spirals on the square and
+  triangular grids: `gspiral`, `gspiral-mirror`, `gmult`, `espiral`). Every find is proved and gets a
+  certificate.
+- **Proofs beyond the N ∓ 1 chains of the first family:** Morrison's N + 1 test (the −1 numbers of the
+  cyclotomic kinds), and for the spiral kinds a point of large known order on an elliptic curve with complex
+  multiplication (the Goldwasser–Kilian criterion; certificate format `kt-cm-cert-1`). The spiral proof cannot be
+  made on a few lines of the grid; probable primes there are recorded as "not proved" and are not finds.
+- **An independent checker for every certificate format:** `software/recheck_cert.py` reads all five formats
+  with code of its own; the spiral certificates were also checked against a separate prototype.
+- **Tests:** T56 done (10 Dec 2026: the nine kinds of K·2^m ± 1 against their proofs, the checker and PFGW, on
+  processor and card; every find proved and confirmed).
+- **Releases:** 0.3.0 and 0.4.0 published on GitHub as pre-releases; 0.5.0 prepared.
+- **What a paper would need that is not yet measured:** the speed of the eleven kinds added in 0.4.0 and 0.5.0
+  (no recorded test has timed them); the cost of the spiral proof in a recorded test (about forty tests of the same
+  size in short trials; not yet measured in a recorded test); a checked rule for how often the spiral
+  numbers are prime (`kt estimate` gives none); any of these kinds at large sizes; the card for the kinds that run
+  on the processor only.
+
 ## Rules for the paper and GitHub
 
 - Only measured results are reported as results; estimates are labelled.

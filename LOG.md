@@ -1010,3 +1010,30 @@ answer the author's question why they are faster. No release and no tag.
   kinds and miss kt-cm-cert-1 and the spiral kinds.
 - **Own mistakes:** PFGW's N − 1 test needs the primes of b as helper factors; a first start under a shell that
   dropped KT_PFGW was stopped after seconds and discarded.
+
+### 11 Dec 2026: the faults of T57 mended before 0.5.0
+
+- **Already mended in the 0.5.0 work before this entry:** the spiral kinds' `verdict:` line in `kt prove`; `kt hunts`
+  showing a range and its digits for the base, sparse and spiral kinds (text, JSON and the window's list); "16 kinds"
+  and the missing `kt-cm-cert-1` in the help; `kt prove --help` naming the spiral kinds' proof.
+- **`kt prove` exit codes:** one rule for every family, 0 a proven prime, 1 not a prime, 3 a probable prime not
+  proved (spiral kinds), 2 a mistake (options, numbers outside the kind's rules) or another error. Before, 0 for
+  every verdict and 1 on an error; the window now takes 0, 1 and 3 as verdicts. A change of behaviour, in the
+  CHANGELOG, the guide and PROGRESS_JSON.
+- **gfermat with an odd b:** refused by `kt prove` with the rule (b even), as hunts never take one. The other kinds'
+  rules (cyclo n >= 2, roof 3 | k, gm-norm and em-norm p, spiral parity, j and L) were already refused; now with
+  exit code 2.
+- **The record of a `--reduce vfft` hunt of a base b:** `reduce_resolved` and `chain` now say what ran (`vfft`,
+  `checked`, or `generic`, `gmp`), `reduce` what was asked; they are no longer compared on a resume, so older
+  records (all "generic", "gmp") resume. The progress event and status file add `reduce` and `chain`.
+- **gm-norm and em-norm estimate:** the tests per prime were those of the range's middle p; now the expected
+  survivors over the expected primes, p by p over the range. For T57's ranges `kt estimate` now gives 44 (gm-norm,
+  p < 15,000) and 57 (em-norm, p < 11,000) against 47 and 44 made; before 211 and 245. The test time is measured at
+  the middle of the range.
+- **Stop line:** "range used up", as `kt hunts`; the record and JSON keep "survivors exhausted".
+- **The hint for a spiral number not proved:** read from the number itself; a kind's command is named only when the
+  number is B^(2^n) + 1 with B < 2^32 (gfermat) or W² − W + 1 with W = B^(2^(n−1)) (cyclo-plus), else "no kind in
+  this program proves it". The gmult j = 4 coverage number of T57 now gets the latter. The proof's reason text no
+  longer names a kind.
+- **Help:** the spiral kinds under `--primes`; `kt prove --help` gives the exit codes and that gfermat's b is even.
+- Not changed: `sessions[].tests_minus` holding the test count of +1 kinds (a field name kept for old records).

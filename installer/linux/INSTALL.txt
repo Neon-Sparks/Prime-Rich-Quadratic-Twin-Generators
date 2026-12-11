@@ -14,7 +14,7 @@ A menu entry for the window (optional): save the text between the lines as
 [Desktop Entry]
 Type=Application
 Name=kt
-Comment=Search for and prove large primes of 16 kinds
+Comment=Search for and prove large primes of 20 kinds
 Exec=/home/YOUR_NAME/.local/bin/kt gui
 Terminal=false
 Categories=Science;Math;

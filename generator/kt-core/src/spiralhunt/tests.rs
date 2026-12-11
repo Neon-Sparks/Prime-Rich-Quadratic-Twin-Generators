@@ -256,3 +256,37 @@ fn sieve_file_round_trip() {
     }
     std::fs::remove_dir_all(&results).ok();
 }
+
+/// 0.5.0 (T57): another kind is named for a number not proved only when the number is of that kind's form, read
+/// from the number itself: B^(2^k) + 1 with B < 2^32 for gfermat, W² − W + 1 with W = B^(2^(k−1)) for cyclo-plus.
+#[test]
+fn other_kind_only_for_its_form() {
+    use rug::ops::Pow;
+    let gf = |b: u64, k: u32| Integer::from(b).pow(1u32 << k) + 1u32;
+    // 242^4 + 1 = |(11 + 11i)^4 − i|²; 17 = 2^4 + 1 (the least B: 2 at k = 2, not 4 at k = 1).
+    assert_eq!(other_kind(&gf(242, 2)), Some(("gfermat", 242, 2)));
+    assert_eq!(GSPIRAL.value(&SpiralParams { l: 4, a: 11, b: 11, j: 0 }), gf(242, 2));
+    assert_eq!(other_kind(&Integer::from(17)), Some(("gfermat", 2, 2)));
+    assert_eq!(other_kind(&gf(30, 5)), Some(("gfermat", 30, 5)));
+    // The gmult (j = 4) diagonal 2^20·85^32 + 1 = (2^5·85^8)^4 + 1: B is above 2^32, so no kind.
+    let n = GMULT.value(&SpiralParams { l: 16, a: 85, b: 85, j: 4 });
+    assert_eq!(n, Integer::from(2).pow(20u32) * Integer::from(85).pow(32u32) + 1u32);
+    assert_eq!(other_kind(&n), None);
+    assert_eq!(other_kind_text(&n), "no kind in this program proves it");
+    // B below 2^32 only: (2^32 + 2)^2 + 1 is of no kind; 2^64 + 1 is gfermat with its least B, 2 at k = 6.
+    assert_eq!(other_kind(&gf((1 << 32) + 2, 1)), None);
+    assert_eq!(other_kind(&gf((1 << 32) - 2, 1)), Some(("gfermat", (1 << 32) - 2, 1)));
+    assert_eq!(other_kind(&gf(1 << 32, 1)), Some(("gfermat", 2, 6)));
+    // cyclo-plus: b^(2^n) − b^(2^(n−1)) + 1 with W = b^(2^(n−1)); and W² + W + 1 = (W + 1)² − (W + 1) + 1.
+    let cp = |b: u64, n: u32| {
+        let w = Integer::from(b).pow(1u32 << (n - 1));
+        Integer::from(w.square_ref()) - &w + 1u32
+    };
+    assert_eq!(other_kind(&cp(1432, 2)), Some(("cyclo-plus", 1432, 2)));
+    assert_eq!(other_kind(&cp(3, 3)), Some(("cyclo-plus", 3, 3)));
+    // 73 = 9² − 9 + 1 = 8² + 8 + 1 with 9 = 3²; 43 = 7² − 7 + 1, but 7 is not a power B^(2^(n−1)) with n >= 2.
+    assert_eq!(other_kind(&Integer::from(73)), Some(("cyclo-plus", 3, 2)));
+    assert_eq!(other_kind(&Integer::from(43)), None);
+    assert_eq!(other_kind(&Integer::from(101)), Some(("gfermat", 10, 1)));
+    assert_eq!(other_kind(&Integer::from(103)), None);
+}

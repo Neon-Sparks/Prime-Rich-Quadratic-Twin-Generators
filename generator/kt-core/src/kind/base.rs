@@ -320,6 +320,18 @@ impl BaseKind {
         Ok(())
     }
 
+    /// Refuses a base b outside [2, 2^32), and for `gfermat` an odd b (b^(2^n) + 1 is then even, never a prime): the
+    /// candidates a hunt takes ([`BaseKind::step`]), so `kt prove` takes the same.
+    pub fn check_b(&self, b: u64) -> Result<()> {
+        if !(2..1 << 32).contains(&b) {
+            return Err(format!("kind {}: give 2 <= b < 2^32, got b = {b}", self.name));
+        }
+        if self.step() == 2 && b % 2 == 1 {
+            return Err(format!("kind {}: b must be even (an odd b makes b^(2^n)+1 even, never a prime), got b = {b}", self.name));
+        }
+        Ok(())
+    }
+
     /// Decimal digits of the find's largest member, exactly.
     pub fn digits(&self, b: u64, n: u32) -> u64 {
         digits_of(&self.largest().value(b, n))

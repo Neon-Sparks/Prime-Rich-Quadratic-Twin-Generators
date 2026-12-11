@@ -1,6 +1,6 @@
 [package]
 name = "kt-core"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 rust-version = "1.89"
 description = "The core of kt: primes of the form K*2^m -/+ 1 of nine kinds (twins, single primes, pairs, triples, chains, bi-twins), with sieve, LLR and Proth tests, checked Fermat tests, hunts and certificates"

@@ -794,7 +794,9 @@ impl Gui {
         match self.kt(&args) {
             Ok((code, out, msg)) => {
                 let lines: Vec<String> = String::from_utf8_lossy(&out).lines().map(String::from).collect();
-                if code != Some(0) {
+                // `kt prove` exits with 0 (proven), 1 (not a prime) or 3 (a probable prime not proved) with a
+                // verdict, and with 2 on a mistake or an error (see its help).
+                if !matches!(code, Some(0 | 1 | 3)) {
                     return error(400, kt_core::progress::error_code(&msg), msg);
                 }
                 let proved = lines.iter().any(|l| l.starts_with("certificate: ") || (l.starts_with("verdict: ") && l.contains("certificate ")));

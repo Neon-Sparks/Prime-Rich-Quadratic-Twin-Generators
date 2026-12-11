@@ -514,14 +514,30 @@ Read from the public repository `prime-rich-polynomials` (tag `full-record-2026-
 records. Classes: A = every prime provable at about the cost of one test, at any size; B = only a general
 proof (practical to a few thousand digits) or probable primes; C = not a large-prime search.
 
-| Row | Form | Class | What it needs | Known proved primes to test against |
-|---|---|---|---|---|
-| G1 | **Spiral with a multiplier:** N = \|c·z^L − i\|², c = 1 + i and its powers; and the mirror target −i | A | the spiral kind's arithmetic and curve proof (y² = x³ − x) unchanged; the sieve loses the factor law for c ≠ 1 | 12,033 and 12,056 digits (c = 1 + i, L = 2048); four of about 12,000 digits for target −i |
-| G2 | **Step-changing spiral:** N = \|z(z+1)···(z+m−1) − i\|² | A | general-modulus arithmetic (no special reduction), a sliding-window sieve on primes ≡ 1 (mod 4); the curve's point count is fully factored; real z needs the N − 1 route; no separate checker exists yet | nine, 3,041 to 21,032 digits |
-| G3 | **Triangular-grid spiral:** Norm(z^L + ω) over the Eisenstein integers, also L = 3·2^k | A in principle | its own carry, sieve and curve; fills sizes between powers of two; only small primes proved so far | 69 to 230 digits |
-| G4 | **Other sibling grids:** Norm(z^L + 1) on x² + xy + m·y², m = 2, 3, 5, 11, 17, 41 | A in principle | as G3, lower gain | small only |
-| G5 | **Space spiral** N = \|z^L − i·w^L\|² and **roof formula** N = 2^b − (n² + n + A) | B | no cheap proof found | 1,958 and 2,004 digits with general proofs |
-| — | n² + n + A constants, cyclic families, woven polynomials, constellations | C | studies of density at small sizes; after sieving, richness gave no more primes per test | |
+| Row | Form | Class | What it needs | Known proved primes to test against | State (11 Dec 2026) |
+|---|---|---|---|---|---|
+| G1 | **Spiral with a multiplier:** N = \|c·z^L − i\|², c = 1 + i and its powers; and the mirror target −i | A | the spiral kind's arithmetic and curve proof (y² = x³ − x) unchanged; the sieve loses the factor law for c ≠ 1 | 12,033 and 12,056 digits (c = 1 + i, L = 2048); four of about 12,000 digits for target −i | **built in 0.5.0** as kinds `gmult` (c = (1 + i)^j, 1 ≤ j ≤ 64) and `gspiral-mirror` (target −i, written \|z^L + i\|²), beside `gspiral`; proved by a point of large known order on a curve with complex multiplication (`spiral_cm_proof.md`), processor only, GMP. The certificate uses the order of the point found, not the full group order (the group is not always cyclic) |
+| G2 | **Step-changing spiral:** N = \|z(z+1)···(z+m−1) − i\|² | A | general-modulus arithmetic (no special reduction), a sliding-window sieve on primes ≡ 1 (mod 4); the curve's point count is fully factored; real z needs the N − 1 route; no separate checker exists yet | nine, 3,041 to 21,032 digits | **not built (left out for now).** The proof is sound under the same check per candidate, but there is no closed rule for where it fails (a symmetric range of factors gives R = 1), and the candidates need a sieve by the roots of a polynomial of degree h modulo each prime, a separate piece of work (`spiral_cm_proof.md` §5.2) |
+| G3 | **Triangular-grid spiral:** Norm(z^L + ω) over the Eisenstein integers, also L = 3·2^k | A in principle | its own carry, sieve and curve; fills sizes between powers of two; only small primes proved so far | 69 to 230 digits | **built in 0.5.0** as kind `espiral` (L = 2^k or 3·2^k), on GMP, so no transform of length 3·2^k was needed |
+| G4 | **Other sibling grids:** Norm(z^L + 1) on x² + xy + m·y², m = 2, 3, 5, 11, 17, 41 | A in principle | as G3, lower gain | small only | not built; not taken up |
+| G5 | **Space spiral** N = \|z^L − i·w^L\|² and **roof formula** N = 2^b − (n² + n + A) | B | no cheap proof found | 1,958 and 2,004 digits with general proofs | **refused:** neither has a proof at about the cost of a test (for the space spiral no unit makes 1 − u·π a product of small known factors, `spiral_cm_proof.md` §5.2); the program proves every find, and a general proof is practical only to a few thousand digits |
+| — | n² + n + A constants, cyclic families, woven polynomials, constellations | C | studies of density at small sizes; after sieving, richness gave no more primes per test | | not a large-prime search |
 
 Order: G1 with the spiral kind; G2 after it (it needs the general-modulus arithmetic); G3 once the transform
 for lengths 3·2^k exists; G4 and G5 with the later group that needs general proofs.
+
+### State of the roadmap rows on 11 Dec 2026 (version 0.5.0)
+
+Facts from `CHANGELOG.md`, `README.md` and `spiral_cm_proof.md`; the rows above are left as they were written.
+
+| Row | State |
+|---|---|
+| P1 | kinds `proth` and `riesel` built in 0.3.0, with the other kinds of K·2^m ± 1 (nine in all) |
+| P2 | kind `gfermat` built in 0.4.0, on the processor only: GMP, or the program's own checked test at n = 7 to 16 up to a limit on b set for each n (about 5 million at n = 7 down to about 740,000 at n = 16) |
+| M2 | the cyclotomic kinds `cyclo-plus`, `cyclo-minus` and `cyclo` built in 0.4.0, on the processor only (proofs N − 1 by Pocklington and N + 1 by Morrison); the card's part of the row is open |
+| P3 | the roof numbers built in 0.4.0 as kind `roof` (Proth's test); the spiral \|z^L − i\|² built in 0.5.0 as kind `gspiral`, proved by an elliptic curve with complex multiplication (`spiral_cm_proof.md`); the weighted transform over P² (with C4) not built |
+| G1, G3 | built in 0.5.0 (above) |
+| G2 | not built (above) |
+| G5 | refused (above), the roof formula included |
+| — | **Open:** the Fermat and generalised Fermat divisor check on finds K·2^m + 1 (`new_prime_forms_round2.md` §4, an option, not a kind); the graphics card for the kinds of a base b, the sparse kinds and the spiral kinds (all run on the processor only); the items of `speedup_survey.md`, left for the speed phase |
+| — | **Targets for the speed phase**, besides the survey: the cost of the spiral proof, about forty tests of the same size in short trials; not yet measured in a recorded test (`spiral_cm_proof.md` §9); and the limit on b of the base family's own checked test (above, P2) |

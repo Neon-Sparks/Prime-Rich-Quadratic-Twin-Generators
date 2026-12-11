@@ -1,18 +1,20 @@
-# kt: find and prove large primes of 16 kinds: twins, single primes, pairs, triples, chains
+# kt: find and prove large primes of 20 kinds: twins, single primes, pairs, triples, chains, spirals
 
-`kt` searches for large primes of chosen forms, alone or in groups, in three families. The first is primes of the
+`kt` searches for large primes of chosen forms, alone or in groups, in four families. The first is primes of the
 form K·2^m − 1 and K·2^m + 1: twin primes K·2^m ± 1 (the form of the three largest known twin primes), single
 primes, Sophie Germain and Cunningham pairs, triples, Cunningham chains of three and bi-twin chains. The second is
-primes on powers of a base b: generalised Fermat primes b^(2^n) + 1 and the cyclotomic forms
-b^(2^n) − b^(2^(n−1)) ± 1, alone or as twins. The third is sums of a few powers of 2 or 3: roof primes
-2^(2m) − k·2^m + 1 and the Gaussian and Eisenstein Mersenne norms. `kt` sieves a range of candidates, tests what
-is left with checked arithmetic, proves every find, and writes a certificate for each find that a separate small
-Python program re-checks. The first family runs on the processor or a graphics card; the other two run on the
-processor only. It can be used through a window (`kt gui`) or from the command line.
+primes on powers of a base b: generalised Fermat primes b^(2^n) + 1 and the cyclotomic forms b^(2^n) − b^(2^(n−1))
+± 1, alone or as twins. The third is sums of a few powers of 2 or 3: roof primes 2^(2m) − k·2^m + 1 and the
+Gaussian and Eisenstein Mersenne norms. The fourth is spiral primes: |z^L ∓ i|² and Norm(z^L + ω) for a point z =
+a + b·i of the square grid or z = a + b·ω of the triangular grid, proved with an elliptic curve. `kt` sieves a
+range of candidates, tests what is left with checked arithmetic, proves every find, and writes a certificate for
+each find that a separate small Python program re-checks. The first family runs on the processor or a graphics
+card; the other three run on the processor only. It can be used through a window (`kt gui`) or from the command
+line.
 
-**Status (10 Dec 2026): work in progress.** The first release (7 Dec 2026) reached 5,000 digits; version 2, in
-this repository, has proven twins of 10,000 digits and is not finished. Version 0.4.0, a pre-release, has
-ready-made downloads for Windows and Linux (see [Install](#install)), 16 kinds of prime in three families, and a
+**Status (11 Dec 2026): work in progress.** The first release (7 Dec 2026) reached 5,000 digits; version 2, in
+this repository, has proven twins of 10,000 digits and is not finished. Version 0.5.0, a pre-release, has
+ready-made downloads for Windows and Linux (see [Install](#install)), 20 kinds of prime in four families, and a
 window front end, and runs the tests of the first family on a graphics card through OpenCL where one is found.
 It is written and measured
 on one desktop PC (Intel i5-11400F, 6 cores, 65 W, with an NVIDIA GeForce RTX 4070); it is built and tested
@@ -29,7 +31,7 @@ automatically on Windows and Linux, and its fastest arithmetic on the processor 
 
 ## Install
 
-Ready-made downloads, from version 0.2.0 (pre-releases; the newest is 0.4.0), are on the
+Ready-made downloads, from version 0.2.0 (pre-releases; the newest is 0.5.0), are on the
 [Releases page](https://github.com/Neon-Sparks/kt-twin-prime-search/releases): an installer and a zip for
 Windows, a tar.gz for Linux, and a file with the SHA-256 of each. The Windows installer adds a Start-menu entry
 **kt** that opens the window, and **kt command line** for typed commands. The
@@ -41,9 +43,11 @@ build from source instead, see [Building](#building).
 
 ## What it searches for
 
-`kt kinds` lists the 16 kinds; `--kind NAME` chooses one (twin is the default). LLR is the Lucas–Lehmer–Riesel test. The N − 1
-and N + 1 tests prove a number N prime from the known prime factors of a large part of N − 1 or N + 1; for these
-forms that part is a power of b, 2 or 3.
+`kt kinds` lists the 20 kinds; `--kind NAME` chooses one (twin is the default). LLR is the Lucas–Lehmer–Riesel
+test. The N − 1 and N + 1 tests prove a number N prime from the known prime factors of a large part of N − 1 or
+N + 1; for these forms that part is a power of b, 2 or 3. The spiral kinds have no such part: each probable prime is
+proved by a point of large known order on an elliptic curve with complex multiplication (the Goldwasser–Kilian
+criterion), and its certificate holds the curve, the point and the point's order.
 
 | kind | numbers | proved by |
 |---|---|---|
@@ -59,15 +63,25 @@ forms that part is a power of b, 2 or 3.
 | `roof` | 2^(2m) − k·2^m + 1, k a multiple of 3 | Proth's test |
 | `gm-norm` | 2^p ± 2^((p+1)/2) + 1, p prime (Gaussian Mersenne norms) | Proth's test |
 | `em-norm` | 3^p ± 3^((p+1)/2) + 1, p prime (Eisenstein Mersenne norms) | Pocklington's test with the prime 3 |
+| `gspiral`, `gspiral-mirror` | \|(a + b·i)^L − i\|², or \|(a + b·i)^L + i\|² (L a power of 2; a and b both even or both odd) | an elliptic-curve proof |
+| `gmult` | \|(1 + i)^j·(a + b·i)^L − i\|² (1 ≤ j ≤ 64, L a power of 2) | an elliptic-curve proof |
+| `espiral` | Norm((a + b·ω)^L + ω), ω = (−1 + √−3)/2 (L = 2^k or 3·2^k) | an elliptic-curve proof |
 
-The nine kinds of K·2^m ± 1 run on the processor, and on a graphics card from 5,000 digits up (the card tests
-the first number of each candidate; the other numbers are tested and every find is proved on the processor).
-The seven newer kinds run on the processor only. `gfermat` and the +1 numbers of `cyclo-plus` and `cyclo` get
-the program's own checked test (several numbers at once), used up to a limit on b set in the program for each n
-(about 5 million at n = 7 down to about 740,000 at n = 16); a failed check is repeated with GMP. Outside the
-limit, and for `cyclo-minus` and the −1 numbers of `cyclo`, GMP is used; the other kinds use GMP. Family hunts
-(twins kn² ± 1, below) search twins only. Forms over the Gaussian and Eisenstein integers off the real axis (the "spiral" forms) have no
-proof by the N − 1 or N + 1 theorems that the program uses, and are not in it.
+The nine kinds of K·2^m ± 1 run on the processor, and on a graphics card from 5,000 digits up (the card tests the
+first number of each candidate; the other numbers are tested and every find is proved on the processor). The
+eleven newer kinds run on the processor only. `gfermat` and the +1 numbers of `cyclo-plus` and `cyclo` get the
+program's own checked test (several numbers at once), used up to a limit on b set in the program for each n (about
+5 million at n = 7 down to about 740,000 at n = 16); a failed check is repeated with GMP. Outside the limit, and
+for `cyclo-minus` and the −1 numbers of `cyclo`, GMP is used; the other kinds use GMP. Family hunts (twins kn² ±
+1, below) search twins only. A spiral probable prime on the few lines of the grid where c·z^L is a whole number
+times a unit (the axes and diagonals of the square grid, six lines through 0 on the triangular grid) cannot be
+proved by the elliptic-curve method unless the power of the ramified prime is odd; it is recorded and counted as
+"not proved", and is not a find. With c = 1 the square grid's numbers there are generalised Fermat numbers
+B^(2^n) + 1, which `kt prove --kind gfermat` proves when B is below 2^32 (on a diagonal B = 2b²); on the triangular grid
+they are W² ± W + 1, which `cyclo-plus` covers only as W² − W + 1 with W a power b^(2^(n−1)). `kt prove` and the
+hunt's last line name the command of such a kind only for a number that is of its form. The spiral kinds are
+not estimated (no rule for how often they are prime has been checked against a direct count). The step-changing
+spiral was examined and is not built: its candidates would need a sieve of their own.
 
 ## The window
 
@@ -140,9 +154,11 @@ shutdown, and a launcher without a console window (on Windows a console window s
   called 14 known primes prime (up to 34,547 digits) and proved three known twins of 18,075 to 24,099 digits.
   The card was shared with other work during T56, so its rates are rough and are not quoted here; no whole
   hunt of a kind other than twin was run above 5,000 digits.
-- **The seven newer kinds** (0.4.0): checked in the program's own tests at small sizes, where their hunts find
-  exactly the primes a plain count with GMP finds and the program's own checked test gives GMP's verdicts. No
-  recorded test has timed them yet.
+- **The eleven newer kinds** (0.4.0 and 0.5.0): checked in the program's own tests at small sizes, where their
+  hunts find exactly the primes a plain count with GMP finds (for the spiral kinds: proved, or on the lines the
+  proof cannot reach recorded as "not proved") and the program's own checked test gives GMP's verdicts. No
+  recorded test has timed them yet. A spiral proof costs about forty tests of the same size in short trials; not
+  yet measured in a recorded test.
 - **What is not shown:** only one card was measured, and `kt` has not been compared with another program that
   runs on a graphics card. No whole hunt was timed above 500,000 digits: the card's squarings at 1,000,000
   digits were timed with `kt bench` and checked against GMP (T55). The card's table reaches sizes up to about
@@ -163,6 +179,7 @@ target/release/kt hunt record --kind riesel --digits 1000 --primes 2   # two sin
 target/release/kt test --k 800339819235 --m 33178          # prove one known pair again
 target/release/kt prove --kind riesel --k 3 --m 12676      # prove a known prime 3*2^12676-1, with a certificate
 target/release/kt hunt record --kind gm-norm --digits 300 --primes 1   # a prime 2^p +/- 2^((p+1)/2) + 1 of about 300 digits
+target/release/kt prove --kind gspiral --a 34 --b 118 --l 4   # prove the spiral prime |(34+118i)^4-i|^2, with a certificate
 python ../software/recheck_cert.py ../results/stage2/certs/v2_10000_800339819235_33178.cert   # needs gmpy2
 ```
 
@@ -237,16 +254,17 @@ expected time or several times it. The times on the graphics card, from 9,999 to
 hunt finishes its batch, saves and exits. The same command with the same `--tag` resumes it. `kt hunts` lists
 the hunts of a results folder and their state.
 
-**One find, estimates and timings.** `kt prove --kind NAME --k K --m M` proves or disproves every number of a
-kind for one K and m (`--b B --n N` for the powers of a base, `--p P` for `gm-norm` and `em-norm`) and writes a
-certificate; `kt test --k K --m M` does the same for a twin pair. `kt recheck FILE` checks a certificate again
-with plain GMP.
-`kt estimate --kind NAME --digits D` gives the expected tests and time per find and the chance of a find in a
-day, a week and 30 days, from a short trial on this PC. `kt time --digits D` times LLR and Proth tests on one
-thread. `kt bench` times the tests of a list of numbers. `kt sieve` runs the sieve alone.
+**One find, estimates and timings.** `kt prove --kind NAME --k K --m M` proves or disproves every number of a kind
+for one K and m (`--b B --n N` for the powers of a base, `--p P` for `gm-norm` and `em-norm`, `--a A --b B --l L`
+for the spiral kinds, with `--j J` for `gmult`) and writes a certificate; its exit code is 0 for a proven prime,
+1 for not a prime, 3 for a probable prime it does not prove and 2 for a mistake (from 0.5.0). `kt test --k K --m M`
+proves or disproves a twin pair (its exit code is 0 whatever the verdict). `kt recheck FILE` checks a certificate again with plain GMP. `kt estimate --kind NAME --digits D`
+gives the expected tests and time per find and the chance of a find in a day, a week and 30 days, from a short
+trial on this PC. `kt time --digits D` times LLR and Proth tests on one thread. `kt bench` times the tests of a
+list of numbers. `kt sieve` runs the sieve alone.
 
 **Re-checking a certificate.** `python software/recheck_cert.py FILE...` needs only Python and gmpy2 and shares no
-code with `kt`. It reads all four certificate formats and prints `OK` or `FAIL` with the reason for each file.
+code with `kt`. It reads all five certificate formats and prints `OK` or `FAIL` with the reason for each file.
 
 **Twins kn² ± 1 for a chosen k.** `kt hunt family --k K --digits D` searches k·c²·4^e ± 1 over c, and
 `--k table:D` takes the best k of D digits from the table of the companion repository
@@ -276,8 +294,9 @@ good k gives many more twins in a range of c, but not more twins per hour (test 
 ## What comes next
 
 Version 2 is not finished. Since this section was first written, the tests on the graphics card, ready-made
-downloads for Windows and Linux (0.2.0), nine kinds of prime and a first window (0.3.0), and seven more kinds and
-the window's second stage (0.4.0) have been built. Planned: more of the window; speed work. The ideas
+downloads for Windows and Linux (0.2.0), nine kinds of prime and a first window (0.3.0), seven more kinds and
+the window's second stage (0.4.0), and the four spiral kinds with their elliptic-curve proof (0.5.0) have been
+built. Planned: more of the window; speed work. The ideas
 considered, with their expected gains, are in `research/stage2_novel_ideas.md`, and the paper's Section 7 says
 what the work does not cover.
 

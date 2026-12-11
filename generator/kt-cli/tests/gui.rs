@@ -477,10 +477,19 @@ fn finds_certificates_report_check_and_prove() {
     let (st, p) = g.post("/api/tools/prove", json!({ "kind": "riesel", "k": "3", "m": 6 }));
     assert_eq!((st, p["proved"].as_bool()), (200, Some(true)), "{p}");
     assert!(g.results.join("certs").join("prove_riesel_3_6.cert").is_file());
-    let (_, p) = g.post("/api/tools/prove", json!({ "kind": "riesel", "k": "5", "m": 6 }));
-    assert_eq!(p["proved"], false, "{p}");
+    // 0.5.0: `kt prove` exits with 1 for "not a prime"; the window shows the verdict, not an error.
+    let (st, p) = g.post("/api/tools/prove", json!({ "kind": "riesel", "k": "5", "m": 6 }));
+    assert_eq!((st, p["proved"].as_bool()), (200, Some(false)), "{p}");
+    assert!(p["lines"].as_array().unwrap().last().unwrap().as_str().unwrap().starts_with("verdict: not a prime"), "{p}");
     let (st, p) = g.post("/api/tools/prove", json!({ "kind": "gfermat", "b": 10, "n": 1 }));
     assert_eq!((st, p["proved"].as_bool()), (200, Some(true)), "{p}");
+    // An odd b of gfermat is refused by `kt prove` (exit code 2): an error with the rule.
+    let (st, e) = g.post("/api/tools/prove", json!({ "kind": "gfermat", "b": 3, "n": 5 }));
+    assert_eq!(st, 400, "{e}");
+    assert!(e.to_string().contains("even"), "{e}");
+    // A spiral number that is a probable prime but not proved (exit code 3): the verdict, flagged.
+    let (st, p) = g.post("/api/tools/prove", json!({ "kind": "gspiral", "a": 11, "zb": 11, "l": 4 }));
+    assert_eq!((st, p["proved"].as_bool(), p["not_proved"].as_bool()), (200, Some(false), Some(true)), "{p}");
     for bad in [json!({ "kind": "riesel", "k": "3 --cert x", "m": 6 }), json!({ "kind": "riesel", "k": "-3", "m": 6 }), json!({ "kind": "gfermat", "b": 1, "n": 1 }), json!({ "kind": "nosuch", "k": "3", "m": 6 })] {
         assert_eq!(g.post("/api/tools/prove", bad.clone()).0, 400, "{bad}");
     }

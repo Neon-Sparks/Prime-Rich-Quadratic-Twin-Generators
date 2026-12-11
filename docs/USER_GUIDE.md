@@ -1,6 +1,6 @@
-# kt user guide (version 0.4.0)
+# kt user guide (version 0.5.0)
 
-This guide is for someone who has never used `kt`. It matches version 0.4.0. Type `kt --version` to see which
+This guide is for someone who has never used `kt`. It matches version 0.5.0. Type `kt --version` to see which
 version you have.
 
 Contents: [What it does](#what-kt-does-and-what-it-does-not) ·
@@ -15,7 +15,7 @@ Contents: [What it does](#what-kt-does-and-what-it-does-not) ·
 ## What kt does, and what it does not
 
 `kt` looks for large **primes of chosen forms**, alone or in groups. What it looks for is called a **kind**.
-There are 16 kinds in three families (see [Kinds of prime](#kinds-of-prime)):
+There are 20 kinds in four families (see [Kinds of prime](#kinds-of-prime)):
 
 - **Multiples of a power of two, plus or minus 1:** numbers K·2^m − 1 and K·2^m + 1, where K is an odd whole
   number and 2^m means 2 multiplied by itself m times. Nine kinds: twin primes (two primes that differ by 2),
@@ -24,17 +24,22 @@ There are 16 kinds in three families (see [Kinds of prime](#kinds-of-prime)):
   Fermat primes and three cyclotomic forms (one of them twins).
 - **Sums of a few powers of 2 or 3:** three kinds of single primes: roof primes and the Gaussian and Eisenstein
   Mersenne norms.
+- **Spirals on the square and triangular grids:** four kinds of single primes built from a point z = a + b·i of
+  the square grid (i is the square root of −1) or z = a + b·ω of the triangular grid (ω is a cube root of 1 other
+  than 1), raised to a power L: the Gaussian spiral, its mirror, the Gaussian spiral with a multiplier, and the
+  Eisenstein spiral.
 
 For every kind, `kt`:
 
-- takes a range of **candidates** (the K, the b, the k or the p that pick one number or group) that gives the
-  size you ask for, in decimal digits;
+- takes a range of **candidates** (the K, the b, the k, the p or the a that pick one number or group) that
+  gives the size you ask for, in decimal digits;
 - **sieves** the range: removes every candidate where one of the numbers of the group has a small factor, so it
   cannot be prime;
 - **tests** the candidates that are left, one after another in a random order fixed by a seed (a number you may
   choose);
-- **proves** every group where all the numbers pass, with a test that is a complete proof for numbers of its
-  form (which test, for each kind, is in [Kinds of prime](#kinds-of-prime));
+- **proves** every group where all the numbers pass, with a complete proof for numbers of its form (which
+  proof, for each kind, is in [Kinds of prime](#kinds-of-prime)); for the spiral kinds a few numbers lie where
+  the proof cannot reach, and they are reported "not proved", not as finds;
 - writes a **certificate** for every proven group: a short text file with what is needed to check the proof
   again. A separate small Python program checks a certificate without using any of `kt`'s code.
 
@@ -46,15 +51,16 @@ Both do the same work: the window runs the same `kt` commands you could type.
 
 What it does not do:
 
-- It does not search other forms of primes than those listed in [Kinds of prime](#kinds-of-prime). Forms over
-  the Gaussian and Eisenstein integers off the real axis (the "spiral" forms) were examined and are not in the
-  program: no factored part of N − 1 or N + 1 is known for them, so the proofs it uses do not apply.
+- It does not search other forms of primes than those listed in [Kinds of prime](#kinds-of-prime). The
+  step-changing spiral |z·(z + 1)···(z + h − 1) − i|² was examined and is not built: its candidates would need a
+  sieve of their own, by the roots of a polynomial of degree h modulo each prime, which is a separate piece of
+  work.
 - It does not send anything anywhere. It makes no network connections. The window is a page served on your
   own PC only, and it loads nothing from the internet. What you find stays on your PC until you decide
   otherwise.
 - It does not promise a find. Large primes of these kinds are rare. At large sizes a search on one PC is
   expected to take years (see [Choosing a size](#choosing-a-size-and-what-to-expect)).
-- Version 0.4.0 is a pre-release. It is checked and tested, but it is still being developed.
+- Version 0.5.0 is a pre-release. It is checked and tested, but it is still being developed.
 
 ## Install
 
@@ -68,7 +74,7 @@ more slowly.
 
 ### Windows
 
-**With the installer** (`kt-0.4.0-windows-x86_64-setup.exe`):
+**With the installer** (`kt-0.5.0-windows-x86_64-setup.exe`):
 
 1. Run the installer. It does not need administrator rights. It installs for your user only, into
    `%LOCALAPPDATA%\Programs\kt`.
@@ -89,21 +95,21 @@ people who write their own front end), `CHANGELOG.md`, the licence (`LICENSE.txt
 To remove `kt`: Windows Settings → Apps, or the Start-menu entry "Uninstall kt". The uninstaller also takes
 `kt` off your PATH. It does not delete `kt-results`: your records and certificates stay.
 
-**Without the installer** (`kt-0.4.0-windows-x86_64.zip`): unpack the zip anywhere and run `kt.exe` from that
+**Without the installer** (`kt-0.5.0-windows-x86_64.zip`): unpack the zip anywhere and run `kt.exe` from that
 folder (`kt gui` for the window). Nothing is written to the registry, and nothing is added to the PATH.
 
 Windows may warn that the installer or `kt.exe` comes from an unknown publisher, because the files are not
 signed. Check the file's SHA-256 first if you want to be sure it is the published file:
-`certutil -hashfile kt-0.4.0-windows-x86_64-setup.exe SHA256`, and compare with the SHA-256 file.
+`certutil -hashfile kt-0.5.0-windows-x86_64-setup.exe SHA256`, and compare with the SHA-256 file.
 
 ### Linux
 
-Download `kt-0.4.0-linux-x86_64.tar.gz`, check it with `sha256sum -c kt-0.4.0-SHA256SUMS.txt
+Download `kt-0.5.0-linux-x86_64.tar.gz`, check it with `sha256sum -c kt-0.5.0-SHA256SUMS.txt
 --ignore-missing`, then:
 
 ```
-tar -xzf kt-0.4.0-linux-x86_64.tar.gz
-cd kt-0.4.0-linux-x86_64
+tar -xzf kt-0.5.0-linux-x86_64.tar.gz
+cd kt-0.5.0-linux-x86_64
 install -D -m 755 kt ~/.local/bin/kt   # makes the folder if needed
 kt --version
 ```
@@ -133,7 +139,7 @@ install one. On a PC with no graphics card, or no OpenCL, `kt` runs on the proce
 Record hunts (the usual hunts, below) of the nine kinds of K·2^m ± 1 can use the card, from 5,000 digits up to
 about 75.7 million digits, with K below 2^47. The card tests the first number of each group; the other numbers
 of a group are tested on the processor, and only for the few K whose first number is prime. Below 5,000 digits,
-and for family hunts, the processor is used. The seven kinds of the other two families run on the processor
+and for family hunts, the processor is used. The eleven kinds of the other three families run on the processor
 only; with them `--device gpu` is refused.
 
 ## The window
@@ -172,7 +178,8 @@ The window has six screens, chosen at the top or with Alt+1 to Alt+6, and a page
   numbers; on the command line the seed is 0 unless you give your own with `--seed`, which you should do for a
   real hunt), and the size fields of the chosen kind's family: for K·2^m ± 1 the bits of K and "exactly this
   many digits"; for the powers of a base the level n and a range of b; for roof the level m and a range of k;
-  for the Gaussian and Eisenstein Mersenne norms a range of p.
+  for the Gaussian and Eisenstein Mersenne norms a range of p; for the spiral kinds the power L, the row b, the
+  multiplier's power j (gmult) and a range of a.
   - **Before you start** shows the expected time per find. Finds come by chance; the program knows how many
     numbers it must test, on average, for one find, and divides that by the tests per second it has measured
     on this PC. **Measure speed first** (about 30 seconds) measures that speed. A speed measured at another
@@ -238,7 +245,9 @@ proves a number N prime from the known prime factors of a large part of N − 1;
 theorem) does the same with N + 1. **Proth's test** is the N − 1 test when that part is a power of 2.
 **Pocklington's test with the prime 3** is the N − 1 test when that part is a power of 3. For every form below
 such a part is known (a power of 2, of 3 or of b, whose prime factors are easy to find), so each of these tests
-is a complete proof. **GMP** is the library of exact arithmetic on whole numbers that the program uses on the processor.
+is a complete proof. The spiral kinds have no such part and are proved by an **elliptic-curve proof** (see
+[How the spiral kinds are proved](#how-the-spiral-kinds-are-proved)). **GMP** is the library of exact arithmetic
+on whole numbers that the program uses on the processor.
 
 | Kind (`--kind`) | Numbers | What it is | Candidate and level | Proved by | Device | Stop after (besides `--finds`) |
 |---|---|---|---|---|---|---|
@@ -261,6 +270,11 @@ is a complete proof. **GMP** is the library of exact arithmetic on whole numbers
 | `roof` | 2^(2m) − k·2^m + 1 | A roof prime (k a multiple of 3, below 2^m and below 2^62). | k; m from 2 (`--m`) | Proth's test | processor | `--primes` |
 | `gm-norm` | 2^p ± 2^((p+1)/2) + 1 | A Gaussian Mersenne norm: the norm of (1 + i)^p − 1, p an odd prime. | p (prime) | Proth's test | processor | `--primes` |
 | `em-norm` | 3^p ± 3^((p+1)/2) + 1 | An Eisenstein Mersenne norm: the norm of (1 − ω)^p − 1, p a prime from 5. | p (prime) | Pocklington's test with the prime 3 | processor | `--primes` |
+| **Spirals on the square and triangular grids** | | | | | | |
+| `gspiral` | \|(a + b·i)^L − i\|² | A Gaussian spiral prime: z = a + b·i to the power L, minus i, and the square of its size (x² + y² for x + y·i). a and b both even or both odd. | a along a row b; L a power of 2 (`--l`) | an elliptic-curve proof | processor | `--primes` |
+| `gspiral-mirror` | \|(a + b·i)^L + i\|² | The mirror of the Gaussian spiral (plus i in place of minus i), with the same conditions. | a along a row b; L a power of 2 | an elliptic-curve proof | processor | `--primes` |
+| `gmult` | \|(1 + i)^j·(a + b·i)^L − i\|² | The Gaussian spiral with the multiplier (1 + i)^j, j from 1 to 64 (`--j`, default 1); any a and b. | a along a row b; L a power of 2; j | an elliptic-curve proof | processor | `--primes` |
+| `espiral` | Norm((a + b·ω)^L + ω) | An Eisenstein spiral prime, on the triangular grid; Norm(x + y·ω) = x² − x·y + y². | a along a row b; L = 2^k or 3·2^k | an elliptic-curve proof | processor | `--primes` |
 
 For `gm-norm` and `em-norm` the sign ± is fixed by p: for each p only one of the two numbers can be prime (the
 other always has the factor 5, or 7), and the program takes that one. A find shows its sign, for example
@@ -284,19 +298,26 @@ other always has the factor 5, or 7), and the program takes that one. A find sho
   one expected prime, and the numbers in it can span many sizes (at 300 digits the first window spans numbers of
   300 to 416 digits for gm-norm, 300 to 492 for em-norm). The next window carries on above it. With `--p-lo`
   and `--p-hi` you give the range of p.
+- **The spiral kinds:** the number has about L times as many digits as a² + b² (for espiral a² − a·b + b²).
+  Without `--l` the program takes the largest allowed L that is at most D / 8, so that a² + b² has about 8 to 16
+  digits. Without `--b` it takes the least row b whose numbers start at D digits; the hunt then walks along that
+  row (b fixed, a growing) through the band of a whose numbers have exactly D digits, starting at a place picked
+  by the seed. With `--l`, `--b`, `--a-lo` and `--a-hi` you give the row and the range of a yourself, and the
+  range sets the size. For gmult, `--j` sets the multiplier (default 1).
 
 The band of one size can be small. For a twin kind of the powers of a base, a band of exactly 300 digits may
 hold fewer candidates than one find needs on average; the hunt then ends with `no next window` and no find. A
 smaller or larger size, another `--n`, or a range of b of your own gives it more room.
 
-How a kind's hunt works: the first number of each candidate left after the sieve gets a first test (for most
-kinds a Fermat test, which says "probably prime" or "composite"; with the program's own arithmetic it carries a
-check). Only when the first number is
-probably prime are the other numbers tested, and then every number of the group is proved with exact arithmetic
-(GMP) before the find is recorded. For roof, gm-norm and em-norm the one test is itself the proof, and each of
-its steps is covered by an error check. The more numbers a group has, the rarer it is: at the same size a
-triple takes far more tests per find than a single prime. `kt estimate --kind NAME --digits D` and the window's
-**Before you start** say how many.
+How a kind's hunt works: the first number of each candidate left after the sieve gets a first test (for most kinds
+a Fermat test, which says "probably prime" or "composite"; with the program's own arithmetic it carries a check).
+Only when the first number is probably prime are the other numbers tested, and then every number of the group is
+proved with exact arithmetic (GMP) before the find is recorded. For roof, gm-norm and em-norm the one test is
+itself the proof, and each of its steps is covered by an error check. For the spiral kinds the first test is a
+Fermat test with an error check (of the Gerbicz–Li kind), and each probable prime is then proved by the
+elliptic-curve proof below. The more numbers a group has, the rarer it is: at the same size a triple takes far
+more tests per find than a single prime. `kt estimate --kind NAME --digits D` and the window's **Before you
+start** say how many.
 
 **The program's own checked test for the powers of a base.** For `gfermat`, and for the +1 numbers of
 `cyclo-plus` and `cyclo`, the processor has the program's own checked test (several numbers at once), used at
@@ -308,7 +329,50 @@ a test whose check fails is repeated with GMP. The line `Fermat tests of …`, p
 which is used and why.
 
 `--finds N` sets the target for any kind; `--twins` (twin, cyclo) and `--primes` (the single-prime kinds) are
-other names for it. `--finds none` means no target: the hunt runs until you stop it.
+other names for it. `--finds none` means no target: the hunt runs until you stop it. Without any of them a hunt
+stops after one find; a hunt over a range you give says so in its first lines, and `--finds none` makes it search
+the whole range.
+
+### How the spiral kinds are proved
+
+An elliptic curve is a set of points given by an equation such as y² = x³ + A·x + B, and its points can be added
+to one another; adding a point to itself again and again brings it back to the start after some number of steps,
+the point's **order**. For the spiral numbers the program takes a curve with **complex multiplication** (an extra
+symmetry that tells it in advance how many points the curve has when N is prime) and looks for a point whose order
+is a product of small known primes and larger than (N^(1/4) + 1)²; such a point can exist only when N is prime
+(the theorem of Goldwasser and Kilian). The certificate, format `kt-cm-cert-1`, holds the curve, the point and its
+order with its factors; the program checks it before it writes it and again after (and `kt recheck` does so at any
+time), and the separate Python checker checks it with code of its own.
+
+A proof costs about forty tests of the same size in short trials; not yet measured in a recorded test.
+
+**"Not proved".** On a few lines of the grid, where c·z^L is a whole number times a unit (c is the multiplier,
+(1 + i)^j for gmult and 1 for the other kinds; on the square grid the axes and the diagonals a = ±b; on the
+triangular grid six lines through 0), the proof cannot be made unless the power of the ramified prime (1 + i on
+the square grid, 1 − ω on the triangular grid) is odd: no point of the curve then has a large enough order (with
+gmult, an odd j and an even L the proof is made there too). A probable prime there is reported **not proved**: the
+hunt records it in its record (under `rejected`) and counts it (in its last line and in `kt hunts`), writes no
+certificate and does not count it as a find.
+
+Which other kind proves such a number:
+
+- On the square grid, with c = 1 (gspiral and gspiral-mirror), these numbers are generalised Fermat numbers
+  B^(2^n) + 1, which `kt prove --kind gfermat` proves when B is below 2^32 (on a diagonal B = 2b²). For larger B,
+  and for gmult with an even j, no kind of the program covers them. For example 16·11^8 + 1 = |(11 + 11·i)^4 − i|²
+  is "not proved" as a spiral number, and `kt prove --kind gfermat --b 242 --n 2` proves it as 242^4 + 1.
+- On the triangular grid a hunt (a ≥ 0, b ≥ 1) never visits the line b = 0; the lines it can meet are a = 0,
+  a = b, a = 2b and 2a = b. There N = W² ± W + 1 for a whole number W (or a square), and kind `cyclo-plus`
+  proves such a number only when it is W² − W + 1 with W a power b^(2^(n−1)).
+
+The program reads this from the number itself: `kt prove` adds a line `other kinds: …` with the command that proves
+the number (`kind gfermat proves it: kt prove --kind gfermat --b 242 --n 2`) or `no kind in this program proves it`,
+and a hunt's last line does the same for each number it could not prove. For example the probable prime
+|(1 + i)^4·(85 + 85·i)^16 − i|² = 2^20·85^32 + 1 is (2^5·85^8)^4 + 1, whose B is above 2^32: no kind proves it.
+
+The spiral kinds run on the processor only, with GMP. `kt estimate` gives no estimate for them: no rule for how
+often these numbers are prime has been checked against a direct count, so it names the range a hunt would search
+and stops there. The step-changing spiral |z·(z + 1)···(z + h − 1) − i|² is not built: its candidates would need a
+sieve of their own, which is a separate piece of work.
 
 **Small examples**, to see the new kinds work (add `--results FOLDER` to keep trials apart):
 
@@ -322,16 +386,33 @@ kt hunt record --kind em-norm --digits 300 --primes 1
 kt prove --kind cyclo --b 7572 --n 7
 kt prove --kind gm-norm --p 113
 kt prove --kind em-norm --p 79
+kt hunt record --kind gspiral --digits 300 --primes 1
+kt hunt record --kind gmult --j 3 --digits 300 --primes 1
+kt hunt record --kind espiral --digits 300 --primes 1
+kt hunt record --kind gspiral --l 4 --b 118 --a-lo 2 --a-hi 400 --finds none
+kt prove --kind gspiral --a 34 --b 118 --l 4
+kt prove --kind gmult --a 9090 --b 45475 --l 32 --j 3
+kt prove --kind espiral --a 30906 --b 54244 --l 32
+kt prove --kind gspiral --a 11 --b 11 --l 4
+kt estimate --kind espiral --digits 1000
 ```
 
 The second line finds 10892^256 + 1 (1,034 digits). The `kt prove` lines prove the
 cyclotomic twins 7572^128 − 7572^64 ± 1 (497 digits), the Gaussian Mersenne norm 2^113 − 2^57 + 1 and the
-Eisenstein Mersenne norm 3^79 + 3^40 + 1, and write a certificate for each.
+Eisenstein Mersenne norm 3^79 + 3^40 + 1, and write a certificate for each. With the default seed 0, the three
+spiral hunts by digits each find and prove a prime of 300 digits; the hunt over the row b = 118 tests the whole
+range of a and proves 21 primes of 17 to 21 digits. The spiral `kt prove` lines prove |(34 + 118·i)^4 − i|² (17
+digits), |(1 + i)^3·(9090 + 45475·i)^32 − i|² and Norm((30906 + 54244·ω)^32 + ω) (300 digits each), and the next
+says "not proved" for the number on the diagonal (see above). The last line says why the spiral kinds are not
+estimated and names the range a hunt of 1,000 digits would search.
 
-**What has been checked for the seven newer kinds.** The program's own tests run hunts of each at small sizes
+**What has been checked for the eleven newer kinds.** The program's own tests run hunts of each at small sizes
 and compare them with a plain count by GMP: the hunts find exactly the primes the count finds, the program's
-own checked test gives GMP's verdicts, and the certificates pass the separate checker. None of them has been run
-at large sizes, so this guide gives no speeds for them. No recorded test has timed them yet.
+own checked test gives GMP's verdicts, and the certificates pass the separate checker. For the spiral kinds the
+tests also check that the proof is made exactly where the rule of the lines above allows, that no composite gets
+a certificate, that forged and spoiled certificates are refused, and that the program, the separate checker and
+an independent prototype agree on several hundred primes of each kind. None of them has been run at large
+sizes, so this guide gives no speeds for them. No recorded test has timed them yet.
 
 ## First run on the command line
 
@@ -410,7 +491,7 @@ card, only on the processor, or only for some kinds):
 | `twin proven: K*2^m -/+ 1 (D digits)` | A find was proved, and its certificate written and checked again. Other kinds say `prime proven:`, `pair proven:`, `triple proven:`, `chain proven:` or `bi-twin proven:`. |
 | `window W: K odd in [A, B) …` | Every survivor of the range was tested: the hunt goes on in the next range ("window") of K (or of b, k or p) by itself. See [`--next-window`](#kt-hunt-record-and-kt-hunt-family). |
 | `control file …: stopping after this batch …` | The hunt was asked to stop through its control file (see [Stopping and resuming](#stopping-and-resuming)), for example by the window's Stop button. |
-| `stopped: time cap; total … s; record <file>` | Why the hunt stopped and where its record is. Other reasons: `twins target reached` or `target of finds reached`, `test cap`, `interrupted` (Ctrl+C or the control file), `survivors exhausted` (every K of the range was tested, and the hunt does not take a next window: you gave `--k-count`, or `--next-window off`), `no next window` (every odd K of the chosen bits, or every b, k or p of the band of this size, has been searched, or the next window does not suit the device; the line before says which). |
+| `stopped: time cap; total … s; record <file>` | Why the hunt stopped and where its record is. Other reasons: `twins target reached` or `target of finds reached`, `test cap`, `interrupted` (Ctrl+C or the control file), `range used up` (every K of the range was tested, and the hunt does not take a next window: you gave `--k-count`, or a range, or `--next-window off`; the record and the JSON say `survivors exhausted`). A spiral hunt adds its count of probable primes not proved and, for each, the command of another kind that proves it, or that no kind of the program does, `no next window` (every odd K of the chosen bits, or every b, k or p of the band of this size, has been searched, or the next window does not suit the device; the line before says which). |
 
 At the end come summary lines:
 
@@ -442,9 +523,9 @@ The figures below are the measured ones in the repository (`TESTS.md`, `README.m
 **one PC**: an Intel i5-11400F processor (6 cores, 12 threads, 65 W) and an NVIDIA GeForce RTX 4070 graphics
 card. Other hardware will differ, in either direction. They are for **twins**; the other kinds need more or
 fewer tests per find (see [Kinds of prime](#kinds-of-prime)), and `kt estimate` or the window's **Before you
-start** gives the figure for a kind and size. For the seven kinds of the other two families no speed has been
-measured in a recorded test yet, so there are no figures for them here; `kt estimate` measures one on your own
-PC.
+start** gives the figure for a kind and size. For the eleven kinds of the other three families no speed has
+been measured in a recorded test yet, so there are no figures for them here; `kt estimate` measures one on your
+own PC (except for the spiral kinds, which it does not estimate).
 
 Finds come by chance. The wait for one can be a small part of the expected time, or several times it.
 
@@ -492,7 +573,7 @@ left after the sieve is tested, the hunt sieves the next window of K (next to th
 same depth) and goes on under the same tag and in the same record. It stops with `no next window` when every
 odd K of the chosen bits has been searched, or when the next window's K do not suit the device; the line before
 says which. With `--k-count`, or `--next-window off`, it stops with
-`survivors exhausted` instead; then run the same command with `--next-window on` added to go on in the next
+`range used up` instead (`survivors exhausted` in the record); then run the same command with `--next-window on` added to go on in the next
 window under the same tag.
 
 **Three primes on the card.** In some size bands the card works on shorter numbers by using three primes in
@@ -537,11 +618,11 @@ from. Numbers marked *n* may be written as `123`, `1e9`, `2.5e6`, `2^30` or `10^
 |---|---|
 | `kt gui` | Open [the window](#the-window). |
 | `kt kinds` | List the [kinds](#kinds-of-prime): name, how many numbers, and what is searched for. |
-| `kt hunt record …` | Search for finds of a kind over a range of candidates (odd K, b, k or p): sieve, test, prove, certificates, record. The same `--tag` resumes. |
+| `kt hunt record …` | Search for finds of a kind over a range of candidates (odd K, b, k, p or a): sieve, test, prove, certificates, record. The same `--tag` resumes. |
 | `kt hunt family …` | Search for twins k·c²·4^e ± 1 over c, for a chosen k (twins of the form kn² ± 1). Twins only, processor only. |
 | `kt estimate --digits D` | Expected tests and time per find, and the chance of finds in a time. Writes no file. |
 | `kt hunts` | List the hunts in a results folder: tag, kind, size, state, tests, finds and last activity. |
-| `kt prove --kind NAME --k K --m M` | Prove or disprove every number of a kind for one candidate (`--b B --n N` for the powers of a base, `--k K --m M` for roof, `--p P` for gm-norm and em-norm); with all prime, write a certificate. |
+| `kt prove --kind NAME --k K --m M` | Prove or disprove every number of a kind for one candidate (`--b B --n N` for the powers of a base, `--k K --m M` for roof, `--p P` for gm-norm and em-norm, `--a A --b B --l L` and for gmult `--j J` for the spiral kinds); with all prime, write a certificate. |
 | `kt recheck FILE` | Check a certificate again with plain GMP, from the certificate's numbers. Writes no file. |
 | `kt test --k K --m M` | Prove or disprove one twin pair K·2^M ± 1 (`kt prove` takes every kind). |
 | `kt time --digits D` | Median seconds of 3 LLR and 3 Proth tests of K·2^m ± 1 at a size, one thread. |
@@ -573,17 +654,21 @@ The range (record):
 | Option | Meaning | Default |
 |---|---|---|
 | `--digits D` | The size in decimal digits (of the largest number of a group). Required, except where a range given below sets the size. | |
-| `--kind NAME` | What is searched for: `twin`, `riesel`, `proth`, `sophie`, `cunningham2`, `twin-sophie`, `chain3`, `chain3-2`, `bitwin`, `gfermat`, `cyclo-plus`, `cyclo-minus`, `cyclo`, `roof`, `gm-norm` or `em-norm` (see [Kinds of prime](#kinds-of-prime)). A tag is resumed only with its own kind. | twin |
+| `--kind NAME` | What is searched for: `twin`, `riesel`, `proth`, `sophie`, `cunningham2`, `twin-sophie`, `chain3`, `chain3-2`, `bitwin`, `gfermat`, `cyclo-plus`, `cyclo-minus`, `cyclo`, `roof`, `gm-norm`, `em-norm`, `gspiral`, `gspiral-mirror`, `gmult` or `espiral` (see [Kinds of prime](#kinds-of-prime)). A tag is resumed only with its own kind. | twin |
 | `--k-bits B` | Kinds of K·2^m ± 1: bits of the odd K. | 40 |
 | `--k-count` *n* | Kinds of K·2^m ± 1: number of odd K in the (first) range. Giving it turns the next window off unless `--next-window on`. | about 20 expected finds, at most 10^9 |
 | `--seed S` | Picks where the window starts and the order of the tests. | 0 |
-| `--exact-digits` | Kinds of K·2^m ± 1: size m so that every K of the range gives exactly D digits. Without it, m is sized for the largest K and smaller K can give one digit less. The powers of a base and roof always give exactly D digits for `--digits D`; gm-norm and em-norm give D digits and more (see [Kinds of prime](#kinds-of-prime)). roof, gm-norm and em-norm refuse this option. | off |
+| `--exact-digits` | Kinds of K·2^m ± 1: size m so that every K of the range gives exactly D digits. Without it, m is sized for the largest K and smaller K can give one digit less. The powers of a base and roof always give exactly D digits for `--digits D`; gm-norm and em-norm give D digits and more (see [Kinds of prime](#kinds-of-prime)). roof, gm-norm, em-norm and the spiral kinds refuse this option. | off |
 | `--n N` | Powers of a base: the level n (1 to 24). | the smallest n at which some b below 2^31 reaches D digits |
 | `--b-lo` *n*, `--b-hi` *n* | Powers of a base: the range of b, from b-lo up to (not including) b-hi, below 2^31. Needs `--n`; the range then sets the size. | a window of about 20 expected finds in the band of b with exactly D digits |
 | `--m M` | roof: the level m. | the smallest m at which k = 3 gives D digits |
 | `--k-lo` *n*, `--k-hi` *n* | roof: the range of k (only multiples of 3 are candidates), below 2^m and 2^62. Needs `--m`; the range then sets the size. | a window of about 20 expected finds in the band of k with exactly D digits |
 | `--p-lo` *n*, `--p-hi` *n* | gm-norm and em-norm: the range of p (only primes are candidates; em-norm from 5), below 2^31. The range then sets the size. | from the first odd p whose number has D digits, a window of about one expected find |
-| `--next-window auto`, `on` or `off` | What the hunt does when every survivor of its window is tested and no target or cap is reached. **on**: it sieves the next window (as many candidates, next to the windows before: first upwards, then downwards from the first window; to the first window's depth) and goes on with the same tag and record. For the powers of a base and roof the windows stay inside the band of the size; gm-norm and em-norm go on upwards in p. **off**: it stops with `survivors exhausted`. **auto**: on, unless `--k-count`, or a range of b, k or p, is given. May change when a tag is resumed. | auto |
+| `--l L` | The spiral kinds: the power L (a power of 2 up to 2^24; espiral also 3·2^k). | the largest allowed L at most D / 8 |
+| `--b B` | The spiral kinds: the row b of z = a + b·i (or a + b·ω), b ≥ 1. | the least b whose row starts at D digits |
+| `--j J` | gmult: the power j of the multiplier (1 + i)^j, 1 to 64. | 1 |
+| `--a-lo` *n*, `--a-hi` *n* | The spiral kinds: the range of a, from a-lo up to (not including) a-hi, below 2^31. Needs `--l` and `--b`; the range then sets the size. | a window of the row in the band of a with exactly D digits, placed by the seed |
+| `--next-window auto`, `on` or `off` | What the hunt does when every survivor of its window is tested and no target or cap is reached. **on**: it sieves the next window (as many candidates, next to the windows before: first upwards, then downwards from the first window; to the first window's depth) and goes on with the same tag and record. For the powers of a base, roof and the spiral kinds the windows stay inside the band of the size; gm-norm and em-norm go on upwards in p. **off**: it stops with `range used up` (`survivors exhausted` in the record and the JSON). **auto**: on, unless `--k-count`, or a range of b, k, p or a, is given. May change when a tag is resumed. | auto |
 
 The range (family; twins only):
 
@@ -601,24 +686,25 @@ How the hunt runs (both modes):
 |---|---|---|
 | `--results FOLDER` | Where the record, sieve file and certificates go (see [Where files are written](#where-files-are-written)). | the folder in `KT_RESULTS` if set; else `kt-results` in the current folder |
 | `--tag NAME` | Name of the record (`<results>/<NAME>.json`). An existing tag is resumed. Letters, digits, `-`, `_` and `.` only. | `record_<D>d_s<seed>`, or `family_<k>_<D>d_s<seed>` |
-| `--finds` *n* or `none` | Stop when this many proven finds are recorded (all sessions of the tag). Works for every kind. `none`: no target; the hunt runs until it is stopped (Ctrl+C, the control file, `--minutes` or `--max-tests`). | 1, or no target when `--minutes` or `--max-tests` is given |
+| `--finds` *n* or `none` | Stop when this many proven finds are recorded (all sessions of the tag). Works for every kind. `none`: no target; the hunt runs until it is stopped (Ctrl+C, the control file, `--minutes` or `--max-tests`) or, for a range you give, until the range is used up. A hunt over a range you give that takes the default says so in its first lines. | 1, or no target when `--minutes` or `--max-tests` is given |
 | `--twins` *n* | For kind twin (and cyclo): the same as `--finds`. At least 1. | as `--finds` |
-| `--primes` *n* | For the kinds of single primes (riesel, proth, gfermat, cyclo-plus, cyclo-minus, roof, gm-norm, em-norm): the same as `--finds`. | as `--finds` |
+| `--primes` *n* | For the kinds of single primes (riesel, proth, gfermat, cyclo-plus, cyclo-minus, roof, gm-norm, em-norm and the four spiral kinds): the same as `--finds`. | as `--finds` |
 | `--minutes M` | Stop after M minutes of this session, counted from its start; a new tag's timing and sieve are included. A begun batch is finished first; on the card from 200,000 digits it is saved at its next passed check instead. | none |
 | `--max-tests` *n* | Stop after exactly this many tests of the first number of each group, in total (for twins the −1 tests). The tests of the other numbers are not counted. | none |
-| `--device auto`, `cpu` or `gpu` | Where the tests of the first number run (the proofs, and the tests of the other numbers, run on the processor). **auto**: the graphics card where one is found, the hunt is one it can run, it passes its check and it makes more tests per second in its batch trial than the processor in its load trial; otherwise the processor, and one line says why. The two are compared only where the processor's load trial runs; where it does not (for example with `--threads` or `KT_SIMD` set), auto takes the card. **cpu**: the processor. **gpu**: the card `--card` names, for record hunts in the checked order inside the card's table (5,000 to about 75.7 million digits, K below 2^47); no card, or a failed check, is an error. The device may change when a tag is resumed. The seven kinds of the other two families run on the processor only: auto gives the processor and gpu is refused. | auto |
+| `--device auto`, `cpu` or `gpu` | Where the tests of the first number run (the proofs, and the tests of the other numbers, run on the processor). **auto**: the graphics card where one is found, the hunt is one it can run, it passes its check and it makes more tests per second in its batch trial than the processor in its load trial; otherwise the processor, and one line says why. The two are compared only where the processor's load trial runs; where it does not (for example with `--threads` or `KT_SIMD` set), auto takes the card. **cpu**: the processor. **gpu**: the card `--card` names, for record hunts in the checked order inside the card's table (5,000 to about 75.7 million digits, K below 2^47); no card, or a failed check, is an error. The device may change when a tag is resumed. The eleven kinds of the other three families run on the processor only: auto gives the processor and gpu is refused. | auto |
 | `--card N` | With `--device gpu` or `auto`: the card's number in `kt devices`. A number with no card is an error. | 0 |
 | `--threads T` | Worker threads. Setting it switches the load trial off. | all logical processors |
-| `--depth` *n* or `auto` | Sieve bound. For K·2^m ± 1, `auto` stops when sieving costs more than testing, at most 2^40. For the other two families `auto` is a fixed rule: 2^20 × (D/100)², kept between 2^20 and 2^40. | auto |
+| `--depth` *n* or `auto` | Sieve bound. For K·2^m ± 1, `auto` stops when sieving costs more than testing, at most 2^40. For the other three families `auto` is a fixed rule: 2^20 × (D/100)², kept between 2^20 and 2^40. | auto |
 | `--batch N` | Candidates per batch. | about 10 s of work, between the threads and 4096 |
-| `--reduce M` | The arithmetic: `special` (GMP squaring with the form's own reduction), `generic` (GMP), `fft` (own transform, one number per thread), `vfft` (own transform, 8 numbers per thread with AVX-512, 4 with AVX2) or `auto` (chosen once for a new tag; stored, and a resumed tag must use the same). Powers of a base: `generic` (GMP), `vfft` (the program's own checked test where it takes n and b, else GMP) or `auto` (the faster of the two, timed at the start of each run). roof, gm-norm and em-norm always use GMP. | auto |
+| `--reduce M` | The arithmetic: `special` (GMP squaring with the form's own reduction), `generic` (GMP), `fft` (own transform, one number per thread), `vfft` (own transform, 8 numbers per thread with AVX-512, 4 with AVX2) or `auto` (chosen once for a new tag; stored, and a resumed tag must use the same). Powers of a base: `generic` (GMP), `vfft` (the program's own checked test where it takes n and b, else GMP) or `auto` (the faster of the two, timed at the start of each run); the record's `reduce_resolved` and `chain` say what the last run used (`vfft` and `checked`, or `generic` and `gmp`), and a resumed tag may use another. roof, gm-norm, em-norm and the spiral kinds always use GMP. | auto |
 | `--chain C` | The order of the tests: `plain` (twins only: the LLR test on the −1 side, with spot checks for fft and vfft), `checked` (vfft or the card: first a Fermat test whose every squaring is covered by the Gerbicz check, then the LLR or Proth test only for probable primes) or `auto` (the stored order of an existing tag; for a new twin tag checked with vfft and plain otherwise; the other kinds always checked). Stored; a resumed tag must use the same. | auto |
 | `--spot-check` *n* | In the plain order with fft or vfft: test again with `special` about 1 in N of the −1 composites; a disagreement stops the hunt. 0 turns spot checks off. | 100 |
 | `--load-trial on` or `off` | on: a new record hunt that auto gives to vfft first runs a trial of about four seconds to pick how many numbers each thread tests and on how many threads. Kept when the tag is resumed. `--threads` or `KT_SIMD` switch it off. | on |
 | `--progress text` or `json` | `json`: one JSON object per line on standard output for every event of the hunt (described in `PROGRESS_JSON.md`), and the lines for people on standard error. Either way the hunt keeps `<tag>.status.json` up to date and stops when `stop` is written into `<tag>.control`. | text |
 
 Words used above: a **probable prime** is a number that passed the fast Fermat test; it is then proved, or
-found to be composite (a "pseudoprime", which is rare). For roof, gm-norm and em-norm the test is the proof, so
+found to be composite (a "pseudoprime", which is rare), or for the spiral kinds on the lines the proof cannot
+reach reported "not proved". For roof, gm-norm and em-norm the test is the proof, so
 there are no probable primes. The **Gerbicz check** is a check inside the fast test
 that catches calculation errors; a failed check makes the program test the number again. A **spot check**
 repeats a test with another method.
@@ -629,8 +715,8 @@ repeats a test with another method.
 |---|---|---|
 | `--digits D` | The size. Required, except where a range below sets the size. | |
 | `--kind NAME` | The kind. | twin |
-| `--k-bits`, `--k-count`, `--seed`, `--exact-digits`; `--n`, `--b-lo`, `--b-hi`; `--m`, `--k-lo`, `--k-hi`; `--p-lo`, `--p-hi` | The range, as for a hunt. | as for a hunt |
-| `--device auto`, `cpu` or `gpu`; `--card N`; `--threads T` | Where the rate is measured (auto: the faster of the two; the processor only for the seven kinds of the other two families). | auto |
+| `--k-bits`, `--k-count`, `--seed`, `--exact-digits`; `--n`, `--b-lo`, `--b-hi`; `--m`, `--k-lo`, `--k-hi`; `--p-lo`, `--p-hi`; `--l`, `--b`, `--j`, `--a-lo`, `--a-hi` | The range, as for a hunt. | as for a hunt |
+| `--device auto`, `cpu` or `gpu`; `--card N`; `--threads T` | Where the rate is measured (auto: the faster of the two; the processor only for the eleven kinds of the other three families). | auto |
 | `--rate R` | Tests per second to use instead of a trial. | |
 | `--no-trial` | Measure no rate; the time per find and the chances are then not given. | |
 | `--depth` *n* | The sieve depth to work at. | the depth a hunt's automatic rule would reach, predicted |
@@ -641,11 +727,22 @@ repeats a test with another method.
 The chance of at least one find in a time t is P = 1 − exp(−t × rate / tests per find). The time to start, to
 measure and to sieve is not included.
 
+For gm-norm and em-norm a range of p may span many sizes, so the tests per find are worked out over the whole
+range: the survivors the sieve is expected to leave over the primes expected, p by p. The test time is measured at
+the middle of the range, so the time per find is a rough figure when the range is wide.
+
+The spiral kinds are not estimated: `kt estimate` names the range a hunt would search and what a proof costs, and
+says why it gives no tests or time per find (no rule for how often these numbers are prime has been checked
+against a direct count). A short hunt with `--minutes` shows the rate.
+
 ### kt hunts
 
 `--results FOLDER` (default as for `kt hunt`) and `--json`. The states are: running; ended unexpectedly (no
 process holds it, but its record says it was running: a crash or a power cut); stopped, with its reason;
-finished (its target was reached); range used up; locked on another computer.
+finished (its target was reached); range used up; locked on another computer. The size is shown as the hunt's
+digits for the kinds of K·2^m ± 1, and for the other families as the range of b, k, p or a searched so far and
+the digits the numbers in it span (for example `em-norm p in [5, 40), 3 to 19 digits`). A spiral hunt's finds are
+followed by its count of probable primes "not proved", when there are any.
 
 ### kt prove
 
@@ -653,23 +750,41 @@ finished (its target was reached); range used up; locked on another computer.
 |---|---|---|
 | `--kind NAME` | The kind whose numbers are proved. Required. | |
 | `--k K`, `--m M` | Kinds of K·2^m ± 1: the multiplier K (a whole number, 1 or more) and the power m of the first number. An even K is written K'·2^e with K' odd, and e added to m. roof: the k (a multiple of 3, 3 ≤ k < 2^m, k < 2^62) and the level m. | |
-| `--b B`, `--n N` | Powers of a base: the base b (2 ≤ b < 2^32; for gfermat an odd b gives an even number, never a prime) and the level n (n ≤ 24; from 2 for the cyclotomic kinds). | |
+| `--b B`, `--n N` | Powers of a base: the base b (2 ≤ b < 2^32; even for gfermat, since an odd b gives an even number: an odd b is refused) and the level n (n ≤ 24; from 2 for the cyclotomic kinds). | |
 | `--p P` | gm-norm and em-norm: the prime p (odd, below 2^31; em-norm from 5). | |
-| `--cert FILE` | Where the certificate goes. | `certs/prove_<kind>_<K>_<m>.cert` in the results folder (`_<b>_<n>`, `_<k>_<m>` or `_<p>` for the other families) |
+| `--a A`, `--b B`, `--l L`, `--j J` | The spiral kinds: z = a + b·i (or a + b·ω for espiral), with \|a\|, \|b\| below 2^31 (they may be negative), and the power L; `--j` (1 to 64) for gmult only. | |
+| `--cert FILE` | Where the certificate goes. | `certs/prove_<kind>_<K>_<m>.cert` in the results folder (`_<b>_<n>`, `_<k>_<m>`, `_<p>` or `_<a>_<b>_<L>` for the other families) |
 | `--results FOLDER` | The results folder, when `--cert` is not given. | as for `kt hunt` |
 | `--reduce M` | Kinds of K·2^m ± 1: `special`, `generic`, `fft`, `vfft` or `auto`. A certificate is checked again with plain GMP whatever it is. The other families use GMP. | auto |
 
-It prints one line per number (`prime` or `composite`, with the proof used); for the other two families a found
+It prints one line per number (`prime` or `composite`, with the proof used); for the other three families a found
 prime or twin then gets the lines `prime proven: …` (or `twin proven: …`) and `certificate: …`, and a composite
-`not a prime: …`. For every kind the last line begins `verdict:`: `verdict: prime, proven …` (or `a twin, every member proven
-prime`, and so on) with the certificate's name, or `verdict: not a …`. With every number prime it writes the certificate, reads it back and checks
-it again with GMP. Examples: `kt prove --kind riesel --k 3 --m 12676` proves the known prime 3·2^12676 − 1 (3,817
-digits) in well under a second; the examples in [Kinds of prime](#kinds-of-prime) prove numbers of the other two
-families.
+`not a prime: …`. For every kind the last line begins `verdict:`: `verdict: prime, proven …` (or `a twin, every
+member proven prime`, and so on) with the certificate's name, or `verdict: not a …`. A spiral number on a line the
+proof cannot reach gets `not proved: …`, a line `other kinds: …` (the command of another kind that proves it, or
+`no kind in this program proves it`) and `verdict: a probable prime, not proved by this method (no certificate)`.
+With every number prime it writes the certificate, reads it back and checks it again. Each kind takes only its own
+options: a missing one, or one the kind does not take, is refused at once with one message that names the options
+the kind needs; numbers outside the kind's rules (an odd b for gfermat, n = 1 for the cyclotomic kinds, a k of roof
+that is not a multiple of 3, a p of gm-norm or em-norm that is not a prime of the kind, a and b of different parity
+for gspiral, and so on) are refused with one message that names the rule.
+
+The exit code says the verdict, the same for every kind, so that a script need not read the words:
+
+| Exit code | Meaning |
+|---|---|
+| 0 | prime, proven (every number of the kind), and the certificate written and checked again |
+| 1 | not a prime (or not a twin, pair, …: a number of the kind is composite) |
+| 3 | a probable prime that this method does not prove (spiral kinds; no certificate) |
+| 2 | a mistake: an option missing or not for the kind, numbers outside the kind's rules, or another error (no verdict) |
+
+Before 0.5.0 it exited with 0 for every verdict and with 1 on an error. Examples: `kt prove --kind riesel --k 3 --m
+12676` proves the known prime 3·2^12676 − 1 (3,817 digits); the examples in [Kinds of prime](#kinds-of-prime)
+prove numbers of the other three families.
 
 ### kt recheck
 
-`kt recheck FILE` reads a certificate of any of the four formats (below) and runs every proof in it again with
+`kt recheck FILE` reads a certificate of any of the five formats (below) and runs every proof in it again with
 plain GMP, from the certificate's numbers. It prints `OK <file> (…)` or `FAIL <file>: <reason>`, and exits with
 code 1 when the check fails. `--json` prints one JSON document instead. It writes no file. It is part of `kt`;
 for a check that shares no code with `kt`, use the separate checker (see
@@ -696,7 +811,7 @@ The last line is the verdict: `verdict: twin primes, …` or `verdict: not a twi
 
 ### kt sieve record and kt sieve family
 
-`kt sieve` takes the kinds of K·2^m ± 1 only; for the other two families it stops with an error (their hunts
+`kt sieve` takes the kinds of K·2^m ± 1 only; for the other three families it stops with an error (their hunts
 print their sieve in the same way). The range options are those of the hunt (`--digits`, `--kind`, `--k-bits`, `--k-count`, `--seed`,
 `--exact-digits`; or `--k`, `--digits`, `--c-lo`, `--c-hi`, `--seed`, `--table-file`). Also:
 
@@ -803,10 +918,10 @@ The files in the results folder:
 | File | What it is |
 |---|---|
 | `<tag>.json` | The record: settings, counts, the position reached, and the finds. It is also the checkpoint. For every kind, its finds are under the field name `twins` (a name kept from the first record format). |
-| `sieve/<tag>.sieve` | The candidates (K, b, k or p) left after the sieve of the first window. Needed to resume. |
+| `sieve/<tag>.sieve` | The candidates (K, b, k, p or a) left after the sieve of the first window. Needed to resume. |
 | `sieve/<tag>.w<N>.sieve` | The same for window N, once the hunt has moved on; only the current window's file is kept. |
-| `certs/<tag>_<K>_<m>.cert` | One certificate per proven find: `<tag>_<b>_<n>` for the powers of a base, `<tag>_<k>_<m>` for roof, `<tag>_<p>` for gm-norm and em-norm. A certificate that fails its own re-check is renamed `….cert.failed`, and the find is listed as rejected. |
-| `certs/prove_<kind>_<K>_<m>.cert` | A certificate written by `kt prove` without `--cert` (`_<b>_<n>`, `_<k>_<m>` or `_<p>` for the other families). |
+| `certs/<tag>_<K>_<m>.cert` | One certificate per proven find: `<tag>_<b>_<n>` for the powers of a base, `<tag>_<k>_<m>` for roof, `<tag>_<p>` for gm-norm and em-norm, `<tag>_<a>_<b>_<L>` for the spiral kinds. A certificate that fails its own re-check is renamed `….cert.failed`, and the find is listed as rejected. |
+| `certs/prove_<kind>_<K>_<m>.cert` | A certificate written by `kt prove` without `--cert` (`_<b>_<n>`, `_<k>_<m>`, `_<p>` or `_<a>_<b>_<L>` for the other families). |
 | `<tag>.status.json` | The hunt's current state and last progress, rewritten at most every 2 seconds. Read by `kt hunts` and the window. |
 | `<tag>.control` | Write `stop` into it to stop the hunt. Removed by the hunt. |
 | `<tag>.lock` | Present while the hunt runs; names the process and computer holding it. |
@@ -879,7 +994,25 @@ digits = 301
 …
 ```
 
-**With the certificate checker** (Python 3 and gmpy2). It reads all four formats. The checker is not in the
+The spiral kinds write format `kt-cm-cert-1`, with L, a and b (and j for gmult), the curve y² = x³ + A·x + B,
+the point (x, y) and the order s of the point, written as its prime factors:
+
+```
+format = kt-cm-cert-1
+kind = gspiral
+L = 4
+a = 34
+b = 118
+A = 51713671170761728
+B = 0
+x = 6
+y = 34903343618677407
+s = 2^6 5^4 13^4 29^4
+digits = 17
+…
+```
+
+**With the certificate checker** (Python 3 and gmpy2). It reads all five formats. The checker is not in the
 results folder: on Windows it is in the install folder, on Linux in the folder you unpacked. From inside the
 results folder, with your own certificate's name:
 
@@ -897,13 +1030,15 @@ python software/recheck_cert.py results/stage2/certs/t52_10k_903674398635_33176.
 
 The checker prints `OK <file>` or `FAIL <file>: <reason>` for each file, and exits with code 1 if any
 fails. It shares no code with `kt`: it repeats Proth's test of each number K·2^m + 1 with the base a, and the
-Lucas–Lehmer–Riesel test of each number K·2^m − 1 with the start value x, in its own way. For the other two
+Lucas–Lehmer–Riesel test of each number K·2^m − 1 with the start value x, in its own way. For the base and sparse
 families it works out each number again from the parameters (b and n, m and k, or p; for em-norm by its own
 arithmetic in the Eisenstein integers), finds the prime factors of F itself, and repeats the N − 1 or N + 1 test
-with the certificate's bases. It takes longer the larger the numbers are.
+with the certificate's bases. For the spiral kinds it works out N again from L, a, b (and j), checks that the
+point lies on the curve, proves each prime factor of s prime, checks that s is larger than (N^(1/4) + 1)², and
+repeats the multiplications that show the point's order is s. It takes longer the larger the numbers are.
 
 **With PFGW**, an established program that is not part of `kt` (the commands below are for the kinds of
-K·2^m ± 1; this guide gives none for the other two families): prove each −1 number with an N+1 test and each
+K·2^m ± 1; this guide gives none for the other three families): prove each −1 number with an N+1 test and each
 +1 number with an N−1 test (both are complete proofs for this form):
 
 ```
@@ -917,8 +1052,8 @@ Put your own K and m in place of these, one line per number of the find (for K·
 your system.)
 
 `kt recheck FILE` runs the certificate's proofs again with GMP, and `kt prove --kind NAME --k K --m M --reduce
-generic` (or `--b B --n N`, or `--p P`; for a twin also `kt test --k K --m M --reduce generic`) proves a find
-again from the start, with GMP only; but both are the same program.
+generic` (or `--b B --n N`, `--p P`, or `--a A --b B --l L`; for a twin also `kt test --k K --m M --reduce
+generic`) proves a find again from the start, with GMP only; but both are the same program.
 
 ## Troubleshooting
 
@@ -949,8 +1084,8 @@ reasons, in the program's own words:
 - `the processor makes … tests/s in its load trial, the card … in its batch trial` — the processor is faster
   here, so it is used.
 
-With `--device gpu` the same reasons are errors (`--device gpu: …; use --device cpu`). For the seven kinds of
-the other two families `--device gpu` is always refused (`kind … runs on the processor only …: the graphics
+With `--device gpu` the same reasons are errors (`--device gpu: …; use --device cpu`). For the eleven kinds of
+the other three families `--device gpu` is always refused (`kind … runs on the processor only …: the graphics
 card does not take it`): use `--device cpu` or `auto`. `no graphics card
 number N: M found (numbers start at 0)` means `--card` names a card that `kt devices` does not list.
 
@@ -976,7 +1111,7 @@ the twin kinds twin and cyclo, `--primes` for the kinds of single primes; `--fin
 
 **"kind …: --k-bits and --k-count are for the kinds of K*2^m".** Those options size the range of K. For the
 powers of a base use `--n`, `--b-lo` and `--b-hi`; for roof `--m`, `--k-lo` and `--k-hi`; for gm-norm and
-em-norm `--p-lo` and `--p-hi`.
+em-norm `--p-lo` and `--p-hi`; for the spiral kinds `--l`, `--b`, `--a-lo` and `--a-hi`.
 
 **"kt sieve takes the kinds of K*2^m only"** (and the same for `kt hunt family`). Use `kt hunt record`,
 `kt estimate` or `kt prove` for the other kinds.
@@ -987,6 +1122,16 @@ size, another `--n`, or a range of b of your own.
 
 **"p must be an odd prime below 2^31"** (gm-norm, em-norm). Only a prime p can give a prime of these forms; give
 a prime (from 5 for em-norm).
+
+**"kind … takes … ; … is missing"** or **"… is not for this kind"** (`kt prove`). Each kind takes its own options:
+`--k` and `--m` for the kinds of K·2^m ± 1 and roof, `--b` and `--n` for the powers of a base, `--p` for gm-norm
+and em-norm, `--a`, `--b` and `--l` for the spiral kinds (and `--j` for gmult). The message names what the kind
+takes.
+
+**A spiral hunt reports "not proved".** A probable prime lay on a line where the elliptic-curve proof cannot be
+made (see [How the spiral kinds are proved](#how-the-spiral-kinds-are-proved)). It is kept in the record and is
+not a find. On the square grid with c = 1 such a number is a generalised Fermat number B^(2^n) + 1, which `kt
+prove --kind gfermat` proves when B is below 2^32.
 
 **"tag … is locked by process … on …: another run of this tag is going".** Another run of this tag is going
 on this PC. Stop it first, or use another tag. A lock left by a run that no longer runs is taken over by
@@ -1012,11 +1157,12 @@ AVX-512, or AVX2 with FMA.
   page's server: closing it ends the server, not the hunts. This stays until a separate launcher exists.
 - **The window** does not yet have most of the advanced options of a hunt, several tools, a pause held in
   memory, or this guide inside it; [The window](#the-window) lists what is missing.
-- **The seven newer kinds** (powers of a base, roof, gm-norm, em-norm) run on the processor only. Their speed
-  has not been measured in a recorded test, and they have been run at small sizes only. Their sieve depth comes
-  from a fixed rule, not from the measured cost of a test as for K·2^m ± 1. `kt sieve` and `kt hunt family` do
-  not take them. `kt estimate` does not warn when the band of a size holds fewer candidates than one find needs
-  on average.
+- **The eleven newer kinds** (powers of a base, roof, gm-norm, em-norm and the four spiral kinds) run on the
+  processor only. Their speed has not been measured in a recorded test, and they have been run at small sizes
+  only. Their sieve depth comes from a fixed rule, not from the measured cost of a test as for K·2^m ± 1. `kt
+  sieve` and `kt hunt family` do not take them. `kt estimate` does not warn when the band of a size holds fewer
+  candidates than one find needs on average, and gives no estimate for the spiral kinds. The cost of a spiral
+  proof, about forty tests of the same size, comes from short trials, not from a recorded test.
 - **Family hunts** (`kt hunt family`) search twins only, on the processor only.
 - **Records** keep twin names for some fields for every kind (`twins` for the finds, `pair_digits`,
   `expected_tests_per_twin`), so that older records still read. The twin summary line says "1 twins" after one
@@ -1042,7 +1188,7 @@ certificate. Please report failed checks and other problems there too, with the 
 
 ## Versions and updates
 
-- `kt --version` prints the version. Certificates name the version that wrote them (`program = kt 0.4.0`). The
+- `kt --version` prints the version. Certificates name the version that wrote them (`program = kt 0.5.0`). The
   window shows it on its Help screen.
 - What changed in each version is in `CHANGELOG.md` and on the Releases page.
 - Versions 0.x are pre-releases.

@@ -258,7 +258,7 @@
             cpu: 'Why only the processor? This form is built on powers of a base b; kt tests it with GMP on the processor, and the graphics card does not take it yet.' },
     sparse: { letters: 'k, m and p are whole numbers the program chooses, p a prime. 3^p means 3 multiplied by itself p times; i is the square root of −1 and ω a complex cube root of 1.',
               cpu: 'Why only the processor? This form is a sum of a few powers of 2 or 3; kt tests it with GMP on the processor, and the graphics card does not take it yet.' },
-    spiral: { letters: 'z = a + b·i is a point of the square grid (i is the square root of −1), or z = a + b·ω of the triangular grid (ω is a cube root of 1 other than 1); a and b are whole numbers the program chooses. z^L means z multiplied by itself L times; |x|² is the square of the size of x, and Norm is the same for the triangular grid. Each probable prime is proved with an elliptic curve, a proof that costs about forty tests of the same size.',
+    spiral: { letters: 'z = a + b·i is a point of the square grid (i is the square root of −1), or z = a + b·ω of the triangular grid (ω is a cube root of 1 other than 1); a and b are whole numbers the program chooses. z^L means z multiplied by itself L times; |x|² is the square of the size of x, and Norm is the same for the triangular grid. Each probable prime is proved with an elliptic curve, a proof that costs about forty tests of the same size in short trials; not yet measured in a recorded test.',
               cpu: 'Why only the processor? kt tests these numbers and proves them with an elliptic curve with GMP on the processor; the graphics card does not take them.' },
   };
   function familyOf(k) { return k && k.group ? k.group : 'power2'; }
@@ -1002,7 +1002,8 @@
       if (finds > 0) acts.appendChild(el('button', { type: 'button', class: 'btn out sm', text: 'Finds', 'aria-label': 'Finds of ' + h.tag, onclick: function () { showFinds(h.tag); } }));
       body.appendChild(el('tr', {},
         el('td', { class: 'path', text: h.tag }),
-        el('td', { text: plainName(h.kind) + (h.digits ? ', ' + num(h.digits) + ' digits' : ', sized by a range') }),
+        // A hunt sized by a range shows its range and the digits it spans; the others their digits.
+        el('td', { text: plainName(h.kind) + (h.range && h.size ? ', ' + h.size : h.digits ? ', ' + num(h.digits) + ' digits' : ', sized by a range') }),
         el('td', { text: num(finds) + (h.target ? ' of ' + num(h.target) : '') + (h.not_proved ? ' (' + num(h.not_proved) + ' probable ' + plural(h.not_proved, 'prime', 'primes') + ' not proved)' : '') }),
         el('td', { text: num(tests) + ' tests' }),
         el('td', {}, el('span', { class: 'state ' + st[1], text: st[0] })),

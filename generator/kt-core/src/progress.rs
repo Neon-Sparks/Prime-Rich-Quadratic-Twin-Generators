@@ -86,6 +86,17 @@ pub fn stop_code(reason: &str) -> &'static str {
     }
 }
 
+/// A reason to stop in the words of the lines for people: "range used up" for "survivors exhausted", as `kt hunts`
+/// says it; the others as they are. The record's `status`, the session's `stop` and the JSON `reason` keep the reason
+/// itself.
+pub fn stop_words(reason: &str) -> &str {
+    if reason == "survivors exhausted" {
+        "range used up"
+    } else {
+        reason
+    }
+}
+
 /// The message of a write that failed with `e`: for a full disk it begins with [`DISK_FULL`]. `what`: what was being
 /// written ("write <path>").
 pub fn io_message(what: &str, e: &std::io::Error) -> String {

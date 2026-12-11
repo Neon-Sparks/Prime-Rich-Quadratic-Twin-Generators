@@ -2543,6 +2543,9 @@ pub(crate) fn progress_fields(rec: &HuntRecord, session_tests: u64, secs: f64, t
         "window_survivors": rec.window_survivors(),
         "session_seconds": secs,
         "total_seconds": total_secs,
+        // 0.5.0: the arithmetic the tests run with and their order, as the record says them.
+        "reduce": rec.settings.reduce_resolved,
+        "chain": rec.settings.chain,
         "checks": {
             "passed": made.saturating_sub(failed),
             "failed": failed,
@@ -3701,7 +3704,7 @@ fn hunt_locked(
             100.0 * squarings as f64 / f64::from(m)
         ));
     }
-    say(&format!("[{}] stopped: {reason}; total {:.2} s; record {}", cfg.tag, rec.total_seconds, json_path.display()));
+    say(&format!("[{}] stopped: {}; total {:.2} s; record {}", cfg.tag, crate::progress::stop_words(reason), rec.total_seconds, json_path.display()));
     if let Some(p) = &cfg.progress {
         let by = (reason == "interrupted").then(|| if by_control.load(Ordering::SeqCst) { "control file" } else { "signal" });
         p.emit(

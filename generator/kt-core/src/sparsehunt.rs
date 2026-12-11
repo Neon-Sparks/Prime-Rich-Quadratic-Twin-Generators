@@ -523,25 +523,84 @@ pub fn test_candidate(kind: &SparseKind, level: u32, c: u64) -> Result<SparseOut
     })
 }
 
-/// Seconds per test on the window's first candidates of the kind (one thread, up to 3, the median taken by the
-/// caller).
+/// The candidates whose test is timed: up to 3 of the kind from the middle of the window on (then before it), so
+/// that over a range of p that spans many sizes the time is that of a p inside the range, not of its smallest.
+pub fn timed_candidates(plan: &SparsePlan) -> Vec<u64> {
+    let mid = plan.candidates / 2;
+    (mid..plan.candidates)
+        .chain((0..mid).rev())
+        .map(|i| plan.c_of(i))
+        .filter(|&c| plan.kind.check(plan.level, c).is_ok())
+        .take(3)
+        .collect()
+}
+
+/// Seconds per test on [`timed_candidates`] (one thread, up to 3, the median taken by the caller).
 pub fn time_tests(plan: &SparsePlan) -> Vec<f64> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while out.len() < 3 && i < plan.candidates {
-        let c = plan.c_of(i);
-        i += 1;
-        if plan.kind.check(plan.level, c).is_err() {
-            continue;
-        }
-        let t = Instant::now();
-        let _ = test_member(plan.kind, plan.level, c);
-        out.push(t.elapsed().as_secs_f64());
-    }
+    let mut out: Vec<f64> = timed_candidates(plan)
+        .into_iter()
+        .map(|c| {
+            let t = Instant::now();
+            let _ = test_member(plan.kind, plan.level, c);
+            t.elapsed().as_secs_f64()
+        })
+        .collect();
     if out.is_empty() {
         out.push(0.0);
     }
     out
+}
+
+/// The expected tests per find of a window after a sieve to `depth`, by the heuristic of
+/// [`crate::kind::sparse`]. The roof: at the window's middle k (its numbers are all of about one size). gm-norm and
+/// em-norm, whose window of p may span many sizes: the expected survivors of the sieve over the expected primes,
+/// summed p by p over the prime p of the window, where a prime p survives the sieve with chance
+/// chance(p, 3) / chance(p, depth) (the factors q below the depth that the sieve takes away). A window of more than
+/// 2^20 odd p is summed over every s-th odd p, each counted s times.
+pub fn window_tests_per_find(plan: &SparsePlan, depth: u64) -> f64 {
+    let kind = plan.kind;
+    if kind.form() == SparseForm::Roof {
+        return kind.tests_per_find(plan.level, plan.c_of(plan.candidates / 2), depth);
+    }
+    use crate::kind::sparse::inverse_product;
+    // ∏_(q<y) (1 − 1/q)^(−1) for the growing y = law + 1 of the p in turn, as `inverse_product` gives it (exactly
+    // to 2^26, then Mertens's e^γ ln y), kept as a running sum of logarithms.
+    const EXACT: u64 = 1 << 26;
+    let last_y = kind.law_modulus(plan.c_of(plan.candidates - 1)) + 1;
+    let small = crate::primes_in(3, last_y.min(EXACT));
+    let (mut at, mut ln_sum) = (0usize, 0.0f64);
+    let mut inv = |y: u64| -> f64 {
+        if y > EXACT {
+            return inverse_product(y);
+        }
+        while at < small.len() && small[at] < y {
+            ln_sum += -(-1.0 / small[at] as f64).ln_1p();
+            at += 1;
+        }
+        2.0 * ln_sum.exp()
+    };
+    let inv_depth = inverse_product(depth);
+    let stride = plan.candidates.div_ceil(1 << 20).max(1);
+    let (mut survivors, mut primes) = (0.0, 0.0);
+    let mut i = 0;
+    while i < plan.candidates {
+        let p = plan.c_of(i);
+        i += stride;
+        if kind.check(0, p).is_err() {
+            continue;
+        }
+        // The chance of p before a sieve (no factor below law + 1 is possible), and of a survivor of the sieve.
+        let y = kind.law_modulus(p) + 1;
+        let before = inv(y);
+        let after = if depth > y { inv_depth } else { before };
+        primes += before / kind.ln_value(0, p) * stride as f64;
+        survivors += before / after * stride as f64;
+    }
+    if primes > 0.0 {
+        survivors / primes
+    } else {
+        f64::INFINITY
+    }
 }
 
 /// A number of finds: "1 prime", "2 primes".
@@ -704,7 +763,7 @@ pub(crate) fn hunt_sparse_locked(cfg: &HuntConfig, spec: &SparseSpec, stop: &Ato
             t_test,
             t_test_samples: t_samples,
             survivors,
-            expected_tests_per_twin: kind.tests_per_find(level, plan.c_of(plan.candidates / 2), sieve.depth()),
+            expected_tests_per_twin: window_tests_per_find(&plan, sieve.depth()),
             next_index: 0,
             tests_minus: 0,
             tests_plus: 0,
@@ -979,7 +1038,7 @@ pub(crate) fn hunt_sparse_locked(cfg: &HuntConfig, spec: &SparseSpec, stop: &Ato
     if let Some(p) = &cfg.progress {
         p.progress(progress_fields(&rec, rec.first_tests() - tests0, tl0.elapsed().as_secs_f64(), rec.total_seconds));
     }
-    say(&format!("[{}] stopped: {reason}; total {:.2} s; record {}", cfg.tag, rec.total_seconds, json_path.display()));
+    say(&format!("[{}] stopped: {}; total {:.2} s; record {}", cfg.tag, crate::progress::stop_words(reason), rec.total_seconds, json_path.display()));
     if let Some(p) = &cfg.progress {
         let by = (reason == "interrupted").then(|| if by_control.load(Ordering::SeqCst) { "control file" } else { "signal" });
         p.emit(
@@ -1046,6 +1105,33 @@ mod tests {
 
     fn repo_root() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
+    }
+
+    /// 0.5.0 (T57): over a range of p that spans many sizes, the expected tests per prime are those of the whole
+    /// range (expected survivors over expected primes, p by p), not those of its middle p (which gave 4 to 5 times
+    /// too many); checked against the survivors of the sieve and the primes GMP finds. The test time is measured
+    /// at the middle of the window, not at its smallest candidates.
+    #[test]
+    fn tests_per_prime_over_a_range_of_p() {
+        for (kind, lo, hi) in [(&GM_NORM, 3, 3000), (&EM_NORM, 5, 2100), (&GM_NORM, 3, 400)] {
+            let plan = plan_sparse(&target(0, 0), &ranged(kind, None, lo, hi)).unwrap();
+            let depth = 1 << 20;
+            let mut s = SparseSieve::new(&plan);
+            s.sieve_to(kind, depth, 4).unwrap();
+            let primes = gmp_finds(kind, 0, lo, hi).len() as f64;
+            let actual = count_ones(&s.bits) as f64 / primes;
+            let est = window_tests_per_find(&plan, depth);
+            println!("{} [{lo}, {hi}): {est:.1} tests per prime expected, {actual:.1} made", kind.name());
+            assert!((0.6..1.6).contains(&(est / actual)), "{} [{lo}, {hi}): {est} against {actual}", kind.name());
+        }
+        // The roof's range is of one size: its middle k is taken, as before.
+        let plan = plan_sparse(&target(0, 0), &ranged(&ROOF, Some(100), 3, 30000)).unwrap();
+        assert_eq!(window_tests_per_find(&plan, 1 << 14), ROOF.tests_per_find(100, plan.c_of(plan.candidates / 2), 1 << 14));
+        // The candidates timed: from the middle of the window.
+        let plan = plan_sparse(&target(0, 0), &ranged(&GM_NORM, None, 3, 15000)).unwrap();
+        let timed = timed_candidates(&plan);
+        assert_eq!(timed.len(), 3);
+        assert!(timed.iter().all(|&p| (7000..8000).contains(&p) && is_prime_u64(p)), "{timed:?}");
     }
 
     /// Runs the Python checker on these files: Ok with its output when it accepts them all.
