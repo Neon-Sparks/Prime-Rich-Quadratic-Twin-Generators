@@ -441,8 +441,8 @@ the general engine's behaviour for small numbers and short exponents.
   overrun). So numbers of about one size share a batch and none pays for a much longer transform.
 - **In the hunts.** The card's general device (`GeneralCardDevice`) sends each number of a `half_power` or
   `third_power` call that `sparse::takes(n, a)` accepts to the three-term path and the rest to the general engine,
-  the results in the caller's order and the counts as before; `fermat3` (the spiral kinds) stays on the general
-  engine. Its `takes(bits, a)` is true from 64 bits to the general engine's limit, and every number in that range
+  the results in the caller's order and the counts as before; `fermat3` (the spiral kinds) stayed on the general
+  engine until the base-z path below. Its `takes(bits, a)` is true from 64 bits to the general engine's limit, and every number in that range
   is taken by one engine or the other; numbers the three-term path alone could take above that limit are not
   claimed.
   No change in `kt-core` or `kt-cli` was needed.
@@ -577,3 +577,245 @@ word-for-word checks and about 100,000 digits for 2,000 steps against GMP.)
 - `PRODUCT_COST` (used to choose the check block) is a guess, not measured.
 - The flag is reachable only by gross faults: the bound leaves little room between hd and the K pieces' capacity
   for some plans and much for others; the Gerbicz–Li check is what guards the rest.
+
+## Base-z path (gspiral, gspiral-mirror, espiral)
+
+Built 12 December 2026 in `generator/kt-gpu/src/spiral.rs` and `spiral.cl` (crate `kt-gpu`) and wired into the
+card's general device the same day. One transform pair per step, exact inside a proved bound; a number outside the
+bound goes to the general engine. gmult is left on the general engine (below). No change in `kt-core` or `kt-cli`.
+
+### Design as built
+
+- **The ring.** N = Norm(π) with π = z^L − i (gspiral), z^L + i (mirror) or z^L + ω (espiral). With β = z^m
+  (m dividing L), L' = L/m and n = 2L': Z[i][T]/(T^L' ∓ i) ≅ Z[T]/(T^n + 1) and Z[ω][T]/(T^L' + ω) ≅
+  Z[T]/(T^n − T^L' + 1). The residue is n signed real digits x_k; the digit of place k < L' is g_k = x_k +
+  σ·x_(k+L')·(i or ω), σ = +1 for gspiral and −1 for mirror and espiral, and the value is Σ g_k β^k. The unit
+  u = T^L' is i, −i or −ω. Since π divides β^L' − u, Σ g_k β^k taken modulo π, then mapped by i (or ω) ↦ ι =
+  −π_re·π_im^(−1) (mod N), is the residue modulo N.
+- **One step**: the general engine's three-prime transform squares the n digits (one forward and one inverse
+  transform); `zpiece` rebuilds each coefficient (centred Garner), folds (Z[i]: e_p = c_p − c_(p+n); Z[ω]: p < L'
+  takes c_p − c_(p+2L') − c_(p+3L'), p ≥ L' takes c_p + c_(p+L')), multiplies by g where the bit is 1, forms
+  G_p = (e_p, σ·e_(p+L')) and makes K − 1 rounded divisions by β (the remainders are pieces 0 to K − 2, the last
+  quotient is piece K − 1); `zcarry` sums the pieces landing on each place (a piece past L' − 1 comes back times u)
+  and writes d_j = r(s_j) + u^[j=0]·q(s_(j−1)). Two light kernels, against the general engine's three transforms of
+  each kind and three carries.
+- **The rounded division** x/β takes X = x·conj(β) modulo 2^128 and divides each coordinate by M = Norm β with one
+  Möller–Granlund 2-by-1 step (the divisor shifted to its top bit, quotient required below 2^63, else flagged), so
+  q = sign·⌊(|X| + ⌊M/2⌋)/M⌋ exactly and each coordinate of x/β − q is at most 1/2. No floating point anywhere.
+- **The shape from N alone** (`SpiralShape::find`, review of 12 December): cheap exact tests first, factoring
+  last. For each allowed L (2^k up to 2^24, and 3·2^k for espiral) with N of at most 63·L + 2 bits, the norm P =
+  Norm z^L lies within 2√P of N − 1 (N = P ∓ 2y + 1 for gspiral and mirror, N = P + 2y − x + 1 for espiral, z^L =
+  x + y·i or x + y·ω), so Norm z is ⌊N^(1/L)⌋ or one more (the exact L-th root, three candidates kept for safety);
+  d = N − 1 − P must have d² ≤ 4P, and x² = P − (d/2)² (Gaussian) or (4P − d²)/3 (Eisenstein) must be a perfect
+  square. Only a candidate that passes is factored (Cornacchia, all units) and each z of that norm compared: z^L
+  modulo 2^61 − 1 against the x + y·i (or ω) just found, then N made from the shape exactly. Only a primitive π (its
+  two coordinates coprime) is taken: then π_im is invertible modulo N. **Canonical**: the result is the shape of the
+  largest L (the smallest z), then the kinds in the order gspiral, mirror, espiral and the z in a fixed order; there
+  is no remembered state, so the same N gives the same shape whatever was searched before (test
+  `shape_is_canonical`: the earlier code, which tried the last L found first, returned (L = 32, −42 − 40i) for the
+  number of (L = 64, 3 + 7i) after an L = 32 search; now always L = 64). `find` also tells a number whose π is not
+  primitive (a spiral number all the same) from a number of no kind. A gmult number can itself be a gspiral number
+  (seen for j = 2 and j = 4 at L = 4: (1 + i)^4·z^4 = ((1 + i)·z)^4, and 1 − 2z^4 = 1 + i·((1 + i)·z²)²); it is then
+  found and taken as one, exactly checked like any other.
+- **Plan**: of the m the bound accepts, the shortest transform, then the fewest digits. Batches group numbers of one
+  transform length (`fermat_planned`, at most 32 per batch, sized from memory).
+- **set / get** on the processor with GMP: set takes x − round(x/π)·π and splits it by rounded division by β^h
+  recursively (h = len/2; each digit checked within h and H); get is Σ g_k β^k by binary splitting (powers of β
+  kept) and the map to ι. The check reads back each lane at its block ends (`checked_chain`), as on the other paths.
+- **Routing.** `GeneralCardDevice::fermat3` routes with `spiral::routes(ns, 3)`: each number is searched (in the
+  caller's order, eight at a time in parallel) and one with a lane goes to the base-z path; the rest (gmult, numbers
+  below 64 bits, a non-primitive π, numbers outside the bound) go to the general engine; results in the caller's
+  order. **The stop rule**: after `STOP_AFTER` = 8 numbers in a row with no spiral shape at all, the rest of the
+  call goes to the general engine unsearched, so a hunt of another kind pays for eight searches per call; a number
+  with a shape, taken or not (a non-primitive π), restarts the count, since the call is then a spiral hunt's.
+  `takes(bits, a)` and the batch size are unchanged. Test counters count numbers searched (`spiral_numbers_searched`)
+  and numbers run (`spiral_numbers_run`).
+- **Narrow fallback.** A length whose batch of one does not fit the card's memory, or a batch whose chain fails,
+  sends only those numbers to the general engine (`fermat_planned_or`); only numbers the general engine also fails
+  on are decided by GMP on the processor (counted as fallbacks). The rest of the call stays where it was (earlier,
+  one failure failed the whole call). Test `narrow_fallback`: with the card's memory capped by a test hook so that
+  length 32 fits and 2048 does not, three short and three long gspiral numbers, a gmult number and a number of no
+  kind in one call: the short ones run on the path (the counter rises by 3), the others on the general engine, every
+  number checked on the card with GMP's residue. Before the change the same call failed whole ("a batch of 1
+  numbers at length 2048 needs ... of card memory").
+- **Defined for every input.** The kernels take sizes as `0UL − (ulong)x` and add and negate longs through ulong
+  (modulo 2^64, as the model's `unsigned_abs` and wrapping operations), so no signed overflow is reached even for a
+  flagged value of 2^63; a digit is stored as its low 32 bits (`(uint)(ulong)d`) and the model keeps the same low 32
+  bits, so card and model agree word for word on flagged lanes too (earlier the model kept the full 64-bit value
+  there).
+
+### The bound and its proof (`spiral::bound`)
+
+Norms are Euclidean (|a + bi|² = a² + b², |a + bω|² = a² − ab + b²); ρ² = 1/2 (Z[i]) or 3/4 (Z[ω]) is the
+covering radius squared of the lattice; c = 1 (Z[i]) or 4/3 (Z[ω]) bounds a coordinate: coord² ≤ c·|x|². All
+quantities are GMP integers, every square root and quotient rounded up.
+
+1. **A remainder.** With q the coordinate-wise rounding of x/β, x − qβ = δβ with each coordinate of δ at most 1/2,
+   so |x − qβ| ≤ R = ⌈√⌈ρ²·Norm β⌉⌉. The rounding is exact (step 5 keeps X inside 2^126 and the quotient below 2^63,
+   where one Möller–Granlund step is exact by its theorem); the test `exact_division` checks it against u128 division.
+2. **A digit.** A sum of K pieces each within R is within K·R; its quotient by β is within Qm = ⌈K·R/⌊√Norm β⌋⌉ + 1;
+   so a digit r(s_j) + u·q(s_(j−1)) is within H = R + Qm, and each real coordinate within h = ⌈√⌈c·H²⌉⌉.
+3. **Coefficients.** A square's coefficient of n digits within h is at most n·h²; require n·h² ≤ (P − 1)/2 (the
+   centred Garner value is then the coefficient) and h < P3 (a digit enters the transform as p + d).
+4. **Folded values.** e_p is at most E = g·n·h² (Z[i], two terms of total n products) or ⌈3·g·n·h²/2⌉ (Z[ω], at most
+   1.5·n products); require E < 2^126. Then |G_p| ≤ V_0 = ⌈√(2E²)⌉ or ⌈√(3E²)⌉.
+5. **Pieces.** V_(t+1) = ⌈V_t/⌊√Norm β⌋⌉ + 1 bounds the quotient of a value within V_t (|x/β| + |δ|). K is the least
+   count with V_(K−1) ≤ R, so every piece, the last included, is within R. Each division sees X with coordinates at
+   most ⌈√⌈c·V_t²·Norm β⌉⌉: required below 2^126, and that plus Norm β/2 below 2^63·Norm β (the quotient fits);
+   likewise the second round's sums within K·R. The kernels' 64-bit norm tests need 3·rc² and 3·h² below 2^64.
+6. **Settling.** H depends on K, K on E, E on h: K is raised until it holds, at most `K_MAX` = 8. Then a step of a
+   sound card maps digits within h (and H) to digits within h (and H), the value is kept exactly (each division
+   keeps it; a piece past the top is multiplied by u = T^L', which is exact in the ring), and no flag is raised.
+   The processor's digits from set are within the same h and H.
+7. **Divisions past the need.** K is raised (step 6) above the count a lane's own values need, so some divisions
+   see a value already within R (the sums of step 2 too). A value within R ≥ 2 has a quotient within ⌈R/s⌉ + 1 with
+   s = ⌊√Norm β⌋; for s ≥ 2, ⌈R/s⌉ + 1 ≤ ⌈R/2⌉ + 1 ≤ R, so it stays within R, and its remainder is within R by step 1;
+   the X of such a division has coordinates within ⌈√⌈c·R²·Norm β⌉⌉, inside the limit already checked for V_0 ≥ R.
+   `bound` refuses R < 2 or s < 2 outright (Norm β of 2 or 3 is refused; no lane needs it).
+
+Where any condition fails the number is refused (an error in plain words) and goes to the general engine. In
+practice: Norm β below about 2^62.3 (Z[i]) or 2^61.3 (Z[ω]), K = 3 for a large β and up to 8 for a small one.
+
+**What the flag covers.** The kernels flag a quotient that would reach 2^63, a last piece outside R (or its
+coordinates outside rc), and a digit outside h or H. As on the other paths, a wrong value that still fits is not
+flagged; the Gerbicz–Li check catches it.
+
+### The experiment that settled the carry (step 1)
+
+Before any kernel, the plain model of the step (`spiral::carry`, the card's integer operations word for word) was
+run in `spiral.rs` unit tests:
+
+- `exact_division`: 3,191,925 rounded divisions against u128 arithmetic, divisors from 2 to 2^63 − 1 (small, every
+  power of two and its neighbours, random), dividends at q·M ± M/2, at the largest quotient and one past it, and
+  random: all equal, and refused exactly where the quotient reaches 2^63.
+- `carry_bound_experiment`: Norm β from 2 to the 2^62 class in both rings (gspiral, mirror and espiral), n from 4
+  to 2^23, bases 3, 1000 and 2^32 − 1: 1,106 bounds held (568 refused) with K from 3 to 8 reached. Each was run on
+  every value ±E in several sign patterns, one coordinate at its limit, and random values within E: no flag, every
+  piece within R, every digit within h and H, and the value kept exactly (Σ G_p β^p − Σ d_j β^j a multiple of
+  β^L' − u, checked in Z[i] or Z[ω] with GMP). The largest digit norm seen was 0.99 of H²; the last piece is far
+  inside R for a large β.
+- `carry_worst_case_search`: a greedy search moving single values to ±E, 0 and ±E/|β|^t, for large and small β
+  and both bases: the worst found was 0.94 of the bound.
+
+So the carry is bounded and the risk named in the design is closed for every size the bound accepts.
+
+### What the tests show (`kt-gpu/tests/spiral_card.rs`, `spiral.rs` unit tests)
+
+- **Model against GMP** (`model_against_gmp`): ten shapes of the three kinds (L from 4 to 512, z from 3 + 7i to the
+  2^61 class), every m the bound takes, bases 3, 1000 and 2^32 − 1; inputs all h, alternating ±h, random digits
+  and digits set from random x: the output's residue is x²·f (mod N) by get, no flag, digits within h, folded values
+  within E; the all-h square reaches n·h² exactly (the coefficient bound is tight).
+- **Round trips** (`digits_round_trip`): set then get gives x back for 0, 1, N − 1, (N − 1)/2 and random x.
+- **Shapes**: `reps` gives every z of each norm up to 3,000 in both rings (against a full search); `shapes_from_n`
+  finds each test shape from N alone, refuses gmult (j = 4, L = 64), random odd numbers and non-primitive π (z = 3 +
+  5i at L = 64, where 257 divides both coordinates).
+- **Card against model, word for word**: two lanes per chain (one with the factor at every step), three steps from
+  all h, alternating ±h and random digits, at transform lengths 32 to 131,072 (m from 1 to 8, K 3 or 5), and at
+  2^20 (mirror, about 4.7 million digits) and 2^21 (gspiral, about 9.5 million digits), two steps.
+- **Flags** (`flags_match_model`): digits of 2^30 − 1 in one lane: card and model raise the same flag (7 of 13 lanes;
+  lanes of a small β must flag), the digits are the model's word for word, flagged or not, and the lane beside it is
+  not flagged and equals the model. It failed on the earlier code (the model kept 64-bit flagged digits); the card
+  against model test also starts one lane with every fifth digit at ±(2^30 − 1).
+- **Recognition cost** (`recognition_is_cheap`): 120 gmult numbers (j = 3, L = 16, 32, 64) and 40 random odd
+  numbers of 300 to 1,500 bits, none taken, under 0.25 ms a number. Measured (12 Dec 2026, rough): the earlier
+  search, which factored every candidate norm, 0.40 ms a number not taken; now about 0.03 ms (debug and release
+  alike: GMP's root dominates), and about 0.04 ms for a spiral number (found and checked). The bound would break on
+  a return to the earlier search; a test of it with one forced factoring per candidate (0.11 ms) did not break it.
+- **Stop rule** (`search_stops_on_other_kinds`): a call of 40 gmult numbers searches 8; a call opening with 3 gmult
+  numbers and going on with 30 gspiral numbers searches all 33 and runs the taken ones on the path; every verdict
+  GMP's. Removing the stop made it fail (40 searched, not 8).
+- **Wrong conversions** (`conversion_faults_are_caught`): ι one more, or β with its first coordinate one more
+  (test hooks into `get` and `set`), in one lane of two: one failed check in that lane, none in the other, every
+  residue GMP's.
+- **Edge z** (`edge_z_against_gmp`): z = 1 + i (L = 64 to 256), b = 0 and a = 0 for each kind, |z|² = 5 (gspiral and
+  mirror N are then even and refused; Z[ω] has no norm 5), espiral with 3 dividing N (only an odd L, L = 3, gives it;
+  with an even L z^L is 0 or 1 modulo 1 − ω): 15 taken and equal to GMP (a number with 3 | N is decided by GMP, the
+  base sharing a factor), 16 refused by `takes`, each refusal asserted to be an even N, a multiple of 3, a non-
+  primitive π, below the floor or outside the bound.
+- **Composites at about 12,300 digits** (`composites_large_against_gmp`): three of each kind (gspiral and mirror
+  L = 2048, espiral L = 1536): card residue equal to GMP's 3^(N−1) mod N, composite, checked on the card.
+- **Base 2^32 − 1 with a large β** (`base_2_32_with_large_beta`): the largest Norm β the bound takes for that base
+  at m = 1 (searched down from 2^62): about 2^50 (gspiral and mirror, L = 32) and 2^45 (espiral, L = 48), the next
+  size up refused; four model steps against GMP through get, and the card against the model word for word.
+- **Length 2^22** (`card_matches_model_2_22`): gspiral L = 2^21, z = 32767 + 3i (about 19 million digits, K = 3):
+  card equal to the model word for word for two steps (about 50 s, release build).
+- **Steps against GMP**: mixed sizes and bases (3 to 2^32 − 1) in one batch, 300 steps; and 2,000 steps at about
+  160,000 to 200,000 digits for each kind (about 40 s, debug build): equal to GMP's x²·g^bit.
+- **Verdicts against GMP** (`verdicts_against_gmp`): probable primes and composites from rows of each kind (L = 6, 8,
+  64, 96, 128, 192; 22 primes of 40 numbers at small sizes; one prime and two composites of each kind at about
+  1,000 to 1,500 digits, the largest prime 1,505 digits, espiral L = 192, b = 117): every residue and verdict equal,
+  every number checked on the card (one Gerbicz–Li check, no failure, no fallback).
+- **Faults**: a digit changed by +1, −5 and 2^30 in mid-chain in one lane of two: one failed check (or the kernels'
+  flag for 2^30 in espiral), the number takes GMP's residue, the other lane is checked on the card.
+- **Systematic faults** (a digit negated before every step, or the base replaced by 5 or 9 at every step, chain and
+  check alike) at the smallest accepted size (64 bits, gspiral and espiral L = 4) and at 1,276 and 13,974 bits: one
+  failed check in that lane, none in the other, every residue GMP's.
+- **Refusals**, alike by `takes`, `plan` and the entry points: non-primitive π, gmult, N below 64 bits, z too large
+  for any m, a size past the longest transform; one refused number refuses a whole call of the direct entry points
+  (the device routes it instead); a lane changed by hand is
+  refused by the chain; an empty call gives an empty answer.
+- **Routing**: the device's `fermat3` on a mix (gspiral, espiral, mirror, gmult, a prime of 20 bits, a number of no
+  kind): verdicts equal GMP's in the caller's order and the counter rose by the spiral numbers taken.
+- **In the hunts** (`general_hunts.rs`, `spiral_hunts_take_the_base_z_path`): gspiral (L = 16), mirror (L = 64) and
+  espiral (L = 16 and 48) hunts on the card's device give the processor's finds, and every card test of the
+  session ran on the base-z path (266, 135, 412 and 287 numbers); a gmult hunt with j = 3 ran none there (48 card
+  tests on the general engine), and one with j = 4 at L = 4 ran all of its 131 there (gspiral numbers in disguise).
+- **Seen to fail.** Each guard was broken on purpose and the test watching it failed, then the code was restored:
+  the factor multiply removed from `zpiece` (card against model fails on the factor lane); the primitivity test
+  in the shape search removed (`shapes_from_n` and the card `refusals` fail); the routing sent nothing to the path
+  (the routing test fails on its counter); the flag writes removed from both kernels (`flags_match_model` fails);
+  h taken as H without the factor c (`carry_bound_experiment` flags an espiral carry); the mirror's unit made the
+  gspiral's in the kernel (card against model fails for mirror); the second Möller–Granlund correction dropped
+  (`exact_division` fails).
+
+### Rough timings (unregistered; shared card and processor)
+
+Milliseconds per modular squaring per number, base 3, no factor, best batch of 1 to 32 on each path, test
+`timing_probe` (release build, run three times by hand, 12 Dec 2026, with other work on the machine):
+
+| Size | Base-z (batch, length) | General engine | General / base-z | One get of the batch |
+|---|---|---|---|---|
+| gspiral L = 128 (1,000 digits) | 0.0007 to 0.0014 ms (32, 256) | 0.0018 to 0.0020 ms | about 1.3 to 2.8 | 0.2 to 0.3 ms |
+| gspiral L = 1,024 (9,250 digits) | 0.0010 to 0.0011 ms (32, 2,048) | 0.0036 to 0.0038 ms | about 3.3 to 3.7 | 0.6 to 0.7 ms |
+| gspiral L = 8,192 (98,600 digits) | 0.0061 to 0.0144 ms (4 to 32, 32,768) | 0.031 to 0.132 ms | about 5 to 9 | 1.8 to 10.9 ms |
+| espiral L = 6,144 (99,900 digits) | 0.0057 ms (32, 32,768) | 0.0357 ms | about 6 | 11.2 ms |
+
+**Not to be quoted** until a registered test repeats them. The ratio of 5 to 9 at 100,000 digits is more than the
+count of transforms (3 against 1 pair) explains, and it is not explained: not measured are the general engine's
+transform length at that size (its digits are smaller, so its length may be twice the base-z path's), its best
+batch (memory may hold it to fewer numbers), and the load on the machine (the general engine's own times there
+spread over a factor of 4). Until those are measured the excess is noise or an unmeasured cost, not a property of
+the path.
+
+These are rough and unregistered and time squaring steps only (one earlier run, not in the table, had both paths
+several times slower at once: the machine was busy). **What a get costs**: the check reads every lane back at each
+of its blocks (about t = √(bits/150) of them). At 100,000 digits and a batch of 32 one read-back is about 2 to 11 ms
+against about 60 s of squarings for the batch, so all reads together are about 1% of a test; at 1,000 digits about
+2%. Not measured: a full verdict end to end.
+
+### Sizes accepted
+
+- **Smallest**: N of 64 bits (`general::MIN_BITS`) for all three kinds (gspiral and espiral L = 4 rows were run at
+  64 bits); below it the processor decides.
+- **Largest** (test `largest_sizes`; the length cap n ≤ 2^23, a transform of 2^24, stops base 3 before the bound
+  does): base 3, about 7.6·10^7 digits for each kind (z of norm about 2^60, L = 2^22, m = 1, K = 3; espiral also at
+  z = 1023 + 2ω, L = 3·2^22, m = 3); for a small z, about 5.1·10^7 digits (L = 2^23). Base 2^32 − 1: about 6.3·10^6
+  digits (gspiral, mirror) and 1.6·10^6 digits (espiral) for a small z; for a large β the first quotient must stay
+  below 2^63, so a z of norm 2^40 is accepted only to about 12,000 digits (gspiral) or 3,000 (espiral). The hunts use
+  base 3. Nothing near these sizes was run: the largest runs were about 9.5 million digits for word-for-word checks
+  and about 200,000 digits for 2,000 steps against GMP; the largest prime confirmed has 1,505 digits.
+
+### Left out, and doubtful points
+
+- **gmult** stays on the general engine: its π = 1 + i·(1 + i)^j·z^L is in general not ±i·(w^L' ∓ i) for a w and an
+  L' the plan can use (the factor (1 + i)^j is not an L'-th power for odd j), so the ring above does not apply; a
+  path for it would need the factor carried in the reduction. The exceptions (gmult numbers that are gspiral
+  numbers, above) are taken.
+- **Non-primitive π** (a prime p ≡ 1 mod 4L dividing both coordinates; for L of 2^14 and more about (L/p)² of the
+  time for p = 65,537) goes to the general engine; such N are multiples of p² and composite.
+- The device's `takes(bits, a)` does not claim sizes above the general engine's limit that only this path could
+  take (it has no number to look at), as for the three-term path.
+- Bases near 2^32 with a large β are held down by the one-step 63-bit quotient; a second division step would lift
+  that, but the hunts use base 3.
+- `PRODUCT_COST` (the check's block size) is a guess, not measured; the transform length is the least power of two
+  from 2n, so espiral's n = 3·2^k leaves a quarter of it unused.

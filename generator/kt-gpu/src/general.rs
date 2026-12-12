@@ -1454,6 +1454,19 @@ pub fn fermat_batch(card: &Card, ns: &[Integer]) -> Result<Vec<Outcome<bool>>> {
         .collect())
 }
 
+/// Fermat's test to base 3 of each N with GMP on the processor (counted as fallbacks): the last resort where the card
+/// could not answer.
+pub fn fermat_on_processor(ns: &[Integer]) -> Vec<Outcome<bool>> {
+    ns.par_iter()
+        .map(|n| {
+            let tiny = *n < 5 || n.is_even();
+            let residue = if *n > 1 { Integer::from(3).pow_mod(&Integer::from(n - 1u32), n).unwrap_or_default() } else { Integer::new() };
+            let result = if tiny { *n == 2 || *n == 3 } else { residue == 1u32 };
+            Outcome { result, residue, stats: ArithStats { fft_fallbacks: 1, ..ArithStats::default() } }
+        })
+        .collect()
+}
+
 /// The roof's and gm-norm's test: r = a^((N−1)/2) mod N with each number's base a (Jacobi (a/N) = −1, chosen by the
 /// caller); the result is r = N − 1, which proves N prime (Proth); anything else proves it composite (Euler). Each
 /// N odd, of [`MIN_BITS`] bits or more; one number refused (below the floor, above the limit) refuses the whole
@@ -1673,16 +1686,40 @@ impl GeneralDevice for GeneralCardDevice {
     }
     /// N of [`MIN_BITS`] bits or more up to the general engine's limit: every such number is taken by the general
     /// engine, and those of a sparse shape inside the three-term path's bound go there instead (`crate::sparse`),
-    /// so the answer holds for both. Smaller numbers go to the processor.
+    /// those of a spiral kind inside the base-z path's bound to it (`crate::spiral`), so the answer holds for all
+    /// three. Smaller numbers go to the processor.
     fn takes(&self, bits: u64, a: u64) -> bool {
         (2..1 << 32).contains(&a) && bits >= u64::from(MIN_BITS) && bits <= largest_bits(a.max(HUNT_BASE_MAX), W_MAX)
     }
     fn batch(&self, bits: u64) -> usize {
         self.card().map_or(1, |c| general_batch(&c, bits, HUNT_BASE_MAX))
     }
+    /// The numbers the base-z path takes (`crate::spiral::routes` with base 3: gspiral, gspiral-mirror and espiral
+    /// numbers with a primitive generator, inside its bound; the search stops after a few numbers in a row of no
+    /// spiral shape) go there, the rest (gmult among them) to the general engine; the results in the caller's order.
+    /// The fallback is narrow: a number the base-z path cannot hold goes to the general engine, and only numbers the
+    /// general engine also fails on are decided on the processor.
     fn fermat3(&self, ns: &[Integer]) -> Result<Vec<(bool, ArithStats)>> {
         let card = self.card()?;
-        Ok(fermat_batch(&card, ns)?.into_iter().map(|o| (o.result, o.stats)).collect())
+        let general = |xs: &[Integer]| -> Result<Vec<Outcome<bool>>> { Ok(fermat_batch(&card, xs).unwrap_or_else(|_| fermat_on_processor(xs))) };
+        let routes = crate::spiral::routes(ns, 3);
+        let (mut zs, mut zl, mut gs) = (Vec::new(), Vec::new(), Vec::new());
+        for (n, r) in ns.iter().zip(&routes) {
+            match r {
+                crate::spiral::Route::Lane(l) => {
+                    zs.push(n.clone());
+                    zl.push((**l).clone());
+                }
+                _ => gs.push(n.clone()),
+            }
+        }
+        let mut z = if zs.is_empty() { Vec::new() } else { crate::spiral::fermat_planned_or(&card, &zs, zl, &general).unwrap_or_else(|_| fermat_on_processor(&zs)) }.into_iter();
+        let mut g = if gs.is_empty() { Vec::new() } else { general(&gs)? }.into_iter();
+        Ok(routes
+            .iter()
+            .map(|r| if matches!(r, crate::spiral::Route::Lane(_)) { z.next() } else { g.next() }.expect("one result per number"))
+            .map(|o| (o.result, o.stats))
+            .collect())
     }
     fn half_power(&self, jobs: &[(Integer, u64)]) -> Result<Vec<(bool, ArithStats)>> {
         let card = self.card()?;
