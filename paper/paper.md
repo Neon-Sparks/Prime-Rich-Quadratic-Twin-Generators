@@ -1,6 +1,6 @@
 # kt: a program that finds and proves twin primes K·2^m ± 1, and how it was measured
 
-**The author** · Working version of 8 December 2026 · Version 2 of the program is not finished; this paper
+**The author** · Working version of 8 December 2026, with additions to 12 December 2026 · Version 2 of the program is not finished; this paper
 describes the state of the work on that day and replaces the paper of the first release (7 December 2026).
 
 ## Abstract
@@ -934,7 +934,7 @@ of arithmetic; the rates of Section 4 are.
   Bateman–Horn heuristic gives is not proven. The counts agree with it (pooled z = +0.02 for −1 primes in T34),
   which supports it at these sizes and does not prove it.
 - **The proofs rest on GMP.** Every "prime" comes from an LLR or Proth chain done with GMP's integer
-  arithmetic, and the separate checker, which shares no code with `kt`, also uses GMP (through gmpy2). A fault
+  arithmetic, and the separate checker, which shares no code with `kt`, also uses GMP (through gmpy2; from 0.8.0 it can also check without GMP, `--no-gmp`). A fault
   in GMP's multiplication that hit both the same way would not be seen. No other proof program was used to
   confirm the twins; PFGW and PRST were used for speed and for verdicts on candidates only (Section 5.4).
 - **The comparison with PFGW and PRST** is on one PC with each program's default settings, one process per
@@ -989,10 +989,11 @@ primes were for after all of the above; both now exist (Section 5.10), ahead of 
 What comes next for the new kinds, in the order of `research/card_all_kinds_design.md` (parts already built are
 noted):
 
-8. **The card for the other kinds:** `roof`, `gm-norm`, `em-norm` and the spiral kinds, first through the general
-   test (built in 0.7.0, used by no hunt yet), then by the faster paths of the design. `cyclo-minus` and the −1
-   number of `cyclo` were done in 0.7.0. The design's costs are estimates; a short measured trial
-   on each machine is to choose between the card and the processor.
+8. **The card for the other kinds:** `roof`, `gm-norm`, `em-norm` and the spiral kinds. Built in the development
+   version (0.8.0, not released and not timed in a recorded test): the general test in hunts, the faster paths of
+   the design for the sparse kinds and three spiral kinds, and a short measured trial on each machine that chooses
+   between the card and the processor. `cyclo-minus` and the −1 number of `cyclo` were done in 0.7.0. T58 to T60
+   are registered for the timings.
 9. **Recorded tests that are missing:** the speed of the eleven kinds; the card's test for the powers of a base,
    against the processor and with a whole test above n = 16 (above n = 13 for the −1 number); the new sieves; the cost of the spiral proof; and a
    check of a rule for how often the spiral numbers are prime.

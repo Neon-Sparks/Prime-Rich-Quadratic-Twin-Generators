@@ -91,7 +91,7 @@ In preparation.
   recorded as a find.
 - **PFGW for the base and sparse kinds.** The new `software/pfgw_helper.py` writes the expression and helper files
   PFGW needs from a certificate, and the user guide shows the commands for every kind but the spiral ones. They
-  were tried on one small find of each of these kinds (151 to 482 digits): PFGW proved all eight numbers.
+  were tried on one small find of each of these kinds (151 to 482 digits): PFGW proved all eight numbers (a trial noted in `LOG.md`, not a registered test).
 - **The window's Check again runs without gmpy2.** It runs the separate checker with any Python 3 and says which
   arithmetic was used; without gmpy2 it says the check can take minutes for large numbers and how to install it.
 - **Proofs of the powers of a base are re-checked on several threads.** The re-check of a certificate of
@@ -256,7 +256,7 @@ Changes of behaviour, and faults found by the recorded test T57 that are mended:
   older records resume as before. The progress event and the status file add `reduce` and `chain`.
 - gm-norm and em-norm: the expected tests per prime of a hunt and of `kt estimate` are worked out over every
   prime p of the range (survivors expected over primes expected). Before, they were those of the range's middle p,
-  4 to 5 times too many over a wide range (T57). The test time is measured at the middle of the range, not at its
+  about 4.5 and 5.6 times too many over the ranges of T57. The test time is measured at the middle of the range, not at its
   smallest p.
 - The stop line of a hunt says `range used up`, as `kt hunts` does, where it said `survivors exhausted`; the
   record and the JSON keep `survivors exhausted` (code `range_used_up`).

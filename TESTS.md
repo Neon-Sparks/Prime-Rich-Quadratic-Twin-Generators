@@ -3442,24 +3442,35 @@ stored records hold 24) records (roof 6,061, gm-norm 10,904, em-norm 8,079
 - **Question:** for one kind of each newer family, at which size does a hunt on the graphics card make more tests
   per second than the same hunt on the processor (12 threads), and does `--device auto` take the faster device at
   each size (the card where the two are within 10%)?
-- **Method:** three families, one kind each: `gfermat` (powers of a base, `--n 11`, the card's own test), `gm-norm`
-  (sparse) and `gspiral` (spiral, `--l 4`). A ladder of sizes: 300, 1,000, 2,000, 5,000 and 10,000 digits (`--digits`;
-  `gfermat` from 2,100 digits, the least its card level n = 11 gives, so its ladder is 2,100, 5,000 and 10,000). At
+- **Amended 12 Dec 2026, before any run of the test:** the commands as first written could not be run as a ladder
+  (`gspiral --l 4` holds no number of 300 digits; `gfermat --n 11` has no b of exactly 2,100 digits and only a
+  handful of b at any one size; a window of `gm-norm` walks up through p, so 2,400 tests from 300 digits would end
+  far above 300 digits). Seen with a few tests per command, which are not part of the result. Changed: `roof` in
+  place of `gm-norm` as the sparse kind (many k at one size), `gspiral` with the program's own L, and `gfermat` on
+  two given ranges of b. The predictions name `roof` where they named `gm-norm`; nothing else is changed.
+- **Method:** three families, one kind each: `gfermat` (powers of a base, `--n 11`, the card's own test), `roof`
+  (sparse) and `gspiral` (spiral). For `roof` and `gspiral` a ladder of sizes: 300, 1,000, 2,000, 5,000 and 10,000
+  digits (`--digits`, the level m or the power L left to the program). For `gfermat` two ranges at n = 11, the least
+  level the card takes: `--b-lo 2000 --b-hi 6000` (6,761 to 7,738 digits) and `--b-lo 70000 --b-hi 74000` (9,924 to
+  9,973 digits); the runs of one seed test the same numbers on every device, so the span of a range does not lean
+  to either. At
   each size and for each kind three runs with `--device cpu`, three with `--device gpu` and three with the default
   `--device auto`, the three repeats with `--seed 1`, `--seed 2` and `--seed 3` (the same seed on every device), in the
   order cpu, gpu, auto for each seed; a fresh results folder and tag per run. Every run has one fixed depth
   (`--depth 1048576`), `--finds none` and a fixed number of tests, `--max-tests`, chosen so that the slower device
-  ends within 30 minutes: 2,400 tests up to 2,000 digits, 480 at 5,000 and 120 at 10,000 digits; a size where a
+  ends within 30 minutes: 2,400 tests up to 2,000 digits, 480 at 5,000 digits and on `gfermat`'s first range, 120 at
+  10,000 digits and on its second; a size where a
   first run on either device passes 25 minutes is given half as many tests for all its runs, said in the result. From
   each run's record: tests of the first member per second of test time (`first_tests / test_seconds`), the whole wall
   time, the finds, and for `auto` the session's `device_choice` (device, both rates, the card rate's source, the
   processor rate's `cpu_rate_source`, why), noted per rung of the ladder.
-  Before the runs, one throwaway `--device gpu` run of each kind at 1,000 digits, so that the card driver's cache
-  holds the kernels. The crossing size of a kind is the least size of the ladder from which the card's median rate
+  Before the runs, one throwaway `--device gpu` run of each kind (`roof` and `gspiral` at 1,000 digits, `gfermat` on
+  its first range), so that the card driver's cache holds the kernels. The crossing size of a kind is the least size of the ladder from which the card's median rate
   stays above the processor's.
 - **Predictions** (each can fail):
-  1. At 300 digits the processor's median rate is above the card's for `gm-norm` and `gspiral`.
-  2. At 10,000 digits the card's median rate is above the processor's for `gfermat` and `gm-norm`.
+  1. At 300 digits the processor's median rate is above the card's for `roof` and `gspiral`.
+  2. At 10,000 digits (`gfermat`: its second range) the card's median rate is above the processor's for `gfermat`
+     and `roof`.
   3. At every size where the forced runs' median rates differ by more than 10%, the three `auto` runs take the faster
      device; where they are within 10%, the card.
   4. The `cpu` and `gpu` runs of one seed and size find the same set of numbers (one depth, one shuffle, the same
@@ -3468,7 +3479,29 @@ stored records hold 24) records (roof 6,061, gm-norm 10,904, em-norm 8,079
      (the cost of the comparison).
   6. Every find of every run is proven and its certificate re-checked (`kt recheck`).
 - **Failure:** any prediction not met. Prediction 4 or 6 failing is a fault of the product, not of the prediction.
-- **What it does not show:** sizes above 10,000 digits; the other eight newer kinds (`cyclo`'s later member, `roof`,
-  `em-norm`, the other spiral kinds); other PCs or cards, whose crossing sizes differ (which is why `auto` measures
+- **What it does not show:** sizes above 10,000 digits; the other eight newer kinds (`cyclo`'s later member, `gm-norm`,
+  `em-norm`, the other spiral kinds); `gfermat` below n = 11, where the card does not take it; other PCs or cards, whose crossing sizes differ (which is why `auto` measures
   instead of fixing a size); a hunt's time to a find (fixed numbers of tests are compared); the card shared with
   other work.
+
+## T60: the time to prove a number of a base kind with the certificate's re-check on threads (0.7.0 against 0.8.0)
+
+- **Registered:** 12 Dec 2026, before any of its runs. Old build: the published `kt 0.7.0`. New build: the branch
+  `v2`, built with `cargo build --release`, in which the full-length calculations of a `kt-base-cert-1` certificate
+  run side by side when it is re-checked. Rough, unregistered runs seen while building (one number, the PC loaded)
+  chose the numbers below and are not part of the result. Run with the processor otherwise idle, at the 65 W limit;
+  no card is used.
+- **Question:** how much less time does `kt prove` take for a prime of about 8,800 to 9,800 digits of the kind
+  `cyclo-minus` on the new build, with the same verdict and a certificate both checkers accept?
+- **Method:** two primes found in earlier unregistered trial hunts, 20165^2048 − 20165^1024 − 1 (8,816 digits) and
+  61932^2048 − 61932^1024 − 1 (9,814 digits): `kt prove --kind cyclo-minus --b <b> --n 11`, each three times on
+  each build in the order old, new, old, new, old, new, 12 threads (the default), a fresh results folder per run.
+  From each run: the wall time of the command, the verdict, and whether `kt recheck` (new build) and
+  `software/recheck_cert.py` accept the certificate. The wall time of the new build's `kt recheck` of each of its
+  certificates is noted too.
+- **Predictions** (each can fail):
+  1. Both builds prove both numbers; every certificate passes `kt recheck` and `software/recheck_cert.py`.
+  2. The new build's median wall time is at least 30% below the old build's for each number.
+- **Failure:** any prediction not met. Prediction 1 failing is a fault of the product.
+- **What it does not show:** other kinds or sizes; the spiral kinds' proofs (another method); hunts, where a proof
+  shares the threads with tests; machines with other numbers of cores.

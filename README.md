@@ -21,7 +21,7 @@ It is written and measured
 on one desktop PC (Intel i5-11400F, 6 cores, 65 W, with an NVIDIA GeForce RTX 4070); it is built and tested
 automatically on Windows and Linux, and its fastest arithmetic on the processor needs AVX-512, or AVX2 with FMA.
 
-- **Paper:** [`paper/paper.md`](paper/paper.md), the methods, the checks and every measurement; a short
+- **Paper:** [`paper/paper.md`](paper/paper.md), the methods, the checks and the measurements up to T46 (the later ones are in `TESTS.md`); a short
   plain-language version is [`paper/summary.md`](paper/summary.md).
 - **Records:** [`TESTS.md`](TESTS.md) (every test, written down with its prediction before it ran, then its
   result), [`LOG.md`](LOG.md) (dated findings, mistakes included), `results/stage2/` (the record of every hunt and
@@ -75,9 +75,10 @@ eleven newer kinds run on the processor or, where the card takes them, on the ca
 except a few of the smallest, with exact arithmetic under the Gerbicz check (whole tests on the card have been
 compared with GMP up to n = 16, and for the −1 numbers up to n = 13), and in the development version the tests of
 the sparse and spiral kinds, on paths made for their forms where a proved bound allows and on its general engine
-otherwise (`gmult` always on the general engine); the proofs run on the processor. In the development version
+otherwise (`gmult` on the general engine, but for its few numbers of `gspiral`'s shape); the proofs run on the processor. In the development version
 `--device auto` (the default) measures the processor and the card briefly for each hunt of these kinds and takes
-the faster, the card when the two are close; `--device gpu` and `cpu` choose one. On the processor `gfermat` and the +1 numbers of `cyclo-plus` and `cyclo` get the
+the faster, the card when the two are close (a resumed hunt keeps its device, and a hunt of a few seconds stays
+on the processor); `--device gpu` and `cpu` choose one. On the processor `gfermat` and the +1 numbers of `cyclo-plus` and `cyclo` get the
 program's own checked test (several numbers at once), used up to a limit on b set in the program for each n (about
 5 million at n = 7 down to about 740,000 at n = 16); a failed check is repeated with GMP. Outside the limit, and
 off the card for `cyclo-minus` and the −1 numbers of `cyclo`, GMP is used; the other kinds use GMP. Family hunts (twins kn² ±
@@ -307,7 +308,7 @@ downloads for Windows and Linux (0.2.0), nine kinds of prime and a first window 
 the window's second stage (0.4.0), the four spiral kinds with their elliptic-curve proof (0.5.0), the card's
 test for the powers of a base with deeper sieves for the eleven newer kinds (0.6.0), and the card's test
 for `cyclo-minus` and both numbers of `cyclo` (0.7.0) have been built.
-Planned: the card for the sparse and spiral kinds; more speed work; more of the window. The ideas
+Planned: recorded timings of the newest parts (T58 to T60); more speed work; more of the window. The ideas
 considered, with their expected gains, are in `research/stage2_novel_ideas.md`, and the paper's Section 7 says
 what the work does not cover.
 

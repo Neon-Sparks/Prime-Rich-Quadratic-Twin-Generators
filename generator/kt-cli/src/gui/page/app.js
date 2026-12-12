@@ -254,7 +254,7 @@
   // (cpu), or what the graphics card does for it (gpu).
   var FAMILY = {
     power2: { letters: 'K and m are whole numbers the program chooses. K is odd; 2^m means 2 multiplied by itself m times.',
-              cpu: 'Why only the processor? The graphics card part of kt tests numbers of the form K·2^m − 1; this form starts with K·2^m + 1.' },
+              cpu: 'Why only the processor? The graphics card does not take this hunt.' },
     base: { letters: 'b is the base, a whole number the program chooses; n is the level. b^(2^n) means b multiplied by itself 2^n times.',
             gpu: 'On the graphics card: the Fermat tests of each number, for n from 11 to 23 and b up to a limit proved for each n (every b of the kind, up to 2,147,483,647, at every n); every proof, and any b the card does not take, on the processor. Give n and a range of b to use the card.' },
     sparse: { letters: 'k, m and p are whole numbers the program chooses, p a prime. 3^p means 3 multiplied by itself p times; i is the square root of −1 and ω a complex cube root of 1.',
@@ -383,8 +383,7 @@
     var d = digits || S.digits;
     if (!g) {
       var fam = familyOf(k);
-      if (fam === 'base') return 'this form starts with b^(2^n) − b^(2^(n−1)) − 1, which the graphics card does not test';
-      return 'this form starts with K·2^m + 1, which the graphics card does not test';
+      return 'the graphics card does not take this hunt';
     }
     if (g.n_min !== undefined) {
       // A form of a base b: the card takes n from n_min to n_max and b up to b_max[n]; the hunt checks the range.
@@ -1178,7 +1177,7 @@
     var out = clear($('find-check-result'));
     var btn = $('find-check');
     btn.disabled = true;
-    out.appendChild(el('p', { class: 'small', text: 'Checking again… Without the gmpy2 package the separate checker can take minutes for large numbers (tens of minutes beyond 10,000 digits); this page stays usable meanwhile.' }));
+    out.appendChild(el('p', { class: 'small', text: 'Checking again… Without the gmpy2 package the separate checker can take much longer for large numbers; this page stays usable meanwhile.' }));
     try {
       var r = await api('/api/find/check', { tag: shownTag, n: shownFind.n });
       clear(out);

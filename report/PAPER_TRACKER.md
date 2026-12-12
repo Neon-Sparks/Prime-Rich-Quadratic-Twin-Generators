@@ -18,7 +18,7 @@ repository and its paper are about the program only. The table `results/kt_recor
 4. **Speed, each step measured.** T12b, T15 to T17, T19 to T21, T28, T29, T32, T33, T31; the ladder; what was
    tried and dropped.
 5. **Testing the program.** Pre-registration; calibrations (T13, T18, T34); table k against random k (T14);
-   PRST and PFGW (T27, T27b); above 20,000 digits (T39, T40, T43); the card trial and the second form's yardstick (T45, T46); the rule for lanes and threads (T47, T48); a fault found by a random failure; the
+   PRST and PFGW (T27, T27b); above 20,000 digits (T39, T40, T43); the card trial and the second form's yardstick (T45, T46); the rule for lanes and threads (T47, T48: to add, the paper does not report T47 to T55 yet); a fault found by a random failure; the
    independent review; predictions that failed.
 6. **Results.** T35, T22, all proven twins, time per twin.
 7. **Limits and what comes next.**
@@ -182,13 +182,13 @@ Facts from `CHANGELOG.md`, `TESTS.md`, `LOG.md`, `research/spiral_cm_proof.md`, 
   checkers accepting every certificate; counts equal to gmpy2's over every candidate in all 16 ranges; 62 known
   primes proved; the failed prediction was `kt prove --kind gfermat --b 3` not refused). Both are correctness tests,
   all short; no time from them is used. 63 spiral finds of T57 have no independent prover on this PC (PFGW and gmpy2
-  gave probable-prime verdicts only). Last registered test number: T57.
+  gave probable-prime verdicts only). Last registered test number: T60 (T58, T59 and T60 registered and not run).
 - **Releases:** 0.3.0, 0.4.0, 0.5.0 and 0.6.0 (11 Dec 2026) and 0.7.0 (12 Dec 2026) published on GitHub as
   pre-releases. 0.8.0 in preparation (all in `v2` on 12 Dec 2026 unless marked): the card for the sparse and spiral kinds; paths
   made for the form of `roof`, `gm-norm`, `em-norm`, `gspiral`, `gspiral-mirror` and `espiral`; the card's check
   made a true check at every size; sieve depth by cost; the proof re-check on threads; `--device auto` by a measured
   comparison for the eleven newer kinds (independently reviewed, faults fixed). None of these is timed in a recorded test; T58 and T59 are
-  registered and not run.
+  registered and not run, T60 (the proof's time) too.
 - **0.7.0 (facts):**
   - The card runs the Fermat tests of `cyclo-minus` and of both numbers of `cyclo` (a third fold of the base path:
     b^(2^n) = b^(2^(n−1)) + 1 modulo the −1 number), n = 11 to 23, b below 2^31 except b = 3 at every n, b = 4 from n = 19 and

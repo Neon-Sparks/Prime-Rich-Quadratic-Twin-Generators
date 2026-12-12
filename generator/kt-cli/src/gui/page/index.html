@@ -92,7 +92,7 @@
           <select id="device"></select>
           <button class="btn out sm" type="button" id="check-device" title="Runs a short self-test that checks the device calculates correctly. About a minute.">Check this device</button>
         </div>
-        <p class="small muted gap-top">Automatic: the program measures the processor and the graphics card for this hunt and takes the faster, preferring the graphics card when they are close.</p>
+        <p class="small muted gap-top">Automatic: the program measures the processor and the graphics card for this hunt and takes the faster, preferring the graphics card when they are close. A resumed hunt keeps its device, and a hunt of a few seconds stays on the processor.</p>
         <p class="small muted" id="device-note" hidden></p>
         <p class="field-error" id="err-device" hidden></p>
         <div id="check-result" role="status"></div>
@@ -400,7 +400,7 @@
   </div>
   <div class="panel">
     <h3>Check again</h3>
-    <p class="small muted">Repeats every proof of this find from its certificate, twice: with kt's own checker, and with the separate checker recheck_cert.py, a small Python program that shares no code with kt. The separate checker needs Python 3 and the gmpy2 package.</p>
+    <p class="small muted">Repeats every proof of this find from its certificate, twice: with kt's own checker, and with the separate checker recheck_cert.py, a small Python program that shares no code with kt. The separate checker needs Python 3; with the gmpy2 package it is faster.</p>
     <button class="btn out sm" type="button" id="find-check">Check again</button>
     <div class="result" id="find-check-result" role="status"></div>
   </div>
