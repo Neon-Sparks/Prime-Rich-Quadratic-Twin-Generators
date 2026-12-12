@@ -279,3 +279,234 @@ them was read in full unless stated.
   arithmetic, 9 Dec 2026") and in `research/stage2_speedups.md`.
 - **Left out for want of a reference I can vouch for:** Garner's rebuild of a number from its residues modulo several
   primes (used by the card's step; the repository's notes give no source for it), and Montgomery's original paper.
+
+## Novelty check of four candidates (12 Dec 2026)
+
+Purpose: to find out, before the paper claims anything as new, whether four candidate claims were done before. Each
+verdict is one of three: **found before** (with the source), **close relatives exist** (with what differs), or **not
+found in this search**. "Not found" is never "new": the search was standard web search, arXiv abstract pages, OEIS
+searches, the Prime Pages, project documentation and source code read on line; no library access, no paywalled
+paper read (three AMS pages refused the fetch: Crandall–Fagin 1994, Berrizbeitia–Iskra 2010, Jacobson–Williams 2003
+and Björn–Riesel 1998 were reached only through an abstract elsewhere or not at all, as said at each), and no
+mersenneforum thread was found by the searches, so the forum is not covered. Every source below was opened; how far
+it was read is said with it. Earlier findings of this file (Genefer, the exact-transform programs, the Gerbicz(-Li)
+check, proth20's padding and division by K) are not repeated.
+
+### A. A three-term reduction on the graphics card for 2^(2m) − k·2^m + 1 and the Gaussian and Eisenstein Mersenne norms
+
+**Verdict: close relatives exist.** The norms have been searched for years, but through a different modulus: a
+binomial multiple of the norm, handled by the gwnum library on the processor. Fast reduction by a sparse
+polynomial is old, but the sources found use it at cryptographic sizes. No graphics-card program for these forms was
+found, and none that reduces by the trinomial itself at large sizes.
+
+*Claim as it could be worded:* exact modular squaring on a graphics card for numbers with a multiple M = B^D − t·B^Q +
+u (B a power of 2 or 3): one three-prime integer transform pair per squaring (Garner rebuild), a fold by the
+trinomial, a two-round parallel carry, and a proved bound under which no coefficient overflows, used for
+2^(2m) − k·2^m + 1, 2^p − s·2^((p+1)/2) + 1 and 3^p − s·3^((p+1)/2) + 1.
+
+*Searches made:* "Gaussian Mersenne norm prime LLR test 2^p+1 Aurifeuillian factor"; "Eisenstein Mersenne norm
+primes largest known 3^p − 3^((p+1)/2) + 1"; "LLR Gaussian-Mersenne 4^p+1 Proth test simultaneous PRP mersenneforum";
+"Solinas generalized Mersenne numbers reduction"; "GPU primality test Gaussian Mersenne norm OR Eisenstein Mersenne
+CUDA OpenCL" (all general web search); the Prime Pages' list and prover code for the norms; OEIS A125738; the LLR
+guide and the LLR2 source code.
+
+*Sources:*
+
+- LLR guide, version 3.7.1, https://mersenne.org/download/software/Other/LLR/llrguide.txt (read in full by a fetch
+  that answered questions on it). Gaussian-Mersenne norms are entered as 4^p + 1; the guide gives the Aurifeuillian
+  split 4^p + 1 = N(p)·N'(p) and says the program runs a Proth test of the norm and a probable-prime test of N'/5 (the
+  companion "GQ" norm) together, a method it credits to H. Aggarwal.
+- LLR2 source, `Llr.c`, https://raw.githubusercontent.com/patnashev/llr2/master/src/Llr.c (the parts on these norms
+  read: the comment that introduces the method and the function `isGMNP`). It confirms the guide: the norm written as
+  a Proth number has a multiplier about as large as 2^(p/2), which would force gwnum's slow general mode, so the
+  program sets up gwnum's weighted transform modulo 2^(2p) + 1 (a call of the form `gwsetup(…, 2, 2p, +1)`) and works
+  out both norms from that one chain. Relation: the established route for gm-norm is a binomial multiple of twice the
+  size with an irrational-base transform on the processor; ours folds by the trinomial itself on the card, and does
+  not get the companion norm's test for free.
+- The Prime Pages, "Gaussian Mersenne norm" top twenty, https://t5k.org/top20/page.php?id=41 (the table read), and
+  the prover code L5123, https://t5k.org/bios/code.php?code=L5123. The largest has 4,610,945 digits (July 2020);
+  the code lists LLR as the proof program (with EMsieve for sieving). The two next largest also carry L codes; their
+  programs were not opened.
+- EMsieve project page, https://sourceforge.net/projects/emsieve/ (the description read). A sieve for the
+  Eisenstein-Mersenne norms 3^p ± 3^((p+1)/2) + 1; the page says survivors are best tested with a transform modulo
+  3^(3p) + 1 in gwnum, and offers a patch to LLR. Relation: the same idea as for gm-norm, a binomial multiple
+  (3^(3p) + 1 = (3^p + 1)·Φ6(3^p), and Φ6(3^p) is the product of the two signs); that multiple has three times the
+  bits of N, against about twice for our zero-padded product of N's size (a count of lengths, our estimate, not
+  measured).
+- OEIS A125738, https://oeis.org/A125738 (the entry read): exponents p with 3^p − 3^((p+1)/2) + 1 prime, 13 terms up
+  to 2,888,387 (2023), a(14) above 4.4·10^6. No method is given.
+- J. A. Solinas, "Generalized Mersenne Numbers", CACR technical report CORR 99-39 (1999),
+  https://uwaterloo.ca/combinatorics-and-optimization/sites/default/files/uploads/documents/1999_39.pdf (only the
+  abstract page loaded). It generalises the shift-and-add reduction modulo a Mersenne number to primes given by a
+  sparse polynomial in a power of two, aimed at elliptic-curve sizes. Relation: the fold by a sparse polynomial is
+  this idea; what we add is the scale (transform squaring at up to millions of digits), the exact three-prime
+  transform and the proved bound.
+- R. Granger, A. Moss, "Generalised Mersenne numbers revisited", arXiv:1108.3054, https://arxiv.org/abs/1108.3054
+  (abstract read): a different family of moduli with cheap reduction, compared on cyclic against linear convolution,
+  at cryptographic sizes. Relation: background for the reduction; nothing on prime searches.
+- Not opened: P. Berrizbeitia, B. Iskra, "Gaussian Mersenne and Eisenstein Mersenne primes", Math. Comp. 79 (2010)
+  (the AMS page refused the fetch; the search summary says it gives Lucas–Lehmer-like tests for both norms). Not
+  cited for content.
+
+*Not found:* any graphics-card search or test program for Gaussian- or Eisenstein-Mersenne norms or for
+2^(2m) − k·2^m + 1 with k near 2^m; any program that reduces by the trinomial itself at large sizes; a weighted
+("irrational base") transform for a trinomial modulus.
+
+*Safe wording:* "The Gaussian- and Eisenstein-Mersenne norms are usually tested modulo a binomial multiple, 4^p + 1 or
+3^(3p) + 1, with gwnum on the processor (LLR; EMsieve's notes). We instead work modulo a small multiple of the
+trinomial itself, on a graphics card, with an exact three-prime transform and a proved bound on its coefficients.
+Fast reduction by sparse polynomials is due to Solinas at cryptographic sizes. To our knowledge, from a web search of
+program documentation, source code and the Prime Pages that did not cover forum threads, no earlier program does
+this on a graphics card."
+
+### B. Digits in a Gaussian or Eisenstein base for the spiral norms
+
+**Verdict: close relatives exist.** With a real base the forms and the rings are exactly those of two known programs:
+|b^L − i|² = b^(2L) + 1 is a generalized Fermat number (Genefer, negacyclic ring), and Norm(b^L + ω) = b^(2L) − b^L + 1
+= Φ6(b^L) is Cyclo's form (a transform built on the roots of the cyclotomic polynomial). The step to a non-real base z,
+with base-z^m digits and carries by Gaussian or Eisenstein division, was not found.
+
+*Claim as it could be worded:* residues modulo N = |z^L ∓ i|² (z a Gaussian integer, L a power of two), or modulo
+Norm(z^L + ω), written as digits in base β = z^m, so that squaring runs in Z[T]/(T^(2L') + 1) or
+Z[T]/(T^(2L') − T^(L') + 1) as for b^(2^n) + 1 and Φ6(b^(2^n)), with a complex base in place of the integer b.
+
+*How the forms relate.* For an integer z = b, |b^L − i|² = b^(2L) + 1 and Norm(b^L + ω) = Φ6(b^L): the spiral norms
+contain the generalized Fermat and the Φ6 numbers as the real case. The numbers a^(2L) + b^(2L) are the norms of
+a^L − i·b^L: a binomial in two rational integers, not a power of one non-real Gaussian integer. So the two-parameter
+generalized Fermat numbers widen b^(2L) + 1 in a different direction, and their tables do not contain |z^L − i|² for
+non-real z (a non-real z = a + bi gives A² + (B − 1)², z^L = A + Bi, which is not of the form a^(2L) + b^(2L) in
+general). Also, Norm(z^L − i)·Norm(z^L + i) = |z^(2L) + 1|².
+
+*Searches made:* "Gaussian generalized Fermat number norm z^(2^n)+i primes Gaussian integers"; "primes of the form
+a^(2^n)+b^(2^n) generalized Fermat search table"; "Gallot Cyclo program cyclotomic Phi_6(b^(2^n)) primes transform";
+"Crandall Fagin 1994 discrete weighted transforms right-angle convolution"; "right-angle convolution Crandall
+weighted transform x^N − i"; "large integer arithmetic complex base Gaussian integer radix digits carry FFT
+multiplication modulo norm prime test" (general web search); the Prime Pages' Cyclo page; the genefer22 repository.
+
+*Sources:*
+
+- The Prime Pages, prover page of Cyclo, https://t5k.org/bios/page.php?id=4310 (read): a probable-prime program
+  by Y. Gallot for Φ6(b^(2^n)), described as a variant of Genefer, fast because its transform is built on the roots
+  of the cyclotomic polynomial.
+- genefer22 repository, https://github.com/galloty/genefer22 (README read), its `cyclo/Makefile_linux` (read: Cyclo
+  is built from the same sources as Genefer) and `src/transformCPUf64.h` (read for two questions): the processor
+  transform has a compile-time switch for Cyclo that changes the roots used. Relation: the Eisenstein ring of our claim
+  with a real base is Cyclo's; the Gaussian ring with a real base is Genefer's.
+- A. Björn, H. Riesel, "Factors of generalized Fermat numbers", Math. Comp. 67 (1998) 441–446; the Prime Pages'
+  reference entry with its summary, https://t5k.org/references/refs.cgi?long=BR98 (read; the AMS page refused the
+  fetch). A search for prime factors of a^(2^n) + b^(2^n) with coprime a, b ≤ 11, all cases with n < 7 factored
+  completely. Relation: factors, not prime searches, and the two-integer form above, not a complex base.
+- Irrational base discrete weighted transform (Wikipedia),
+  https://en.wikipedia.org/wiki/Irrational_base_discrete_weighted_transform (read): background on the weighted
+  transform; nothing on right-angle convolution or complex bases.
+- Not opened: R. Crandall, B. Fagin, "Discrete weighted transforms and large-integer arithmetic", Math. Comp. 62 (1994)
+  305–324 (the AMS page and a secondary summary refused the fetch). Search summaries say it treats cyclic, negacyclic
+  and right-angle convolutions; if right-angle convolution is the product modulo x^N − i, it is the closest known tool
+  for the ring Z[i][Z]/(Z^L ∓ i) of the design notes and must be read and cited before the paper speaks of that ring.
+  Not cited for content here.
+
+*Not found:* "Gaussian generalized Fermat" numbers or any prime search over norms of z^(2^n) ± i with non-real z;
+complex-base (Gaussian or Eisenstein radix) digits in a primality test; a statement of the right-angle convolution in
+a text that opened.
+
+*Safe wording:* "With a real base the spiral norms are generalized Fermat numbers b^(2L) + 1 and the cyclotomic numbers
+Φ6(b^L), whose transforms are those of Genefer and Cyclo. We extend the same rings to a non-real Gaussian or Eisenstein
+base by writing residues in base z^m. To our knowledge, from a web search that did not include the full text of
+Crandall and Fagin (1994) or forum threads, this extension has not been described before."
+
+### C. One candidate per SIMD lane ("vertical" vectorisation) for transform-based tests
+
+**Verdict: close relatives exist.** Putting one independent modular computation in each lane of an AVX-512 register is
+established in cryptography (Intel's multi-buffer functions; word-sliced batches of 8 exponentiations) and in
+factoring (AVX-ECM, 8 curves per thread). All the sources found work at up to about 4,100 bits with schoolbook or
+Karatsuba products. No prime-search program was found that does this for large numbers with a transform: the one CPU
+transform read (Genefer's) vectorises inside one number.
+
+*Claim as it could be worded:* testing eight candidates of the same transform length at once on a processor, one per
+64-bit lane of an AVX-512 register, so that every butterfly, carry and special-form reduction is a plain 8-wide
+operation with broadcast twiddle factors, in place of vectorising one number's transform.
+
+*Searches made:* "AVX-ECM Buhrow AVX-512 eight curves in parallel one per lane modular multiplication"; "Intel
+ipp-crypto crypto_mb multi-buffer RSA AVX-512 IFMA 8 independent modular exponentiations"; "mersenneforum vectorize
+across candidates several numbers per SIMD lane FFT primality test batch" (general web search; no forum thread
+appeared); the genefer22 processor transform; the LLR2 source (the fetch read it for batching and found none:
+each call tests one exponent).
+
+*Sources:*
+
+- Intel Cryptography Primitives Library, multi-buffer functions,
+  https://www.intel.com/content/www/us/en/docs/crypto-primitives-library/developer-guide-reference/2025-1/multi-buffer-cryptography-functions.html
+  (the first part of a long page read: function names only). The library has "mb8" modular exponentiation and RSA
+  functions at 1,024 to 4,096 bits, eight independent buffers at once; the page part read did not name the
+  instructions.
+- B. Buhrow, B. Gilbert, C. Haider, "Parallel modular multiplication using 512-bit advanced vector instructions",
+  J. Cryptographic Engineering 12 (2022) 95–105; Crossref record with abstract,
+  https://api.crossref.org/works/10.1007/s13389-021-00256-9 (abstract read; Springer refused the fetch). A block form
+  of Montgomery multiplication on AVX-512 for RSA; about 1.9 times OpenSSL's decryption rate and 1.5 times GMP's
+  exponentiation rate on a Xeon.
+- AVX-ECM, https://github.com/bbuhrow/avx-ecm (README read): elliptic-curve factoring with 8 curves per thread on
+  AVX-512 (16 with 32-bit digits), for numbers up to about 1,000 bits, without sub-quadratic multiplication; 1.5 to 2.5
+  times GMP-ECM's curves per second there. Relation: the vertical layout across independent numbers, at small sizes.
+- "Truncated multiplication and batch software SIMD AVX512 implementation for faster Montgomery multiplications and
+  modular exponentiation", arXiv:2410.18129, https://arxiv.org/abs/2410.18129 (abstract read): batches of 8 modular
+  operations in word-sliced form, schoolbook and Karatsuba to about 4,100 bits, faster than GMP and OpenSSL. Relation:
+  the closest published form of the layout; it does not use transforms.
+- genefer22 `src/transformCPUf64.h` (above; read): the processor transform packs points of one number's transform in
+  a register, and carries run one number at a time. Relation: confirms that this transform program vectorises inside
+  one number (the earlier "not found" of `stage2_novel_ideas.md` for Proth and LLR programs stands).
+
+*Not found:* any prime-search or primality program that puts one candidate per SIMD lane for transform (FFT or NTT)
+squaring of numbers of 10,000 digits or more; how gwnum or PRST vectorise (not read this time; gwnum is generally
+described as vectorising one number's transform, which was not checked here).
+
+*Safe wording:* "One independent modular computation per SIMD lane is established for cryptographic sizes (Intel's
+multi-buffer RSA; Buhrow et al.; AVX-ECM). We apply the same layout to transform squaring of numbers of tens of
+thousands of digits in a prime search. To our knowledge, from documentation and source code of Genefer and LLR and a
+web search that did not reach forum threads, no earlier prime-search program does so." (Only if the layout is built
+and measured; at present it is a design with an estimated gain.)
+
+### D. A table of twin-prime constants of k·n² ± 1 over k, to choose multipliers
+
+**Verdict: not found in this search.** The earlier result of this file stands (sections "What was not found" and "Does a
+search like this exist?"). Added this time: one OEIS sequence on k·n ± 1 and k·n² ± 1 twins (a different question)
+and the abstract of Jacobson and Williams, which is about single polynomials.
+
+*Claim as it could be worded:* a table of the Bateman–Horn (Hardy–Littlewood) constants of the pair k·n² − 1,
+k·n² + 1 over many k, used to rank multipliers k by their expected number of twins and to choose k for a search.
+
+*Searches made:* OEIS searches for "k*n^2-1" "k*n^2+1" twin and for twin primes "n^2+1" "n^2-1" multiplier; general web
+search for "twin primes kn^2-1 kn^2+1 Bateman-Horn constant best k ranking", "Jacobson Williams new quadratic
+polynomials with high densities of prime values", and "simultaneous prime values two quadratic polynomials
+Hardy-Littlewood constant numerical computation family".
+
+*Sources (new to this file):*
+
+- OEIS A239020, https://oeis.org/A239020 (entry read): for each n, the least k such that k·n ± 1 and k·n² ± 1 are
+  both twin pairs (2014), with notes on divisibility of k. Relation: it fixes n and asks for the least k; there is no
+  constant and no ranking of k. A239021 (the same with k·n³ ± 1) appeared in the same search and was not opened.
+- M. J. Jacobson Jr., H. C. Williams, "New quadratic polynomials with high densities of prime values", CACR report
+  CORR 99-32, https://uwaterloo.ca/combinatorics-and-optimization/sites/default/files/uploads/documents/1999_32.pdf
+  (abstract page read; the journal version, Math. Comp. 72 (2003), refused the fetch): the constant C(Δ) of Hardy and
+  Littlewood's Conjecture F for one polynomial x² + x + A, estimated from class numbers for discriminants of up to
+  70 digits, with new record values. Relation: single polynomials only; nothing on pairs or on multipliers.
+- C. K. Caldwell, "An amazing prime heuristic", arXiv:2103.04483, https://arxiv.org/abs/2103.04483 (abstract read): a
+  simple heuristic for simultaneous prime values of several polynomials, compared with counts for some special forms.
+  Relation: background; the abstract names no k·n² ± 1 pair and no ranking.
+
+*Not found:* any table or ranking of k by the pair constant of k·n² ± 1; any earlier search that chose its
+multiplier by such a constant. The other papers listed by the searches (on prime pairs p, p + k, or on prime-power
+values of quadratics) were seen only as search titles and are not cited.
+
+*Safe wording:* "To our knowledge, from web, arXiv and OEIS searches made in December 2026 without library access, no
+earlier work tabulates the Bateman–Horn constant of the pair k·n² − 1, k·n² + 1 over k or uses it to choose
+multipliers; the constants of single quadratic polynomials have been studied (Shanks; Jacobson and Williams), and OEIS
+A239020 asks the different question of the least k for given n."
+
+### What could not be checked
+
+- The full texts of Crandall–Fagin (1994), Berrizbeitia–Iskra (2010), Björn–Riesel (1998) and Jacobson–Williams (2003):
+  the publisher's pages refused automatic fetches.
+- The mersenneforum: no search turned up a thread on these questions, so discussions there (for example on
+  Gaussian-Mersenne or Eisenstein-Mersenne testing, or on batching candidates in SIMD lanes) are not covered.
+- How gwnum and PRST vectorise their transforms, and whether any graphics-card program (llrCUDA, genefer's card
+  path, PRPLL) has a mode for the norms or for 4^p + 1 with p prime: not read.

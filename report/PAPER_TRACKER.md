@@ -146,6 +146,21 @@ becomes the default; the longer table (T44), which is only worth its rows with t
 then the second mode for b^(2^n) − b^(2^(n−1)) ± 1, with a processor and a card back end. For the paper: the list of the largest known twins was read from the Prime Pages
 on 8 Dec 2026 (`research/prior_work.md`); the smallest twin on that list has 71,298 digits.
 
+### Novelty check of four candidates (12 Dec 2026)
+
+A separate agent searched the literature and existing programs; searches, sources and safe wordings are in
+`research/prior_work.md` (last section). The paper may claim no more than this:
+
+| Candidate | Verdict | What the paper must say |
+|---|---|---|
+| A. Three-term reduction on the card for `roof`, `gm-norm`, `em-norm` | close relatives exist | The norms are searched by others through a binomial modulus (LLR: 2^(2p) + 1 with a weighted transform, which gives both norms of a p from one chain; the Eisenstein norms through 3^(3p) + 1). Folding by a sparse polynomial is Solinas's, at cryptographic sizes. No card program for these forms was found, nor one reducing by the trinomial at large sizes. Our method does not get the companion norm for free. |
+| B. Digits in a Gaussian or Eisenstein base for the spiral norms | close relatives exist | With a real base the rings are those of Genefer and Cyclo. Nothing with a non-real base was found. Crandall and Fagin's paper (right-angle convolution) could not be read in full: read it before any claim. |
+| C. One candidate per SIMD lane for transform-based tests | close relatives exist | The layout is known from multi-buffer RSA and AVX-ECM (to about 4,100 bits, without transforms). No prime-search program doing it with transforms at large sizes was found. |
+| D. Table of twin constants of k·n² ± 1 over k | not found in this search | "To our knowledge", with the limits of the search stated. |
+
+Not covered by the search: the mersenneforum; the full texts of four papers whose pages refused the fetch; how
+gwnum and PRST vectorise.
+
 ## Kinds of prime, 10 to 11 Dec 2026 (versions 0.3.0 to 0.6.0)
 
 Facts from `CHANGELOG.md`, `TESTS.md`, `LOG.md`, `research/spiral_cm_proof.md`, `research/stage2_novel_ideas.md`,
