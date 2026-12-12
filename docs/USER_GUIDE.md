@@ -127,8 +127,10 @@ most desktops) must be installed.
 
 ### The certificate checker
 
-`recheck_cert.py` needs Python 3 and the package gmpy2: `python -m pip install gmpy2`. `kt` itself does not
-need Python.
+`recheck_cert.py` needs Python 3. With the package gmpy2 (`python -m pip install gmpy2`) it computes with GMP
+and is fast; without it, or with `--no-gmp`, it computes with Python's own integers, which is slower at large
+sizes but does not use GMP at all (see [Checking a result independently](#checking-a-result-independently)).
+`kt` itself does not need Python.
 
 ### The graphics card
 
@@ -148,16 +150,18 @@ at levels n from 11 to 23, for b up to a limit proved for each n (see
 card does not take run on the processor. With `--device auto` these hunts run on the processor.
 
 Hunts of the sparse kinds (`roof`, `gm-norm`, `em-norm`) and the spiral kinds (`gspiral`, `gspiral-mirror`,
-`gmult`, `espiral`) can use the card too, with `--device gpu`, through its general engine (exact arithmetic modulo
-any odd number, under the Gerbicz–Li check):
+`gmult`, `espiral`) can use the card too, with `--device gpu`. The spiral kinds use its general engine (exact
+arithmetic modulo any odd number); the sparse kinds use a path made for their form where its proved bound allows,
+and the general engine otherwise. Both run under the Gerbicz–Li check:
 - the sparse kinds: the card makes the power of each test (a^((N−1)/2), or a^((N−1)/3) for `em-norm`); the base a is
   chosen on the processor as before, and each prime the card reports is recorded only when its certificate is
   written, read back and confirmed with GMP over the whole exponent;
 - the spiral kinds: the card makes the probable-prime test (Fermat, base 3); each probable prime it reports is
   confirmed with GMP and then proved on the processor with the elliptic curve, as before.
 
-The card takes numbers from 2 digits up to its general engine's largest number (`kt kinds --json`, `limits.gpu`),
-as far as its memory holds them. Before the hunt the card is checked against GMP on the hunt's largest numbers and
+The card takes numbers from 20 digits (64 bits) up to its general engine's largest number (`kt kinds --json`,
+`limits.gpu`), as far as its memory holds them. Smaller numbers of a hunt are tested on the processor: the
+card's check needs that size to be a true check. Before the hunt the card is checked against GMP on the hunt's largest numbers and
 a short trial measures its rate: whole tests where one fits in the trial, else an estimate from part of a test,
 which `kt estimate` gives as `rate_source` `estimated from part of a test` and the window does not keep as a
 measured speed. The finds, their positions, the certificates (apart from the lines of the run), the rejections and
@@ -236,8 +240,9 @@ The window has six screens, chosen at the top or with Alt+1 to Alt+6, and a page
   newest first, with a filter by kind, and whether it has been checked again.
 - **A find.** The numbers, how each was proved, and the certificate's name. **Show certificate** shows the
   certificate's text. **Check again** repeats every proof from the certificate twice: with the program's own
-  re-check (`kt recheck`), and with the separate checker `recheck_cert.py` when Python 3 with the gmpy2 package
-  is found (if not, it says what is missing). **Text for reporting this find** is a ready text to copy. There
+  re-check (`kt recheck`), and with the separate checker `recheck_cert.py` when Python 3
+  is found (with the gmpy2 package it uses GMP; without it, Python's own integers, which takes minutes for large
+  numbers, and the window says which arithmetic was used; with no Python 3 it says so). **Text for reporting this find** is a ready text to copy. There
   are also buttons to open the results folder and copy the numbers. Every find shown is already proved and its
   certificate checked again.
 - **Tools** (Alt+4). **Prove a number**: every number of one candidate of a kind, with a certificate when all
@@ -840,6 +845,7 @@ followed by its count of probable primes "not proved", when there are any.
 | `--cert FILE` | Where the certificate goes. | `certs/prove_<kind>_<K>_<m>.cert` in the results folder (`_<b>_<n>`, `_<k>_<m>`, `_<p>` or `_<a>_<b>_<L>` for the other families) |
 | `--results FOLDER` | The results folder, when `--cert` is not given. | as for `kt hunt` |
 | `--reduce M` | Kinds of K·2^m ± 1: `special`, `generic`, `fft`, `vfft` or `auto`. A certificate is checked again with plain GMP whatever it is. The other families use GMP. | auto |
+| `--threads N` | Powers of a base: at most this many processor threads for the proof and the re-check of its certificate, whose full-length calculations run side by side. The checks and the verdict are the same for any N. | all logical CPUs |
 
 It prints one line per number (`prime` or `composite`, with the proof used); for the other three families a found
 prime or twin then gets the lines `prime proven: …` (or `twin proven: …`) and `certificate: …`, and a composite
@@ -870,7 +876,9 @@ prove numbers of the other three families.
 
 `kt recheck FILE` reads a certificate of any of the five formats (below) and runs every proof in it again with
 plain GMP, from the certificate's numbers. It prints `OK <file> (…)` or `FAIL <file>: <reason>`, and exits with
-code 1 when the check fails. `--json` prints one JSON document instead. It writes no file. It is part of `kt`;
+code 1 when the check fails. `--json` prints one JSON document instead. `--threads N` sets the most processor
+threads for a certificate of the powers of a base (format kt-base-cert-1), whose full-length calculations run side
+by side (default: all logical CPUs); the checks and the verdict are the same for any N. It writes no file. It is part of `kt`;
 for a check that shares no code with `kt`, use the separate checker (see
 [Checking a result independently](#checking-a-result-independently)).
 
@@ -1096,9 +1104,9 @@ digits = 17
 …
 ```
 
-**With the certificate checker** (Python 3 and gmpy2). It reads all five formats. The checker is not in the
-results folder: on Windows it is in the install folder, on Linux in the folder you unpacked. From inside the
-results folder, with your own certificate's name:
+**With the certificate checker** (Python 3; gmpy2 if you have it). It reads all five formats. The checker is
+not in the results folder: on Windows it is in the install folder, on Linux in the folder you unpacked. From
+inside the results folder, with your own certificate's name:
 
 ```
 python "%LOCALAPPDATA%\Programs\kt\recheck_cert.py" certs\<tag>_<K>_<m>.cert     (Windows)
@@ -1121,8 +1129,23 @@ with the certificate's bases. For the spiral kinds it works out N again from L, 
 point lies on the curve, proves each prime factor of s prime, checks that s is larger than (N^(1/4) + 1)², and
 repeats the multiplications that show the point's order is s. It takes longer the larger the numbers are.
 
-**With PFGW**, an established program that is not part of `kt` (the commands below are for the kinds of
-K·2^m ± 1; this guide gives none for the other three families): prove each −1 number with an N+1 test and each
+**Without GMP.** `kt` proves with the GMP library, and by default the checker also computes with GMP (through
+gmpy2), so both rest on one library. To check a certificate with no GMP at all, add `--no-gmp`:
+
+```
+python software/recheck_cert.py --no-gmp results/stage2/certs/t52_10k_903674398635_33176.cert
+```
+
+Then every computation (powers, Jacobi symbols, greatest common divisors, square roots) uses Python's own
+integers and code written in the checker. When gmpy2 is not installed the checker does this by itself. The
+verdicts and messages are the same either way; the checker names the arithmetic it used on its error output
+(`arithmetic: GMP (gmpy2 2.3.2)` or `arithmetic: Python integers (no GMP)`). It is slower, and the gap grows quickly with the size: there is
+little difference near 1,000 digits, and from about 10,000 digits a check that takes seconds with GMP takes
+minutes without it. No recorded test has timed it yet.
+
+**With PFGW**, an established program that is not part of `kt`. PFGW proves a number prime with the N−1 test
+(`-t`) when enough of N − 1 is factored, and with the N+1 test (`-tp`) when enough of N + 1 is; every kind but
+the spiral kinds has one of the two. For the kinds of K·2^m ± 1 prove each −1 number with an N+1 test and each
 +1 number with an N−1 test (both are complete proofs for this form):
 
 ```
@@ -1134,6 +1157,46 @@ Put your own K and m in place of these, one line per number of the find (for K·
 `K*2^(m+1)-1` with the number m+1 worked out). `-f0` skips PFGW's own trial factoring; `-tp` is the N+1 test,
 `-t` the N−1 test. Every line should report the number as prime. (The name of the PFGW program can differ on
 your system.)
+
+For the other families PFGW must be told the prime factors of N − 1 or N + 1 that the proof rests on, in a
+*helper file* (one prime per line, given with `-h`); otherwise it may not find a large prime of b and then says
+only that the number is a probable prime. Do not use `-f0` here. Which test and which primes:
+
+| Kind | Number | PFGW test | Primes in the helper file |
+|---|---|---|---|
+| gfermat | b^(2^n) + 1 | `-t` (N − 1) | the primes of b |
+| cyclo-plus | b^(2^n) − b^(2^(n−1)) + 1 | `-t` (N − 1) | the primes of b |
+| cyclo-minus | b^(2^n) − b^(2^(n−1)) − 1 | `-tp` (N + 1) | the primes of b, b − 1 and b + 1 |
+| cyclo | both numbers above | `-t` for the +1 number, `-tp` for the −1 number | as above for each |
+| roof | 2^(2m) − k·2^m + 1 | `-t` (N − 1) | 2 |
+| gm-norm | 2^p ∓ 2^((p+1)/2) + 1 | `-t` (N − 1) | 2 |
+| em-norm | 3^p ∓ 3^((p+1)/2) + 1 | `-t` (N − 1) | 3 |
+
+The sign of gm-norm and em-norm is the one in the certificate's member line. For example, for the cyclo pair of
+b = 7572, n = 7 (the certificate shown above; 7572 = 2²·3·631, b − 1 = 7571 = 67·113, b + 1 = 7573 = 7573):
+a file `h1.txt` with the lines 2, 3, 631, and a file `h2.txt` with 2, 3, 67, 113, 631, 7573, then
+
+```
+pfgw64 -t -hh1.txt -q"7572^128-7572^64+1"
+pfgw64 -tp -hh2.txt -q"7572^128-7572^64-1"
+```
+
+The script `software/pfgw_helper.py` in the repository writes these files from a certificate: for each number an
+expression file (`<certificate name>.<i>.pfgw`) and a helper file (`<certificate name>.<i>.helper`), and prints
+the PFGW command for each, for every format but the spiral one. It reads only the certificate's parameters; the
+proof is PFGW's.
+
+```
+python software/pfgw_helper.py --out <folder> certs/<certificate>.cert
+pfgw64 -tp -h<folder>/<certificate>.2.helper <folder>/<certificate>.2.pfgw
+```
+
+Every number should be reported as prime ("is prime!"), not only as a probable prime.
+
+**The spiral kinds have no second program here.** No N − 1 or N + 1 proof applies to them, and no other proving
+program (ECPP or APR-CL) was tried with `kt`; PFGW can only call their numbers probable primes. For them the
+proof is the elliptic-curve certificate, which `recheck_cert.py` checks in full (N from the parameters, the point
+on the curve, each prime of s proved prime, the size of s, and the point's order), with or without GMP.
 
 `kt recheck FILE` runs the certificate's proofs again with GMP, and `kt prove --kind NAME --k K --m M --reduce
 generic` (or `--b B --n N`, `--p P`, or `--a A --b B --l L`; for a twin also `kt test --k K --m M --reduce
@@ -1149,9 +1212,10 @@ needs a browser and `xdg-open`. With `--no-open` it only prints the address.
 has been open for the time set in Settings, 10 minutes unless changed, or its console window was closed). Hunts
 go on. Start `kt gui` again.
 
-**Check again says the separate checker did not run.** It needs Python 3 and the gmpy2 package
-(`python -m pip install gmpy2`), and `recheck_cert.py` beside the program. The program's own re-check runs
-either way.
+**Check again says the separate checker did not run.** It needs Python 3 and `recheck_cert.py`
+beside the program. The gmpy2 package is not required: without it the check runs with Python's own integers and
+takes longer (seconds at 1,000 digits, minutes at 10,000, tens of minutes beyond); `python -m pip install gmpy2`
+makes it fast. The program's own re-check runs either way.
 
 **"no graphics card found (no OpenCL library, or no graphics card behind it)".** `kt` found no OpenCL. Install
 or update the graphics driver from the card's maker; that driver provides OpenCL. Some PCs have a card whose
@@ -1273,9 +1337,11 @@ AVX-512, or AVX2 with FMA.
 When a hunt finds something, the certificate is already in `certs/` of the results folder. Before you tell
 anyone:
 
-1. Check the certificate with `recheck_cert.py` (or the window's **Check again**), and for the kinds of
-   K·2^m ± 1, if you can, with PFGW as shown above. The window's **Text for reporting this find** gives the
-   numbers, their proofs and the certificate's name in a form ready to copy.
+1. Check the certificate with `recheck_cert.py` (or the window's **Check again**), if you like also with
+   `--no-gmp` so that the check does not use GMP, and, if you can, prove each number again with PFGW as shown
+   above (every kind but the spiral kinds; `software/pfgw_helper.py` writes the files PFGW needs). The window's
+   **Text for reporting this find** gives the numbers, their proofs and the certificate's name in a form ready to
+   copy.
 2. Keep the record (`<tag>.json`) and the certificate together.
 
 **Announcing a find is your own choice.** `kt` sends nothing anywhere, and nobody learns of your find unless

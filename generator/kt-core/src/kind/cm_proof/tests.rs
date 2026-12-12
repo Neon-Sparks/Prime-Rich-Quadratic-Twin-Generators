@@ -762,3 +762,31 @@ fn python_agreement() {
     assert!(refused > 500, "{refused}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Cipolla's square root: a true root mod a prime; "composite" only when a step shows it (a t whose t² − v has
+/// Jacobi symbol 0 mod N); and when no t up to 10,000 gives a non-residue it gives up, which the prover reports as
+/// "not proved", never as "composite" (here N = p², where no Jacobi symbol mod N is −1, so the search never ends).
+#[test]
+fn cipolla_gives_up_without_calling_composite() {
+    let p = Integer::from(Integer::u_pow_u(10, 40)).next_prime();
+    for v in 2..60u32 {
+        let v = Integer::from(v);
+        if v.jacobi(&p) == 1 {
+            match cipolla(&v, &p) {
+                Root::Found(y) => assert_eq!(Integer::from(y.square_ref()) % &p, v),
+                other => panic!("no root of {v} mod a prime: {other:?}"),
+            }
+        }
+    }
+    let p2 = Integer::from(p.square_ref());
+    let two = Integer::from(2);
+    assert_eq!(two.jacobi(&p2), 1);
+    assert_eq!(cipolla(&two, &p2), Root::GaveUp);
+    let (reason, composite) = no_root(Root::GaveUp);
+    assert!(reason.starts_with("not proved") && !composite, "{reason}");
+    // N = 3p, v = 4: t = 1 gives t² − v = −3, a multiple of 3, so Jacobi 0 and N is shown composite.
+    let n3 = Integer::from(&p * 3u32);
+    assert_eq!(cipolla(&Integer::from(4), &n3), Root::Composite);
+    let (reason, composite) = no_root(Root::Composite);
+    assert!(reason == "N is composite: no square root" && composite, "{reason}");
+}

@@ -45,11 +45,17 @@ pub fn general_card_bits() -> (u64, u64) {
     (bits, (bits as f64 * std::f64::consts::LOG10_2).floor() as u64)
 }
 
-/// The card's limits of a kind of the sparse or spiral family in `kt kinds --json`: from 2 digits (the engine needs no
-/// more) to the general engine's largest number; every test of the hunt.
+/// The fewest digits from which every number has the card's least size, `kt_gpu::general::MIN_BITS` bits (64 bits:
+/// 20 digits, as 10^19 > 2^63). Smaller numbers of a hunt are tested on the processor.
+fn general_card_digits_min() -> u64 {
+    ((f64::from(kt_gpu::general::MIN_BITS) - 1.0) * std::f64::consts::LOG10_2).floor() as u64 + 2
+}
+
+/// The card's limits of a kind of the sparse or spiral family in `kt kinds --json`: from the card's least size (a
+/// true check needs it) to the general engine's largest number; every test of the hunt.
 fn general_limits() -> Value {
     let (bits, digits) = general_card_bits();
-    json!({ "digits_min": 2, "digits_max": digits, "bits_max": bits, "applies_to": "every test" })
+    json!({ "digits_min": general_card_digits_min(), "digits_max": digits, "bits_max": bits, "applies_to": "every test" })
 }
 
 /// Up to four numbers of a hunt of the sparse family, from the end of its window (its largest), with the base the

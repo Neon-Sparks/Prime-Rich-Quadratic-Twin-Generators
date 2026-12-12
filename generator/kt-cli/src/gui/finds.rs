@@ -1,7 +1,7 @@
 //! The finds of the window: every find of a hunt or of the whole results folder with its members, date and
 //! certificate; the certificate's text, read only from the `certs` folder of the results folder; the re-checks of
-//! "Check again" (the program's own, `kt recheck`, and the separate checker `recheck_cert.py` when Python 3 with
-//! gmpy2 is present); and the plain report text of a find.
+//! "Check again" (the program's own, `kt recheck`, and the separate checker `recheck_cert.py` when Python 3 is
+//! present, with GMP when gmpy2 is installed); and the plain report text of a find.
 
 use serde_json::{json, Value};
 use std::path::{Component, Path, PathBuf};
@@ -167,7 +167,7 @@ pub fn all_finds(results: &Path) -> Vec<Value> {
 }
 
 /// What a re-check of a certificate's text found: (format, kind, digits), or why it failed.
-pub fn recheck_text(text: &str) -> Result<(String, String, u64), String> {
+pub fn recheck_text(text: &str, threads: usize) -> Result<(String, String, u64), String> {
     let format = cert_value(text, "format").ok_or("not a certificate of kt: no line format = ...")?;
     let (kind, digits, ok) = match format {
         "kt-cert-1" => {
@@ -181,7 +181,7 @@ pub fn recheck_text(text: &str) -> Result<(String, String, u64), String> {
         }
         "kt-base-cert-1" => {
             let c = kt_core::kind::base_proof::BaseCertificate::from_text(text)?;
-            let ok = kt_core::kind::base_proof::verify_base_certificate(&c);
+            let ok = kt_core::kind::base_proof::verify_base_certificate_with(&c, threads);
             (c.kind, c.digits, ok)
         }
         "kt-sparse-cert-1" => {
@@ -204,9 +204,9 @@ pub fn recheck_text(text: &str) -> Result<(String, String, u64), String> {
 }
 
 /// `kt recheck FILE`: the certificate checked again with plain GMP. (the JSON document, passed or not).
-pub fn recheck_file(path: &Path) -> (Value, bool) {
+pub fn recheck_file(path: &Path, threads: usize) -> (Value, bool) {
     let t = std::time::Instant::now();
-    let res = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display())).and_then(|s| recheck_text(&s));
+    let res = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display())).and_then(|s| recheck_text(&s, threads));
     let secs = t.elapsed().as_secs_f64();
     let file = path.display().to_string();
     match res {
@@ -225,11 +225,10 @@ pub fn checker_script(exe: &Path) -> Option<PathBuf> {
     beside.into_iter().chain(std::iter::once(repo)).find(|p| p.is_file())
 }
 
-/// What was found of Python: a Python 3 with gmpy2 (its command and version), one without gmpy2, or none.
+/// What was found of Python: a Python 3 (its command, version, and whether it has gmpy2), or none.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Python {
-    Ready { command: Vec<String>, version: String },
-    NoGmpy2 { version: String },
+    Ready { command: Vec<String>, version: String, gmpy2: bool },
     Missing,
 }
 
@@ -254,28 +253,59 @@ pub fn find_python() -> Python {
             continue;
         }
         if o.status.success() {
-            return Python::Ready { command: c, version };
+            return Python::Ready { command: c, version, gmpy2: true };
         }
-        first.get_or_insert(version);
+        first.get_or_insert((c, version));
     }
     match first {
-        Some(version) => Python::NoGmpy2 { version },
+        Some((command, version)) => Python::Ready { command, version, gmpy2: false },
         None => Python::Missing,
     }
 }
 
-/// The words of the design (X10) when the separate checker cannot run.
-pub const NEEDS_PYTHON: &str = "The separate checker needs Python 3 and the gmpy2 package. To install gmpy2: python -m pip install gmpy2";
+/// The words of the design (X10) when the separate checker cannot run for want of Python.
+pub const NEEDS_PYTHON: &str = "The separate checker needs Python 3, which was not found on this PC.";
 
-/// The separate checker run on one certificate: `{state, version, seconds, output, command}`, with state `ok`,
-/// `fail`, `no_python`, `no_gmpy2` or `no_script`.
+/// The hint shown when the checker ran without gmpy2.
+pub const GMPY2_HINT: &str = "Installing the gmpy2 package (python -m pip install gmpy2) makes this check faster.";
+
+/// The line `arithmetic: ...` of the checker's error output, as `(kind, plain words)`: kind `gmp` or `python`.
+pub fn arithmetic_of(text: &str) -> Option<(&'static str, String)> {
+    let line = text.lines().find_map(|l| l.trim().strip_prefix("arithmetic:"))?.trim();
+    if line.starts_with("GMP") {
+        Some(("gmp", format!("with GMP, the fast arithmetic ({line})")))
+    } else if line.starts_with("Python integers") {
+        Some(("python", "with Python's own integers, without GMP (slower for large numbers)".to_string()))
+    } else {
+        None
+    }
+}
+
+/// The result of one run of the checker: `{state, version, seconds, output, command, arithmetic, arithmetic_words,
+/// hint}`, state `ok` or `fail`. `stdout` and `stderr` are the checker's two output streams.
+pub fn checker_result(success: bool, stdout: &str, stderr: &str, version: &str, seconds: f64, command: &str) -> Value {
+    let out = format!("{stdout}{stderr}").trim().to_string();
+    let ok = success && stdout.trim_start().starts_with("OK ");
+    let mut r = json!({ "state": if ok { "ok" } else { "fail" }, "version": version, "seconds": seconds, "output": out, "command": command });
+    if let Some((kind, words)) = arithmetic_of(stderr) {
+        r["arithmetic"] = json!(kind);
+        r["arithmetic_words"] = json!(words);
+        if kind == "python" {
+            r["hint"] = json!(GMPY2_HINT);
+        }
+    }
+    r
+}
+
+/// The separate checker run on one certificate: `{state, version, seconds, output, command, arithmetic, ...}`, with
+/// state `ok`, `fail`, `no_python` or `no_script`. The call waits for the checker with no time limit, so a valid
+/// check is never cut short; every request of the window's server has its own thread, so only this request waits.
 pub fn separate_check(exe: &Path, cert: &Path) -> Value {
     let Some(script) = checker_script(exe) else {
         return json!({ "state": "no_script", "message": "The separate checker recheck_cert.py was not found beside the program." });
     };
     let (command, version) = match find_python() {
-        Python::Ready { command, version } => (command, version),
-        Python::NoGmpy2 { version } => return json!({ "state": "no_gmpy2", "version": version, "message": NEEDS_PYTHON }),
+        Python::Ready { command, version, .. } => (command, version),
         Python::Missing => return json!({ "state": "no_python", "message": NEEDS_PYTHON }),
     };
     let mut args: Vec<String> = command[1..].to_vec();
@@ -284,12 +314,14 @@ pub fn separate_check(exe: &Path, cert: &Path) -> Value {
     let shown = std::iter::once(command[0].clone()).chain(args.iter().cloned()).collect::<Vec<_>>();
     let t = std::time::Instant::now();
     match super::quiet(Command::new(&command[0]).args(&args).stdin(Stdio::null())).output() {
-        Ok(o) => {
-            let out = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)).trim().to_string();
-            let ok = o.status.success() && out.starts_with("OK ");
-            json!({ "state": if ok { "ok" } else { "fail" }, "version": version, "seconds": t.elapsed().as_secs_f64(),
-                    "output": out, "command": super::plan::display_command_of(&shown) })
-        }
+        Ok(o) => checker_result(
+            o.status.success(),
+            &String::from_utf8_lossy(&o.stdout),
+            &String::from_utf8_lossy(&o.stderr),
+            &version,
+            t.elapsed().as_secs_f64(),
+            &super::plan::display_command_of(&shown),
+        ),
         Err(e) => json!({ "state": "no_python", "message": format!("{NEEDS_PYTHON} ({e})") }),
     }
 }
@@ -400,15 +432,15 @@ pub(crate) mod tests {
         let form = kt_core::family::Form { k: 3u32.into(), m: 6 };
         riesel.prove(&form, &[5], 0.0, &certs.join("r.cert")).unwrap();
         let text = std::fs::read_to_string(certs.join("r.cert")).unwrap();
-        assert_eq!(recheck_text(&text), Ok(("kt-cert-2".into(), "riesel".into(), 3)));
-        let (v, ok) = recheck_file(&certs.join("r.cert"));
+        assert_eq!(recheck_text(&text, 1), Ok(("kt-cert-2".into(), "riesel".into(), 3)));
+        let (v, ok) = recheck_file(&certs.join("r.cert"), 1);
         assert!(ok && v["ok"] == true && v["kind"] == "riesel", "{v}");
         // A changed witness fails.
         let bad = text.replace("x = 5", "x = 7");
-        assert!(recheck_text(&bad).is_err());
-        assert!(recheck_text("hello").is_err());
-        assert!(recheck_text("format = kt-cert-9\n").unwrap_err().contains("unknown format"));
-        let (v, ok) = recheck_file(&certs.join("none.cert"));
+        assert!(recheck_text(&bad, 1).is_err());
+        assert!(recheck_text("hello", 1).is_err());
+        assert!(recheck_text("format = kt-cert-9\n", 1).unwrap_err().contains("unknown format"));
+        let (v, ok) = recheck_file(&certs.join("none.cert"), 1);
         assert!(!ok && v["ok"] == false, "{v}");
         std::fs::remove_dir_all(&d).ok();
     }
@@ -428,19 +460,19 @@ pub(crate) mod tests {
             let path = certs.join(format!("{}.cert", kind.name()));
             prove_find(kind, level, c, a, 0.0, &path).unwrap();
             let text = std::fs::read_to_string(&path).unwrap();
-            assert_eq!(recheck_text(&text), Ok(("kt-sparse-cert-1".into(), kind.name().into(), digits)), "{text}");
-            let (v, ok) = recheck_file(&path);
+            assert_eq!(recheck_text(&text, 1), Ok(("kt-sparse-cert-1".into(), kind.name().into(), digits)), "{text}");
+            let (v, ok) = recheck_file(&path, 1);
             assert!(ok && v["format"] == "kt-sparse-cert-1", "{v}");
             // Another base that meets the test's conditions proves the same prime; a = 1 meets none.
             let bad = text.replace(&format!(", a = {a}\n"), ", a = 1\n");
-            assert!(recheck_text(&bad).is_err(), "{bad}");
+            assert!(recheck_text(&bad, 1).is_err(), "{bad}");
         }
         // 6^4 + 1 = 1297 (gfermat, b 6, n 2).
         let gf = &kt_core::kind::base::GFERMAT;
         let out = kt_core::basehunt::test_candidate(gf, 6, 2).unwrap();
         let path = certs.join("gf.cert");
         kt_core::kind::base_proof::prove_find(gf, 6, 2, &out.proofs, 0.0, &path).unwrap();
-        assert_eq!(recheck_text(&std::fs::read_to_string(&path).unwrap()), Ok(("kt-base-cert-1".into(), "gfermat".into(), 4)));
+        assert_eq!(recheck_text(&std::fs::read_to_string(&path).unwrap(), 3), Ok(("kt-base-cert-1".into(), "gfermat".into(), 4)));
         std::fs::remove_dir_all(&d).ok();
     }
 
@@ -494,6 +526,27 @@ pub(crate) mod tests {
         assert_eq!(commas(999), "999");
         assert_eq!(date_words("bad"), "bad");
         assert_eq!(cert_value("format = a\nfound = 2026\n", "found"), Some("2026"));
+    }
+
+    #[test]
+    fn checker_without_gmpy2_gives_a_verdict_and_names_the_arithmetic() {
+        let no_gmp = "arithmetic: Python integers (no GMP; gmpy2 is not installed)\n";
+        let r = checker_result(true, "OK a.cert\n", no_gmp, "3.11.9", 2.0, "py -3 recheck_cert.py a.cert");
+        assert_eq!((r["state"].as_str(), r["arithmetic"].as_str()), (Some("ok"), Some("python")), "{r}");
+        assert!(r["arithmetic_words"].as_str().unwrap().contains("without GMP"), "{r}");
+        assert!(r["hint"].as_str().unwrap().contains("pip install gmpy2"), "{r}");
+        let r = checker_result(false, "FAIL a.cert: bad\n", no_gmp, "3.11.9", 2.0, "c");
+        assert_eq!((r["state"].as_str(), r["arithmetic"].as_str()), (Some("fail"), Some("python")), "{r}");
+        // With GMP: a verdict, the arithmetic named, and no hint.
+        let r = checker_result(true, "OK a.cert\n", "arithmetic: GMP (gmpy2 2.3.2)\n", "3.11.9", 0.1, "c");
+        assert_eq!((r["state"].as_str(), r["arithmetic"].as_str()), (Some("ok"), Some("gmp")), "{r}");
+        assert!(r["arithmetic_words"].as_str().unwrap().contains("GMP") && r["hint"].is_null(), "{r}");
+        // A checker that printed no arithmetic line (an older one): a verdict, no claim about the arithmetic.
+        let r = checker_result(true, "OK a.cert\n", "", "3.11.9", 0.1, "c");
+        assert!(r["state"] == "ok" && r["arithmetic"].is_null() && r["hint"].is_null(), "{r}");
+        // An exit code of 0 without OK is no pass.
+        assert_eq!(checker_result(true, "", no_gmp, "3", 0.1, "c")["state"], "fail");
+        assert!(!NEEDS_PYTHON.contains("gmpy2") && NEEDS_PYTHON.contains("Python 3"));
     }
 
     #[test]

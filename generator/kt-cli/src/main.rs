@@ -191,6 +191,10 @@ enum Cmd {
         /// not tested again.
         #[arg(long, value_parser = parse_reduce, default_value = "auto")]
         reduce: Reduce,
+        /// The kinds of a base b: at most this many processor threads for the proof and the re-check of its
+        /// certificate, whose full-length calculations run side by side (default: all logical CPUs).
+        #[arg(long, value_parser = clap::value_parser!(u64).range(1..=4096))]
+        threads: Option<u64>,
     },
     /// Time one test per line of a file of pairs "K M" (T27): verdict and seconds of each, one thread. With
     /// --device gpu --digits N: 2,000 squarings of a batch on the graphics card after a warm-up, checked against
@@ -323,6 +327,10 @@ enum Cmd {
         /// One JSON document instead of the line: ok, file, format, kind, digits, seconds (or the reason).
         #[arg(long)]
         json: bool,
+        /// Format kt-base-cert-1: at most this many processor threads, its full-length calculations side by side
+        /// (default: all logical CPUs).
+        #[arg(long, value_parser = clap::value_parser!(u64).range(1..=4096))]
+        threads: Option<u64>,
     },
     /// The window: serves the front end's page on this computer only (127.0.0.1, with a random token in its
     /// address) and opens it in its own window (Microsoft Edge's app mode on Windows, else the default browser).
@@ -1738,13 +1746,15 @@ fn cmd_hunt(t: Target, o: &HuntOpts, tag: String) -> Result<(), String> {
 }
 
 /// The lines of `kt prove` for a kind of the base family: each member proved (Fermat test first, then N - 1 or
-/// N + 1), and with every member prime the certificate written, read back and re-checked.
-fn prove_base(kind: &'static BaseKind, b: u64, n: u32, cert: Option<&Path>, default_dir: &Path) -> Result<Vec<String>, String> {
+/// N + 1), and with every member prime the certificate written, read back and re-checked; on at most `threads`
+/// threads (the proof in a pool of that many, the re-check with that many).
+fn prove_base(kind: &'static BaseKind, b: u64, n: u32, cert: Option<&Path>, default_dir: &Path, threads: usize) -> Result<Vec<String>, String> {
     kind.check_n(n)?;
     kind.check_b(b)?;
     let mut lines = vec![kt_core::basehunt::path_line(kind)];
     let t0 = std::time::Instant::now();
-    let out = kt_core::basehunt::test_candidate(kind, b, n)?;
+    // The proof has at most two calculations side by side (Q^m beside the long Lucas chain of an N + 1 proof).
+    let out = kt_core::kind::base_proof::on_threads(threads.min(2), || kt_core::basehunt::test_candidate(kind, b, n))??;
     for &(m, prime) in &out.tested {
         let digits = kt_core::kind::base::digits_of(&m.value(b, n));
         lines.push(format!(
@@ -1768,7 +1778,7 @@ fn prove_base(kind: &'static BaseKind, b: u64, n: u32, cert: Option<&Path>, defa
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    kt_core::kind::base_proof::prove_find(kind, b, n, &out.proofs, t0.elapsed().as_secs_f64(), &path)?;
+    kt_core::kind::base_proof::prove_find_with(kind, b, n, &out.proofs, t0.elapsed().as_secs_f64(), &path, threads)?;
     lines.push(format!("{} proven: {} ({} digits)", kind.words().0, kind.find_text(b, n), kind.digits(b, n)));
     lines.push(format!("certificate: {} (re-checked)", path.display()));
     lines.push(prove_verdict(kind.words().0, kind.members().len(), &path, "kt-base-cert-1"));
@@ -2441,11 +2451,11 @@ fn prove_lines(cmd: Cmd) -> Result<Vec<String>, String> {
         Cmd::Prove { a: Some(_), .. } | Cmd::Prove { l: Some(_), .. } | Cmd::Prove { j: Some(_), .. } => {
             Err("--a, --l and --j are for the spiral kinds (gspiral, gspiral-mirror, gmult, espiral)".into())
         }
-        Cmd::Prove { kind, k, m, b, n, p, cert, results, reduce, .. } => match (kind, k, m, b, n, p) {
+        Cmd::Prove { kind, k, m, b, n, p, cert, results, reduce, threads, .. } => match (kind, k, m, b, n, p) {
             (AnyKind::Power2(pk), Some(k), Some(m), None, None, None) => prove_kind(pk, &k, m, reduce, cert.as_deref(), &results.unwrap_or_else(default_results)).map(|p| p.lines),
             (AnyKind::Base(bk), None, None, Some(b), Some(n), None) => {
                 let b = u64::try_from(b).map_err(|_| format!("kind {}: --b must be 2 or more", bk.name()))?;
-                prove_base(bk, b, n, cert.as_deref(), &results.unwrap_or_else(default_results))
+                prove_base(bk, b, n, cert.as_deref(), &results.unwrap_or_else(default_results), threads_or_all(threads.map(|t| t as usize)))
             }
             (AnyKind::Sparse(sk), Some(k), Some(m), None, None, None) if sk.form() == SparseForm::Roof => {
                 let k: u64 = k.trim().parse().map_err(|_| format!("--k {k}: give a whole number below 2^62"))?;
@@ -2583,8 +2593,8 @@ fn run() -> Result<(), String> {
                 Ok(())
             }
         }
-        Cmd::Recheck { file, json } => {
-            let (v, ok) = gui::finds::recheck_file(&file);
+        Cmd::Recheck { file, json, threads } => {
+            let (v, ok) = gui::finds::recheck_file(&file, threads_or_all(threads.map(|t| t as usize)));
             if json {
                 print_json(&v)?;
             } else if ok {
@@ -3238,6 +3248,12 @@ mod tests {
         // --b alone is refused at parsing, with the options the kind needs.
         let e = parse_cli(["kt", "prove", "--kind", "cyclo", "--b", "28"]).err().unwrap().to_string();
         assert!(e.contains("kind cyclo takes --b and --n") && e.contains("--n is missing"), "{e}");
+        // --threads for the proof and the re-check: 1 or more.
+        assert!(matches!(parse(&["kt", "prove", "--kind", "cyclo", "--b", "28", "--n", "5", "--threads", "3"]).unwrap().cmd,
+            Cmd::Prove { threads: Some(3), .. }));
+        assert!(parse_cli(["kt", "prove", "--kind", "cyclo", "--b", "28", "--n", "5", "--threads", "0"]).is_err());
+        assert!(matches!(parse(&["kt", "recheck", "x.cert", "--threads", "1"]).unwrap().cmd, Cmd::Recheck { threads: Some(1), .. }));
+        assert!(matches!(parse(&["kt", "recheck", "x.cert"]).unwrap().cmd, Cmd::Recheck { threads: None, .. }));
     }
 
     /// 0.5.0 (T57): the help texts name 20 kinds in four families, the five certificate formats, the spiral kinds
@@ -3322,10 +3338,10 @@ mod tests {
         let j = front::kinds_json();
         let roof = j["kinds"].as_array().unwrap().iter().find(|k| k["name"] == "roof").unwrap().clone();
         assert_eq!((roof["count"].as_u64(), roof["devices"].clone(), roof["sparse"].as_bool()), (Some(1), json!(["cpu", "gpu"]), Some(true)));
-        // 0.8.0: the card's limits are the general engine's: from 2 digits to its largest number, every test.
+        // 0.8.0: the card's limits are the general engine's: from 20 digits (64 bits) to its largest number, every test.
         let (bits, digits) = front::general_card_bits();
         assert!(bits > 1_000_000 && digits == (bits as f64 * std::f64::consts::LOG10_2) as u64, "{bits} {digits}");
-        assert_eq!(roof["limits"]["gpu"], json!({ "digits_min": 2, "digits_max": digits, "bits_max": bits, "applies_to": "every test" }));
+        assert_eq!(roof["limits"]["gpu"], json!({ "digits_min": 20, "digits_max": digits, "bits_max": bits, "applies_to": "every test" }));
         let parse = |a: &[&str]| Cli::try_parse_from(a.iter().copied());
         let record = |a: &[&str]| match parse(a).unwrap().cmd {
             Cmd::Hunt { mode: HuntMode::Record { a, o } } => (a, o),
@@ -3466,7 +3482,7 @@ mod tests {
         use kt_core::kind::base::{CYCLO, GFERMAT};
         let dir = std::env::temp_dir().join(format!("kt_prove_base_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let lines = prove_base(&CYCLO, 28, 5, None, &dir).unwrap();
+        let lines = prove_base(&CYCLO, 28, 5, None, &dir, 4).unwrap();
         // The proof runs on the processor; the line says the card makes the Fermat tests in hunts with --device gpu.
         assert!(!lines[0].contains("processor only") && !lines[0].contains("does not take"), "{lines:?}");
         assert!(lines[0].contains("on the processor") && lines[0].contains("GMP") && lines[0].contains("--device gpu"), "{lines:?}");
@@ -3477,10 +3493,10 @@ mod tests {
         let cert = dir.join("certs").join("prove_cyclo_28_5.cert");
         let c = kt_core::kind::base_proof::BaseCertificate::from_text(&std::fs::read_to_string(&cert).unwrap()).unwrap();
         assert!(kt_core::kind::base_proof::verify_base_certificate(&c));
-        let lines = prove_base(&GFERMAT, 6, 3, None, &dir).unwrap();
+        let lines = prove_base(&GFERMAT, 6, 3, None, &dir, 1).unwrap();
         assert!(lines.iter().any(|l| l == "not a prime: 6^8+1"), "{lines:?}");
         assert_eq!(lines.last().unwrap(), "verdict: not a prime", "{lines:?}");
-        assert!(prove_base(&CYCLO, 28, 1, None, &dir).is_err(), "n = 1 is below the cyclotomic forms' least");
+        assert!(prove_base(&CYCLO, 28, 1, None, &dir, 1).is_err(), "n = 1 is below the cyclotomic forms' least");
         std::fs::remove_dir_all(&dir).ok();
         let cli = Cli::try_parse_from(["kt", "hunt", "record", "--kind", "gfermat", "--digits", "50", "--device", "gpu"]).unwrap();
         let Cmd::Hunt { mode: HuntMode::Record { a, o } } = cli.cmd else { panic!() };

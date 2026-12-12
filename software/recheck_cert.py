@@ -4,10 +4,13 @@ bitwin), of the kinds built on powers of a base b (format kt-base-cert-1: gferma
 cyclo), of the sparse kinds (format kt-sparse-cert-1: roof, gm-norm, em-norm) and of the spiral kinds (format
 kt-cm-cert-1: gspiral, gspiral-mirror, gmult, espiral).
 
-    python software/recheck_cert.py FILE...
+    python software/recheck_cert.py [--no-gmp] FILE...
 
-For each file prints `OK <file>` or `FAIL <file>: <reason>`; exits 1 if any file fails, 2 on usage error.
-Uses only gmpy2 and the standard library, and its own code (nothing from generator/ or software/).
+For each file prints `OK <file>` or `FAIL <file>: <reason>`; exits 1 if any file fails, 2 on usage error. Says on
+the error stream which arithmetic it used: GMP through gmpy2 by default, or Python's own integers with --no-gmp or
+when gmpy2 is not installed (no GMP at all, so the check does not rest on the library the program proves with;
+slower at large sizes; the same verdicts and messages). Uses only the standard library, gmpy2 when present, and its
+own code (nothing from generator/ or software/).
 
 Checks, for P = K*2^m - 1 and Q = K*2^m + 1:
   * K odd, 1 <= K < 2^m, m >= 2, and the digit count of Q;
@@ -60,10 +63,53 @@ denominator must be a unit and two points with equal x must have equal or opposi
 T = [s/R]P, then [R/q]T is not the zero point for every q and [R]T is. Every malformed field, error or exception is
 a refusal.
 """
+import math
 import sys
 
-import gmpy2
-from gmpy2 import mpz
+try:
+    import gmpy2
+except ImportError:  # no GMP here: Python's own integers do every computation
+    gmpy2 = None
+
+
+# ---------------------------------------------------------------- the arithmetic
+# Every computation below goes through these six names. With GMP they are gmpy2's; with --no-gmp (or when gmpy2 is
+# not installed) they are Python's own integers and functions and the Jacobi symbol written here, so that a
+# certificate can be checked with no GMP at all. The verdicts and messages are the same in both.
+def py_jacobi(a, n):
+    """The Jacobi symbol (a/n) for odd n > 0, by quadratic reciprocity."""
+    if n <= 0 or n % 2 == 0:
+        raise ValueError("the Jacobi symbol needs an odd positive n")
+    a, r = a % n, 1
+    while a:
+        t = (a & -a).bit_length() - 1  # a = 2^t * odd
+        a >>= t
+        if t % 2 and n % 8 in (3, 5):
+            r = -r
+        a, n = n, a
+        if a % 4 == 3 and n % 4 == 3:
+            r = -r
+        a %= n
+    return r if n == 1 else 0
+
+
+def set_arithmetic(use_gmp):
+    """GMP (gmpy2) when use_gmp and gmpy2 is installed, else Python's integers; returns the words for the output."""
+    global mpz, jacobi, powmod, gcd, invert, isqrt
+    if use_gmp and gmpy2 is not None:
+        mpz, jacobi, powmod, gcd, invert, isqrt = gmpy2.mpz, gmpy2.jacobi, gmpy2.powmod, gmpy2.gcd, gmpy2.invert, gmpy2.isqrt
+        return f"GMP (gmpy2 {gmpy2.version()})"
+    if hasattr(sys, "set_int_max_str_digits"):
+        sys.set_int_max_str_digits(0)  # digit counts of numbers past 4,300 digits
+    mpz, jacobi, powmod, gcd, isqrt = int, py_jacobi, pow, math.gcd, math.isqrt
+
+    def invert(x, n):  # bound to the global name by the declaration above
+        return pow(x, -1, n)
+
+    return "Python integers (no GMP" + ("; gmpy2 is not installed)" if gmpy2 is None else ")")
+
+
+ARITHMETIC = set_arithmetic(True)
 
 FORMAT = "kt-cert-1"
 MINUS = "K*2^m-1 prime by LLR (Rodseth), x = "
@@ -152,7 +198,7 @@ PROOF = {"-": "prime by LLR (Rodseth), x = ", "+": "prime by Proth, a = "}
 def check_minus(P, m, x):
     """LLR of P = K*2^m - 1 with x, as in `check`; K is read from P."""
     K = (P + 1) >> m
-    if x < 3 or gmpy2.jacobi(x - 2, P) != 1 or gmpy2.jacobi(x + 2, P) != -1:
+    if x < 3 or jacobi(x - 2, P) != 1 or jacobi(x + 2, P) != -1:
         raise Bad(f"Jacobi conditions ((x-2)/P) = 1, ((x+2)/P) = -1 fail for x = {x}")
     u = lucas_v(K, x, P)
     for _ in range(m - 2):
@@ -162,9 +208,9 @@ def check_minus(P, m, x):
 
 
 def check_plus(Q, a):
-    if a < 3 or gmpy2.jacobi(a, Q) != -1:
+    if a < 3 or jacobi(a, Q) != -1:
         raise Bad(f"Jacobi(a/Q) is not -1 for a = {a}")
-    if gmpy2.powmod(a, (Q - 1) // 2, Q) != Q - 1:
+    if powmod(a, (Q - 1) // 2, Q) != Q - 1:
         raise Bad("Proth: a^((Q-1)/2) is not -1 mod Q")
 
 
@@ -322,9 +368,9 @@ def check_base(text):
             if [q for q, _ in pairs] != small_primes_of(b):
                 raise Bad("the q listed are not the primes of F")
             for q, a in pairs:
-                if gmpy2.powmod(a, N - 1, N) != 1:
+                if powmod(a, N - 1, N) != 1:
                     raise Bad(f"a^(N-1) is not 1 for a = {a}")
-                if gmpy2.gcd(gmpy2.powmod(a, (N - 1) // q, N) - 1, N) != 1:
+                if gcd(powmod(a, (N - 1) // q, N) - 1, N) != 1:
                     raise Bad(f"gcd(a^((N-1)/q) - 1, N) is not 1 for q = {q}, a = {a}")
         else:
             if not rest.startswith(MORRISON) or ", Q = " not in rest:
@@ -335,13 +381,13 @@ def check_base(text):
             if (N + 1) % F != 0 or (F - 1) * (F - 1) <= N:
                 raise Bad("F does not divide N + 1 or (F - 1)^2 <= N")
             D = P * P - 4 * Q
-            if gmpy2.jacobi(D, N) != -1 or gmpy2.gcd(Q * D, N) != 1:
+            if jacobi(D, N) != -1 or gcd(Q * D, N) != 1:
                 raise Bad("Jacobi(D/N) is not -1 or gcd(QD, N) is not 1")
             if lucas_u(N + 1, P, Q, N) != 0:
                 raise Bad("U_(N+1) is not 0 mod N")
             primes = sorted(set(small_primes_of(b) + small_primes_of(b - 1) + small_primes_of(b + 1)))
             for q in primes:
-                if gmpy2.gcd(lucas_u((N + 1) // q, P, Q, N), N) != 1:
+                if gcd(lucas_u((N + 1) // q, P, Q, N), N) != 1:
                     raise Bad(f"gcd(U_((N+1)/q), N) is not 1 for q = {q}")
     if len(str(largest)) != int(integer(vals["digits"], "digits")):
         raise Bad(f"digits = {vals['digits']} but the largest member has {len(str(largest))}")
@@ -404,12 +450,12 @@ def check_em_norm(vals, integer):
         raise Bad("3 divides N")
     if a < 2 or a == 3 or a >= N:
         raise Bad(f"a = {a} is not a base (2 <= a < N, a != 3)")
-    c = gmpy2.powmod(a, (N - 1) // 3, N)
+    c = powmod(a, (N - 1) // 3, N)
     if (c * c + c + 1) % N != 0:
         raise Bad("c = a^((N-1)/3) does not have c^2 + c + 1 = 0 mod N")
-    if gmpy2.powmod(c, 3, N) != 1:
+    if powmod(c, 3, N) != 1:
         raise Bad("a^(N-1) is not 1 mod N")
-    if gmpy2.gcd(c - 1, N) != 1:
+    if gcd(c - 1, N) != 1:
         raise Bad("gcd(a^((N-1)/3) - 1, N) is not 1")
     if len(str(N)) != int(integer(vals["digits"], "digits")):
         raise Bad(f"digits = {vals['digits']} but N has {len(str(N))}")
@@ -469,9 +515,9 @@ def check_sparse(text):
     F = mpz(1) << e
     if F * F <= N:
         raise Bad("F^2 <= N")
-    if a < 3 or gmpy2.jacobi(a, N) != -1:
+    if a < 3 or jacobi(a, N) != -1:
         raise Bad(f"Jacobi(a/N) is not -1 for a = {a}")
-    if gmpy2.powmod(a, (N - 1) // 2, N) != N - 1:
+    if powmod(a, (N - 1) // 2, N) != N - 1:
         raise Bad("Proth: a^((N-1)/2) is not -1 mod N")
     if len(str(N)) != int(integer(vals["digits"], "digits")):
         raise Bad(f"digits = {vals['digits']} but N has {len(str(N))}")
@@ -575,9 +621,9 @@ def cm_add(P, Q, A, N):
         num, den = (3 * x1 * x1 + A) % N, (2 * y1) % N
     else:
         num, den = (y2 - y1) % N, (x2 - x1) % N
-    if gmpy2.gcd(den, N) != 1:
+    if gcd(den, N) != 1:
         raise CmComposite("a denominator is not a unit mod N")
-    lam = num * gmpy2.invert(den, N) % N
+    lam = num * invert(den, N) % N
     x3 = (lam * lam - x1 - x2) % N
     return x3, (lam * (x1 - x3) - y1) % N
 
@@ -596,13 +642,13 @@ def cm_mul(k, P, A, N):
 def cm_verify_n(N, A, B, x, y, factors):
     """The theorem's hypotheses for N; raises Bad with the reason when one fails."""
     N, A, B, x, y = mpz(N), mpz(A), mpz(B), mpz(x), mpz(y)
-    if N < 5 or gmpy2.gcd(N, 6) != 1:
+    if N < 5 or gcd(N, 6) != 1:
         raise Bad("N is below 5 or shares a factor with 6")
     if not all(0 <= v < N for v in (A, B, x, y)):
         raise Bad("A, B, x and y must lie in [0, N)")
     if (y * y - x * x * x - A * x - B) % N != 0:
         raise Bad("the point is not on the curve")
-    if gmpy2.gcd(4 * A * A * A + 27 * B * B, N) != 1:
+    if gcd(4 * A * A * A + 27 * B * B, N) != 1:
         raise Bad("4A^3 + 27B^2 is not prime to N")
     if not factors:
         raise Bad("s has no factors")
@@ -624,7 +670,7 @@ def cm_verify_n(N, A, B, x, y, factors):
         R *= q
         if s > 4 * N:
             raise Bad("s is larger than 4N")
-    r = gmpy2.isqrt(s)
+    r = isqrt(s)
     if not (r >= 2 and (r - 1) ** 4 > N):
         raise Bad("s does not exceed (N^(1/4) + 1)^2")
     try:
@@ -720,11 +766,11 @@ def check(text):
     Q = P + 2
     if len(str(Q)) != c["digits"]:
         raise Bad(f"digits = {c['digits']} but K*2^m+1 has {len(str(Q))}")
-    if a < 3 or gmpy2.jacobi(a, Q) != -1:
+    if a < 3 or jacobi(a, Q) != -1:
         raise Bad(f"Jacobi(a/Q) is not -1 for a = {a}")
-    if x < 3 or gmpy2.jacobi(x - 2, P) != 1 or gmpy2.jacobi(x + 2, P) != -1:
+    if x < 3 or jacobi(x - 2, P) != 1 or jacobi(x + 2, P) != -1:
         raise Bad(f"Jacobi conditions ((x-2)/P) = 1, ((x+2)/P) = -1 fail for x = {x}")
-    if gmpy2.powmod(a, (Q - 1) // 2, Q) != Q - 1:
+    if powmod(a, (Q - 1) // 2, Q) != Q - 1:
         raise Bad("Proth: a^((Q-1)/2) is not -1 mod Q")
     u = lucas_v(K, x, P)
     for _ in range(m - 2):
@@ -734,9 +780,14 @@ def check(text):
 
 
 def main(argv):
+    global ARITHMETIC
+    use_gmp = "--no-gmp" not in argv
+    argv = [a for a in argv if a != "--no-gmp"]
     if not argv:
         print(next(line.strip() for line in __doc__.splitlines() if "FILE..." in line), file=sys.stderr)
         return 2
+    ARITHMETIC = set_arithmetic(use_gmp)
+    print(f"arithmetic: {ARITHMETIC}", file=sys.stderr)
     failed = False
     for name in argv:
         try:

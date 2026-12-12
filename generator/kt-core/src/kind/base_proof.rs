@@ -40,6 +40,11 @@
 //! a^((N−1)/q) = H^(L/q), small powers; a base that fails some q is replaced for that q by the next base. N + 1:
 //! one Lucas chain to m = (N+1)/L, then U_(jm)(P, Q) = U_m · U_j(V_m, Q^m) for j = L and L/q (short chains). The
 //! re-check ([`verify_base_certificate`]) does neither short cut: it runs each power and each chain in full.
+//!
+//! **Threads.** Those full-length calculations of the re-check are independent, and
+//! [`verify_base_certificate_with`] runs them side by side on at most the threads it is given (the same list of
+//! conditions as on one thread). The prover makes Q^m of its N + 1 proof beside the long chain when it runs on a
+//! worker of the caller's rayon pool, and one after the other otherwise.
 
 use crate::family::Result;
 use crate::kind::base::{base_by_name, digits_of, BaseKind, BaseMember, N_MAX};
@@ -226,7 +231,8 @@ fn morrison(v: &Integer, rest: &Integer, l: &Integer, qs: &[u64]) -> Result<Verd
             Some(-1) => {}
             Some(_) => continue,
         }
-        let qm = qi.pow_mod_ref(rest, v).map(Integer::from).ok_or("pow_mod")?;
+        // Q^m, made beside the first long chain of this Q (see `beside`).
+        let mut qm: Option<Integer> = None;
         'p: for p in 1..=MAX_BASE {
             let pi = Integer::from(p);
             let d = Integer::from(&pi * &pi) - Integer::from(&qi * 4u32);
@@ -235,14 +241,22 @@ fn morrison(v: &Integer, rest: &Integer, l: &Integer, qs: &[u64]) -> Result<Verd
                 Some(-1) => {}
                 Some(_) => continue,
             }
-            let (um, vm) = lucas_uv(&pi, &qi, rest, v);
+            let (um, vm) = match &qm {
+                Some(_) => lucas_uv(&pi, &qi, rest, v),
+                None => {
+                    let (power, chain) = beside(|| qi.pow_mod_ref(rest, v).map(Integer::from), || lucas_uv(&pi, &qi, rest, v));
+                    qm = Some(power.ok_or("pow_mod")?);
+                    chain
+                }
+            };
+            let qm = qm.as_ref().expect("made above");
             // U_(N+1) = U_m · U_L(V_m, Q^m), U_((N+1)/q) = U_m · U_(L/q)(V_m, Q^m).
-            let (ul, _) = lucas_uv(&vm, &qm, l, v);
+            let (ul, _) = lucas_uv(&vm, qm, l, v);
             if !Integer::from(&um * &ul).is_divisible(v) {
                 return Ok(Verdict::Composite);
             }
             for &f in qs {
-                let (uf, _) = lucas_uv(&vm, &qm, &Integer::from(l / f), v);
+                let (uf, _) = lucas_uv(&vm, qm, &Integer::from(l / f), v);
                 match gcd_is_one(&Integer::from(&um * &uf).modulo(v), v) {
                     Some(true) => {}
                     Some(false) => continue 'p,
@@ -253,6 +267,26 @@ fn morrison(v: &Integer, rest: &Integer, l: &Integer, qs: &[u64]) -> Result<Verd
         }
     }
     Err(format!("no P and Q below {MAX_BASE} meet Morrison's conditions"))
+}
+
+/// Two independent calculations: side by side when called on a worker of a rayon pool (so within the threads the
+/// caller's pool allows), else one after the other on this thread (no pool is started for them).
+fn beside<A: Send, B: Send>(a: impl FnOnce() -> A + Send, b: impl FnOnce() -> B + Send) -> (A, B) {
+    if rayon::current_thread_index().is_some() {
+        rayon::join(a, b)
+    } else {
+        (a(), b())
+    }
+}
+
+/// Runs `f` on a pool of its own of `threads` workers, so that the prover's side-by-side parts (see [`beside`]) use
+/// at most that many; with `threads` <= 1 on this thread, where they run one after the other.
+pub fn on_threads<R: Send>(threads: usize, f: impl FnOnce() -> R + Send) -> Result<R> {
+    if threads <= 1 {
+        return Ok(f());
+    }
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().map_err(|e| format!("thread pool: {e}"))?;
+    Ok(pool.install(f))
 }
 
 /// x/2 mod the odd n, for 0 <= x < n.
@@ -456,7 +490,21 @@ fn parse_member_line(val: &str) -> Result<(BaseMember, MemberProof)> {
 /// and `%` and the plain Lucas chain (no short cut of [`prove_member`]): the kind and its members, the level, b, the
 /// digits; for each member its F, F's primes by trial division (the certificate's q must be exactly those), F
 /// dividing N ∓ 1, the bound (F² > N, or (F − 1)² > N), and every condition of the theorem. False on any failure.
+/// On the calling thread only; [`verify_base_certificate_with`] runs the full-length parts on several threads.
 pub fn verify_base_certificate(c: &BaseCertificate) -> bool {
+    verify_base_certificate_with(c, 1)
+}
+
+/// [`verify_base_certificate`] with its full-length calculations (each power a^(N−1), a^((N−1)/q) and each Lucas
+/// chain U_(N+1), U_((N+1)/q) of every member) run side by side on at most `threads` threads: a pool of its own
+/// of min(threads, calculations) workers, or the calling thread alone when that is 1 (or `threads` is 0). The
+/// calculations and conditions are the same list in both ways (see [`HeavyCheck`]), so the decision is the same.
+pub fn verify_base_certificate_with(c: &BaseCertificate, threads: usize) -> bool {
+    verify_probed(c, threads, None)
+}
+
+/// The re-check, with an optional probe that records the threads the full-length calculations ran on (tests).
+fn verify_probed(c: &BaseCertificate, threads: usize, probe: Option<&std::sync::Mutex<Vec<std::thread::ThreadId>>>) -> bool {
     let Some(kind) = base_by_name(&c.kind) else { return false };
     let have: Vec<BaseMember> = c.members.iter().map(|(m, _)| *m).collect();
     if have != kind.members() || kind.check_n(c.n).is_err() || c.b < 2 || c.b >= 1 << 32 {
@@ -465,11 +513,61 @@ pub fn verify_base_certificate(c: &BaseCertificate) -> bool {
     if c.digits != digits_of(&kind.largest().value(c.b, c.n)) {
         return false;
     }
-    c.members.iter().all(|(m, proof)| verify_member(*m, c.b, c.n, proof))
+    let mut heavy = Vec::new();
+    for (m, proof) in &c.members {
+        match member_checks(*m, c.b, c.n, proof) {
+            Some(h) => heavy.extend(h),
+            None => return false,
+        }
+    }
+    let run = |h: &HeavyCheck| {
+        if let Some(p) = probe {
+            p.lock().unwrap().push(std::thread::current().id());
+        }
+        h.holds()
+    };
+    let workers = threads.min(heavy.len());
+    if workers <= 1 {
+        return heavy.iter().all(run);
+    }
+    match rayon::ThreadPoolBuilder::new().num_threads(workers).build() {
+        Ok(pool) => {
+            use rayon::prelude::*;
+            pool.install(|| heavy.par_iter().all(run))
+        }
+        // No pool to be had: the same list on this thread.
+        Err(_) => heavy.iter().all(run),
+    }
 }
 
-/// One member of a certificate, re-checked in full (see [`verify_base_certificate`]).
-fn verify_member(m: BaseMember, b: u64, n: u32, proof: &MemberProof) -> bool {
+/// One full-length condition of the re-check, on the member's N.
+enum HeavyCheck {
+    /// a^e ≡ 1 (mod N), with e = N − 1.
+    PowIsOne { v: Integer, a: Integer, e: Integer },
+    /// gcd(a^e − 1, N) = 1, with e = (N − 1)/q.
+    PowCoprime { v: Integer, a: Integer, e: Integer },
+    /// U_k(P, Q) ≡ 0 (mod N), with k = N + 1.
+    LucasZero { v: Integer, p: Integer, q: Integer, k: Integer },
+    /// gcd(U_k(P, Q), N) = 1, with k = (N + 1)/q.
+    LucasCoprime { v: Integer, p: Integer, q: Integer, k: Integer },
+}
+
+impl HeavyCheck {
+    fn holds(&self) -> bool {
+        match self {
+            HeavyCheck::PowIsOne { v, a, e } => a.pow_mod_ref(e, v).map(Integer::from).is_some_and(|r| r == 1u32),
+            HeavyCheck::PowCoprime { v, a, e } => {
+                a.pow_mod_ref(e, v).map(Integer::from).is_some_and(|part| (part - 1u32).gcd(v) == 1u32)
+            }
+            HeavyCheck::LucasZero { v, p, q, k } => lucas_uv(p, q, k, v).0 == 0u32,
+            HeavyCheck::LucasCoprime { v, p, q, k } => Integer::from(lucas_uv(p, q, k, v).0.gcd_ref(v)) == 1u32,
+        }
+    }
+}
+
+/// One member of a certificate (see [`verify_base_certificate`]): its cheap conditions checked here, and the list
+/// of its full-length ones returned; None when a cheap one fails.
+fn member_checks(m: BaseMember, b: u64, n: u32, proof: &MemberProof) -> Option<Vec<HeavyCheck>> {
     let v = m.value(b, n);
     let around = if m.by_n_minus_1() { Integer::from(&v - 1u32) } else { Integer::from(&v + 1u32) };
     // F and its primes again, here: b^(2^n) or b^(2^(n−1)), times b² − 1 for N₋.
@@ -488,37 +586,60 @@ fn verify_member(m: BaseMember, b: u64, n: u32, proof: &MemberProof) -> bool {
     qs.dedup_by_key(|(q, _)| *q);
     let qs: Vec<u64> = qs.into_iter().map(|(q, _)| q).collect();
     if v.is_even() || !part_suffices(m, &v, &around, &f) {
-        return false;
+        return None;
     }
     match (m.by_n_minus_1(), proof) {
         (true, MemberProof::Pocklington(w)) => {
             let listed: Vec<u64> = w.iter().map(|(q, _)| *q).collect();
-            listed == qs
-                && w.iter().all(|&(q, a)| {
-                    let a = Integer::from(a);
-                    let full = a.pow_mod_ref(&around, &v).map(Integer::from);
-                    let part = a.pow_mod_ref(&Integer::from(&around / q), &v).map(Integer::from);
-                    match (full, part) {
-                        (Some(full), Some(part)) => full == 1u32 && (part - 1u32).gcd(&v) == 1u32,
-                        _ => false,
-                    }
-                })
+            if listed != qs {
+                return None;
+            }
+            // For each q: a_q^(N−1) ≡ 1 and gcd(a_q^((N−1)/q) − 1, N) = 1. A base named for several q needs its
+            // a^(N−1) once: the same calculation of the same condition.
+            let mut out = Vec::new();
+            let mut full_done: Vec<u32> = Vec::new();
+            for &(q, a) in w {
+                if !full_done.contains(&a) {
+                    full_done.push(a);
+                    out.push(HeavyCheck::PowIsOne { v: v.clone(), a: Integer::from(a), e: around.clone() });
+                }
+                out.push(HeavyCheck::PowCoprime { v: v.clone(), a: Integer::from(a), e: Integer::from(&around / q) });
+            }
+            Some(out)
         }
         (false, &MemberProof::Morrison { p, q }) => {
             let (pi, qi) = (Integer::from(p), Integer::from(q));
             let d = Integer::from(&pi * &pi) - Integer::from(&qi * 4u32);
-            d.jacobi(&v) == -1
-                && Integer::from(Integer::from(&qi * &d).gcd_ref(&v)) == 1u32
-                && lucas_uv(&pi, &qi, &around, &v).0 == 0u32
-                && qs.iter().all(|&f| Integer::from(lucas_uv(&pi, &qi, &Integer::from(&around / f), &v).0.gcd_ref(&v)) == 1u32)
+            if d.jacobi(&v) != -1 || Integer::from(Integer::from(&qi * &d).gcd_ref(&v)) != 1u32 {
+                return None;
+            }
+            let mut out = vec![HeavyCheck::LucasZero { v: v.clone(), p: pi.clone(), q: qi.clone(), k: around.clone() }];
+            for &f in &qs {
+                out.push(HeavyCheck::LucasCoprime { v: v.clone(), p: pi.clone(), q: qi.clone(), k: Integer::from(&around / f) });
+            }
+            Some(out)
         }
-        _ => false,
+        _ => None,
     }
 }
 
 /// Writes the certificate of a find to `path`, reads it back and re-checks it: Ok only then; otherwise the file is
-/// renamed `<path>.failed` (if it was written) and an error is returned.
+/// renamed `<path>.failed` (if it was written) and an error is returned. The re-check runs on the calling thread;
+/// [`prove_find_with`] gives it more.
 pub fn prove_find(kind: &BaseKind, b: u64, n: u32, proofs: &[MemberProof], seconds: f64, path: &Path) -> Result<()> {
+    prove_find_with(kind, b, n, proofs, seconds, path, 1)
+}
+
+/// [`prove_find`] with the re-check on at most `threads` threads ([`verify_base_certificate_with`]).
+pub fn prove_find_with(
+    kind: &BaseKind,
+    b: u64,
+    n: u32,
+    proofs: &[MemberProof],
+    seconds: f64,
+    path: &Path,
+    threads: usize,
+) -> Result<()> {
     if proofs.len() != kind.members().len() {
         return Err(format!("{} proofs for {} members", proofs.len(), kind.members().len()));
     }
@@ -526,7 +647,7 @@ pub fn prove_find(kind: &BaseKind, b: u64, n: u32, proofs: &[MemberProof], secon
     crate::search::write_atomic(path, cert.to_text().as_bytes())?;
     let back = std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|s| BaseCertificate::from_text(&s));
     match back {
-        Ok(c) if c.b == b && c.n == n && c.kind == kind.name() && verify_base_certificate(&c) => Ok(()),
+        Ok(c) if c.b == b && c.n == n && c.kind == kind.name() && verify_base_certificate_with(&c, threads) => Ok(()),
         other => {
             let mut failed = path.as_os_str().to_owned();
             failed.push(".failed");
@@ -555,6 +676,91 @@ mod tests {
     fn cert_of(kind: &BaseKind, b: u64, n: u32) -> BaseCertificate {
         let proofs: Vec<MemberProof> = kind.members().iter().map(|&m| proved(m, b, n)).collect();
         BaseCertificate::new(kind, b, n, &proofs, 0.25)
+    }
+
+    /// The re-check's decision, the same on one thread and on several (else the test fails).
+    fn both(c: &BaseCertificate) -> bool {
+        let one = verify_base_certificate(c);
+        for threads in [0, 2, 3, 8] {
+            assert_eq!(verify_base_certificate_with(c, threads), one, "{threads} threads decide otherwise than one:\n{}", c.to_text());
+        }
+        one
+    }
+
+    /// With one thread allowed (or none named) every full-length calculation of the re-check runs on the calling
+    /// thread; with t allowed, on at most t threads of a pool (and none on the caller), for a good certificate and
+    /// for one that fails in a full-length condition.
+    #[test]
+    fn the_recheck_keeps_to_its_threads() {
+        use std::collections::HashSet;
+        use std::sync::Mutex;
+        let twins: Vec<u64> = (2u64..)
+            .filter(|&b| [BaseMember::CycloPlus, BaseMember::CycloMinus].iter().all(|m| m.value(b, 5).is_probably_prime(30) != IsPrime::No))
+            .take(1)
+            .collect();
+        let c = cert_of(&CYCLO, twins[0], 5);
+        // Base 1 for every q of N₊: 1^(N−1) = 1 passes, gcd(1 − 1, N) = N fails, both full-length conditions.
+        let mut late = c.clone();
+        late.members[0].1 = match &late.members[0].1 {
+            MemberProof::Pocklington(w) => MemberProof::Pocklington(w.iter().map(|&(q, _)| (q, 1)).collect()),
+            _ => panic!("N₊ is proved by N − 1"),
+        };
+        let me = std::thread::current().id();
+        for (cert, want) in [(&c, true), (&late, false)] {
+            for threads in [0usize, 1, 2, 3, 64] {
+                let probe = Mutex::new(Vec::new());
+                assert_eq!(verify_probed(cert, threads, Some(&probe)), want, "{threads} threads");
+                let ids: HashSet<_> = probe.into_inner().unwrap().into_iter().collect();
+                assert!(!ids.is_empty(), "no calculation ran");
+                if threads <= 1 {
+                    assert_eq!(ids, HashSet::from([me]), "{threads} thread(s): a calculation ran off the calling thread");
+                } else {
+                    assert!(ids.len() <= threads && !ids.contains(&me), "{threads} threads: ran on {} threads", ids.len());
+                }
+            }
+        }
+        // The prover's pair: one after the other on this thread outside a pool, side by side inside one.
+        let (a, b) = beside(|| std::thread::current().id(), || std::thread::current().id());
+        assert_eq!((a, b), (me, me));
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
+        let (a, b) = pool.install(|| beside(|| std::thread::current().id(), || std::thread::current().id()));
+        assert!(a != me && b != me);
+    }
+
+    /// The parallel re-check gives the sequential one's decision on good certificates of every kind and on each
+    /// spoiled field (the cases of [`spoiled_certificates_are_refused`] and of `kind::spoiled_tests` run through
+    /// [`both`] as well).
+    #[test]
+    fn the_parallel_recheck_decides_as_the_sequential_one() {
+        let mut cases = vec![cert_of(&GFERMAT, 30, 5), cert_of(&GFERMAT, 2, 4)];
+        for kind in [&CYCLO, &CYCLO_PLUS, &CYCLO_MINUS] {
+            let b = (2u64..).find(|&b| kind.members().iter().all(|m| m.value(b, 6).is_probably_prime(30) != IsPrime::No)).unwrap();
+            cases.push(cert_of(kind, b, 6));
+        }
+        for c in &cases {
+            assert!(both(c), "{}", c.to_text());
+            for i in 0..c.members.len() {
+                let spoiled: Vec<MemberProof> = match &c.members[i].1 {
+                    MemberProof::Pocklington(w) => (0..w.len())
+                        .flat_map(|j| {
+                            [1u32, w[j].1 + 1, 4].into_iter().filter(move |&a| a != w[j].1).map(move |a| {
+                                let mut w = w.clone();
+                                w[j].1 = a;
+                                MemberProof::Pocklington(w)
+                            })
+                        })
+                        .collect(),
+                    &MemberProof::Morrison { p, q } => {
+                        vec![MemberProof::Morrison { p: p + 1, q }, MemberProof::Morrison { p, q: q + 1 }, MemberProof::Morrison { p: 2, q: 1 }]
+                    }
+                };
+                for proof in spoiled {
+                    let mut bad = c.clone();
+                    bad.members[i].1 = proof;
+                    both(&bad);
+                }
+            }
+        }
     }
 
     /// Lucas sequences against their recurrence U_(k+1) = P·U_k − Q·U_(k−1), V likewise, and the composition
@@ -595,7 +801,7 @@ mod tests {
             assert_ne!(v.is_probably_prime(40), IsPrime::No, "{v}");
             assert!(prp(&v));
             let c = cert_of(&GFERMAT, b, n);
-            assert!(verify_base_certificate(&c), "{b}^(2^{n})+1");
+            assert!(both(&c), "{b}^(2^{n})+1");
             assert_eq!(BaseCertificate::from_text(&c.to_text()).unwrap(), c);
         }
         assert_eq!(proved(BaseMember::GFermat, 2, 4), MemberProof::Pocklington(vec![(2, 3)]));
@@ -624,7 +830,7 @@ mod tests {
         for (b, n) in cases {
             for kind in [&CYCLO, &CYCLO_PLUS, &CYCLO_MINUS] {
                 let c = cert_of(kind, b, n);
-                assert!(verify_base_certificate(&c), "{} b={b} n={n}", kind.name());
+                assert!(both(&c), "{} b={b} n={n}", kind.name());
                 assert_eq!(BaseCertificate::from_text(&c.to_text()).unwrap(), c);
             }
         }
@@ -646,61 +852,61 @@ mod tests {
             .take(1)
             .collect();
         let c = cert_of(&CYCLO, twins[0], 5);
-        assert!(verify_base_certificate(&c));
+        assert!(both(&c));
         let mut bad = c.clone();
         bad.b += 1;
-        assert!(!verify_base_certificate(&bad), "other b");
+        assert!(!both(&bad), "other b");
         let mut bad = c.clone();
         bad.n += 1;
-        assert!(!verify_base_certificate(&bad), "other n");
+        assert!(!both(&bad), "other n");
         let mut bad = c.clone();
         bad.digits += 1;
-        assert!(!verify_base_certificate(&bad), "digits");
+        assert!(!both(&bad), "digits");
         let mut bad = c.clone();
         bad.kind = "gfermat".into();
-        assert!(!verify_base_certificate(&bad), "other kind");
+        assert!(!both(&bad), "other kind");
         let mut bad = c.clone();
         bad.members.swap(0, 1);
-        assert!(!verify_base_certificate(&bad), "members swapped");
+        assert!(!both(&bad), "members swapped");
         let mut bad = c.clone();
         bad.members.pop();
-        assert!(!verify_base_certificate(&bad), "a member left out");
+        assert!(!both(&bad), "a member left out");
         // A witness base 1 never meets the gcd condition; a prime of F left out or one added is refused.
         if let MemberProof::Pocklington(w) = &c.members[0].1 {
             let mut bad = c.clone();
             let mut w1 = w.clone();
             w1[0].1 = 1;
             bad.members[0].1 = MemberProof::Pocklington(w1);
-            assert!(!verify_base_certificate(&bad), "base 1");
+            assert!(!both(&bad), "base 1");
             let mut bad = c.clone();
             bad.members[0].1 = MemberProof::Pocklington(w[1..].to_vec());
-            assert!(!verify_base_certificate(&bad), "a prime of F left out");
+            assert!(!both(&bad), "a prime of F left out");
             let mut bad = c.clone();
             let mut w2 = w.clone();
             w2.push((999_983, 3));
             bad.members[0].1 = MemberProof::Pocklington(w2);
-            assert!(!verify_base_certificate(&bad), "a prime added");
+            assert!(!both(&bad), "a prime added");
         } else {
             panic!("N₊ is proved by N − 1");
         }
         // P = 2, Q = 1 gives D = 0; and no P and Q can make U vanish for a composite.
         let mut bad = c.clone();
         bad.members[1].1 = MemberProof::Morrison { p: 2, q: 1 };
-        assert!(!verify_base_certificate(&bad), "P = 2");
+        assert!(!both(&bad), "P = 2");
         // Made up for composites: 6^8 + 1 with every q given every base, 7^4 − 7^2 + 1 = 13·181 likewise.
         for (kind, b, n) in [(&GFERMAT, 6u64, 3u32), (&CYCLO_PLUS, 7, 2)] {
             let m = kind.members()[0];
             let qs = factored_part(m, b, n).primes;
             for a in 2..40u32 {
                 let w: Vec<(u64, u32)> = qs.iter().map(|&q| (q, a)).collect();
-                assert!(!verify_base_certificate(&BaseCertificate::new(kind, b, n, &[MemberProof::Pocklington(w)], 0.0)));
+                assert!(!both(&BaseCertificate::new(kind, b, n, &[MemberProof::Pocklington(w)], 0.0)));
             }
         }
         // 2353 − 2 = 2351 is prime, but 4^4 − 4^2 − 1 = 239 at n = 2 is not the member of b = 7: a proof of another
         // number does not pass, and a composite N₋ (b = 10, n = 2: 9899 = 19·521) fails every P.
         assert!(!prp(&BaseMember::CycloMinus.value(10, 2)));
         for p in 3..60u32 {
-            assert!(!verify_base_certificate(&BaseCertificate::new(&CYCLO_MINUS, 10, 2, &[MemberProof::Morrison { p, q: 2 }], 0.0)));
+            assert!(!both(&BaseCertificate::new(&CYCLO_MINUS, 10, 2, &[MemberProof::Morrison { p, q: 2 }], 0.0)));
         }
         // The text: damaged lines are refused.
         let text = c.to_text();

@@ -47,7 +47,7 @@
 
 use crate::family::Result;
 use crate::kind::base::{band, level_for, ln_member, BaseKind, BaseMember, B_LIMIT};
-use crate::kind::base_proof::{prove_find, prove_member, prp, MemberProof, Verdict};
+use crate::kind::base_proof::{prove_find_with, prove_member, prp, MemberProof, Verdict};
 use crate::proof::{ArithStats, Reduce};
 use crate::vsq;
 use crate::vsq::base::{fast_takes, fermat_checked};
@@ -1313,7 +1313,7 @@ pub(crate) fn hunt_base_locked(
                     continue;
                 }
                 let name = format!("{}_{b}_{}.cert", cfg.tag, plan.n);
-                match prove_find(kind, b, plan.n, &out.proofs, out.seconds, &certs.join(&name)) {
+                match prove_find_with(kind, b, plan.n, &out.proofs, out.seconds, &certs.join(&name), cfg.threads) {
                     Ok(()) => {
                         let digits = kind.digits(b, plan.n);
                         say(&format!("[{}] {one} proven: {} ({digits} digits)", cfg.tag, kind.find_text(b, plan.n)));

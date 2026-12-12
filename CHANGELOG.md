@@ -14,6 +14,14 @@ In preparation.
   the times, the check counts (`gerbicz_checks`: one per power on the card), the card's failed checks, flagged
   digits and transform error, the record's `device` and the sessions' card fields may differ (the user guide lists
   them).
+- **A path of the card for the sparse kinds.** Numbers of `roof`, `gm-norm` and `em-norm` are now tested on the
+  card with arithmetic made for their form (one pair of transforms a step, where the general engine needs three),
+  inside a proved bound; a number outside that bound uses the general engine as before. The results are the same.
+- **The card's check is a true check at every size.** The Gerbicz–Li check of the card's powers now always
+  compares two different calculations, and the base enters it through the processor too, so an error that repeats
+  at every step is caught. Before, for numbers under about 40 digits on the general engine, the check repeated the
+  same calculation. Numbers under 64 bits (20 digits) are no longer given to the card: a hunt tests them on the
+  processor. No released version used this engine in a hunt.
 - **Every card prime is confirmed.** A prime the card reports is recorded only after GMP confirms it (the sparse
   kinds: the certificate written, read back and checked over the whole exponent; the spiral kinds: Fermat's test
   with GMP before the proof). If GMP does not confirm it, the hunt stops with an error that says so, and nothing is
@@ -26,7 +34,7 @@ In preparation.
   `device` keeps the card the hunt was made on. Before the hunt the card is checked against GMP on the hunt's
   largest numbers, and a short trial measures its rate on whole tests where one fits, else estimates it from part of
   a test and says so. `--device auto` still gives the processor for these kinds.
-- **The command line and the window.** `kt kinds --json` gives these kinds `limits.gpu` (from 2 digits to the
+- **The command line and the window.** `kt kinds --json` gives these kinds `limits.gpu` (from 20 digits to the
   general engine's largest number); `kt estimate --device gpu` gives the card's rate (for the spiral kinds as
   `card_rate`, still without a time per find) with its source, measured or estimated from part of a test; the window
   offers the card for them and keeps only measured rates.
@@ -49,6 +57,24 @@ In preparation.
   the hunt can make and lasts in proportion to them; the hunt takes its test time from the trial instead of testing
   and discarding a whole batch first (without a trial, from a group timed after its kernels are built); and a batch
   filled only in part runs on 1, 8 or 64 lanes, the least that hold it, instead of every lane of the batch.
+- **The separate checker needs no GMP.** `recheck_cert.py` checks every certificate with Python's own integers when
+  given `--no-gmp`, or by itself when the gmpy2 package is not installed. The verdicts and messages are the same, and
+  it says which arithmetic it used. A find can so be checked without the library the program proves with; it is
+  slower at large sizes.
+- **"Not proved", not "composite".** A probable prime of a spiral kind whose square-root search gives up is now
+  reported "not proved". Before, it was called composite, though nothing had shown that. No such number was ever
+  recorded as a find.
+- **PFGW for the base and sparse kinds.** The new `software/pfgw_helper.py` writes the expression and helper files
+  PFGW needs from a certificate, and the user guide shows the commands for every kind but the spiral ones. They
+  were tried on one small find of each of these kinds (151 to 482 digits): PFGW proved all eight numbers.
+- **The window's Check again runs without gmpy2.** It runs the separate checker with any Python 3 and says which
+  arithmetic was used; without gmpy2 it says the check can take minutes for large numbers and how to install it.
+- **Proofs of the powers of a base are re-checked on several threads.** The re-check of a certificate of
+  `gfermat`, `cyclo-plus`, `cyclo-minus` and `cyclo` runs its full-length calculations side by side: in a hunt on
+  the hunt's threads, in `kt prove` and `kt recheck` on `--threads` (new there; default all logical CPUs), and in
+  the window's Check again on the threads of Settings. The checks and the verdicts are the same.
+- **Tests.** Certificates with one field changed are refused by `kt` and by the checker in both arithmetics, for
+  every kind.
 
 ## 0.7.0
 
