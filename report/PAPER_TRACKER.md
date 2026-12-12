@@ -168,8 +168,8 @@ Facts from `CHANGELOG.md`, `TESTS.md`, `LOG.md`, `research/spiral_cm_proof.md`, 
   primes proved; the failed prediction was `kt prove --kind gfermat --b 3` not refused). Both are correctness tests,
   all short; no time from them is used. 63 spiral finds of T57 have no independent prover on this PC (PFGW and gmpy2
   gave probable-prime verdicts only). Last registered test number: T57.
-- **Releases:** 0.3.0, 0.4.0, 0.5.0 and 0.6.0 (11 Dec 2026) published on GitHub as pre-releases; 0.7.0 prepared
-  (12 Dec 2026).
+- **Releases:** 0.3.0, 0.4.0, 0.5.0 and 0.6.0 (11 Dec 2026) and 0.7.0 (12 Dec 2026) published on GitHub as
+  pre-releases. 0.8.0 in preparation: the card for the sparse and spiral kinds (merged into `v2` on 12 Dec 2026).
 - **0.7.0 (facts):**
   - The card runs the Fermat tests of `cyclo-minus` and of both numbers of `cyclo` (a third fold of the base path:
     b^(2^n) = b^(2^(n−1)) + 1 modulo the −1 number), n = 11 to 23, b below 2^31 except b = 3 at every n, b = 4 from n = 19 and

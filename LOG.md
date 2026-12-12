@@ -1185,3 +1185,26 @@ records hold 24) hunts with given ranges, each used up: 201 finds (212 members),
   comes from a fixed rule, not from the cost of a test, so a small window is sieved far too deep: here the sieve cost
   about 120 times one card test for every b it removed. The rule should stop where removing one more candidate costs
   as much as testing it, as the K·2^m hunts already do.
+
+### 12 Dec 2026: version 0.7.0 published and tried; the card wiring for the sparse and spiral kinds merged
+
+- **0.7.0 published** as a pre-release (tag `v0.7.0`; the build passed on Windows and Linux; installer, zip, Linux
+  archive and checksums attached). The installer's SHA-256 matched the published one; it was installed on this PC.
+- **Tried, installed program (unregistered, card partly shared):** `kt prove --kind cyclo-minus --b 61932 --n 11`
+  proved the 9,814-digit prime again, certificate re-checked. `kt hunt record --kind cyclo --n 11 --b-lo 20000
+  --b-hi 21000 --device gpu --max-tests 40 --depth 4000000`: both numbers passed the card's check, 40 tests on the
+  card, none handed to the processor, no prime (expected: about 565,000 tests per twin at this depth).
+- **Slowdown seen, to fix next:** that hunt took 184 s in all: 0.26 s of sieve, 57 s for its 40 tests and about
+  127 s before the first test (the card's check and its batch trials at 512, 1024 and 2048 numbers, for a hunt of 94
+  survivors capped at 40 tests). The 40 tests cost 1.4 s each against the trial's 0.127 s per test of a full batch:
+  a batch chosen for 2048 numbers does not suit 40. A small hunt on the card is dominated by its start-up and by
+  batches larger than the work. The same gap showed in the 0.6.0 `gfermat` trial (2.5 tests a second in the hunt
+  against 11 in the trial). To do: size the trial and the batch to the number of candidates the hunt can test, and
+  see what a part-filled batch costs.
+- **Card wiring for the seven sparse and spiral kinds** (general engine behind `--device gpu`): reviewed by a
+  separate agent (no wrong find, lost prime or double test; five faults in error reporting, counts and texts, all
+  fixed, with tests seen to fail first), then my own run: kt-core 278 passed; kt-cli 59, 14, 24, 10, 1; kt-gpu lib
+  30, general_card 25, general_hunts 3, base_hunts 6; code check clean. Merged into `v2` for 0.8.0. Biggest primes
+  of its test hunts: `em-norm` 527 digits, `gm-norm` 301 digits (small test finds). Rough, unregistered: at about
+  300 to 390 digits the card hunt makes 21 to 27 tests a second against about 721 on the processor, so the card
+  pays only at larger sizes and `--device auto` keeps the processor for these kinds until a measured trial decides.
