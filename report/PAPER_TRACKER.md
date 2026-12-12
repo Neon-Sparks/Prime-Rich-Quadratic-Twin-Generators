@@ -187,7 +187,9 @@ Facts from `CHANGELOG.md`, `TESTS.md`, `LOG.md`, `research/spiral_cm_proof.md`, 
   pre-releases. 0.8.0 in preparation (all in `v2` on 12 Dec 2026 unless marked): the card for the sparse and spiral kinds; paths
   made for the form of `roof`, `gm-norm`, `em-norm`, `gspiral`, `gspiral-mirror` and `espiral`; the card's check
   made a true check at every size; sieve depth by cost; the proof re-check on threads; `--device auto` by a measured
-  comparison for the eleven newer kinds (independently reviewed, faults fixed). None of these is timed in a recorded test; T58 and T59 are
+  comparison for the eleven newer kinds (independently reviewed, faults fixed); the card's check and trial on the
+  path the hunt's tests take; a start-up timing bounded at any size (a test's time estimated from part of it above
+  2 s). None of these is timed in a recorded test; T58 and T59 are
   registered and not run, T60 (the proof's time) too.
 - **0.7.0 (facts):**
   - The card runs the Fermat tests of `cyclo-minus` and of both numbers of `cyclo` (a third fold of the base path:

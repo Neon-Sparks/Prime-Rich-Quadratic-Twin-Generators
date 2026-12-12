@@ -1313,3 +1313,48 @@ records hold 24) hunts with given ranges, each used up: 201 finds (212 members),
   198 against processor 1,096. Biggest prime of the batch: a `gm-norm` prime of 301 digits in a test hunt.
 - **Still open:** registered timings (T58, T59, the three-term path, the base-z path, the proof re-check); the texts
   audit; the 0.8.0 pre-release.
+
+### 12 Dec 2026 (later): the texts audit, two faults found before the timing tests, T58 to T60 made ready
+
+- **`--device auto` merged** after my own whole-suite run on it (no failure, code check clean).
+- **Texts audit (a separate agent, read-only):** 24 points in the README, guide, changelog, progress-file description,
+  paper, tracker, help texts and the window's page. Mended: the device column of the kinds table, the card's limits of
+  the sparse and spiral kinds in `kt kinds --json`'s description, what a card error does per family, speed figures
+  for the checker without GMP that no recorded test supports, `gmult`'s path, planned items that are built, T57's
+  factors in the 0.5.0 notes, stale lines in the page. Left for the author with P10: the paper's two sentences that
+  say who made the code review.
+- **Registrations amended before any run:** T59 (three commands were refused or did not hold one size: `roof` in
+  place of `gm-norm`, `gspiral` with the program's own L, `gfermat` on two ranges of b) and T58 (its fifth command
+  asked for 3,000 digits, below the card's table; proof seconds taken with `kt prove`). T60 registered (the time to
+  prove an 8,816- and a 9,814-digit `cyclo-minus` prime, 0.7.0 against the new build). Runner: `logs/t58_t60.py`.
+- **Fault 1, found by trying T59's commands:** for the sparse and spiral kinds the card's check before a hunt and
+  its rate trial ran on the general engine only, while the hunt's tests take the three-term or base-z path. So
+  `--device auto`, the cost rule of `--depth auto` and the batch size worked from a rate that was too low, and the
+  faster paths were not compared with GMP before a hunt. No verdict was at risk (every test is checked, every find
+  proved). Mended (`kt-gpu/src/huntcard.rs`): the check covers each path the sample uses and always the general
+  engine; the trial runs the hunt's own test through the device's own routing; the line and the record name the
+  path. A wrong digit planted in each path fails the check. Rough rates of the trial at 10,000 digits (unregistered):
+  `roof` 14.1 tests a second on the three-term path against 8.2 on the general engine; `gspiral` 19.7 on the base-z
+  path against 8.4. The first estimate from part of a test on the base-z path was nine times too low (the reading
+  of the residue was counted); two timed runs now cancel it.
+- **Fault 2, found the same way:** a new hunt of the base, sparse and spiral kinds timed up to three whole processor
+  tests at its start (the cap of 30 s stopped only after a test), 12.6 s at 10,000 digits on a card hunt and hours
+  from some hundred thousand digits. Mended (`kt-core/src/autodevice.rs` and the three hunts): whole tests only
+  where one takes at most 2 s on one thread; above that a part of the same arithmetic is timed (at least 16 steps
+  and 0.25 s, at most 2 s) and scaled to the whole test, and the line, the event and the record (`t_test_estimated`)
+  say so. The first form of the fix made `--device auto` fall back to a rate scaled from one thread above 2 s, which
+  overstates this processor; sent back: all the hunt's threads now run a part of a test at once and the rate is what
+  they make together. Rough figures (unregistered): start-up to the `t_test` line at 10,000 digits about 13 s
+  before, 0.5 s after; at 300,000 digits under a second (before: three tests of about three hours each, computed,
+  not run); `gspiral` at 10,000 digits on 4 threads 0.846 tests a second measured against 0.956 scaled.
+- **Checked (my run on everything merged):** kt-core 342 (19 ignored); kt-cli 63, 15, 34, 10, 1; kt-gpu lib 56,
+  base_card 16, base_hunts 5 of 6, card_vs_model 11, general_card 26, general_hunts 8, hunts 13, long_rows 1,
+  sparse_card 14, spiral_card 19, trial 3, whole_tests 26; code check clean. The one failure,
+  `card_hunt_equals_processor_hunt` for `cyclo-minus`, was the new `t_test_estimated` in the processor's record
+  (its 9,800-digit GMP test passes 2 s) and not in the card's: the test's own list of time fields lacked it; with
+  the field added the test passes alone, so nothing else differed. `estimate_choice_equals_the_hunts` failed once
+  in an agent's full run and passed alone: under the suite's own load a 0.45 s test measured 2.04 s, at the 2 s
+  line; `kt estimate` and the hunt go through the same code.
+- **Not measured, choices:** the 2 s line; the 0.85 share of a card test's time taken as its squarings, used for
+  every path. Three of the new card tests were seen failing only as a compile error.
+- **Still open:** T58, T59 and T60 (registered, not run); the 0.8.0 pre-release.

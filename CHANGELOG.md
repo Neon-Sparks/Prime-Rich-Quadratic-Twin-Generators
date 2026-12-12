@@ -37,16 +37,23 @@ In preparation.
   rest of the session runs on the processor. Failed checks of the card stop the hunt (three numbers in a row or ten
   in a session), as for the kinds of K·2^m ± 1; the kinds of a base b now follow the same rule. The record's
   `device` keeps the card the hunt was made on. Before the hunt the card is checked against GMP on the hunt's
-  largest numbers, and a short trial measures its rate on whole tests where one fits, else estimates it from part of
-  a test and says so. `--device auto` chooses between the card and the processor for these kinds (next point).
+  largest numbers, on the path their tests take and on the general engine (its fallback), and a short trial measures
+  its rate on that path: on whole tests where one fits, else estimated from part of a test and said so. The line
+  `the card's arithmetic at this size` and the record's `device.arith` name the path. `--device auto` chooses between the card and the processor for these kinds (next point).
+- **A hunt of the newer kinds starts in seconds at any size.** A new hunt of the base, sparse and spiral kinds,
+  `kt estimate` and `--device auto` time whole processor tests only where one takes at most 2 seconds on one thread.
+  Above that the time of a test is estimated from a short part of the same arithmetic, scaled to the whole test, and
+  said so (`t_test = … (estimated from part of a test: N of about M squarings timed, …)`; the record's
+  `t_test_estimated`). Before, such a hunt ran up to three whole tests first, which takes hours from some hundred
+  thousand digits. Not timed in a recorded test.
 - **`--device auto` measures both devices for the eleven newer kinds.** For the kinds of a base b, the sparse kinds
   and the spiral kinds, `auto` (the default) no longer always gives the processor. Where a card is found and takes
-  the hunt's numbers, a few of the hunt's tests are timed on one thread, on numbers of the size the card's trial uses
-  (at most three, fewer where one takes over 30 seconds). A hunt whose work ahead would take the processor less than
+  the hunt's numbers, the hunt's tests are timed on one thread, on numbers of the size the card's trial uses
+  (up to three whole tests where one takes at most 2 seconds, else a short part of one, scaled to the whole test). A hunt whose work ahead would take the processor less than
   about ten seconds at that time runs on the processor with nothing more measured. Otherwise the processor's tests
-  per second with the hunt's threads are measured (one whole test on each of the hunt's threads at once, the tests
-  over the time to the last finish; scaled from one thread where one test would take over 30 seconds or over 5% of
-  the hunt's predicted time, or the run gives no rate, and said so in `cpu_rate_source`) and compared with the card's
+  per second with the hunt's threads are measured (one whole test on each of the hunt's threads at once, or a short part of one on each where a
+  test takes over 2 seconds; scaled from one thread where a whole test would take over 5% of the hunt's predicted
+  time, or the run gives no rate, and said so in `cpu_rate_source`) and compared with the card's
   short trial; the card is taken when it makes at least 90% of the processor's rate, so a tie goes to the card. No
   card, a hunt the card does not take, or a failed check runs on the processor. For the powers of a base the hunt
   then uses the times taken for the choice instead of timing them again. One line says the choice, both rates

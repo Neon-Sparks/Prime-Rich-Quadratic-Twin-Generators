@@ -162,8 +162,10 @@ arithmetic modulo any odd number) otherwise; `gmult` uses the general engine, bu
 
 The card takes numbers from 20 digits (64 bits) up to its general engine's largest number (`kt kinds --json`,
 `limits.gpu`), as far as its memory holds them. Smaller numbers of a hunt are tested on the processor: the
-card's check needs that size to be a true check. Before the hunt the card is checked against GMP on the hunt's largest numbers and
-a short trial measures its rate: whole tests where one fits in the trial, else an estimate from part of a test,
+card's check needs that size to be a true check. Before the hunt the card is checked against GMP on the hunt's largest numbers, on
+the path their tests take (the three-term path or the base-z path) and always on the general engine, its fallback,
+and a short trial measures its rate on that path: whole tests where one fits in the trial, else an estimate from
+part of a test,
 which `kt estimate` gives as `rate_source` `estimated from part of a test` and the window does not keep as a
 measured speed. The finds, their positions, the certificates (apart from the lines of the run), the rejections and
 the counts of tests and primes are the same as on the processor. These fields may differ: the times; `gerbicz_checks`
@@ -191,19 +193,23 @@ the card cannot run the hunt or the processor is measurably faster for it:
 
 1. No card found, or the card does not take the hunt's numbers (the same refusals as `--device gpu`; for the powers
    of a base also `--reduce generic`): the processor.
-2. Otherwise the processor is measured. First up to three of the hunt's tests are timed on one thread (fewer where
-   one takes longer than 30 seconds), on numbers of the size the card's trial uses: for the powers of a base the
+2. Otherwise the processor is measured. First the hunt's tests are timed on one thread, on numbers of the size the card's trial uses: up to three whole
+   tests where one takes at most 2 seconds, else a short part of one test (some of its squarings), scaled to the
+   whole test and said to be an estimate (`t_test = … (estimated from part of a test: N of about M squarings
+   timed, …)`), so that a hunt of any size starts in seconds. The numbers: for the powers of a base the
    window's first b, with the arithmetic a hunt on the processor would take, chosen by the hunt's own rule (the
    program's own checked test of a group of numbers where it is faster, else GMP); for the sparse and spiral kinds the
    window's largest numbers. A hunt whose work ahead (its window where it stops at the window's end, `--max-tests`,
    its target of finds, its time cap) would take the processor less than about ten seconds at the threads over that
    time runs on the processor without trying the card and without measuring anything more, since the card's start-up
    and trial would cost more than it could save. Otherwise one whole test of the same numbers is run on each of the
-   hunt's threads at once, and the processor's rate is the tests over the time to the last finish: a processor with
+   hunt's threads at once (where a test takes over 2 seconds, a short part of one on each thread, scaled in the same
+   way), and the processor's rate is what the threads make together: a processor with
    fewer cores than threads, or arithmetic held back by memory, makes fewer than the threads times the tests of one
-   thread. Where one test takes longer than 30 seconds on one thread, or more than 5% of the hunt's predicted time,
-   or the run gives no rate, the rate is scaled from one thread (the threads over its time); the line and the record
-   say which (`cpu_rate_source`: `measured on the hunt's threads` or `scaled from one thread`) and why. With
+   thread. Where a whole test takes more than 5% of the hunt's predicted time, or the run gives no rate, the rate is
+   scaled from one thread (the threads over its time); the line and the record say which (`cpu_rate_source`:
+   `measured on the hunt's threads` or `scaled from one thread`, each with `, estimated from part of a test` where
+   the time came from part of a test) and why. With
    `--threads 1` the two are the same. For the powers of a base, a hunt that then runs on the processor uses these
    times for its own test time and path instead of timing them again; the sparse and spiral kinds time their own
    tests for the sieve's cost rule (on the window's middle or first numbers) as before.

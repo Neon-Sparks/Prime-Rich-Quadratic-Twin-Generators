@@ -45,9 +45,10 @@ fn config(kind: &'static BaseKind, n: u32, lo: u64, hi: u64, results: &Path) -> 
 
 /// The record as JSON without the fields of time, device and path (they differ between the devices by design).
 fn comparable(r: &HuntRecord) -> Value {
-    const DROP: [&str; 14] = [
+    const DROP: [&str; 15] = [
         "t_test",
         "t_test_samples",
+        "t_test_estimated",
         "test_seconds",
         "total_seconds",
         "sieve_seconds",
