@@ -752,3 +752,28 @@ digits). Most of it is the transform workspace (three primes at twice the length
 accumulates: a batch's memory is reused by the next. **Idea:** let the numbers of a batch share one transform
 workspace and keep only their digits on the card between steps (about a sixth of the memory), at some cost in
 speed, for record sizes and small cards. Not built; belongs with the larger-sizes work after 0.9.
+
+### Expected gains of the card tuning planned for 0.9 (estimates of 12 Dec 2026, none measured)
+
+Asked by the author. Every figure here is an estimate from the structure of the code or from an unregistered
+probe; none is a result, and each needs a registered test before it is claimed.
+
+- **Carry of the base path computed once per value.** The probe above found the carry kernel costing about as
+  much as the transform at n = 16 and more at n = 14, because each place recomputes the digits of every value
+  that reaches it. With the digits made once, the carry should fall to a small share of a step. Upper limit if the
+  carry cost nothing: about 2 times at those n. Estimate: 1.3 to 1.6 times for the kinds of a base b on the card,
+  most for small b and for three primes.
+- **Two primes in place of three where the bound allows** (general engine, three-term and base-z paths at small
+  sizes). Two transforms in place of three is at most 1.5 times on the transform's share; smaller digits can cost a
+  longer transform, which would take the gain away at some sizes. Estimate: 1.2 to 1.4 times where it applies, to
+  be found per size; needs its bound proved first.
+- **Both Gaussian-Mersenne norms of a p from one chain modulo 2^(2p) + 1.** With zero padding the transform work
+  per number is about the same, so the gain is the cheaper fold and carry, one base and one check: estimate 1.1 to
+  1.2 times. With a weighted transform and no padding it could approach 2 times, but that needs roots of 2 in the
+  three primes and is not checked. The same for `em-norm` with 3^(3p) + 1.
+- **A longer warm-up in the card's trial.** No speed-up of a test; a steadier choice of batch.
+- **Dropped from the plan: removing algebraic factors for the K·2^m pair and triple kinds.** `new_math_ideas.md`
+  (row 8) already found the share of such K to be about 10^(−6) of a random range: no gain.
+- **For scale, seen today (unregistered):** the trial on the hunt's own path gave `roof` 14.1 tests a second on the
+  three-term path against 8.2 on the general engine at 10,000 digits, and `gspiral` 19.7 on the base-z path
+  against 8.4. T59 measures those two kinds against the processor.
