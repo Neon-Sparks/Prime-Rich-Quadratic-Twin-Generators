@@ -838,6 +838,7 @@ followed by its count of probable primes "not proved", when there are any.
 | `--cert FILE` | Where the certificate goes. | `certs/prove_<kind>_<K>_<m>.cert` in the results folder (`_<b>_<n>`, `_<k>_<m>`, `_<p>` or `_<a>_<b>_<L>` for the other families) |
 | `--results FOLDER` | The results folder, when `--cert` is not given. | as for `kt hunt` |
 | `--reduce M` | Kinds of K·2^m ± 1: `special`, `generic`, `fft`, `vfft` or `auto`. A certificate is checked again with plain GMP whatever it is. The other families use GMP. | auto |
+| `--threads N` | Powers of a base: at most this many processor threads for the proof and the re-check of its certificate, whose full-length calculations run side by side. The checks and the verdict are the same for any N. | all logical CPUs |
 
 It prints one line per number (`prime` or `composite`, with the proof used); for the other three families a found
 prime or twin then gets the lines `prime proven: …` (or `twin proven: …`) and `certificate: …`, and a composite
@@ -868,7 +869,9 @@ prove numbers of the other three families.
 
 `kt recheck FILE` reads a certificate of any of the five formats (below) and runs every proof in it again with
 plain GMP, from the certificate's numbers. It prints `OK <file> (…)` or `FAIL <file>: <reason>`, and exits with
-code 1 when the check fails. `--json` prints one JSON document instead. It writes no file. It is part of `kt`;
+code 1 when the check fails. `--json` prints one JSON document instead. `--threads N` sets the most processor
+threads for a certificate of the powers of a base (format kt-base-cert-1), whose full-length calculations run side
+by side (default: all logical CPUs); the checks and the verdict are the same for any N. It writes no file. It is part of `kt`;
 for a check that shares no code with `kt`, use the separate checker (see
 [Checking a result independently](#checking-a-result-independently)).
 

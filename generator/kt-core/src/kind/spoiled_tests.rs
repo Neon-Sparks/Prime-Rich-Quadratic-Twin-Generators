@@ -24,7 +24,12 @@ fn rust_accepts(text: &str) -> bool {
     if text.contains("format = kt-cert-2\n") {
         KindCertificate::from_text(text).is_ok_and(|c| verify_kind_certificate(&c))
     } else if text.contains("format = kt-base-cert-1\n") {
-        BaseCertificate::from_text(text).is_ok_and(|c| verify_base_certificate(&c))
+        // On one thread, and on several with the same decision.
+        BaseCertificate::from_text(text).is_ok_and(|c| {
+            let one = verify_base_certificate(&c);
+            assert_eq!(base_proof::verify_base_certificate_with(&c, 4), one, "4 threads decide otherwise than one:\n{text}");
+            one
+        })
     } else if text.contains("format = kt-sparse-cert-1\n") {
         SparseCertificate::from_text(text).is_ok_and(|c| verify_sparse_certificate(&c))
     } else {

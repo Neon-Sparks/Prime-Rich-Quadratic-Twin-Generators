@@ -167,7 +167,7 @@ pub fn all_finds(results: &Path) -> Vec<Value> {
 }
 
 /// What a re-check of a certificate's text found: (format, kind, digits), or why it failed.
-pub fn recheck_text(text: &str) -> Result<(String, String, u64), String> {
+pub fn recheck_text(text: &str, threads: usize) -> Result<(String, String, u64), String> {
     let format = cert_value(text, "format").ok_or("not a certificate of kt: no line format = ...")?;
     let (kind, digits, ok) = match format {
         "kt-cert-1" => {
@@ -181,7 +181,7 @@ pub fn recheck_text(text: &str) -> Result<(String, String, u64), String> {
         }
         "kt-base-cert-1" => {
             let c = kt_core::kind::base_proof::BaseCertificate::from_text(text)?;
-            let ok = kt_core::kind::base_proof::verify_base_certificate(&c);
+            let ok = kt_core::kind::base_proof::verify_base_certificate_with(&c, threads);
             (c.kind, c.digits, ok)
         }
         "kt-sparse-cert-1" => {
@@ -204,9 +204,9 @@ pub fn recheck_text(text: &str) -> Result<(String, String, u64), String> {
 }
 
 /// `kt recheck FILE`: the certificate checked again with plain GMP. (the JSON document, passed or not).
-pub fn recheck_file(path: &Path) -> (Value, bool) {
+pub fn recheck_file(path: &Path, threads: usize) -> (Value, bool) {
     let t = std::time::Instant::now();
-    let res = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display())).and_then(|s| recheck_text(&s));
+    let res = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display())).and_then(|s| recheck_text(&s, threads));
     let secs = t.elapsed().as_secs_f64();
     let file = path.display().to_string();
     match res {
@@ -432,15 +432,15 @@ pub(crate) mod tests {
         let form = kt_core::family::Form { k: 3u32.into(), m: 6 };
         riesel.prove(&form, &[5], 0.0, &certs.join("r.cert")).unwrap();
         let text = std::fs::read_to_string(certs.join("r.cert")).unwrap();
-        assert_eq!(recheck_text(&text), Ok(("kt-cert-2".into(), "riesel".into(), 3)));
-        let (v, ok) = recheck_file(&certs.join("r.cert"));
+        assert_eq!(recheck_text(&text, 1), Ok(("kt-cert-2".into(), "riesel".into(), 3)));
+        let (v, ok) = recheck_file(&certs.join("r.cert"), 1);
         assert!(ok && v["ok"] == true && v["kind"] == "riesel", "{v}");
         // A changed witness fails.
         let bad = text.replace("x = 5", "x = 7");
-        assert!(recheck_text(&bad).is_err());
-        assert!(recheck_text("hello").is_err());
-        assert!(recheck_text("format = kt-cert-9\n").unwrap_err().contains("unknown format"));
-        let (v, ok) = recheck_file(&certs.join("none.cert"));
+        assert!(recheck_text(&bad, 1).is_err());
+        assert!(recheck_text("hello", 1).is_err());
+        assert!(recheck_text("format = kt-cert-9\n", 1).unwrap_err().contains("unknown format"));
+        let (v, ok) = recheck_file(&certs.join("none.cert"), 1);
         assert!(!ok && v["ok"] == false, "{v}");
         std::fs::remove_dir_all(&d).ok();
     }
@@ -460,19 +460,19 @@ pub(crate) mod tests {
             let path = certs.join(format!("{}.cert", kind.name()));
             prove_find(kind, level, c, a, 0.0, &path).unwrap();
             let text = std::fs::read_to_string(&path).unwrap();
-            assert_eq!(recheck_text(&text), Ok(("kt-sparse-cert-1".into(), kind.name().into(), digits)), "{text}");
-            let (v, ok) = recheck_file(&path);
+            assert_eq!(recheck_text(&text, 1), Ok(("kt-sparse-cert-1".into(), kind.name().into(), digits)), "{text}");
+            let (v, ok) = recheck_file(&path, 1);
             assert!(ok && v["format"] == "kt-sparse-cert-1", "{v}");
             // Another base that meets the test's conditions proves the same prime; a = 1 meets none.
             let bad = text.replace(&format!(", a = {a}\n"), ", a = 1\n");
-            assert!(recheck_text(&bad).is_err(), "{bad}");
+            assert!(recheck_text(&bad, 1).is_err(), "{bad}");
         }
         // 6^4 + 1 = 1297 (gfermat, b 6, n 2).
         let gf = &kt_core::kind::base::GFERMAT;
         let out = kt_core::basehunt::test_candidate(gf, 6, 2).unwrap();
         let path = certs.join("gf.cert");
         kt_core::kind::base_proof::prove_find(gf, 6, 2, &out.proofs, 0.0, &path).unwrap();
-        assert_eq!(recheck_text(&std::fs::read_to_string(&path).unwrap()), Ok(("kt-base-cert-1".into(), "gfermat".into(), 4)));
+        assert_eq!(recheck_text(&std::fs::read_to_string(&path).unwrap(), 3), Ok(("kt-base-cert-1".into(), "gfermat".into(), 4)));
         std::fs::remove_dir_all(&d).ok();
     }
 

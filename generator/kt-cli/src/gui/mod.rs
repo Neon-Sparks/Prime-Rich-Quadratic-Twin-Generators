@@ -704,6 +704,11 @@ impl Gui {
         }
     }
 
+    /// `--threads` with the settings' number of threads, when one is set (else the program takes all).
+    fn threads_args(&self) -> Vec<String> {
+        settings::load(&self.dir).and_then(|s| s.threads).map(|t| vec!["--threads".to_string(), t.to_string()]).unwrap_or_default()
+    }
+
     /// The re-checks the window has made, by find (`<tag>/<certificate>`), from `checks.json`.
     fn checks(&self) -> Value {
         std::fs::read_to_string(self.dir.join("checks.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| json!({}))
@@ -724,7 +729,8 @@ impl Gui {
             Ok(x) => x,
             Err(e) => return error(e.0, e.1, e.2),
         };
-        let args = vec!["recheck".to_string(), path.display().to_string(), "--json".to_string()];
+        let mut args = vec!["recheck".to_string(), path.display().to_string(), "--json".to_string()];
+        args.extend(self.threads_args());
         let t = Instant::now();
         let own = match self.kt(&args) {
             Ok((_, out, msg)) => match serde_json::from_slice::<Value>(&out) {
@@ -795,6 +801,7 @@ impl Gui {
             };
             let Some(n) = whole("n", 64) else { return error(400, "bad_request", "Give n as a whole number.") };
             args.extend(["--b".into(), b.to_string(), "--n".into(), n.to_string()]);
+            args.extend(self.threads_args());
         }
         let results = self.results();
         args.extend(["--results".into(), results.display().to_string()]);

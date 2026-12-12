@@ -42,6 +42,10 @@ In preparation.
   were tried on one small find of each of these kinds (151 to 482 digits): PFGW proved all eight numbers.
 - **The window's Check again runs without gmpy2.** It runs the separate checker with any Python 3 and says which
   arithmetic was used; without gmpy2 it says the check can take minutes for large numbers and how to install it.
+- **Proofs of the powers of a base are re-checked on several threads.** The re-check of a certificate of
+  `gfermat`, `cyclo-plus`, `cyclo-minus` and `cyclo` runs its full-length calculations side by side: in a hunt on
+  the hunt's threads, in `kt prove` and `kt recheck` on `--threads` (new there; default all logical CPUs), and in
+  the window's Check again on the threads of Settings. The checks and the verdicts are the same.
 - **Tests.** Certificates with one field changed are refused by `kt` and by the checker in both arithmetics, for
   every kind.
 
