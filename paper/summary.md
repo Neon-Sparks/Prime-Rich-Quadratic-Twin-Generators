@@ -80,12 +80,12 @@ by the checker. T57 missed one of its predictions, and found small faults in the
 mended. For 63 of the spiral primes no second proving program was available here: two other programs confirmed that
 they are very likely prime, and the checker confirmed the certificates.
 
-The graphics card can now test the first number of the powers of a base, with exact arithmetic and the same
-self-check as the processor. Whole tests were compared with a trusted method only up to level n = 16; above that
+The graphics card can now test the powers of a base (from version 0.7.0 all four kinds, and both numbers of the
+twin kind), with exact arithmetic and the same self-check as the processor. Whole tests were compared with a trusted method only up to level n = 16 (n = 13 for the −1 numbers); above that
 only short pieces were, and no whole test above n = 16 has finished. The sieves that remove candidates were rebuilt
 to reach deeper with less memory, and checked to keep the same candidates. We have not yet timed the card for
 these kinds, the new sieves, or any of the new kinds in a recorded test, so we give no speeds. The card does not
-yet run the other kinds. Only small sizes (a few thousand digits) were tried. Section 5.10 of the paper has the
+yet run the seven other new kinds; an exact test for them is written and checked but not yet used. Hunts were run only at small sizes (a few thousand digits). Section 5.10 of the paper has the
 details.
 
 ## How we kept ourselves honest

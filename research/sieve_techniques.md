@@ -462,3 +462,51 @@ break showed that the progression test compared the generator with itself, so it
 filtered by p mod m = 1. That break also made the square-root routines loop forever on a composite modulus. Every
 square-root and root-of-unity search is now bounded, and each result is checked; a composite gives "no root" (a
 test feeds Carmichael numbers and products of primes 1 mod 2^k). Before the fix, that test hung under a time limit.
+
+## 7. Design (12 Dec 2026, not built): sieve depth from the cost of a test, for the eleven newer kinds
+
+**The fault.** These kinds take their depth from a fixed rule, `auto_depth` = 2^20·(D/100)² with D the digits of
+the window's first number, kept within 2^20 and 2^62, and sieve to it in one stage with no time check. The cost of
+a test plays no part. A trial with 0.7.0 (unregistered; `cyclo-minus`, n = 11, 400 values of b, on the card) sieved
+to 8,136,790,481 in 227 s on 12 threads and removed 356, about 7.7 thread-seconds per removed b, while the card's
+trial gave 0.063 s per test and 25 tests were made. The −1 cyclotomic number has no progression of allowed primes
+(about half of all primes can divide it, each needing a root), so its sieve is dear; `gfermat` at the same level
+sieved 2,000 b in 1.5 s.
+
+**Why the fixed rule over-sieves.** The stage from B/2 to B costs about c·B/(2 ln B) thread-seconds (c the cost
+per prime) and removes about S·ln 2/ln B of S survivors, so the cost per removed candidate grows in proportion to
+B/S. For the trial (c ≈ 7.5e-6 thread-s per prime, S ≈ 44) the last stage cost about 1,000 thread-seconds per
+removed b against a card test worth about 0.76 thread-seconds. The balance point is near B = 6·10^6: about 0.3 s of
+sieving, about 64 survivors in place of 44. These figures come from the formulas and one unregistered run; they
+are estimates.
+
+**Kinds at risk, from the formulas (not measured):** `cyclo-minus` and `cyclo` (the −1 number); `roof` (every prime
+from 5); `gmult` (every prime 1 mod 4, small windows). Probably fine: `gfermat`, `cyclo-plus`, `gm-norm`, `em-norm`,
+`gspiral`, `espiral` (progressions of allowed primes).
+
+**The rule proposed (`--depth auto`).** Sieve to 2^16 and time it. Then stage by stage, doubling: predict the next
+stage's cost from the last measured stage, predict its removals from the kind's sieve-factor model (not from
+counts, which are too small in windows of a few hundred), and run the stage only if the predicted cost per removed
+candidate is below the value V of removing one. V, in thread-seconds, is f·(t_first + Σ P(earlier members
+prime)·t_j): on the processor t_first is the measured time of a test; on the card it is the card's time per test
+times the threads, since the sieve and the card do not run at once; f is the share of survivors the hunt expects to
+test (1 for a whole range; less with a target of finds, a time cap or a cap on tests). Bounds 2^16 and 2^62; stop
+also if the sieve's time would pass half the predicted time of the tests; a window so small that testing everything
+costs less than the first stage stops there. An explicit `--depth` is obeyed as now. On resume the depth reached is
+kept and the window is not sieved again (the order of tests is a seeded shuffle of the survivors). Records written
+under the old rule keep it.
+
+**What cannot stay identical.** With a target of finds, the order of tests is a shuffle of the survivors, so a
+different depth can change which prime is found first. Over a whole range the finds are the same at any depth.
+Tests of the rule must compare whole ranges.
+
+**Tests without timing:** the stopping decision as a pure function with injected stage times, survivors and test
+time (the trial's numbers must give a depth near 2^22 to 2^23; a tiny window stops at 2^16; an explicit depth is
+obeyed; the card's weight is applied; an old record resumes unchanged; two fixed depths over a whole range give the
+same finds). **A recorded test of the gain** (to register first): the trial command on 0.7.0 and on the new build,
+on the card and on the processor, with `gfermat`, `roof` and `gmult` as controls, three runs each, recording sieve
+time, tests, test time, total time, depth, survivors and finds.
+
+**To check as well:** in the K·2^m hunts on a card the time of a test is a wall-clock figure (1 / tests per
+second) compared with thread-seconds of sieving, which may stop the sieve too early by up to the number of
+threads.

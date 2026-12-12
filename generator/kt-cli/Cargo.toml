@@ -1,6 +1,6 @@
 [package]
 name = "kt-cli"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 rust-version = "1.89"
 description = "kt, the program: hunts for primes of the form K*2^m -/+ 1 of nine kinds on the processor or a graphics card, proofs of given numbers, and the window front end"
