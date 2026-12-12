@@ -422,7 +422,13 @@ pub(crate) fn estimate_plan(v: &Value, rates: &[rates::Rate], today: &str) -> Re
         let (lo, hi) = crate::front::card_digits(40);
         let (_, most) = crate::front::general_card_bits();
         let card_takes = (power2 && (lo..=hi).contains(&digits)) || (kind.sparse().is_some() && (20..=most).contains(&digits));
-        let Some(b) = rates::pick(rates, device, &key, digits, card_takes) else { return Ok(None) };
+        // The newer kinds under Automatic: the device a hunt would take, by its own rule.
+        let picked = if !power2 && device == "auto" {
+            rates::pick_decided(rates, &key, digits, card_takes, stop.minutes.map(|m| m * 60.0))
+        } else {
+            rates::pick(rates, device, &key, digits, card_takes)
+        };
+        let Some(b) = picked else { return Ok(None) };
         args.extend(["--rate".into(), b.rate.to_string(), "--device".into(), b.device.clone()]);
         let basis = if b.exact { "measured" } else { "scaled" };
         EstimatePlan { args, basis, basis_digits: Value::from(b.measured_digits), basis_date: Value::from(b.date), keep: None }

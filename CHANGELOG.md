@@ -41,16 +41,22 @@ In preparation.
   a test and says so. `--device auto` chooses between the card and the processor for these kinds (next point).
 - **`--device auto` measures both devices for the eleven newer kinds.** For the kinds of a base b, the sparse kinds
   and the spiral kinds, `auto` (the default) no longer always gives the processor. Where a card is found and takes
-  the hunt's numbers, the processor's tests per second with the hunt's threads are measured (one whole test on each
-  of the hunt's threads at once, the tests over the time to the last finish; scaled from one thread where one test
-  would take over 30 seconds or over 5% of the hunt's predicted time, and said so in `cpu_rate_source`) and compared
-  with the card's short trial at the hunt's largest size; the card is taken when it makes at least 90% of the processor's
-  rate, so a tie goes to the card. No card, a hunt the card does not take, a failed check, or a hunt whose work ahead
-  would take the processor less than about ten seconds runs on the processor. One line says the choice, both rates
+  the hunt's numbers, a few of the hunt's tests are timed on one thread, on numbers of the size the card's trial uses
+  (at most three, fewer where one takes over 30 seconds). A hunt whose work ahead would take the processor less than
+  about ten seconds at that time runs on the processor with nothing more measured. Otherwise the processor's tests
+  per second with the hunt's threads are measured (one whole test on each of the hunt's threads at once, the tests
+  over the time to the last finish; scaled from one thread where one test would take over 30 seconds or over 5% of
+  the hunt's predicted time, or the run gives no rate, and said so in `cpu_rate_source`) and compared with the card's
+  short trial; the card is taken when it makes at least 90% of the processor's rate, so a tie goes to the card. No
+  card, a hunt the card does not take, or a failed check runs on the processor. For the powers of a base the hunt
+  then uses the times taken for the choice instead of timing them again. One line says the choice, both rates
   and why (a rate estimated from part of a test is said to be one); the `device` event carries the rates, and each
   session run under `auto` and the record of a tag it made keep the choice in a new optional field, `device_choice`.
-  A resumed tag keeps the device of its last session; records made before keep loading and resume as before.
-  `kt estimate --device auto` and the window's estimates of these kinds make the same choice and say why. The finds,
+  A resumed tag keeps the device of its last session. Older records still load; one case changes: a tag made with
+  `--device gpu` by an earlier version and resumed with `--device auto` now stays on the card, where an earlier
+  version moved it to the processor.
+  `kt estimate --device auto` (by the same work rule and threads) and the window's estimates of these kinds make the
+  same choice and say why. The finds,
   certificates and counts are those of the processor's hunt whatever is chosen. Where the card overtakes the
   processor is left to a registered test (T59).
 - **The command line and the window.** `kt kinds --json` gives these kinds `limits.gpu` (from 20 digits to the

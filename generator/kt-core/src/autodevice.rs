@@ -60,12 +60,17 @@ impl CpuRate {
 
     /// The rate compared with the card's: the measured one where there is one, else the scaled one.
     pub fn rate(&self) -> f64 {
-        self.on_threads.unwrap_or(self.scaled)
+        self.good_on_threads().unwrap_or(self.scaled)
+    }
+
+    /// The rate measured on the threads where it is a rate (above 0 and finite).
+    fn good_on_threads(&self) -> Option<f64> {
+        self.on_threads.filter(|r| *r > 0.0 && r.is_finite())
     }
 
     /// The `cpu_rate_source` of [`CpuRate::rate`].
     pub fn source(&self) -> &'static str {
-        if self.on_threads.is_some() {
+        if self.good_on_threads().is_some() {
             ON_THREADS
         } else {
             SCALED
@@ -95,28 +100,72 @@ pub fn skip_on_threads(run_seconds: f64, scaled: f64, work: Work) -> Option<Stri
 
 /// The processor's rate for the comparison with `threads` threads: `run_seconds`, the single-thread time of one run
 /// of `tests_per_run` tests; `run`, which runs one on every thread at once and gives the tests per second. With one
-/// thread the two are the same and nothing more is run; where [`skip_on_threads`] says so, the scaled rate with the
-/// reason.
+/// thread the two are the same and nothing more is run; a hunt that is tiny by the scaled figure ([`tiny`]) runs
+/// nothing more either (it takes the processor without a trial); where [`skip_on_threads`] says so, or the run gives
+/// no rate, the scaled rate with the reason.
 pub fn measure_cpu(run_seconds: f64, tests_per_run: f64, threads: usize, work: Work, run: &mut dyn FnMut() -> f64) -> CpuRate {
     let scaled = threads.max(1) as f64 * tests_per_run / run_seconds.max(1e-9);
     if threads <= 1 {
         return CpuRate::measured(scaled);
     }
-    match skip_on_threads(run_seconds, scaled, work) {
-        Some(why) => CpuRate { scaled, on_threads: None, note: Some(why) },
-        None => CpuRate { scaled, on_threads: Some(run()), note: None },
+    if tiny(Some(scaled), work).is_some() {
+        return CpuRate { scaled, on_threads: None, note: None };
+    }
+    if let Some(why) = skip_on_threads(run_seconds, scaled, work) {
+        return CpuRate { scaled, on_threads: None, note: Some(why) };
+    }
+    let r = run();
+    if r > 0.0 && r.is_finite() {
+        CpuRate { scaled, on_threads: Some(r), note: None }
+    } else {
+        CpuRate { scaled, on_threads: None, note: Some(format!("the run on all the hunt's threads gave no rate ({r})")) }
     }
 }
 
+/// The single-thread timing of a hunt's first tests stops after a test longer than this, in seconds (the median of
+/// fewer tests is taken): the timing is bounded at any size.
+pub const TIMING_CAP_SECONDS: f64 = 30.0;
+
+/// The seconds of `test` on each of `items` in turn on this thread, stopping after one longer than
+/// [`TIMING_CAP_SECONDS`].
+pub fn time_each<T>(items: &[T], test: &dyn Fn(&T)) -> Vec<f64> {
+    let mut out = Vec::new();
+    for x in items {
+        let t = std::time::Instant::now();
+        test(x);
+        let s = t.elapsed().as_secs_f64();
+        out.push(s);
+        if s > TIMING_CAP_SECONDS {
+            break;
+        }
+    }
+    out
+}
+
 /// The tests per second of `threads` threads started at once, thread i making `one(i)` tests: their sum over the wall
-/// time from the start to the last finish.
+/// time from the start to the last finish; NaN (no rate) where a thread failed.
 pub fn on_threads(threads: usize, one: &(dyn Fn(usize) -> u64 + Sync)) -> f64 {
     let t = std::time::Instant::now();
-    let made: u64 = std::thread::scope(|s| {
+    let made: Option<u64> = std::thread::scope(|s| {
         let hs: Vec<_> = (0..threads.max(1)).map(|i| s.spawn(move || one(i))).collect();
-        hs.into_iter().map(|h| h.join().unwrap_or(0)).sum()
+        hs.into_iter().map(|h| h.join().ok()).sum()
     });
-    made as f64 / t.elapsed().as_secs_f64().max(1e-9)
+    made.map_or(f64::NAN, |m| m as f64 / t.elapsed().as_secs_f64().max(1e-9))
+}
+
+/// The work ahead of a hunt, by one rule for `kt hunt` and `kt estimate`: at most `per_find` × the target of `finds`,
+/// `max_tests`, and `window_end` (the window's candidates, where the hunt stops at the end of its window); `seconds`
+/// its time cap. The tests are unknown where none of them bounds them.
+pub fn work_ahead(finds: Option<u64>, per_find: Option<f64>, max_tests: Option<u64>, window_end: Option<u64>, seconds: Option<f64>) -> Work {
+    let mut most: Option<u64> = max_tests;
+    let mut cap = |t: u64| most = Some(most.map_or(t, |m| m.min(t)));
+    if let (Some(f), Some(p)) = (finds, per_find.filter(|p| p.is_finite() && *p >= 0.0)) {
+        cap((f as f64 * p).ceil().min(u64::MAX as f64) as u64);
+    }
+    if let Some(n) = window_end {
+        cap(n);
+    }
+    Work { tests: most, seconds }
 }
 
 /// What is known of the card for the comparison.
@@ -415,6 +464,55 @@ mod tests {
         assert!(skip_on_threads(2.0, 6.0, Work::default()).is_none());
         // A run of a group of tests (the checked batch test): tests_per_run counts them.
         assert_eq!(measure_cpu(1.0, 8.0, 2, big, &mut || 3.0).scaled, 16.0);
+    }
+
+    /// A tiny hunt (by the scaled figure) runs nothing on the threads: the run is not made at all.
+    #[test]
+    fn tiny_hunt_runs_nothing_more() {
+        let mut runs = 0;
+        // 10,000 tests at 1,200 tests/s: about 8 s, tiny; one test (0.01 s) is far under 5% of it, so only the tiny
+        // rule keeps the run from being made.
+        let small = Work { tests: Some(10_000), seconds: None };
+        assert!(skip_on_threads(0.01, 1200.0, small).is_none());
+        let c = measure_cpu(0.01, 1.0, 12, small, &mut || {
+            runs += 1;
+            1.0
+        });
+        assert_eq!(runs, 0, "{c:?}");
+        assert_eq!((c.scaled, c.on_threads), (1200.0, None));
+        assert!(tiny(Some(c.scaled), small).is_some());
+    }
+
+    /// A run on the threads that gives no rate (0, NaN: a thread failed) falls back to the scaled figure, said so;
+    /// it never leaves the processor unmeasured.
+    #[test]
+    fn bad_rate_on_threads_falls_back_to_scaled() {
+        let big = Work { tests: Some(100_000), seconds: None };
+        for bad in [0.0, f64::NAN, -1.0, f64::INFINITY] {
+            let c = measure_cpu(0.5, 1.0, 12, big, &mut || bad);
+            assert_eq!((c.rate(), c.source()), (24.0, SCALED), "{bad}: {c:?}");
+            assert!(c.note.as_deref().is_some_and(|n| n.contains("gave no rate")), "{bad}: {c:?}");
+            let d = decide(&measured(10.0, true), Some(&c), big);
+            assert!(!d.card() && d.cpu_tests_per_second == Some(24.0), "{bad}: {d:?}");
+        }
+        // A CpuRate built with a bad figure on the threads also compares the scaled one.
+        let c = CpuRate { scaled: 24.0, on_threads: Some(f64::NAN), note: None };
+        assert_eq!((c.rate(), c.source()), (24.0, SCALED));
+        // A thread that panics: no rate.
+        let r = on_threads(2, &|i| if i == 1 { panic!("test: one thread fails") } else { 1 });
+        assert!(!(r > 0.0 && r.is_finite()), "{r}");
+    }
+
+    /// The hunt's work rule, shared by `kt hunt` and `kt estimate`: the target of finds times the tests per find,
+    /// `--max-tests`, the window where the hunt stops at its end, the time cap; unknown where nothing bounds it.
+    #[test]
+    fn work_ahead_rule() {
+        assert_eq!(work_ahead(Some(2), Some(30.0), None, None, None), Work { tests: Some(60), seconds: None });
+        assert_eq!(work_ahead(Some(2), Some(30.0), None, Some(50), None).tests, Some(50));
+        assert_eq!(work_ahead(None, Some(30.0), None, None, None).tests, None);
+        assert_eq!(work_ahead(Some(2), None, None, None, None).tests, None, "no tests per find: the target does not bound it");
+        assert_eq!(work_ahead(None, None, Some(7), Some(50), Some(5.0)), Work { tests: Some(7), seconds: Some(5.0) });
+        assert_eq!(work_ahead(Some(1), Some(f64::NAN), None, None, None).tests, None);
     }
 
     /// The threads run at once: two threads sleeping 200 ms each make about 2 / 0.2 tests per second, not 2 / 0.4.

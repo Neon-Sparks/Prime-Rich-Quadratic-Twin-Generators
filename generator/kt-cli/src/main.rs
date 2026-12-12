@@ -1893,7 +1893,7 @@ fn base_card_open(
 /// member's Fermat test on the path a hunt takes (the faster of GMP and the program's own checked test where that
 /// takes the window, GMP alone with `--reduce generic`), with the hunt's threads.
 fn base_auto(cfg: &mut HuntConfig, spec: &BaseSpec, index: usize) -> Result<Option<kt_gpu::base::BaseCardDevice>, String> {
-    use kt_core::basehunt::{fast_takes_plan, time_tests, BasePath};
+    use kt_core::basehunt::{processor_path, time_processor, BasePath};
     // A plan that cannot be made is the hunt's own error, given by the hunt.
     let Ok(plan) = kt_core::basehunt::plan_base(&cfg.target, spec) else { return Ok(None) };
     let path = cfg.results.join(format!("{}.json", cfg.tag));
@@ -1905,35 +1905,34 @@ fn base_auto(cfg: &mut HuntConfig, spec: &BaseSpec, index: usize) -> Result<Opti
     };
     let per = spec.kind.tests_per_find(plan.n, plan.ln_n, kt_core::costdepth::COST_START);
     let work = auto::work(cfg, plan.candidates, plan.explicit, Some(per));
-    let (tag, threads) = (cfg.tag.clone(), cfg.threads);
+    let (tag, threads, reduce) = (cfg.tag.clone(), cfg.threads, cfg.reduce);
     let label = spec.kind.members()[0].label();
-    // The path the processor would take: the faster on one thread (GMP alone where the fast path does not take the
-    // window); the run on all the threads uses it too.
+    // The path the processor would take, by the hunt's own rule from the same times ([`processor_path`]); the run on
+    // all the threads uses it too, and the times go on to the hunt where it runs on the processor.
     let path = std::cell::Cell::new(BasePath::Gmp);
+    let timed = std::cell::RefCell::new(None);
     let mut single = || {
-        let mut t = time_tests(&plan, BasePath::Gmp);
-        t.sort_by(f64::total_cmp);
-        let gmp = t[t.len() / 2];
-        let fast = if fast_takes_plan(&plan) { Some(time_tests(&plan, BasePath::Fast)[0]) } else { None };
-        let (p, per_test) = match fast {
-            Some(f) if f < gmp => (BasePath::Fast, f),
-            _ => (BasePath::Gmp, gmp),
-        };
+        let t = time_processor(&plan, reduce);
+        let (p, why, per_test) = processor_path(&plan, reduce, &t)?;
         path.set(p);
+        *timed.borrow_mut() = Some(t);
         let size = kt_core::basehunt::run_size(&plan, p);
-        let what = if p == BasePath::Fast { "the program's own checked test, a group of" } else { "GMP," };
-        human(&format!("[{tag}] processor: {per_test:.6} s per Fermat test of {label} on one thread ({what} {size} at a time)"));
+        human(&format!("[{tag}] processor: {per_test:.6} s per Fermat test of {label} on one thread ({why}; {size} at a time)"));
         Ok((per_test * size as f64, size as f64))
     };
     let mut all = || kt_core::basehunt::rate_on_threads(&plan, path.get(), threads);
-    auto::choose(
+    let card = auto::choose(
         cfg,
         existing.as_ref(),
         refusal,
         work,
         &mut auto::CpuProbe { single: &mut single, all: &mut all },
         &mut |c| base_card_open(c, spec, index, &|why| why),
-    )
+    )?;
+    if card.is_none() {
+        cfg.base_timed = timed.into_inner();
+    }
+    Ok(card)
 }
 
 /// `kt hunt record` for a kind of the base family: on the processor (GMP or the program's own checked test), or
@@ -1994,6 +1993,7 @@ fn cmd_hunt_base(t: Target, spec: BaseSpec, o: &HuntOpts, tag: String) -> Result
     let why = match (o.device.as_str(), cfg.device_choice.as_ref()) {
         ("gpu", _) => "asked for (--device gpu)",
         (_, Some(c)) => c.why.as_str(),
+        ("auto", None) => auto::NO_PLAN,
         _ => "asked for (--device cpu)",
     };
     auto::device_event(&o.device, card.as_ref().map(|c| c.base_name()), card.is_some().then_some(o.card), threads, why, cfg.device_choice.as_ref());
@@ -2100,6 +2100,7 @@ fn general_device_event(o: &HuntOpts, card: Option<&kt_gpu::general::GeneralCard
     let why = match (o.device.as_str(), choice) {
         ("gpu", _) => "asked for (--device gpu): the tests' powers on the graphics card's general engine, the bases, proofs and certificates on the processor",
         (_, Some(c)) => c.why.as_str(),
+        ("auto", None) => auto::NO_PLAN,
         _ => "asked for (--device cpu)",
     };
     auto::device_event(&o.device, card.map(|c| c.general_name()), card.is_some().then_some(o.card), threads, why, choice);
@@ -2237,7 +2238,7 @@ fn cmd_hunt_sparse(t: Target, spec: SparseSpec, o: &HuntOpts, tag: String) -> Re
             Ok(plan) => {
                 let per = kt_core::sparsehunt::window_tests_per_find(&plan, kt_core::costdepth::COST_START);
                 let work = auto::work(&cfg, plan.candidates, plan.explicit, Some(per));
-                general_auto(&mut cfg, front::sparse_card_sample(&plan), work, o.card, &mut || kt_core::sparsehunt::time_tests(&plan), &mut |t| kt_core::sparsehunt::rate_on_threads(&plan, t))?
+                general_auto(&mut cfg, front::sparse_card_sample(&plan), work, o.card, &mut || kt_core::sparsehunt::time_compared(&plan), &mut |t| kt_core::sparsehunt::rate_on_threads(&plan, t))?
             }
             Err(_) => None,
         },
@@ -2401,7 +2402,7 @@ fn cmd_hunt_spiral(t: Target, spec: SpiralSpec, o: &HuntOpts, tag: String) -> Re
             Ok(plan) => {
                 // No checked heuristic of how often these numbers are prime: the target of finds gives no bound.
                 let work = auto::work(&cfg, plan.candidates, plan.explicit, None);
-                general_auto(&mut cfg, front::spiral_card_sample(&plan), work, o.card, &mut || kt_core::spiralhunt::time_tests(&plan), &mut |t| kt_core::spiralhunt::rate_on_threads(&plan, t))?
+                general_auto(&mut cfg, front::spiral_card_sample(&plan), work, o.card, &mut || kt_core::spiralhunt::time_compared(&plan), &mut |t| kt_core::spiralhunt::rate_on_threads(&plan, t))?
             }
             Err(_) => None,
         },
@@ -2687,9 +2688,20 @@ fn run() -> Result<(), String> {
                 Ok(())
             }
         }
-        Cmd::Estimate { kind: AnyKind::Spiral(zk), a, device, card, no_trial, json, .. } => {
+        Cmd::Estimate { kind: AnyKind::Spiral(zk), a, device, card, threads, no_trial, hours, finds, json, .. } => {
             let (target, spec) = spiral_request(zk, &a)?;
-            let v = front::estimate_spiral(&target, &spec, &device, card, !no_trial, &mut |line| eprintln!("{line}"))?;
+            let ask = front::SpiralEstimateAsk {
+                target,
+                spec,
+                device,
+                card,
+                trial: !no_trial,
+                threads,
+                hours,
+                finds: finds.and_then(Finds::count),
+                until_stopped: finds == Some(Finds::Unlimited),
+            };
+            let v = front::estimate_spiral(&ask, &mut |line| eprintln!("{line}"))?;
             if json {
                 print_json(&v)
             } else {

@@ -902,26 +902,38 @@ pub fn timed_candidates(plan: &SparsePlan) -> Vec<u64> {
         .collect()
 }
 
-/// Seconds per test on [`timed_candidates`] (one thread, up to 3, the median taken by the caller).
+/// Seconds per test on [`timed_candidates`] (one thread, up to 3, stopping after a test longer than
+/// [`crate::autodevice::TIMING_CAP_SECONDS`]; the median taken by the caller).
 pub fn time_tests(plan: &SparsePlan) -> Vec<f64> {
-    let mut out: Vec<f64> = timed_candidates(plan)
-        .into_iter()
-        .map(|c| {
-            let t = Instant::now();
-            let _ = test_member(plan.kind, plan.level, c);
-            t.elapsed().as_secs_f64()
-        })
-        .collect();
+    time_on(plan, &timed_candidates(plan))
+}
+
+/// Seconds per test on `cs`, one thread, bounded as [`time_tests`]; [0.0] where there is none.
+fn time_on(plan: &SparsePlan, cs: &[u64]) -> Vec<f64> {
+    let mut out = crate::autodevice::time_each(cs, &|&c| {
+        let _ = test_member(plan.kind, plan.level, c);
+    });
     if out.is_empty() {
         out.push(0.0);
     }
     out
 }
 
-/// Tests per second with one whole test of [`timed_candidates`] on each of `threads` threads at once (thread i the
-/// i-th of them, round again), the wall time to the last finish: the processor's rate `--device auto` compares.
+/// The candidates `--device auto` compares the processor on: up to 3 of the kind from the end of the window (its
+/// largest numbers), the size the card's trial is made at, so that a wide window does not lean to the processor.
+pub fn compared_candidates(plan: &SparsePlan) -> Vec<u64> {
+    (0..plan.candidates).rev().map(|i| plan.c_of(i)).filter(|&c| plan.kind.check(plan.level, c).is_ok()).take(3).collect()
+}
+
+/// Seconds per test on [`compared_candidates`], one thread, bounded as [`time_tests`].
+pub fn time_compared(plan: &SparsePlan) -> Vec<f64> {
+    time_on(plan, &compared_candidates(plan))
+}
+
+/// Tests per second with one whole test of [`compared_candidates`] on each of `threads` threads at once (thread i
+/// the i-th of them, round again), the wall time to the last finish: the processor's rate `--device auto` compares.
 pub fn rate_on_threads(plan: &SparsePlan, threads: usize) -> f64 {
-    let cs = timed_candidates(plan);
+    let cs = compared_candidates(plan);
     if cs.is_empty() {
         return 0.0;
     }
@@ -2194,18 +2206,23 @@ mod tests {
         }
     }
 
-    /// 0.8.0, `--device auto`: the choice handed in by `kt hunt` (the card, by injected rates that favour it; then
-    /// the processor, by rates that favour it) goes into the session and into the record of the tag it made; a resume
-    /// with another choice adds it to its own session and leaves the record's. The finds are the processor's whatever
-    /// was chosen.
+    /// 0.8.0: the processor's rate `--device auto` compares is measured on the window's largest numbers (the size
+    /// of the card's trial), and the run on the threads gives a rate.
     #[test]
     fn rate_on_threads_measures() {
         let spec = ranged(&GM_NORM, None, 3, 700);
         let plan = plan_sparse(&target(0, 0), &spec).unwrap();
         let r = rate_on_threads(&plan, 2);
         assert!(r > 0.0 && r.is_finite(), "{r}");
+        let top: Vec<u64> = (3..700).rev().filter(|&p| GM_NORM.check(0, p).is_ok()).take(3).collect();
+        assert_eq!(compared_candidates(&plan), top);
+        assert!(time_compared(&plan).iter().all(|t| *t > 0.0));
     }
 
+    /// 0.8.0, `--device auto`: the choice handed in by `kt hunt` (the card, by injected rates that favour it; then
+    /// the processor, by rates that favour it) goes into the session and into the record of the tag it made; a resume
+    /// with another choice adds it to its own session and leaves the record's. The finds are the processor's whatever
+    /// was chosen.
     #[test]
     fn auto_choice_is_recorded() {
         let spec = ranged(&GM_NORM, None, 3, 700);

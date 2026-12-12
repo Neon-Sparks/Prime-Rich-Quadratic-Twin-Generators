@@ -740,40 +740,48 @@ pub fn test_on_device(kind: &SpiralKind, ps: &[SpiralParams], dev: &dyn GeneralD
     DeviceTested { outs, arith, made, handed, errors }
 }
 
-// Seconds per probable-prime test on the window's first candidates (one thread, up to 3, the median taken by the
-/// caller).
-pub fn time_tests(plan: &SpiralPlan) -> Vec<f64> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while out.len() < 3 && i < plan.candidates {
-        let p = plan.params(plan.a_of(i));
-        i += 1;
-        if plan.kind.check(&p).is_err() {
-            continue;
-        }
-        let n = plan.kind.value(&p);
-        let t = Instant::now();
-        let _ = prp_checked(&n, None);
-        out.push(t.elapsed().as_secs_f64());
-    }
+/// Up to 3 numbers of the window the kind takes: its first (`largest` false: the ones a hunt times for its cost
+/// rule), or its last, the largest (`largest` true: the size the card's trial is made at, which `--device auto`
+/// compares the processor on, so that a wide window does not lean to the processor).
+fn timed_values(plan: &SpiralPlan, largest: bool) -> Vec<Integer> {
+    let order: Box<dyn Iterator<Item = u64>> = if largest { Box::new((0..plan.candidates).rev()) } else { Box::new(0..plan.candidates) };
+    order
+        .map(|i| plan.params(plan.a_of(i)))
+        .filter(|p| plan.kind.check(p).is_ok())
+        .map(|p| plan.kind.value(&p))
+        .filter(|n| !largest || (*n >= 5 && n.is_odd()))
+        .take(3)
+        .collect()
+}
+
+/// Seconds per probable-prime test on `ns`, one thread, stopping after a test longer than
+/// [`crate::autodevice::TIMING_CAP_SECONDS`]; [0.0] where there is none.
+fn time_on(ns: &[Integer]) -> Vec<f64> {
+    let mut out = crate::autodevice::time_each(ns, &|n| {
+        let _ = prp_checked(n, None);
+    });
     if out.is_empty() {
         out.push(0.0);
     }
     out
 }
 
-/// Tests per second with one whole probable-prime test of the window's first candidates (up to 3, round again) on
+/// Seconds per probable-prime test on the window's first candidates (one thread, up to 3, bounded as [`time_on`];
+/// the median taken by the caller).
+pub fn time_tests(plan: &SpiralPlan) -> Vec<f64> {
+    time_on(&timed_values(plan, false))
+}
+
+/// Seconds per probable-prime test on the window's largest candidates (one thread, up to 3, bounded): the
+/// processor's single-thread time `--device auto` compares.
+pub fn time_compared(plan: &SpiralPlan) -> Vec<f64> {
+    time_on(&timed_values(plan, true))
+}
+
+/// Tests per second with one whole probable-prime test of the window's largest candidates (up to 3, round again) on
 /// each of `threads` threads at once, the wall time to the last finish: the processor's rate `--device auto` compares.
 pub fn rate_on_threads(plan: &SpiralPlan, threads: usize) -> f64 {
-    let mut ns = Vec::new();
-    let mut i = 0;
-    while ns.len() < 3 && i < plan.candidates {
-        let p = plan.params(plan.a_of(i));
-        i += 1;
-        if plan.kind.check(&p).is_ok() {
-            ns.push(plan.kind.value(&p));
-        }
-    }
+    let ns = timed_values(plan, true);
     if ns.is_empty() {
         return 0.0;
     }

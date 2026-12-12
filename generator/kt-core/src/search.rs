@@ -1827,6 +1827,10 @@ pub struct HuntConfig {
     /// the session keeps it, and so does the record of a tag it makes. None: no choice was made (`--device cpu` or
     /// `gpu`, a hunt made in code, the kinds of K·2^m ± 1).
     pub device_choice: Option<crate::autodevice::DeviceChoice>,
+    /// The processor's single-thread test times `--device auto` took for a hunt of the base family, handed on so
+    /// that a new tag on the processor does not time the same tests again (its `t_test` and its path). None: the
+    /// hunt times them itself.
+    pub base_timed: Option<crate::basehunt::BaseTimed>,
     /// From this many digits ([`PART_DIGITS`]) a batch on a staged device (a card) is saved in its middle to
     /// `<results>/<tag>.batch`, at points where its check has just passed and at least `part_secs` seconds apart
     /// ([`PART_SECS`]; zero: at every passed check), and a stop asked for (Ctrl+C, the time cap) ends that batch at
@@ -1901,6 +1905,7 @@ impl HuntConfig {
             trial_secs: 1.0,
             device_report: None,
             device_choice: None,
+            base_timed: None,
             part_digits: PART_DIGITS,
             part_secs: PART_SECS,
             next_window: None,

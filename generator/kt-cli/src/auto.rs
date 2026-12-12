@@ -22,6 +22,7 @@ pub struct Opened<D> {
 /// threads; `cpu1` the seconds of one test on one thread (the scaled figure is the threads over it); `cpuall` the
 /// tests per second of the run on all the threads. The card is still checked and tried (the hunt needs its batch);
 /// only the figures compared change. Not for users: it changes which device runs a hunt, never what the hunt finds.
+/// Read only in debug and test builds (the command-line tests run the debug binary); a release build ignores it.
 #[derive(Default)]
 struct Injected {
     card: Option<f64>,
@@ -32,6 +33,9 @@ struct Injected {
 
 fn injected() -> Injected {
     let mut i = Injected::default();
+    if !cfg!(debug_assertions) {
+        return i;
+    }
     let Ok(v) = std::env::var("KT_TEST_AUTO_RATES") else { return i };
     for part in v.split(',') {
         if let Some((k, r)) = part.split_once('=') {
@@ -47,6 +51,10 @@ fn injected() -> Injected {
     }
     i
 }
+
+/// The `why` of the device event where `--device auto` made no choice because the hunt's plan could not be made
+/// (the hunt then stops with that error).
+pub const NO_PLAN: &str = "--device auto: the hunt's range could not be planned (the hunt says why), so no device was measured; the processor";
 
 /// How the processor is measured for the comparison: `single` gives the seconds of one run on one thread and the
 /// tests in it (one test, or a group with the checked batch test); `all` runs one on each of the hunt's threads at
@@ -81,18 +89,12 @@ pub fn record_card(rec: &HuntRecord) -> Option<String> {
     }
 }
 
-/// The work ahead of a hunt for the tiny rule: at most `per_find` × the target of finds, `--max-tests`, and the
-/// window's candidates where the hunt stops at the end of its window; unknown where none of them bounds it.
+/// The work ahead of a hunt for the tiny rule ([`kt_core::autodevice::work_ahead`], the rule `kt estimate` uses
+/// too): the target of finds times `per_find`, `--max-tests`, and the window's candidates where the hunt stops at the
+/// end of its window.
 pub fn work(cfg: &HuntConfig, candidates: u64, explicit: bool, per_find: Option<f64>) -> Work {
-    let mut most: Option<u64> = cfg.max_tests;
-    let mut cap = |t: u64| most = Some(most.map_or(t, |m| m.min(t)));
-    if let (Some(f), Some(p)) = (cfg.twins, per_find.filter(|p| p.is_finite() && *p >= 0.0)) {
-        cap((f as f64 * p).ceil().min(u64::MAX as f64) as u64);
-    }
-    if !cfg.next_window.unwrap_or(!explicit) {
-        cap(candidates);
-    }
-    Work { tests: most, seconds: cfg.max_seconds }
+    let window_end = (!cfg.next_window.unwrap_or(!explicit)).then_some(candidates);
+    kt_core::autodevice::work_ahead(cfg.twins, per_find, cfg.max_tests, window_end, cfg.max_seconds)
 }
 
 /// `--device auto` for a hunt of the base, sparse or spiral family. `existing`: the tag's record when it is resumed;

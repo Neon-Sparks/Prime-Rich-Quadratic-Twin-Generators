@@ -191,17 +191,22 @@ the card cannot run the hunt or the processor is measurably faster for it:
 
 1. No card found, or the card does not take the hunt's numbers (the same refusals as `--device gpu`; for the powers
    of a base also `--reduce generic`): the processor.
-2. Otherwise the processor is measured. First a few of the hunt's tests are timed on one thread (the time the
-   sieve's cost rule uses). A hunt whose work ahead (its window, `--max-tests`, its target of finds, its time cap)
-   would take the processor less than about ten seconds at the threads over that time runs on the processor without
-   trying the card, since the card's start-up and trial would cost more than it could save. Otherwise one whole test
-   of the hunt (with the arithmetic the hunt would use: the program's own checked test of a group of numbers where it
-   is faster, else GMP) is run on each of the hunt's threads at once, and the processor's rate is the tests over the
-   time to the last finish: a processor with fewer cores than threads, or arithmetic held back by memory, makes fewer
-   than the threads times the tests of one thread. Where one test takes longer than 30 seconds on one thread, or more
-   than 5% of the hunt's predicted time, this run is skipped and the rate is scaled from one thread (the threads over
-   its time); the line and the record say which (`cpu_rate_source`: `measured on the hunt's threads` or `scaled from
-   one thread`) and why. With `--threads 1` the two are the same.
+2. Otherwise the processor is measured. First up to three of the hunt's tests are timed on one thread (fewer where
+   one takes longer than 30 seconds), on numbers of the size the card's trial uses: for the powers of a base the
+   window's first b, with the arithmetic a hunt on the processor would take, chosen by the hunt's own rule (the
+   program's own checked test of a group of numbers where it is faster, else GMP); for the sparse and spiral kinds the
+   window's largest numbers. A hunt whose work ahead (its window where it stops at the window's end, `--max-tests`,
+   its target of finds, its time cap) would take the processor less than about ten seconds at the threads over that
+   time runs on the processor without trying the card and without measuring anything more, since the card's start-up
+   and trial would cost more than it could save. Otherwise one whole test of the same numbers is run on each of the
+   hunt's threads at once, and the processor's rate is the tests over the time to the last finish: a processor with
+   fewer cores than threads, or arithmetic held back by memory, makes fewer than the threads times the tests of one
+   thread. Where one test takes longer than 30 seconds on one thread, or more than 5% of the hunt's predicted time,
+   or the run gives no rate, the rate is scaled from one thread (the threads over its time); the line and the record
+   say which (`cpu_rate_source`: `measured on the hunt's threads` or `scaled from one thread`) and why. With
+   `--threads 1` the two are the same. For the powers of a base, a hunt that then runs on the processor uses these
+   times for its own test time and path instead of timing them again; the sparse and spiral kinds time their own
+   tests for the sieve's cost rule (on the window's middle or first numbers) as before.
 3. Otherwise the card is checked against GMP and tried as with `--device gpu` (its rate on whole tests where one fits
    in the trial, else estimated from part of a test). The card is taken when it makes at least 90% of the
    processor's tests per second, so a tie or a small difference goes to the card; else the processor. A card that
@@ -213,8 +218,15 @@ One line says the choice, both rates and why (`--device auto: the hunt runs on t
 (its fields are listed in PROGRESS_JSON.md). A rate estimated from part of a test is said to be one and still decides.
 
 A resumed tag under `--device auto` keeps the device of its last session: the processor, or the card where it still
-runs the hunt (else the processor, with the reason). Give `--device cpu` or `--device gpu` to change it. Records
-made before this rule (with no `device_choice`) resume unchanged.
+runs the hunt (else the processor, with the reason). Give `--device cpu` or `--device gpu` to change it. This
+applies to records made before this rule (with no `device_choice`) too, and changes one case: a tag made with
+`--device gpu` by an earlier version and resumed with `--device auto` (the default) now goes on on the card, where an
+earlier version moved it to the processor. A tag made on the processor goes on on the processor, as before.
+
+`kt estimate --device auto` makes the same choice by the same rules (its `--finds` and `--hours` taking the place of
+the hunt's target and time cap, and its `--threads`), and says why in `device_choice`. The window, where it estimates
+from rates it has stored, applies the same comparison to them (the card at 90% of the processor's rate or more; a
+short time cap is too little work for the card).
 
 The choice changes the time of a hunt only: the finds, certificates and counts are those of the processor's hunt
 whatever is chosen. Where the card and the processor cross over differs per kind and per PC; the program measures

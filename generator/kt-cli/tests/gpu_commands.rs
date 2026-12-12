@@ -1035,6 +1035,141 @@ fn auto_compares_the_rate_on_the_hunts_threads() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// The kind of reason a `device_choice` gives, for comparing a hunt's with an estimate's (their figures differ).
+fn reason_class(why: &str) -> &'static str {
+    for (key, class) in [
+        ("no graphics card", "no card"),
+        ("too little", "tiny"),
+        ("--reduce generic", "generic"),
+        ("the card makes", "card faster or close"),
+        ("the processor makes", "processor faster"),
+    ] {
+        if why.contains(key) {
+            return class;
+        }
+    }
+    "other"
+}
+
+/// 0.8.0: `kt estimate` (default auto) names the device `kt hunt` takes for the same arguments, by the same work
+/// rule: a small whole range (tiny: the processor, no trial), a hunt capped by time, and a spiral hunt on two
+/// threads (the estimate on the threads asked for).
+#[test]
+fn estimate_choice_equals_the_hunts() {
+    let dir = results("auto_estimate");
+    // (kind, options of both, the hunt's own, the estimate's own)
+    type Case<'a> = (&'a str, Vec<&'a str>, Vec<&'a str>, Vec<&'a str>);
+    let cases: [Case; 3] = [
+        ("gfermat", vec!["--n", "11", "--b-lo", "140", "--b-hi", "200", "--finds", "none"], vec![], vec![]),
+        ("gm-norm", vec!["--digits", "300"], vec!["--minutes", "0.05"], vec!["--hours", "0.000833"]),
+        ("gspiral", vec!["--l", "4", "--b", "118", "--a-lo", "0", "--a-hi", "1500", "--finds", "none", "--threads", "2"], vec![], vec![]),
+    ];
+    for (i, (kind, common, hunt_only, est_only)) in cases.iter().enumerate() {
+        let r = dir.to_str().unwrap();
+        let tag = format!("e{i}");
+        let o = kt(&[&["hunt", "record", "--kind", kind][..], common, hunt_only, &["--depth", "1048576", "--tag", &tag, "--results", r]].concat(), false);
+        assert_eq!(o.status.code(), Some(0), "{kind}: {}", text(&o));
+        let hunt = record(&dir, &tag)["sessions"][0]["device_choice"].clone();
+        let o = kt(&[&["estimate", "--kind", kind][..], common, est_only, &["--json"]].concat(), false);
+        assert_eq!(o.status.code(), Some(0), "{kind}: {}", text(&o));
+        let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+        let est = &v["device_choice"];
+        assert_eq!(hunt["device"], est["device"], "{kind}: hunt {hunt} estimate {est}");
+        let (hw, ew) = (hunt["why"].as_str().unwrap(), est["why"].as_str().unwrap());
+        assert_eq!(reason_class(hw), reason_class(ew), "{kind}: hunt '{hw}', estimate '{ew}'");
+        assert_eq!(v["device"], est["device"], "{kind}");
+        if *kind == "gspiral" {
+            assert_eq!(v["threads"], 2, "{kind}: the estimate on the threads asked for");
+        }
+        if !kt_gpu::devices().is_empty() {
+            assert_eq!(reason_class(ew), "tiny", "{kind}: {ew}");
+        }
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// 0.8.0, with a card: the real measurement, no injected figure, for one kind of each family: both rates above 0
+/// and finite, their sources named, the processor measured on the hunt's threads, and the device the one
+/// [`decide`]'s rule gives for those rates (the card at 90% of the processor's rate or more). Each hunt is capped at
+/// half a minute so it is not tiny.
+#[test]
+fn auto_measures_both_devices() {
+    if kt_gpu::devices().is_empty() {
+        println!("skipped: no graphics card");
+        return;
+    }
+    let dir = results("auto_real");
+    let r = dir.to_str().unwrap();
+    // gfermat's run on one thread is a group of numbers on the checked test (seconds), so its cap is longer: one
+    // run must stay under 5% of the hunt's time to be run on the threads.
+    let mut on_threads = 0;
+    for (kind, range, minutes) in [
+        ("gfermat", vec!["--n", "11", "--b-lo", "1000", "--b-hi", "100000"], "3"),
+        ("gm-norm", vec!["--digits", "300"], "0.5"),
+        ("gspiral", vec!["--l", "64", "--b", "118", "--a-lo", "0", "--a-hi", "200000"], "0.5"),
+    ] {
+        let o = kt(&[&["hunt", "record", "--kind", kind][..], &range, &["--minutes", minutes, "--tag", kind, "--results", r]].concat(), false);
+        let out = text(&o);
+        assert_eq!(o.status.code(), Some(0), "{kind}: {out}");
+        let c = record(&dir, kind)["sessions"][0]["device_choice"].clone();
+        println!("{kind}: {c}");
+        let (card, cpu) = (c["card_tests_per_second"].as_f64().unwrap(), c["cpu_tests_per_second"].as_f64().unwrap());
+        assert!(card > 0.0 && card.is_finite() && cpu > 0.0 && cpu.is_finite(), "{kind}: {c}");
+        // Under load one test can pass 5% of the hunt's time; then the fallback must be named with its reason.
+        match c["cpu_rate_source"].as_str() {
+            Some("measured on the hunt's threads") => on_threads += 1,
+            Some("scaled from one thread") => assert!(c["why"].as_str().unwrap().contains("not run on all the hunt's threads"), "{kind}: {c}"),
+            _ => panic!("{kind}: no cpu_rate_source: {c}"),
+        }
+        assert!(["measured", "estimated from part of a test"].contains(&c["card_rate_source"].as_str().unwrap()), "{kind}: {c}");
+        let want = if card >= cpu * 0.9 { "gpu" } else { "cpu" };
+        assert_eq!(c["device"], want, "{kind}: {c}");
+        assert!(out.contains("processor: ") && out.contains("tests/s on"), "{kind}: {out}");
+    }
+    assert!(on_threads >= 1, "the run on the hunt's threads was made for no family");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// 0.8.0: where a hunt's range cannot be planned, the device event under auto says auto was asked and why the
+/// processor was named (not "asked for (--device cpu)"), and the hunt ends with its own error.
+#[test]
+fn auto_with_a_range_that_cannot_be_planned() {
+    let dir = results("auto_noplan");
+    let r = dir.to_str().unwrap();
+    for (kind, range) in [("gfermat", vec!["--n", "11", "--b-lo", "300", "--b-hi", "200"]), ("gm-norm", vec!["--p-lo", "900", "--p-hi", "800"])] {
+        let o = kt(&[&["hunt", "record", "--kind", kind][..], &range, &["--tag", "x", "--results", r, "--progress", "json"]].concat(), false);
+        assert_eq!(o.status.code(), Some(1), "{kind}: {}", text(&o));
+        let out = String::from_utf8_lossy(&o.stdout);
+        let dev: serde_json::Value = out.lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).find(|v| v["event"] == "device").unwrap_or_else(|| panic!("{kind}: no device event: {out}"));
+        assert_eq!(dev["asked"], "auto", "{kind}: {dev}");
+        let why = dev["why"].as_str().unwrap();
+        assert!(why.starts_with("--device auto: ") && !why.contains("--device cpu"), "{kind}: {why}");
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// 0.8.0, with a card: `--reduce generic` keeps a base hunt on the processor under auto, said why; and where one
+/// test is more than 5% of the hunt's predicted time (injected: 1 s a test, two threads, about 30 numbers), the run
+/// on the threads is skipped and the scaled figure decides, said so.
+#[test]
+fn auto_generic_and_the_share_skip() {
+    if kt_gpu::devices().is_empty() {
+        println!("skipped: no graphics card");
+        return;
+    }
+    let dir = results("auto_generic");
+    let range = vec!["--n", "11", "--b-lo", "140", "--b-hi", "200"];
+    let (out, rec) = newer_hunt("gfermat", &range, "g", &dir, &["--reduce", "generic"], &|a| kt(a, false));
+    assert!(out.contains("--device auto: --reduce generic runs GMP on the processor; the hunt runs on the processor"), "{out}");
+    assert_eq!(rec["sessions"][0]["device_choice"]["device"], "cpu");
+    let (out, rec) = newer_hunt("gfermat", &range, "s", &dir, &["--threads", "2"], &|a| kt_rates(a, false, "card=0.01,cpu1=1,cpuall=1000"));
+    let c = &rec["sessions"][0]["device_choice"];
+    assert_eq!(c["cpu_rate_source"], "scaled from one thread", "{c}");
+    assert!(c["why"].as_str().unwrap().contains("more than 5%"), "{c}");
+    assert!(out.contains("more than 5%"), "{out}");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// 0.8.0: a resumed tag keeps the device of its last session under `--device auto`. A record made before this
 /// change (on the processor, with no `device_choice`) goes on on the processor whatever the rates say, and its
 /// record is unchanged but for the new session; with a card, a card tag goes on on the card whatever the rates say.
@@ -1062,10 +1197,21 @@ fn auto_resume_keeps_the_device() {
         std::fs::remove_dir_all(&dir).ok();
         return;
     }
-    newer_hunt(kind, &range, "card", &dir, &["--device", "gpu", "--max-tests", &half], &|a| kt(a, false));
+    let (_, made) = newer_hunt(kind, &range, "card", &dir, &["--device", "gpu", "--max-tests", &half], &|a| kt(a, false));
+    assert!(made.get("device_choice").is_none(), "a record made with --device gpu has no device_choice");
     let (out, rec) = newer_hunt(kind, &range, "card", &dir, &[], &|a| kt_rates(a, false, "card=0.001,cpu=1000"));
     assert!(out.contains(&format!("--device auto: the hunt runs on the graphics card {}: tag card ran on the graphics card", cards[0].name)), "{out}");
     assert_eq!(rec["sessions"][1]["device"], cards[0].name.as_str());
+    assert_eq!(rec["sessions"][1]["device_choice"]["kept"], true, "{rec}");
     assert_eq!(finds_of(&rec), finds_of(&whole));
+    // A card tag resumed under auto where the card is gone: the processor, kept, with the reason; nothing lost.
+    newer_hunt(kind, &range, "gone", &dir, &["--device", "gpu", "--max-tests", &half], &|a| kt(a, false));
+    let (out, rec) = newer_hunt(kind, &range, "gone", &dir, &[], &|a| kt(a, true));
+    assert!(out.contains("tag gone ran on the graphics card") && out.contains("no graphics card") && out.contains("; the hunt runs on the processor"), "{out}");
+    let c = &rec["sessions"][1]["device_choice"];
+    assert_eq!((c["device"].as_str(), c["kept"].as_bool()), (Some("cpu"), Some(true)), "{c}");
+    assert_eq!(rec["sessions"][1]["device"], "cpu");
+    assert_eq!(finds_of(&rec), finds_of(&whole));
+    assert_eq!((&rec["tests_plus"], &rec["tests_minus"]), (&whole["tests_plus"], &whole["tests_minus"]));
     std::fs::remove_dir_all(&dir).ok();
 }

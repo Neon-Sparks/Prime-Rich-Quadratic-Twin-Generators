@@ -90,6 +90,24 @@ pub fn pick(rates: &[Rate], device: &str, sign: &str, digits: u64, card_takes: b
         .max_by(|a, b| a.exact.cmp(&b.exact).then(a.rate.total_cmp(&b.rate)))
 }
 
+/// Automatic for the kinds of the base, sparse and spiral families from stored rates, as `kt hunt --device auto`
+/// decides it ([`kt_core::autodevice::decide`]): each device's rate at the nearest stored size, scaled; the card only
+/// where `card_takes`; the card taken at 90% of the processor's rate or more, and not tried where the hunt's time cap
+/// (`seconds`) is too little work. One device alone where only its rate is stored.
+pub fn pick_decided(rates: &[Rate], sign: &str, digits: u64, card_takes: bool, seconds: Option<f64>) -> Option<Basis> {
+    use kt_core::autodevice::{decide, CardOffer, CpuRate, Work};
+    let cpu = pick(rates, "cpu", sign, digits, false);
+    let gpu = if card_takes { pick(rates, "gpu", sign, digits, true) } else { None };
+    match (cpu, gpu) {
+        (Some(c), Some(g)) => {
+            let offer = CardOffer::Measured { name: String::new(), tests_per_second: g.rate, whole: true };
+            let d = decide(&offer, Some(&CpuRate::measured(c.rate)), Work { tests: None, seconds });
+            Some(if d.card() { g } else { c })
+        }
+        (c, g) => c.or(g),
+    }
+}
+
 /// The rates with `r` in place of an older one of the same device, sign and size.
 pub fn put(rates: &mut Vec<Rate>, r: Rate) {
     rates.retain(|x| !(x.device == r.device && x.sign == r.sign && x.digits == r.digits));
@@ -183,6 +201,23 @@ mod tests {
 
     fn r(device: &str, sign: &str, digits: u64, rate: f64) -> Rate {
         Rate { device: device.into(), sign: sign.into(), digits, rate, date: "2026-12-10".into() }
+    }
+
+    /// 0.8.0: Automatic for the newer kinds with stored rates decides as a hunt does
+    /// ([`kt_core::autodevice::decide`]): the card within 10% of the processor is taken, past it the processor; a
+    /// short time cap is too little work to try the card; one device alone where only it is stored.
+    #[test]
+    fn automatic_for_the_newer_kinds_decides_as_a_hunt() {
+        let both = |cpu: f64, gpu: f64| vec![r("cpu", "N", 1000, cpu), r("gpu", "N", 1000, gpu)];
+        let dev = |rs: &[Rate], secs: Option<f64>| pick_decided(rs, "N", 1000, true, secs).map(|b| b.device);
+        assert_eq!(dev(&both(100.0, 95.0), None).as_deref(), Some("gpu"), "close: the card");
+        assert_eq!(dev(&both(100.0, 80.0), None).as_deref(), Some("cpu"));
+        assert_eq!(dev(&both(100.0, 1000.0), Some(5.0)).as_deref(), Some("cpu"), "tiny: the processor");
+        assert_eq!(dev(&both(100.0, 1000.0), Some(3600.0)).as_deref(), Some("gpu"));
+        assert_eq!(dev(&[r("gpu", "N", 1000, 5.0)], None).as_deref(), Some("gpu"));
+        assert_eq!(dev(&[r("cpu", "N", 1000, 5.0)], None).as_deref(), Some("cpu"));
+        assert_eq!(pick_decided(&both(100.0, 1000.0), "N", 1000, false, None).map(|b| b.device).as_deref(), Some("cpu"), "the card does not take the size");
+        assert!(pick_decided(&[], "N", 1000, true, None).is_none());
     }
 
     #[test]

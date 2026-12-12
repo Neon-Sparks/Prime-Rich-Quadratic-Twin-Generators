@@ -733,7 +733,8 @@ pub fn test_group_given(
 }
 
 /// Seconds per Fermat test of the first member on the window's first b (one thread): with GMP on each of the
-/// first 3 b; with the fast path one group of as many b as the lanes, its time divided among them.
+/// first 3 b, stopping after a test longer than [`crate::autodevice::TIMING_CAP_SECONDS`]; with the fast path one
+/// group of as many b as the lanes, its time divided among them.
 pub fn time_tests(plan: &BasePlan, path: BasePath) -> Vec<f64> {
     let m = plan.kind.members()[0];
     let count = match path {
@@ -742,15 +743,9 @@ pub fn time_tests(plan: &BasePlan, path: BasePath) -> Vec<f64> {
     };
     let bs: Vec<u64> = (0..plan.candidates.min(count)).map(|i| plan.b_of(i)).collect();
     match path {
-        BasePath::Gmp => bs
-            .iter()
-            .map(|&b| {
-                let v = m.value(b, plan.n);
-                let t = Instant::now();
-                let _ = prp(&v);
-                t.elapsed().as_secs_f64()
-            })
-            .collect(),
+        BasePath::Gmp => crate::autodevice::time_each(&bs, &|&b| {
+            let _ = prp(&m.value(b, plan.n));
+        }),
         BasePath::Fast => {
             let t = Instant::now();
             let _ = fermat_checked(m, &bs, plan.n);
@@ -811,9 +806,38 @@ pub fn choose_path(plan: &BasePlan, reduce: Reduce, gmp_seconds: f64) -> Result<
     choose_path_timed(plan, reduce, gmp_seconds).map(|(p, why, _)| (p, why))
 }
 
+/// The processor's single-thread test times of a new tag's first window, as a hunt takes them: the GMP times of
+/// [`time_tests`] and, where `--reduce` may take the program's own checked test and it takes the window, that path's
+/// time per test. Made once by `--device auto` and handed to the hunt ([`crate::search::HuntConfig::base_timed`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BaseTimed {
+    pub gmp: Vec<f64>,
+    pub fast: Option<f64>,
+}
+
+/// The times a new tag's hunt on the processor takes ([`BaseTimed`]): the GMP tests, and the fast path's group where
+/// [`choose_path_timed`] would time it.
+pub fn time_processor(plan: &BasePlan, reduce: Reduce) -> BaseTimed {
+    let gmp = time_tests(plan, BasePath::Gmp);
+    let fast = (matches!(reduce, Reduce::Vfft | Reduce::Auto | Reduce::Special) && fast_takes_plan(plan)).then(|| median(&time_tests(plan, BasePath::Fast)));
+    BaseTimed { gmp, fast }
+}
+
+/// The path a hunt on the processor takes, why, and its seconds per test, from times already taken: the one rule
+/// of [`choose_path_timed`] for the hunt and for `--device auto`'s comparison.
+pub fn processor_path(plan: &BasePlan, reduce: Reduce, timed: &BaseTimed) -> Result<(BasePath, String, f64)> {
+    choose_path_given(plan, reduce, median(&timed.gmp), timed.fast)
+}
+
 /// [`choose_path`] with the seconds per test of the path taken (GMP's as given; the fast path's timed on the
 /// window's first b), for the cost rule of `--depth auto`.
 pub fn choose_path_timed(plan: &BasePlan, reduce: Reduce, gmp_seconds: f64) -> Result<(BasePath, String, f64)> {
+    choose_path_given(plan, reduce, gmp_seconds, None)
+}
+
+/// [`choose_path_timed`] with the fast path's seconds per test given where it was timed already (None: timed here).
+fn choose_path_given(plan: &BasePlan, reduce: Reduce, gmp_seconds: f64, fast_given: Option<f64>) -> Result<(BasePath, String, f64)> {
+    let fast_time = || fast_given.unwrap_or_else(|| median(&time_tests(plan, BasePath::Fast)));
     let m = plan.kind.members()[0];
     let takes = fast_takes_plan(plan);
     let limit = || match crate::vsq::base::fast_limit(m, plan.n) {
@@ -834,11 +858,11 @@ pub fn choose_path_timed(plan: &BasePlan, reduce: Reduce, gmp_seconds: f64) -> R
         Reduce::Fft => Err(format!("kind {}: --reduce takes auto, vfft (the program's own checked test) or generic (GMP)", plan.kind.name())),
         _ if !takes => Ok((BasePath::Gmp, no_fast(), gmp_seconds)),
         Reduce::Vfft => {
-            let fast = median(&time_tests(plan, BasePath::Fast));
+            let fast = fast_time();
             Ok((BasePath::Fast, "the program's own checked test, as asked (--reduce vfft)".into(), fast))
         }
         _ => {
-            let fast = median(&time_tests(plan, BasePath::Fast));
+            let fast = fast_time();
             Ok(if fast < gmp_seconds {
                 (BasePath::Fast, format!("the program's own checked test: {fast:.6} s per test against {gmp_seconds:.6} s with GMP"), fast)
             } else {
@@ -1054,7 +1078,11 @@ pub(crate) fn hunt_base_locked(
                 d.fermat(m, &on_card, plan.n).map_err(|e| format!("graphics card {}: {e}", d.base_name()))?;
                 (vec![t.elapsed().as_secs_f64() / on_card.len() as f64], "the card, per test of a group")
             }
-            _ => (time_tests(&plan, BasePath::Gmp), "GMP"),
+            // 0.8.0: the times `--device auto` took for this tag, where it took them (nothing timed twice).
+            _ => match &cfg.base_timed {
+                Some(t) => (t.gmp.clone(), "GMP, timed for --device auto"),
+                None => (time_tests(&plan, BasePath::Gmp), "GMP"),
+            },
         };
         let t_test = median(&t_samples);
         say(&format!("[{}] t_test = {t_test:.6} s (median of {t_samples:?}, {timed_on})", cfg.tag));
@@ -1063,7 +1091,10 @@ pub(crate) fn hunt_base_locked(
         let first_value = match card {
             Some(_) if !on_card.is_empty() || rate.is_some() => crate::costdepth::card_value(1.0 / t_test.max(1e-12), cfg.threads),
             _ => {
-                let (p, why, secs) = choose_path_timed(&plan, cfg.reduce, t_test)?;
+                let (p, why, secs) = match &cfg.base_timed {
+                    Some(t) => processor_path(&plan, cfg.reduce, t)?,
+                    None => choose_path_timed(&plan, cfg.reduce, t_test)?,
+                };
                 chosen = Some((p, why));
                 secs
             }
@@ -2120,6 +2151,28 @@ mod tests {
     /// 0.8.0, `--device auto`: the choice handed in by `kt hunt` goes into the session and into the record of the tag it
     /// made (the card's, with the device; then a resume on the processor by its own choice, which only its session
     /// keeps); the finds are those of the processor's hunt with GMP.
+    /// 0.8.0: the processor's times `--device auto` took are used by the hunt, not taken again: its `t_test` is
+    /// their median, its path the one [`processor_path`] gives from them (GMP or the program's own checked test), and
+    /// the cost rule's V that path's time.
+    #[test]
+    fn handed_times_are_used() {
+        let plan = plan_base(&target(0, 0), &ranged(&GFERMAT, 7, 2, 400)).unwrap();
+        let mut cases = vec![(Some(1.0), "generic", 0.0005)];
+        if fast_takes_plan(&plan) {
+            cases.push((Some(0.000001), "vfft", 0.000001));
+        }
+        for (i, (fast, path, v)) in cases.into_iter().enumerate() {
+            let rd = temp_results(&format!("handed{i}"));
+            let mut cfg = config(ranged(&GFERMAT, 7, 2, 400), 0, "t", &rd);
+            cfg.depth = DepthRule::Auto;
+            cfg.base_timed = Some(BaseTimed { gmp: vec![0.0004, 0.0005, 0.0006], fast });
+            let rec = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+            assert_eq!((rec.t_test, rec.sieve_value, rec.settings.reduce_resolved.as_str()), (0.0005, Some(v), path), "{fast:?}");
+            assert_eq!(processor_path(&plan, Reduce::Special, cfg.base_timed.as_ref().unwrap()).unwrap().2, v);
+            std::fs::remove_dir_all(&rd).ok();
+        }
+    }
+
     #[test]
     fn auto_choice_is_recorded() {
         let kind = &crate::kind::base::CYCLO_MINUS;
