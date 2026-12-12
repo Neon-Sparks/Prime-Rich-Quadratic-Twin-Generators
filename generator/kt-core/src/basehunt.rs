@@ -61,6 +61,8 @@ use rayon::prelude::*;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
+use crate::autodevice::TestTimes;
+use rug::Integer;
 
 /// What a hunt of the base family is asked for, besides the digits and the seed of its target.
 #[derive(Clone, Copy, Debug)]
@@ -732,10 +734,20 @@ pub fn test_group_given(
     Ok(outs)
 }
 
-/// Seconds per Fermat test of the first member on the window's first b (one thread): with GMP on each of the
-/// first 3 b, stopping after a test longer than [`crate::autodevice::TIMING_CAP_SECONDS`]; with the fast path one
-/// group of as many b as the lanes, its time divided among them.
+/// Seconds per Fermat test of the first member on the window's first b (one thread): see [`time_tests_timed`]; an
+/// estimate alone where one was made.
 pub fn time_tests(plan: &BasePlan, path: BasePath) -> Vec<f64> {
+    time_tests_timed(plan, path).list()
+}
+
+/// The single-thread times of the first member's Fermat test on the window's first b: with GMP whole tests on each
+/// of the first 3 b (stopping after one longer than [`crate::autodevice::TIMING_CAP_SECONDS`]); with the fast path
+/// one group of as many b as the lanes, its time divided among them. Where one test (with the fast path: the group's
+/// time per test) is predicted to take longer than [`crate::autodevice::WHOLE_TEST_BUDGET_SECONDS`], an estimate from
+/// part of one instead
+/// ([`estimate_gmp`], [`estimate_fast`]).
+pub fn time_tests_timed(plan: &BasePlan, path: BasePath) -> crate::autodevice::TestTimes {
+    use crate::autodevice::{note_estimated, time_bounded, TestTimes, WHOLE_TEST_BUDGET_SECONDS};
     let m = plan.kind.members()[0];
     let count = match path {
         BasePath::Gmp => 3,
@@ -743,15 +755,88 @@ pub fn time_tests(plan: &BasePlan, path: BasePath) -> Vec<f64> {
     };
     let bs: Vec<u64> = (0..plan.candidates.min(count)).map(|i| plan.b_of(i)).collect();
     match path {
-        BasePath::Gmp => crate::autodevice::time_each(&bs, &|&b| {
+        BasePath::Gmp => time_bounded(&bs, &|&b| estimate_gmp(&m.value(b, plan.n)), &|&b| {
             let _ = prp(&m.value(b, plan.n));
         }),
         BasePath::Fast => {
-            let t = Instant::now();
-            let _ = fermat_checked(m, &bs, plan.n);
-            vec![t.elapsed().as_secs_f64() / bs.len() as f64]
+            let group = bs.len().max(1) as f64;
+            // The budget is per test: a group of w tests is timed whole where it is predicted within w budgets.
+            let out = match estimate_fast(m, &bs, plan.n) {
+                Some(e) if e.seconds / group > WHOLE_TEST_BUDGET_SECONDS => {
+                    TestTimes { samples: Vec::new(), estimate: Some(crate::autodevice::Estimate { seconds: e.seconds / group, ..e }) }
+                }
+                _ => {
+                    let t = Instant::now();
+                    let _ = fermat_checked(m, &bs, plan.n);
+                    TestTimes::whole(vec![t.elapsed().as_secs_f64() / group])
+                }
+            };
+            note_estimated(out.estimate.is_some());
+            out
         }
     }
+}
+
+/// The time of GMP's Fermat test of v ([`prp`]: 3^(v−1) mod v by `pow_mod`) estimated from part of it.
+///
+/// **Why the scaling holds.** GMP's `pow_mod` costs a small fixed set-up (the residues of the base's window powers)
+/// plus, per bit of the exponent, a square and a share of a product modulo v (by REDC), each on operands of v's size
+/// and of a cost that does not depend on the values. So `pow_mod` with the top s bits of v − 1, over s, times the
+/// bits of v − 1, is the whole test. s starts at 8 and doubles until a call takes
+/// [`crate::autodevice::PART_SECONDS`] (or the calls [`crate::autodevice::PART_MAX_SECONDS`]), stopping early where
+/// the whole test is clearly within the budget. The set-up, and the smaller window GMP takes for a short exponent (a
+/// little more product per bit), make the estimate lean high, by little once s is some hundreds of bits.
+fn estimate_gmp(v: &Integer) -> crate::autodevice::Estimate {
+    use crate::autodevice::{Estimate, PART_MAX_SECONDS, PART_SECONDS, WHOLE_TEST_BUDGET_SECONDS};
+    let e = Integer::from(v - 1u32);
+    let bits = e.significant_bits().max(1);
+    let three = Integer::from(3u32);
+    let time_top = |s: u32| -> f64 {
+        let top = Integer::from(&e >> (bits - s.min(bits)));
+        let t = Instant::now();
+        let _ = three.clone().pow_mod(&top, v);
+        t.elapsed().as_secs_f64()
+    };
+    let mut s: u32 = 8.min(bits);
+    let (mut spent, mut timed) = (0.0, 0u64);
+    loop {
+        let secs = time_top(s);
+        spent += secs;
+        timed += u64::from(s);
+        let projected = secs / f64::from(s) * f64::from(bits);
+        let clearly_small = !crate::autodevice::in_parts_run() && s >= 256 && spent >= PART_SECONDS / 10.0 && projected <= WHOLE_TEST_BUDGET_SECONDS / 2.0;
+        if secs >= PART_SECONDS || spent >= PART_MAX_SECONDS || 2 * u64::from(s) > u64::from(bits) || clearly_small {
+            return Estimate { seconds: projected, steps_timed: timed, steps_whole: f64::from(bits), what: "exponent bits" };
+        }
+        s *= 2;
+    }
+}
+
+/// The checkpoint product's cost in steps of the chain, as [`crate::vsq::base`] chooses its blocks by it.
+const FAST_PRODUCT_COST: f64 = 10.0;
+
+/// The time of one group of the program's own checked test ([`fermat_checked`] on `bs`) estimated from part of it;
+/// None where the chain does not take them.
+///
+/// **Why the scaling holds.** The group's test is one chain step (a negacyclic square of every lane by FFT and the
+/// carries) per bit of the longest exponent, T, plus the Gerbicz–Li check's t products (each about
+/// [`FAST_PRODUCT_COST`] steps) and L more steps, (t, L) = [`crate::vsq::base::blocks`]`(T)`. A step's cost is that
+/// of its transforms, fixed by the length and not by the values; so the time of some steps of the same chain on the
+/// same numbers, scaled by those steps, is the group's time.
+fn estimate_fast(m: BaseMember, bs: &[u64], n: u32) -> Option<crate::autodevice::Estimate> {
+    let mut ch = vsq::base::BaseChain::new(m, bs, n, crate::fftsq::simd_in_use()).ok()?;
+    for lane in 0..bs.len() {
+        let x = Integer::from(ch.modulus(lane) >> 1u32) + 7u32;
+        ch.set(lane, &x);
+    }
+    let bits = bs.iter().map(|&b| (m.value(b, n) - 1u32).significant_bits()).max().unwrap_or(1);
+    let (t, l) = vsq::base::blocks(u64::from(bits));
+    let whole = (t * l + l) as f64 + FAST_PRODUCT_COST * t as f64;
+    let mut times3: Vec<bool> = (0..bs.len()).map(|i| i % 2 == 0).collect();
+    Some(crate::autodevice::time_part(whole, "steps", &mut || {
+        ch.step(&times3);
+        times3.iter_mut().for_each(|x| *x = !*x);
+    }))
 }
 
 /// The numbers one run of `path` tests on one thread, as [`time_tests`] times it: 1 with GMP, a group of as many b as
@@ -766,7 +851,57 @@ pub fn run_size(plan: &BasePlan, path: BasePath) -> u64 {
 /// Tests per second of the first member's Fermat test on `path` with one whole run (one number with GMP, a group with
 /// the fast path, as [`time_tests`] times them) on each of `threads` threads at once, the wall time to the last
 /// finish: the processor's rate `--device auto` compares.
+/// Where one test (with the fast path: the group's time per test) is predicted above
+/// [`crate::autodevice::WHOLE_TEST_BUDGET_SECONDS`], from parts of tests on every thread at once instead
+/// ([`rate_on_threads_parts`]), bounded at any size.
 pub fn rate_on_threads(plan: &BasePlan, path: BasePath, threads: usize) -> f64 {
+    let m = plan.kind.members()[0];
+    let per_test = match path {
+        BasePath::Gmp if plan.candidates > 0 => estimate_gmp(&m.value(plan.b_of(0), plan.n)).seconds,
+        BasePath::Fast => {
+            let bs = fast_group(plan);
+            estimate_fast(m, &bs, plan.n).map_or(0.0, |e| e.seconds / bs.len().max(1) as f64)
+        }
+        _ => 0.0,
+    };
+    if per_test > crate::autodevice::WHOLE_TEST_BUDGET_SECONDS {
+        rate_on_threads_parts(plan, path, threads)
+    } else {
+        rate_on_threads_whole(plan, path, threads)
+    }
+}
+
+/// The b of one group of the fast path, as [`time_tests_timed`] and the runs on the threads take them.
+fn fast_group(plan: &BasePlan) -> Vec<u64> {
+    (0..run_size(plan, BasePath::Fast).min(plan.candidates)).map(|i| plan.b_of(i)).collect()
+}
+
+/// Tests per second on `threads` threads at once from a part of a test on each: with GMP a part of `pow_mod`
+/// ([`estimate_gmp`]) on the window's first b (round again), with the fast path a part of the group's chain
+/// ([`estimate_fast`], its own steps, the group's time shared among its tests) on each thread.
+fn rate_on_threads_parts(plan: &BasePlan, path: BasePath, threads: usize) -> f64 {
+    let m = plan.kind.members()[0];
+    match path {
+        BasePath::Gmp => {
+            let vs: Vec<_> = (0..plan.candidates.min(3)).map(|i| m.value(plan.b_of(i), plan.n)).collect();
+            if vs.is_empty() {
+                return 0.0;
+            }
+            crate::autodevice::parts_on_threads(threads, &|i| estimate_gmp(&vs[i % vs.len()]).seconds)
+        }
+        BasePath::Fast => {
+            let bs = fast_group(plan);
+            if bs.is_empty() {
+                return 0.0;
+            }
+            crate::autodevice::parts_on_threads(threads, &|_| estimate_fast(m, &bs, plan.n).map_or(f64::NAN, |e| e.seconds / bs.len() as f64))
+        }
+    }
+}
+
+/// [`rate_on_threads`] from whole tests (one number with GMP, a group with the fast path) on each thread at once,
+/// the wall time to the last finish.
+fn rate_on_threads_whole(plan: &BasePlan, path: BasePath, threads: usize) -> f64 {
     let m = plan.kind.members()[0];
     match path {
         BasePath::Gmp => {
@@ -809,18 +944,41 @@ pub fn choose_path(plan: &BasePlan, reduce: Reduce, gmp_seconds: f64) -> Result<
 /// The processor's single-thread test times of a new tag's first window, as a hunt takes them: the GMP times of
 /// [`time_tests`] and, where `--reduce` may take the program's own checked test and it takes the window, that path's
 /// time per test. Made once by `--device auto` and handed to the hunt ([`crate::search::HuntConfig::base_timed`]).
+/// Where a time was estimated from part of a test (above [`crate::autodevice::WHOLE_TEST_BUDGET_SECONDS`]): `gmp`
+/// then holds the estimate alone, `gmp_estimate` says how it was made, and `fast_estimated` says the same of `fast`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BaseTimed {
     pub gmp: Vec<f64>,
     pub fast: Option<f64>,
+    pub gmp_estimate: Option<crate::autodevice::Estimate>,
+    pub fast_estimated: bool,
+}
+
+impl BaseTimed {
+    /// The GMP times as [`time_tests_timed`] gave them.
+    pub fn gmp_times(&self) -> crate::autodevice::TestTimes {
+        match self.gmp_estimate {
+            Some(e) => crate::autodevice::TestTimes { samples: Vec::new(), estimate: Some(e) },
+            None => crate::autodevice::TestTimes::whole(self.gmp.clone()),
+        }
+    }
 }
 
 /// The times a new tag's hunt on the processor takes ([`BaseTimed`]): the GMP tests, and the fast path's group where
-/// [`choose_path_timed`] would time it.
+/// [`choose_path_timed`] would time it. Notes for [`crate::autodevice::measure_cpu`] whether the time of the path a
+/// hunt would take ([`processor_path`]) is an estimate.
 pub fn time_processor(plan: &BasePlan, reduce: Reduce) -> BaseTimed {
-    let gmp = time_tests(plan, BasePath::Gmp);
-    let fast = (matches!(reduce, Reduce::Vfft | Reduce::Auto | Reduce::Special) && fast_takes_plan(plan)).then(|| median(&time_tests(plan, BasePath::Fast)));
-    BaseTimed { gmp, fast }
+    let gmp = time_tests_timed(plan, BasePath::Gmp);
+    let fast = (matches!(reduce, Reduce::Vfft | Reduce::Auto | Reduce::Special) && fast_takes_plan(plan)).then(|| time_tests_timed(plan, BasePath::Fast));
+    let timed = BaseTimed {
+        gmp: gmp.list(),
+        fast: fast.as_ref().map(crate::autodevice::TestTimes::seconds),
+        gmp_estimate: gmp.estimate,
+        fast_estimated: fast.as_ref().is_some_and(|f| f.estimate.is_some()),
+    };
+    let on_fast = matches!(processor_path(plan, reduce, &timed), Ok((BasePath::Fast, _, _)));
+    crate::autodevice::note_estimated(if on_fast { timed.fast_estimated } else { timed.gmp_estimate.is_some() });
+    timed
 }
 
 /// The path a hunt on the processor takes, why, and its seconds per test, from times already taken: the one rule
@@ -1069,23 +1227,24 @@ pub(crate) fn hunt_base_locked(
                 .collect(),
             _ => Vec::new(),
         };
-        let (t_samples, timed_on) = match (card, rate) {
-            (Some(_), Some(r)) => (vec![1.0 / r], "the card's batch trial, wall seconds per test"),
+        let (timed, timed_on) = match (card, rate) {
+            (Some(_), Some(r)) => (TestTimes::whole(vec![1.0 / r]), "the card's batch trial, wall seconds per test"),
             (Some(d), None) if !on_card.is_empty() => {
                 // The first call builds the kernels for the group's lanes (seconds on a card); time the second.
                 d.fermat(m, &on_card, plan.n).map_err(|e| format!("graphics card {}: {e}", d.base_name()))?;
                 let t = Instant::now();
                 d.fermat(m, &on_card, plan.n).map_err(|e| format!("graphics card {}: {e}", d.base_name()))?;
-                (vec![t.elapsed().as_secs_f64() / on_card.len() as f64], "the card, per test of a group")
+                (TestTimes::whole(vec![t.elapsed().as_secs_f64() / on_card.len() as f64]), "the card, per test of a group")
             }
-            // 0.8.0: the times `--device auto` took for this tag, where it took them (nothing timed twice).
+            // 0.8.0: the times `--device auto` took for this tag, where it took them (nothing timed twice). Whole
+            // tests where one fits the budget, else an estimate from part of a test (said, and no samples kept).
             _ => match &cfg.base_timed {
-                Some(t) => (t.gmp.clone(), "GMP, timed for --device auto"),
-                None => (time_tests(&plan, BasePath::Gmp), "GMP"),
+                Some(t) => (t.gmp_times(), "GMP, timed for --device auto"),
+                None => (time_tests_timed(&plan, BasePath::Gmp), "GMP"),
             },
         };
-        let t_test = median(&t_samples);
-        say(&format!("[{}] t_test = {t_test:.6} s (median of {t_samples:?}, {timed_on})", cfg.tag));
+        let (t_samples, t_test, t_estimated) = (timed.samples.clone(), timed.seconds(), timed.estimate.is_some());
+        say(&format!("[{}] t_test = {t_test:.6} s ({}, {timed_on})", cfg.tag, timed.words()));
         // V of the cost rule: on a card its wall seconds per test times the threads; on the processor the test of
         // the path this session will take. The later member of cyclo is tested only after a prime first member.
         let first_value = match card {
@@ -1165,18 +1324,19 @@ pub(crate) fn hunt_base_locked(
             "[{}] depth {}: {survivors} survivors of {}, expected {:.0} tests per {one}",
             cfg.tag, rec.depth, plan.candidates, rec.expected_tests_per_twin
         ));
-        emit(
-            "sieve_done",
-            serde_json::json!({
-                "window": 0,
-                "depth": rec.depth,
-                "survivors": survivors,
-                "candidates": plan.candidates,
-                "expected_tests_per_find": rec.expected_tests_per_twin,
-                "t_test": rec.t_test,
-                "seconds": rec.sieve_seconds,
-            }),
-        );
+        let mut done = serde_json::json!({
+            "window": 0,
+            "depth": rec.depth,
+            "survivors": survivors,
+            "candidates": plan.candidates,
+            "expected_tests_per_find": rec.expected_tests_per_twin,
+            "t_test": rec.t_test,
+            "seconds": rec.sieve_seconds,
+        });
+        if t_estimated {
+            done["t_test_estimated"] = serde_json::json!(true);
+        }
+        emit("sieve_done", done);
         write_record(&json_path, &rec)?;
         (rec, sieve, 0.0)
     };
@@ -2148,6 +2308,106 @@ mod tests {
         }
     }
 
+    /// Record sizes: the start-up timing of a hunt (`time_tests` with GMP), of `--device auto` and `kt estimate`
+    /// (`time_processor`, the path, then the processor's rate on the threads by
+    /// [`crate::autodevice::measure_cpu`]) returns in seconds at about 300,000 digits (n = 16), where one whole test
+    /// takes many minutes with GMP and with the program's own checked test; the times are then estimates, said so.
+    /// A watchdog stops the test process if the timing runs on.
+    #[test]
+    fn startup_timing_is_bounded_at_record_size() {
+        use crate::autodevice::{measure_cpu, watchdog, Work};
+        let _dog = watchdog(120.0, "the base family's start-up timing at 300,000 digits");
+        for kind in BASE_KINDS {
+            let plan = plan_base(&target(0, 0), &ranged(kind, 16, 38_000, 38_400)).unwrap();
+            let t0 = Instant::now();
+            let gmp = median(&time_tests(&plan, BasePath::Gmp));
+            let timed = time_processor(&plan, Reduce::Auto);
+            let (path, _, per_test) = processor_path(&plan, Reduce::Auto, &timed).unwrap();
+            let size = run_size(&plan, path) as f64;
+            let cpu = measure_cpu(per_test * size, size, 4, Work { tests: Some(1 << 20), seconds: None }, &mut || rate_on_threads(&plan, path, 4));
+            let secs = t0.elapsed().as_secs_f64();
+            let name = kind.name();
+            assert!(secs < 20.0, "{name}: the start-up timing took {secs:.1} s");
+            assert!(gmp > 60.0, "{name}: a whole GMP test at {} digits takes minutes, not {gmp} s", plan.digit_range.0);
+            assert!(per_test > 10.0, "{name}: {path:?} {per_test} s");
+            assert!(cpu.source().contains("estimated"), "{name}: {cpu:?}");
+        }
+    }
+
+    /// Record sizes: the processor's rate on all the hunt's threads (`rate_on_threads`, GMP and, where this processor
+    /// runs it, the program's own checked test) returns in seconds at about 300,000 digits (n = 16), measured from
+    /// parts of tests run on every thread at once. A watchdog stops the test process if it runs on.
+    #[test]
+    fn rate_on_threads_is_bounded_at_record_size() {
+        let _dog = crate::autodevice::watchdog(150.0, "the base family's rate on the threads at 300,000 digits");
+        for kind in BASE_KINDS {
+            let plan = plan_base(&target(0, 0), &ranged(kind, 16, 38_000, 38_400)).unwrap();
+            let paths = if fast_takes_plan(&plan) { vec![BasePath::Gmp, BasePath::Fast] } else { vec![BasePath::Gmp] };
+            for path in paths {
+                let t0 = Instant::now();
+                let r = rate_on_threads(&plan, path, 4);
+                let secs = t0.elapsed().as_secs_f64();
+                assert!(secs < 20.0, "{} {path:?}: the rate on the threads took {secs:.1} s", kind.name());
+                assert!(r > 0.0 && r < 4.0 / 10.0, "{} {path:?}: 4 threads make far less than a test in 10 s at this size: {r}", kind.name());
+            }
+        }
+    }
+
+    /// Where both are cheap (n = 10, about 3,400 digits), the rate on 4 threads from parts of tests is within a
+    /// factor of 2 either way of the rate from whole tests (or groups) on 4 threads, for GMP and the program's own
+    /// checked test (the best of two of each, as another program may share the processor).
+    #[test]
+    fn rate_from_parts_matches_whole_tests_on_threads() {
+        for kind in BASE_KINDS {
+            let plan = plan_base(&target(0, 0), &ranged(kind, 10, 2000, 2100)).unwrap();
+            let paths = if fast_takes_plan(&plan) { vec![BasePath::Gmp, BasePath::Fast] } else { vec![BasePath::Gmp] };
+            for path in paths {
+                let best = |f: &dyn Fn() -> f64| f().max(f());
+                let whole = best(&|| rate_on_threads_whole(&plan, path, 4));
+                let parts = best(&|| rate_on_threads_parts(&plan, path, 4));
+                let r = parts / whole;
+                assert!((0.5..=2.0).contains(&r), "{} {path:?}: {parts:.3} tests/s from parts against {whole:.3} from whole tests", kind.name());
+            }
+        }
+    }
+
+    /// The estimates from part of a test against whole tests where both are cheap (n = 10, about 3,400 digits, a
+    /// whole test or group under a second): for GMP's test and the program's own checked test (where this processor
+    /// runs it) the least of three estimates within a factor of 2 either way of the least of two whole runs (the least
+    /// of each, as another program may share the processor).
+    #[test]
+    fn estimate_matches_a_whole_test() {
+        let least = |f: &dyn Fn()| {
+            (0..2)
+                .map(|_| {
+                    let t = Instant::now();
+                    f();
+                    t.elapsed().as_secs_f64()
+                })
+                .fold(f64::INFINITY, f64::min)
+        };
+        for kind in BASE_KINDS {
+            let plan = plan_base(&target(0, 0), &ranged(kind, 10, 2000, 2100)).unwrap();
+            let m = kind.members()[0];
+            let v = m.value(plan.b_of(0), plan.n);
+            let whole = least(&|| {
+                let _ = prp(&v);
+            });
+            let est = (0..3).map(|_| estimate_gmp(&v)).min_by(|a, b| a.seconds.total_cmp(&b.seconds)).unwrap();
+            let r = est.seconds / whole;
+            assert!((0.5..=2.0).contains(&r), "{} GMP: estimate {:.4} s ({}) against a whole test of {whole:.4} s", kind.name(), est.seconds, est.words());
+            if fast_takes_plan(&plan) {
+                let bs: Vec<u64> = (0..run_size(&plan, BasePath::Fast)).map(|i| plan.b_of(i)).collect();
+                let whole = least(&|| {
+                    fermat_checked(m, &bs, plan.n).unwrap();
+                });
+                let est = (0..3).map(|_| estimate_fast(m, &bs, plan.n).unwrap()).min_by(|a, b| a.seconds.total_cmp(&b.seconds)).unwrap();
+                let r = est.seconds / whole;
+                assert!((0.5..=2.0).contains(&r), "{} fast: estimate {:.4} s ({}) against a whole group of {whole:.4} s", kind.name(), est.seconds, est.words());
+            }
+        }
+    }
+
     /// 0.8.0, `--device auto`: the choice handed in by `kt hunt` goes into the session and into the record of the tag it
     /// made (the card's, with the device; then a resume on the processor by its own choice, which only its session
     /// keeps); the finds are those of the processor's hunt with GMP.
@@ -2165,7 +2425,7 @@ mod tests {
             let rd = temp_results(&format!("handed{i}"));
             let mut cfg = config(ranged(&GFERMAT, 7, 2, 400), 0, "t", &rd);
             cfg.depth = DepthRule::Auto;
-            cfg.base_timed = Some(BaseTimed { gmp: vec![0.0004, 0.0005, 0.0006], fast });
+            cfg.base_timed = Some(BaseTimed { gmp: vec![0.0004, 0.0005, 0.0006], fast, ..Default::default() });
             let rec = hunt(&cfg, &AtomicBool::new(false)).unwrap();
             assert_eq!((rec.t_test, rec.sieve_value, rec.settings.reduce_resolved.as_str()), (0.0005, Some(v), path), "{fast:?}");
             assert_eq!(processor_path(&plan, Reduce::Special, cfg.base_timed.as_ref().unwrap()).unwrap().2, v);

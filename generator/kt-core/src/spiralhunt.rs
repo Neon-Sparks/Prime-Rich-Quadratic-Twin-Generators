@@ -46,7 +46,7 @@ use crate::proof::ArithStats;
 use crate::kind::sparse_proof::CheckStats;
 use crate::kind::spiral::{SpiralForm, SpiralKind, SpiralParams, COORD_LIMIT};
 use crate::search::{
-    auto_batch, emit_in, median, permute, progress_fields, read_record, remove_if_there, say_in, settings_diff,
+    auto_batch, emit_in, permute, progress_fields, read_record, remove_if_there, say_in, settings_diff,
     sieve_fields, window_seed, window_sieve_file, write_atomic, write_record, DepthRule, HuntConfig, HuntRecord, Rejected,
     Session, Settings, SplitMix64, StageRec, Target, Twin, WindowRec, RANGE_CAP, SEED_OFFSET,
 };
@@ -754,33 +754,79 @@ fn timed_values(plan: &SpiralPlan, largest: bool) -> Vec<Integer> {
         .collect()
 }
 
-/// Seconds per probable-prime test on `ns`, one thread, stopping after a test longer than
-/// [`crate::autodevice::TIMING_CAP_SECONDS`]; [0.0] where there is none.
-fn time_on(ns: &[Integer]) -> Vec<f64> {
-    let mut out = crate::autodevice::time_each(ns, &|n| {
+/// The probable-prime test times on `ns`, one thread: whole tests (stopping after one longer than
+/// [`crate::autodevice::TIMING_CAP_SECONDS`]) where one is predicted within
+/// [`crate::autodevice::WHOLE_TEST_BUDGET_SECONDS`], else an estimate from part of a test ([`estimate_prp`]); [0.0]
+/// where there is none.
+fn time_on(ns: &[Integer]) -> crate::autodevice::TestTimes {
+    let mut out = crate::autodevice::time_bounded(ns, &estimate_prp, &|n| {
         let _ = prp_checked(n, None);
     });
-    if out.is_empty() {
-        out.push(0.0);
+    if out.samples.is_empty() && out.estimate.is_none() {
+        out.samples.push(0.0);
     }
     out
 }
 
-/// Seconds per probable-prime test on the window's first candidates (one thread, up to 3, bounded as [`time_on`];
-/// the median taken by the caller).
+/// The time of one probable-prime test of n ([`prp_checked`]) estimated from part of it.
+///
+/// **Why the scaling holds.** The test is one step per bit of N − 1 (a square and a division by N, and for a 1 bit
+/// a product by 3 and a division), under the Gerbicz–Li check, which adds about 2√bits steps (a product per block of
+/// √bits steps, and √bits squarings of the check); the rest is a few operations. Every step is the same GMP
+/// arithmetic on operands of N's size, whose cost does not depend on the values; so the time of some of the test's
+/// own steps on N (with the bits of N − 1 from its top), scaled by the steps of the test, is the time of the test.
+fn estimate_prp(n: &Integer) -> crate::autodevice::Estimate {
+    let e = Integer::from(n - 1u32);
+    let nb = e.significant_bits().max(1);
+    let whole = f64::from(nb) + 2.0 * f64::from(nb).sqrt();
+    let mut y = Integer::from(n >> 1u32) + 7u32;
+    let mut i = 0u32;
+    crate::autodevice::time_part(whole, "squarings", &mut || {
+        y.square_mut();
+        y %= n;
+        if e.get_bit(nb - 1 - i % nb) {
+            y *= 3u32;
+            y %= n;
+        }
+        i += 1;
+    })
+}
+
+/// Seconds per probable-prime test on the window's first candidates (one thread, up to 3, bounded as
+/// [`time_tests_timed`]; the median taken by the caller; an estimate alone where one was made).
 pub fn time_tests(plan: &SpiralPlan) -> Vec<f64> {
+    time_tests_timed(plan).list()
+}
+
+/// The single-thread probable-prime test times on the window's first candidates, bounded as [`time_on`].
+pub fn time_tests_timed(plan: &SpiralPlan) -> crate::autodevice::TestTimes {
     time_on(&timed_values(plan, false))
 }
 
-/// Seconds per probable-prime test on the window's largest candidates (one thread, up to 3, bounded): the
-/// processor's single-thread time `--device auto` compares.
+/// Seconds per probable-prime test on the window's largest candidates (one thread, up to 3, bounded as
+/// [`time_tests_timed`]): the processor's single-thread time `--device auto` compares.
 pub fn time_compared(plan: &SpiralPlan) -> Vec<f64> {
-    time_on(&timed_values(plan, true))
+    time_on(&timed_values(plan, true)).list()
 }
 
-/// Tests per second with one whole probable-prime test of the window's largest candidates (up to 3, round again) on
-/// each of `threads` threads at once, the wall time to the last finish: the processor's rate `--device auto` compares.
+/// The processor's probable-prime tests per second on `threads` threads loaded at once, on the window's largest
+/// candidates (up to 3, round again): the rate `--device auto` compares. From whole tests where one is predicted within [`crate::autodevice::WHOLE_TEST_BUDGET_SECONDS`], else from parts
+/// of tests on every thread at once ([`rate_on_threads_parts`]), bounded at any size.
 pub fn rate_on_threads(plan: &SpiralPlan, threads: usize) -> f64 {
+    let ns = timed_values(plan, true);
+    if ns.is_empty() {
+        return 0.0;
+    }
+    if estimate_prp(&ns[0]).seconds > crate::autodevice::WHOLE_TEST_BUDGET_SECONDS {
+        rate_on_threads_parts(plan, threads)
+    } else {
+        rate_on_threads_whole(plan, threads)
+    }
+}
+
+/// Tests per second with one whole probable-prime test on each of `threads` threads at once, the wall time to the
+/// last finish.
+fn rate_on_threads_whole(plan: &SpiralPlan, threads: usize) -> f64 {
     let ns = timed_values(plan, true);
     if ns.is_empty() {
         return 0.0;
@@ -789,6 +835,16 @@ pub fn rate_on_threads(plan: &SpiralPlan, threads: usize) -> f64 {
         let _ = prp_checked(&ns[i % ns.len()], None);
         1
     })
+}
+
+/// Tests per second on `threads` threads at once from a part of a probable-prime test on each
+/// ([`crate::autodevice::parts_on_threads`] with [`estimate_prp`]'s steps).
+fn rate_on_threads_parts(plan: &SpiralPlan, threads: usize) -> f64 {
+    let ns = timed_values(plan, true);
+    if ns.is_empty() {
+        return 0.0;
+    }
+    crate::autodevice::parts_on_threads(threads, &|i| estimate_prp(&ns[i % ns.len()]).seconds)
 }
 
 /// A number of finds: "1 prime", "2 primes".
@@ -965,9 +1021,10 @@ pub(crate) fn hunt_spiral_locked(
         }
         say(&format!("[{}] {}", cfg.tag, plan.describe()));
         say(&format!("[{}] {}", cfg.tag, path_line(kind)));
-        let t_samples = time_tests(&plan);
-        let t_test = median(&t_samples);
-        say(&format!("[{}] t_test = {t_test:.6} s (median of {t_samples:?}, GMP probable-prime test)", cfg.tag));
+        // Whole tests where one fits the budget, else an estimate from part of a test (said, and no samples kept).
+        let timed = time_tests_timed(&plan);
+        let (t_samples, t_test, t_estimated) = (timed.samples.clone(), timed.seconds(), timed.estimate.is_some());
+        say(&format!("[{}] t_test = {t_test:.6} s ({}, GMP probable-prime test)", cfg.tag, timed.words()));
         // V of the cost rule (0.8.0): on a card its trial's wall seconds per test times the threads, else GMP's. The
         // tests per find of a target: the progress line's rule of thumb at the predicted survivors.
         let rate = card.and(cfg.device_report.as_ref()).map(|r| r.tests_per_second).filter(|r| *r > 0.0 && r.is_finite());
@@ -1060,18 +1117,19 @@ pub(crate) fn hunt_spiral_locked(
             windows: Vec::new(),
         };
         say(&format!("[{}] depth {}: {survivors} survivors of {}", cfg.tag, rec.depth, plan.candidates));
-        emit(
-            "sieve_done",
-            serde_json::json!({
-                "window": 0,
-                "depth": rec.depth,
-                "survivors": survivors,
-                "candidates": plan.candidates,
-                "expected_tests_per_find": rec.expected_tests_per_twin,
-                "t_test": rec.t_test,
-                "seconds": rec.sieve_seconds,
-            }),
-        );
+        let mut done = serde_json::json!({
+            "window": 0,
+            "depth": rec.depth,
+            "survivors": survivors,
+            "candidates": plan.candidates,
+            "expected_tests_per_find": rec.expected_tests_per_twin,
+            "t_test": rec.t_test,
+            "seconds": rec.sieve_seconds,
+        });
+        if t_estimated {
+            done["t_test_estimated"] = serde_json::json!(true);
+        }
+        emit("sieve_done", done);
         write_record(&json_path, &rec)?;
         (rec, sieve, 0.0)
     };
