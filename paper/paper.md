@@ -829,9 +829,9 @@ apart from the numbers with an algebraic factor. **How much faster they are is n
 
 **Not done, not measured.**
 
-- The card does not run the sparse kinds or the spiral kinds. A design exists
-  (`research/card_all_kinds_design.md`); its costs are estimates. Its general test is built (above), but no hunt
-  uses it yet.
+- The card's tests of the sparse and spiral kinds (development version, 12 Dec 2026: paths made for their forms,
+  and a general engine for the rest; `research/card_all_kinds_design.md`) have been compared with GMP in short
+  tests only. No recorded test has timed them or run a hunt with them.
 - The speed of the eleven kinds added since T56 on the processor has not been timed in a recorded test.
 - The cost of the spiral proof has not been measured in a recorded test. There is no checked rule for how often the
 spiral numbers are prime, and `kt estimate` gives none for them.
@@ -928,8 +928,8 @@ of arithmetic; the rates of Section 4 are.
   kinds, the card's test for the powers of a base, or the new sieves. Whole tests on the card are compared with GMP
   up to n = 16 only (n = 13 for the −1 number); no whole test above n = 16 has finished. The 63 spiral finds of T57 have no independent proof
   program on this PC: they are confirmed as probable primes by PFGW and gmpy2, and their certificates by the two
-  checkers. The spiral numbers have no checked rule for how often they are prime. The card does not yet run
-  the sparse kinds or the spiral kinds.
+  checkers. The spiral numbers have no checked rule for how often they are prime. The card's tests of
+  the sparse and spiral kinds (development version) are compared with GMP in short tests only and are not timed.
 - **The model is a working assumption.** That a sieved candidate is prime with the probability the
   Bateman–Horn heuristic gives is not proven. The counts agree with it (pooled z = +0.02 for −1 primes in T34),
   which supports it at these sizes and does not prove it.

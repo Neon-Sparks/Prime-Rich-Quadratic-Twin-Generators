@@ -43,8 +43,8 @@ For every kind, `kt`:
 - writes a **certificate** for every proven group: a short text file with what is needed to check the proof
   again. A separate small Python program checks a certificate without using any of `kt`'s code.
 
-It runs the tests on the processor. For the first family it can also use a graphics card when the graphics
-driver provides OpenCL (see [The graphics card](#the-graphics-card)).
+It runs the tests on the processor, or most of them on a graphics card when the graphics driver provides OpenCL
+(see [The graphics card](#the-graphics-card)). Every proof runs on the processor.
 
 You can use it through **a window** (`kt gui`, the easiest way to start) or by typing commands in a terminal.
 Both do the same work: the window runs the same `kt` commands you could type.

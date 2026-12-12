@@ -1263,3 +1263,40 @@ records hold 24) hunts with given ranges, each used up: 201 finds (212 members),
   explains).
 - **Still open:** a registered timing of the three-term path and of the re-check; `--device auto` by a measured
   trial for the newer kinds; the cost-based sieve depth and batch sizing (in review fixes).
+
+### 12 Dec 2026: sieve depth by cost, the base-z card path for three spiral kinds, a measured `--device auto`, a novelty check
+
+- **Sieve depth by cost (`kt-core/src/costdepth.rs`):** the newer kinds sieve to 2^16, predict from the slice
+  [2^15, 2^16), and double while a removal is predicted cheaper than a test and the sieve stays under half the
+  predicted test time; `--depth` is obeyed and old records keep their depth; `kt estimate` uses the same rule. The
+  card's trial replaces a throwaway timing batch, and batches are no larger than the tests ahead. An independent
+  review found no lost prime, wrong find, double test or broken resume; its faults (survivor counts for gm-norm and
+  em-norm, a biased first prediction, kernel cache pressure, unregistered speed claims in the texts) were fixed
+  before the merge. T58 is registered for it and not run.
+- **Base-z card path (`kt-gpu/src/spiral.rs`, `spiral.cl`):** `gspiral`, `gspiral-mirror` and `espiral` on the card
+  with residues in digits of the Gaussian or Eisenstein base z^m, one pair of transforms a step, inside a proved
+  bound (`research/card_all_kinds_design.md`). The shape is found from the number alone; a number outside the
+  bound, one whose factor is not primitive, and `gmult` use the general engine. An independent review found no way
+  to a wrong residue or verdict; its points (a negation undefined for one extreme value in the kernel, the cost of
+  recognition, a remembered hint that changed the shape found, a fallback wider than needed, a missing proof step)
+  were closed with tests. Largest runs: card against model word for word at transform length 2^22 (about 19 million
+  digits); composites of about 12,300 digits per kind equal to GMP; biggest prime a test confirmed: an `espiral`
+  prime of 1,505 digits. Recognition of a number the path does not take: 0.40 ms before the fix, about 0.03 ms
+  after (rough). The rough speed figures in the note are unexplained and not to be quoted.
+- **`--device auto` for the eleven newer kinds (`kt-core/src/autodevice.rs`, `kt-cli/src/auto.rs`):** the processor
+  when there is no card, the card refuses, or under about 10 s of work lies ahead; otherwise the card's trial rate
+  against the processor's rate measured on the hunt's threads, the card taken at 90% of it or more; a resumed tag
+  keeps its device; the choice and both rates are recorded. The first build scaled the processor's rate from one
+  thread, which overstates a processor with fewer cores than threads; sent back and measured since. T59 is
+  registered for the crossing sizes and not run. Under independent review at the time of writing.
+- **Novelty check (`research/prior_work.md`):** three candidates have close relatives in existing work (LLR tests
+  Gaussian-Mersenne norms through 2^(2p) + 1 and gets both norms from one chain; Genefer and Cyclo use the same
+  rings with a real base; one candidate per SIMD lane is known from multi-buffer RSA and an ECM program); the
+  twin-constant table for kn² ± 1 was not found. Not covered: one forum, four papers whose pages did not open
+  (Crandall and Fagin 1994 among them), how two existing programs vectorise.
+- **Checked (my runs, on everything combined):** kt-core 320 (19 ignored); kt-cli 62, 14, 29, 10, 1; kt-gpu lib 56,
+  base_card 16, base_hunts 6, card_vs_model 11, general_card 26, general_hunts 5, hunts 13, long_rows 1,
+  sparse_card 14, spiral_card 19, trial 3, whole_tests 26; code check clean. `sparse_and_spiral_hunts_on_the_card`
+  failed once in the agent's run under load and passed alone and in this run; cause not confirmed.
+- **Still open:** registered timings (T58, T59, the three-term path, the base-z path, the proof re-check); the texts
+  audit; the 0.8.0 pre-release.

@@ -74,7 +74,8 @@ eleven newer kinds run on the processor or, where the card takes them, on the ca
 `gfermat`, `cyclo-plus`, `cyclo-minus` and both numbers of `cyclo` at levels n from 11 to 23, for every b below 2^31
 except a few of the smallest, with exact arithmetic under the Gerbicz check (whole tests on the card have been
 compared with GMP up to n = 16, and for the −1 numbers up to n = 13), and in the development version the tests of
-the sparse and spiral kinds on its general engine; the proofs run on the processor. In the development version
+the sparse and spiral kinds, on paths made for their forms where a proved bound allows and on its general engine
+otherwise (`gmult` always on the general engine); the proofs run on the processor. In the development version
 `--device auto` (the default) measures the processor and the card briefly for each hunt of these kinds and takes
 the faster, the card when the two are close; `--device gpu` and `cpu` choose one. On the processor `gfermat` and the +1 numbers of `cyclo-plus` and `cyclo` get the
 program's own checked test (several numbers at once), used up to a limit on b set in the program for each n (about
