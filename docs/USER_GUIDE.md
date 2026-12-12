@@ -151,9 +151,9 @@ card does not take run on the processor. With `--device auto` (the default) thes
 and the processor by a short measurement: see [`--device auto` for the newer kinds](#--device-auto-for-the-newer-kinds).
 
 Hunts of the sparse kinds (`roof`, `gm-norm`, `em-norm`) and the spiral kinds (`gspiral`, `gspiral-mirror`,
-`gmult`, `espiral`) can use the card too, with `--device gpu`. The spiral kinds use its general engine (exact
-arithmetic modulo any odd number); the sparse kinds use a path made for their form where its proved bound allows,
-and the general engine otherwise. Both run under the Gerbicz–Li check:
+`gmult`, `espiral`) can use the card too, with `--device gpu`. The sparse kinds, and `gspiral`, `gspiral-mirror` and
+`espiral`, use a path made for their form where its proved bound allows, and the card's general engine (exact
+arithmetic modulo any odd number) otherwise; `gmult` uses the general engine. All run under the Gerbicz–Li check:
 - the sparse kinds: the card makes the power of each test (a^((N−1)/2), or a^((N−1)/3) for `em-norm`); the base a is
   chosen on the processor as before, and each prime the card reports is recorded only when its certificate is
   written, read back and confirmed with GMP over the whole exponent;

@@ -17,6 +17,11 @@ In preparation.
 - **A path of the card for the sparse kinds.** Numbers of `roof`, `gm-norm` and `em-norm` are now tested on the
   card with arithmetic made for their form (one pair of transforms a step, where the general engine needs three),
   inside a proved bound; a number outside that bound uses the general engine as before. The results are the same.
+- **A path of the card for three spiral kinds.** Numbers of `gspiral`, `gspiral-mirror` and `espiral` are now tested
+  on the card with arithmetic in digits of the Gaussian or Eisenstein base z^m (one pair of transforms a step, where
+  the general engine needs three), inside a proved bound. The card recognises such a number from the number itself;
+  a number outside the bound, one whose Gaussian or Eisenstein factor is not primitive, and every number of `gmult`
+  that is not of this shape use the general engine as before. The results are the same.
 - **The card's check is a true check at every size.** The Gerbicz–Li check of the card's powers now always
   compares two different calculations, and the base enters it through the processor too, so an error that repeats
   at every step is caught. Before, for numbers under about 40 digits on the general engine, the check repeated the

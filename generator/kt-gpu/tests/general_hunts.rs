@@ -16,6 +16,7 @@ use kt_core::spiralhunt::SpiralSpec;
 use kt_gpu::card::{devices, Card};
 use kt_gpu::general::{check_general, largest_bits, GeneralCardDevice, HUNT_BASE_MAX, MIN_BITS, W_MAX};
 use kt_gpu::sparse::sparse_numbers_run;
+use kt_gpu::spiral::spiral_numbers_run;
 use rug::Integer;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -223,6 +224,49 @@ fn sparse_hunts_take_the_three_term_path() {
             "{what}: {} finds, the largest {} digits; {ran} numbers on the three-term path",
             got.twins.len(),
             got.twins.iter().map(|t| t.digits).max().unwrap_or(0)
+        );
+        std::fs::remove_dir_all(&cdir).ok();
+        std::fs::remove_dir_all(&ddir).ok();
+    }
+}
+
+/// The spiral kinds' hunts on the card go through the base-z path (`kt_gpu::spiral`): a gspiral, a gspiral-mirror and
+/// two espiral hunts (L = 2^k and 3·2^k) give the same record as on the processor, and every number the card was asked
+/// for ran on the base-z path (its counter rose by the session's card tests); a gmult hunt with j = 3 stays on the
+/// general engine (the counter does not move). A gmult hunt with j = 4 and L = 4 is a gspiral hunt in disguise
+/// ((1 + i)^4·z^4 = ((1 + i)·z)^4): its numbers are found to be gspiral numbers and go to the base-z path.
+#[test]
+fn spiral_hunts_take_the_base_z_path() {
+    let _g = lock();
+    let Some(c) = card() else { return };
+    let dev = GeneralCardDevice::new(c);
+    let rows: Vec<(&str, Spec, bool)> = vec![
+        ("gspiral", spiral(&GSPIRAL, 16, 118, None, 250, 1500), true),
+        ("gspiral-mirror", spiral(&GSPIRAL_MIRROR, 64, 118, None, 250, 900), true),
+        ("espiral", spiral(&ESPIRAL, 16, 100, None, 320, 1500), true),
+        ("espiral 3·2^k", spiral(&ESPIRAL, 48, 100, None, 320, 900), true),
+        ("gmult j=4", spiral(&GMULT, 4, 104, Some(4), 250, 800), true),
+        ("gmult", spiral(&GMULT, 4, 104, Some(3), 250, 800), false),
+    ];
+    for (what, spec, base_z) in &rows {
+        assert!(smallest(spec).significant_bits() >= MIN_BITS, "{what}");
+        let (cpu, cdir) = run(spec, &format!("zcpu_{what}"), None);
+        let before = spiral_numbers_run();
+        let (got, ddir) = run(spec, &format!("zcard_{what}"), Some(&dev));
+        let ran = spiral_numbers_run() - before;
+        same(&cpu, &cdir, &got, &ddir, what);
+        let s = &got.sessions[0];
+        assert_eq!(s.card_to_processor, Some(0), "{what}");
+        if *base_z {
+            assert_eq!(Some(ran), s.card_tests, "{what}: every card test on the base-z path");
+        } else {
+            assert_eq!(ran, 0, "{what}: gmult stays on the general engine");
+        }
+        println!(
+            "{what}: {} finds, the largest {} digits; {ran} numbers on the base-z path of {:?} card tests",
+            got.twins.len(),
+            got.twins.iter().map(|t| t.digits).max().unwrap_or(0),
+            s.card_tests
         );
         std::fs::remove_dir_all(&cdir).ok();
         std::fs::remove_dir_all(&ddir).ok();
