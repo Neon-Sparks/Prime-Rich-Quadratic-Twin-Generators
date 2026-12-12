@@ -102,7 +102,7 @@ Where the points P1-P13 of the roadmap (`docs/superpowers/plans/2026-12-07-v2-ro
 - **Done as far as the records allow:** P5 (Section 5.3 says the result rests on one size and one table k; T36
   was not run), P7 (Section 9 lists each source with how far it was read; several primary papers are still
   unread and are marked so).
-- **Open, the author's decisions:** P10 (name on the paper, statement on AI assistance, DOI). Until the statement is decided, the paper's two sentences that say the code review was made by an AI model in a separate session (Sections 5.7 and 6) stay as they are: they describe how the review was done, and without them a reader would take it for a review by a person. They are to be settled together with the statement.
+- **Open, the author's decisions:** P10 (name on the paper, statement on AI assistance, DOI). Until the statement is decided, the paper's two sentences that say the code review was made by an AI model in a separate session (Sections 5.7 and 7.1) stay as they are: they describe how the review was done, and without them a reader would take it for a review by a person. They are to be settled together with the statement.
 
 Figures: the paper uses `s2_test_time.png`, `paper_simd_levels.png`, `s2_tests_per_twin.png`, `s2_threads.png`,
 `s2_table_k.png` and `paper_final_5000.png`. Not used by it and kept in `report/figures/`:
