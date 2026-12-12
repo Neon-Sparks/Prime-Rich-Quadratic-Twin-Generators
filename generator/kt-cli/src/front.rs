@@ -1003,15 +1003,24 @@ pub struct SparseEstimateAsk {
     pub card: usize,
 }
 
-/// The card's rate for a hunt of the sparse or spiral family: card number `index` opened, checked against GMP on the
-/// hunt's largest numbers (48 steps of the general engine), then a short trial (about a second) of its rate on them:
-/// whole tests where they fit, else an estimate from part of a test ([`kt_gpu::general::general_trial`]).
-pub fn general_card_trial(sample: &[(rug::Integer, u64)], index: usize) -> Result<kt_gpu::general::GeneralTrial, String> {
+/// The card's rate for a hunt of the sparse or spiral family whose test is `test`: card number `index` opened, each
+/// path the hunt's largest numbers take checked against GMP on them (48 steps, [`kt_gpu::huntcard::check_hunt`]), then
+/// a short trial (about a second) of its rate on them on those paths, routed as the hunt routes them: whole tests
+/// where they fit, else an estimate from part of a test ([`kt_gpu::huntcard::hunt_trial`]).
+pub fn general_card_trial(sample: &[(rug::Integer, u64)], test: kt_gpu::huntcard::HuntTest, index: usize) -> Result<kt_gpu::huntcard::GeneralTrial, String> {
     let card = kt_gpu::Card::open(index)?;
-    let ns: Vec<rug::Integer> = sample.iter().map(|(n, _)| n.clone()).collect();
-    let bases: Vec<u64> = sample.iter().map(|&(_, a)| a).collect();
-    kt_gpu::general::check_general(&card, &ns, &bases, 48)?;
-    kt_gpu::general::general_trial(&card, &ns, bases[0], 1.0)
+    kt_gpu::huntcard::check_hunt(&card, sample, test, 48)?;
+    kt_gpu::huntcard::hunt_trial(&card, sample, test, 1.0)
+}
+
+/// The card's test of a kind of the sparse family: Proth's a^((N−1)/2) for the roof and gm-norm, a^((N−1)/3) for
+/// em-norm.
+pub fn sparse_card_test(kind: &kt_core::kind::sparse::SparseKind) -> kt_gpu::huntcard::HuntTest {
+    if kind.form() == kt_core::kind::sparse::SparseForm::EmNorm {
+        kt_gpu::huntcard::HuntTest::ThirdPower
+    } else {
+        kt_gpu::huntcard::HuntTest::HalfPower
+    }
 }
 
 /// `kt estimate --device auto` for a kind of the base, sparse or spiral family, as `kt hunt` decides it
@@ -1140,7 +1149,7 @@ pub fn estimate_sparse(ask: &SparseEstimateAsk, say: &mut dyn FnMut(String)) -> 
         let work = estimate_work(ask.finds, ask.until_stopped, ask.hours, Some(per), plan.explicit.then_some(plan.candidates));
         let cpu = estimate_cpu(tc, 1.0, threads, work, &mut || kt_core::sparsehunt::rate_on_threads(&plan, threads), say);
         let (c, card) = estimate_auto(sample.as_ref().err().cloned(), &cpu, work, &mut || {
-            let t = general_card_trial(sample.as_ref().map_err(Clone::clone)?, ask.card)?;
+            let t = general_card_trial(sample.as_ref().map_err(Clone::clone)?, sparse_card_test(kind), ask.card)?;
             Ok((t.report.name, t.report.tests_per_second, t.whole))
         }, say);
         // On the processor the estimate weighs a test as a hunt does: its own timing (the window's middle).
@@ -1178,14 +1187,15 @@ pub fn estimate_sparse(ask: &SparseEstimateAsk, say: &mut dyn FnMut(String)) -> 
             (None, None, None)
         }
         None if gpu => {
-            let t = general_card_trial(&sample, ask.card)?;
+            let t = general_card_trial(&sample, sparse_card_test(kind), ask.card)?;
             let r = &t.report;
             say(format!(
-                "graphics card {}: batch {}: {:.3} tests/s ({} of the general engine on the window's largest numbers)",
+                "graphics card {}: batch {}: {:.3} tests/s ({} of the {} on the window's largest numbers)",
                 r.name,
                 r.batch,
                 r.tests_per_second,
-                trial_words(t.whole)
+                trial_words(t.whole),
+                kt_gpu::huntcard::paths_words(&t.paths)
             ));
             device_name = Some(r.name.clone());
             (Some(r.tests_per_second), Some(rate_source_of(t.whole)), None)
@@ -1238,8 +1248,8 @@ pub fn estimate_sparse(ask: &SparseEstimateAsk, say: &mut dyn FnMut(String)) -> 
         "device": if gpu { "gpu" } else { "cpu" },
         "device_name": device_name,
         "why": if gpu {
-            "asked for (--device gpu): the powers of the tests on the graphics card's general engine, the bases and the \
-             certificates on the processor"
+            "asked for (--device gpu): the powers of the tests on the graphics card's three-term path where it takes the \
+             numbers, else on its general engine; the bases and the certificates on the processor"
         } else if ask.device == "cpu" {
             "asked for (--device cpu): the processor (GMP)"
         } else {
@@ -1303,7 +1313,7 @@ pub fn estimate_spiral(ask: &SpiralEstimateAsk, say: &mut dyn FnMut(String)) -> 
         let work = estimate_work(ask.finds, ask.until_stopped, ask.hours, None, plan.explicit.then_some(plan.candidates));
         let cpu = estimate_cpu(t, 1.0, threads, work, &mut || kt_core::spiralhunt::rate_on_threads(&plan, threads), say);
         let (c, chosen) = estimate_auto(sample.as_ref().err().cloned(), &cpu, work, &mut || {
-            let t = general_card_trial(sample.as_ref().map_err(Clone::clone)?, card)?;
+            let t = general_card_trial(sample.as_ref().map_err(Clone::clone)?, kt_gpu::huntcard::HuntTest::Fermat3, card)?;
             Ok((t.report.name, t.report.tests_per_second, t.whole))
         }, say);
         if let Some((r, whole, name)) = chosen {
@@ -1317,14 +1327,15 @@ pub fn estimate_spiral(ask: &SpiralEstimateAsk, say: &mut dyn FnMut(String)) -> 
     if device == "gpu" {
         let sample = spiral_card_sample(&plan).map_err(|why| format!("--device gpu: {why}; use --device cpu"))?;
         if trial {
-            let t = general_card_trial(&sample, card)?;
+            let t = general_card_trial(&sample, kt_gpu::huntcard::HuntTest::Fermat3, card)?;
             let r = &t.report;
             say(format!(
-                "graphics card {}: batch {}: {:.3} probable-prime tests/s ({} of the general engine on the window's largest numbers)",
+                "graphics card {}: batch {}: {:.3} probable-prime tests/s ({} of the {} on the window's largest numbers)",
                 r.name,
                 r.batch,
                 r.tests_per_second,
-                trial_words(t.whole)
+                trial_words(t.whole),
+                kt_gpu::huntcard::paths_words(&t.paths)
             ));
             card_rate = Value::from(r.tests_per_second);
             card_rate_source = Value::from(rate_source_of(t.whole));

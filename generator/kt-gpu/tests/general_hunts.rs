@@ -318,3 +318,137 @@ fn the_pre_hunt_check() {
     assert!(check_general(&c, &[huge], &[3], 4).is_err());
     assert!(check_general(&c, &[gm], &[], 4).is_err(), "one base per number");
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// The pre-hunt check and the trial on the path the hunt's tests take (`kt_gpu::huntcard`).
+
+use kt_gpu::general::DigitFault;
+use kt_gpu::huntcard::{check_hunt, check_hunt_with, hunt_trial, HuntTest, Path as CardPath};
+
+/// The first base from 3 of Jacobi symbol −1 for N (the roof's and gm-norm's base).
+fn jacobi_base(n: &Integer) -> u64 {
+    (3u64..).find(|&a| Integer::from(a).jacobi(n) == -1).unwrap()
+}
+
+/// Up to four roof numbers at m (k from 3 upwards, multiples of 3), each with its base.
+fn roof_sample(m: u32) -> Vec<(Integer, u64)> {
+    (1..)
+        .map(|i| 3 * i)
+        .filter(|&k| ROOF.check(m, k).is_ok())
+        .take(4)
+        .map(|k| ROOF.value(m, k))
+        .map(|n| {
+            let a = jacobi_base(&n);
+            (n, a)
+        })
+        .collect()
+}
+
+/// Up to four odd numbers of a spiral kind's row (L, b, j), a from `a0` upwards, each with base 3.
+fn spiral_sample(kind: &SpiralKind, l: u32, b: i64, j: u32, a0: i64) -> Vec<(Integer, u64)> {
+    (a0..)
+        .map(|a| SpiralParams { l, a, b, j })
+        .filter(|p| kind.check(p).is_ok())
+        .map(|p| kind.value(&p))
+        .filter(|n| n.is_odd())
+        .take(4)
+        .map(|n| (n, 3))
+        .collect()
+}
+
+/// The trial of a sparse kind (roof, em-norm) and a spiral kind (gspiral) runs the hunt's own test on the path made
+/// for their form: the path named is the three-term or base-z path, the arithmetic line names it with its sizes, and
+/// every number of the trial's whole tests went through that path (its counter rose by the batch). A trial too short
+/// for a whole test estimates from part of a test on the same path (no checked test is made, so neither counter
+/// moves).
+#[test]
+fn the_trial_runs_the_hunts_path() {
+    let _g = lock();
+    let Some(c) = card() else { return };
+    let em: Vec<(Integer, u64)> = [3_001u64, 3_011, 3_019].iter().map(|&p| (EM_NORM.value(0, p), 2)).collect();
+    type Row = (&'static str, Vec<(Integer, u64)>, HuntTest, CardPath, &'static str);
+    let rows: Vec<Row> = vec![
+        ("roof", roof_sample(3000), HuntTest::HalfPower, CardPath::ThreeTerm, "three-term path, D = "),
+        ("em-norm", em, HuntTest::ThirdPower, CardPath::ThreeTerm, "three-term path, D = "),
+        ("gspiral", spiral_sample(&GSPIRAL, 256, 118, 0, 7_777), HuntTest::Fermat3, CardPath::BaseZ, "base-z path, n = "),
+    ];
+    for (what, sample, test, path, words) in rows {
+        let bits = sample.iter().map(|(n, _)| n.significant_bits()).max().unwrap();
+        let (s0, z0) = (sparse_numbers_run(), spiral_numbers_run());
+        let t = hunt_trial(&c, &sample, test, 1.0).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let (ds, dz) = (sparse_numbers_run() - s0, spiral_numbers_run() - z0);
+        println!("{what} ({bits} bits): {} | batch {} | {:.2} tests/s | whole {}", t.report.arith, t.report.batch, t.report.tests_per_second, t.whole);
+        assert!(t.whole, "{what}: a whole test of {bits} bits fits in the trial");
+        assert_eq!(t.paths, vec![path], "{what}");
+        assert!(t.report.arith.starts_with(words) && !t.report.arith.contains("general engine"), "{what}: {}", t.report.arith);
+        let ran = if path == CardPath::ThreeTerm { (ds, dz) } else { (dz, ds) };
+        assert_eq!(ran, (t.report.batch as u64, 0), "{what}: every whole test of the trial on the {path:?} path");
+        assert!(t.report.tests_per_second > 0.0);
+        // Too short for a whole test: an estimate, made on the same path.
+        let (s0, z0) = (sparse_numbers_run(), spiral_numbers_run());
+        let e = hunt_trial(&c, &sample, test, 1e-4).unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert!(!e.whole, "{what}");
+        assert_eq!((e.paths.clone(), e.report.arith.clone()), (t.paths.clone(), t.report.arith.clone()), "{what}");
+        assert_eq!((sparse_numbers_run() - s0, spiral_numbers_run() - z0), (0, 0), "{what}: no checked test in an estimate");
+        assert!(e.report.tests_per_second > 0.0);
+        println!("{what}: estimated {:.2} tests/s", e.report.tests_per_second);
+    }
+}
+
+/// gmult (j = 3, no spiral shape) and a roof number outside the three-term path's bound go to the general engine, and
+/// the trial says so; a sample mixing numbers the three-term path takes with one it does not names both, the general
+/// engine as the one for the numbers outside the path's bound.
+#[test]
+fn the_trial_names_the_general_engine_where_it_runs() {
+    let _g = lock();
+    let Some(c) = card() else { return };
+    let gm = spiral_sample(&GMULT, 64, 104, 3, 7_777);
+    let z0 = spiral_numbers_run();
+    let t = hunt_trial(&c, &gm, HuntTest::Fermat3, 1.0).unwrap();
+    println!("gmult: {}", t.report.arith);
+    assert_eq!(t.paths, vec![CardPath::General]);
+    assert!(t.report.arith.starts_with("general engine, D = ") && !t.report.arith.contains("path"), "{}", t.report.arith);
+    assert_eq!(spiral_numbers_run(), z0, "gmult: nothing on the base-z path");
+    // A roof number of k near 2^50 at m = 50: outside the three-term path's bound.
+    let k = ((1u64 << 50) - (1 << 30) - 3) / 3 * 3;
+    let out = ROOF.value(50, k);
+    assert!(!kt_gpu::sparse::takes(&out, jacobi_base(&out)), "outside the bound");
+    let outside = vec![(out.clone(), jacobi_base(&out))];
+    let t = hunt_trial(&c, &outside, HuntTest::HalfPower, 1.0).unwrap();
+    println!("roof outside the bound: {}", t.report.arith);
+    assert_eq!(t.paths, vec![CardPath::General]);
+    assert!(t.report.arith.starts_with("general engine, D = "), "{}", t.report.arith);
+    let mut mixed = roof_sample(3000);
+    mixed.truncate(3);
+    mixed.push(outside[0].clone());
+    let t = hunt_trial(&c, &mixed, HuntTest::HalfPower, 1.0).unwrap();
+    println!("mixed: {}", t.report.arith);
+    assert_eq!(t.paths, vec![CardPath::ThreeTerm, CardPath::General]);
+    assert!(t.report.arith.starts_with("three-term path, D = "), "{}", t.report.arith);
+    assert!(t.report.arith.contains("; general engine for the numbers outside its bound, D = "), "{}", t.report.arith);
+}
+
+/// The pre-hunt check compares each path the sample uses with GMP and the general engine (the fallback) too, and
+/// says which it checked; a wrong digit planted in the three-term or base-z path's chain (or the general engine's)
+/// makes it fail with a plain message naming the path.
+#[test]
+fn the_pre_hunt_check_covers_each_path() {
+    let _g = lock();
+    let Some(c) = card() else { return };
+    let roof = roof_sample(5000);
+    let sp = spiral_sample(&GSPIRAL, 1024, 118, 0, 7_777);
+    let gm = spiral_sample(&GMULT, 64, 104, 3, 7_777);
+    assert_eq!(check_hunt(&c, &roof, HuntTest::HalfPower, 48).unwrap(), vec![CardPath::ThreeTerm, CardPath::General]);
+    assert_eq!(check_hunt(&c, &sp, HuntTest::Fermat3, 48).unwrap(), vec![CardPath::BaseZ, CardPath::General]);
+    assert_eq!(check_hunt(&c, &gm, HuntTest::Fermat3, 48).unwrap(), vec![CardPath::General]);
+    let fault = DigitFault { lane: 0, step: 20, digit: 3, delta: 1 };
+    for (sample, test, path, words) in [
+        (&roof, HuntTest::HalfPower, CardPath::ThreeTerm, "the three-term path differs from GMP"),
+        (&sp, HuntTest::Fermat3, CardPath::BaseZ, "the base-z path differs from GMP"),
+        (&roof, HuntTest::HalfPower, CardPath::General, "the general engine differs from GMP"),
+    ] {
+        let e = check_hunt_with(&c, sample, test, 48, Some((path, fault))).unwrap_err();
+        println!("{path:?}: {e}");
+        assert!(e.contains(words) && e.contains("not to be trusted"), "{e}");
+    }
+}

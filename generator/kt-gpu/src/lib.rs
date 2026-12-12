@@ -16,6 +16,7 @@ pub mod batch;
 pub mod card;
 #[allow(unsafe_code)] // The general engine's buffers and kernel launches, as in `card`.
 pub mod general;
+pub mod huntcard;
 pub mod model;
 pub mod selftest;
 #[allow(unsafe_code)] // The three-term path's buffers and kernel launches, as in `card`.
