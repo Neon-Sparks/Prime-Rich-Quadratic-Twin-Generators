@@ -150,16 +150,18 @@ at levels n from 11 to 23, for b up to a limit proved for each n (see
 card does not take run on the processor. With `--device auto` these hunts run on the processor.
 
 Hunts of the sparse kinds (`roof`, `gm-norm`, `em-norm`) and the spiral kinds (`gspiral`, `gspiral-mirror`,
-`gmult`, `espiral`) can use the card too, with `--device gpu`, through its general engine (exact arithmetic modulo
-any odd number, under the Gerbicz–Li check):
+`gmult`, `espiral`) can use the card too, with `--device gpu`. The spiral kinds use its general engine (exact
+arithmetic modulo any odd number); the sparse kinds use a path made for their form where its proved bound allows,
+and the general engine otherwise. Both run under the Gerbicz–Li check:
 - the sparse kinds: the card makes the power of each test (a^((N−1)/2), or a^((N−1)/3) for `em-norm`); the base a is
   chosen on the processor as before, and each prime the card reports is recorded only when its certificate is
   written, read back and confirmed with GMP over the whole exponent;
 - the spiral kinds: the card makes the probable-prime test (Fermat, base 3); each probable prime it reports is
   confirmed with GMP and then proved on the processor with the elliptic curve, as before.
 
-The card takes numbers from 2 digits up to its general engine's largest number (`kt kinds --json`, `limits.gpu`),
-as far as its memory holds them. Before the hunt the card is checked against GMP on the hunt's largest numbers and
+The card takes numbers from 20 digits (64 bits) up to its general engine's largest number (`kt kinds --json`,
+`limits.gpu`), as far as its memory holds them. Smaller numbers of a hunt are tested on the processor: the
+card's check needs that size to be a true check. Before the hunt the card is checked against GMP on the hunt's largest numbers and
 a short trial measures its rate: whole tests where one fits in the trial, else an estimate from part of a test,
 which `kt estimate` gives as `rate_source` `estimated from part of a test` and the window does not keep as a
 measured speed. The finds, their positions, the certificates (apart from the lines of the run), the rejections and

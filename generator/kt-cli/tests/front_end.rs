@@ -233,12 +233,12 @@ fn kinds_json() {
             assert!(!k[key].as_str().unwrap_or("").is_empty(), "{key}: {k}");
         }
         // From 0.8.0 the card takes every kind: the kinds of K·2^m ± 1, each member's Fermat tests of the kinds of a
-        // base b, and the tests of the sparse and spiral kinds on its general engine (from 2 digits to its largest
+        // base b, and the tests of the sparse and spiral kinds on its general engine (from 20 digits to its largest
         // number, every test).
         assert_eq!(k["devices"], serde_json::json!(["cpu", "gpu"]), "{k}");
         if k["sparse"] == true || k["spiral"] == true {
             let g = &k["limits"]["gpu"];
-            assert_eq!((g["digits_min"].as_u64(), g["applies_to"].as_str()), (Some(2), Some("every test")), "{k}");
+            assert_eq!((g["digits_min"].as_u64(), g["applies_to"].as_str()), (Some(20), Some("every test")), "{k}");
             assert!(g["digits_max"].as_u64().unwrap() > 1_000_000 && g["bits_max"].as_u64().unwrap() > 3_000_000, "{k}");
         }
     }

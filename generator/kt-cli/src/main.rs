@@ -3334,10 +3334,10 @@ mod tests {
         let j = front::kinds_json();
         let roof = j["kinds"].as_array().unwrap().iter().find(|k| k["name"] == "roof").unwrap().clone();
         assert_eq!((roof["count"].as_u64(), roof["devices"].clone(), roof["sparse"].as_bool()), (Some(1), json!(["cpu", "gpu"]), Some(true)));
-        // 0.8.0: the card's limits are the general engine's: from 2 digits to its largest number, every test.
+        // 0.8.0: the card's limits are the general engine's: from 20 digits (64 bits) to its largest number, every test.
         let (bits, digits) = front::general_card_bits();
         assert!(bits > 1_000_000 && digits == (bits as f64 * std::f64::consts::LOG10_2) as u64, "{bits} {digits}");
-        assert_eq!(roof["limits"]["gpu"], json!({ "digits_min": 2, "digits_max": digits, "bits_max": bits, "applies_to": "every test" }));
+        assert_eq!(roof["limits"]["gpu"], json!({ "digits_min": 20, "digits_max": digits, "bits_max": bits, "applies_to": "every test" }));
         let parse = |a: &[&str]| Cli::try_parse_from(a.iter().copied());
         let record = |a: &[&str]| match parse(a).unwrap().cmd {
             Cmd::Hunt { mode: HuntMode::Record { a, o } } => (a, o),
