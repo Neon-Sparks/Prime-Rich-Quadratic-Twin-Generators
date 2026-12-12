@@ -1288,15 +1288,28 @@ records hold 24) hunts with given ranges, each used up: 201 finds (212 members),
   against the processor's rate measured on the hunt's threads, the card taken at 90% of it or more; a resumed tag
   keeps its device; the choice and both rates are recorded. The first build scaled the processor's rate from one
   thread, which overstates a processor with fewer cores than threads; sent back and measured since. T59 is
-  registered for the crossing sizes and not run. Under independent review at the time of writing.
+  registered for the crossing sizes and not run. An independent review judged it safe with fixes: `kt estimate`
+  could name another device than the hunt (a different work rule; the spiral estimate ignored `--threads`), the
+  processor was timed on smaller numbers than the card, the single-thread timing was unbounded and repeated by the
+  hunt, a zero or undefined all-threads rate discarded the scaled one, the window chose by its own rule, the test
+  hook worked in release builds, and the texts said an older card tag resumes as before (under auto it now stays on
+  the card). All were closed before the merge: one shared work rule, both devices timed at the card trial's size,
+  the base kinds hand their times to the hunt (the sparse and spiral kinds are still timed twice, since the hunt's
+  depth rule uses its own sample), an all-threads run of over 30 s or 5% of the predicted hunt falls back to the
+  scaled rate and says so. Not done: `kt estimate` has no `--max-tests`; no test of a card failing its check at
+  resume; the 30 s and 5% limits are choices, not measured.
 - **Novelty check (`research/prior_work.md`):** three candidates have close relatives in existing work (LLR tests
   Gaussian-Mersenne norms through 2^(2p) + 1 and gets both norms from one chain; Genefer and Cyclo use the same
   rings with a real base; one candidate per SIMD lane is known from multi-buffer RSA and an ECM program); the
   twin-constant table for kn² ± 1 was not found. Not covered: one forum, four papers whose pages did not open
   (Crandall and Fagin 1994 among them), how two existing programs vectorise.
-- **Checked (my runs, on everything combined):** kt-core 320 (19 ignored); kt-cli 62, 14, 29, 10, 1; kt-gpu lib 56,
+- **Checked (my runs, on everything combined, after the review fixes):** kt-core 324 (19 ignored); kt-cli 63, 14,
+  33, 10, 1; kt-gpu lib 56,
   base_card 16, base_hunts 6, card_vs_model 11, general_card 26, general_hunts 5, hunts 13, long_rows 1,
   sparse_card 14, spiral_card 19, trial 3, whole_tests 26; code check clean. `sparse_and_spiral_hunts_on_the_card`
-  failed once in the agent's run under load and passed alone and in this run; cause not confirmed.
+  and `auto_measures_both_devices` each failed once in an agent's run under load and passed alone and in this run;
+  cause not confirmed. Rough rates from that test (unregistered, PC loaded): `gfermat` n = 11 card 38.6 against
+  processor 9.3 tests a second; `gm-norm` 300 digits card 264 against processor 3,150; `gspiral` at L = 64 card
+  198 against processor 1,096. Biggest prime of the batch: a `gm-norm` prime of 301 digits in a test hunt.
 - **Still open:** registered timings (T58, T59, the three-term path, the base-z path, the proof re-check); the texts
   audit; the 0.8.0 pre-release.
