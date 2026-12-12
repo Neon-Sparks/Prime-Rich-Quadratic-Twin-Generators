@@ -37,7 +37,8 @@
 //! order of P read from T with small affine multiplications; a certificate only when that order passes the checker's
 //! bound, and it is then checked by [`verify_cm_certificate`] before it is returned. The prover never says
 //! "composite" of a number it could not prove except when the arithmetic itself exhibits compositeness (a proper
-//! factor, a square root that does not square back, roots of unity that a field cannot have).
+//! factor, a square root that does not square back, roots of unity that a field cannot have); when Cipolla's search
+//! for a non-residue gives up (t up to 10,000), the number is "not proved".
 //!
 //! **The probable-prime test** ([`prp_checked`]): Fermat's test 3^(N−1) ≡ 1 (mod N), computed block by block with the
 //! Gerbicz–Li check: with E = N − 1 cut into blocks c_k of B bits from the top, r_(k+1) = r_k^(2^B)·3^(c_k); over a
@@ -623,22 +624,41 @@ fn product(f: &[(u64, u64)]) -> Integer {
     f.iter().map(|&(q, e)| Integer::from(q).pow(e as u32)).product()
 }
 
-/// A square root of v mod N by Cipolla's method; for a prime N and Jacobi (v/N) = 1 it is a true root. None when a
-/// step shows N composite.
-fn cipolla(v: &Integer, n: &Integer) -> Option<Integer> {
+/// What Cipolla's method gave.
+#[derive(Debug, PartialEq)]
+enum Root {
+    /// A root (for a prime N and Jacobi (v/N) = 1 a true root; the caller squares it back).
+    Found(Integer),
+    /// A step showed N composite: a t whose t² − v has Jacobi symbol 0 mod N, so a common factor with N.
+    Composite,
+    /// No t up to 10,000 gave a non-residue t² − v. For a prime N each t does with chance about 1/2, so this is
+    /// all but impossible for a prime, but it shows nothing: N is left undecided ("not proved").
+    GaveUp,
+}
+
+/// The prover's reason and composite flag when [`cipolla`] gave no root.
+fn no_root(r: Root) -> (String, bool) {
+    match r {
+        Root::Composite => ("N is composite: no square root".into(), true),
+        _ => ("not proved: Cipolla's square root found no non-residue t^2 - v for t up to 10,000".into(), false),
+    }
+}
+
+/// A square root of v mod N by Cipolla's method; see [`Root`].
+fn cipolla(v: &Integer, n: &Integer) -> Root {
     let mut t = Integer::from(1);
     let w = loop {
         let w = md(Integer::from(t.square_ref()) - v, n);
         if w == 0 {
-            return Some(t);
+            return Root::Found(t);
         }
         match w.jacobi(n) {
             -1 => break w,
-            0 => return None,
+            0 => return Root::Composite,
             _ => t += 1u32,
         }
         if t > 10_000 {
-            return None;
+            return Root::GaveUp;
         }
     };
     // (t + √w)^((N+1)/2) in F_N[√w].
@@ -655,7 +675,7 @@ fn cipolla(v: &Integer, n: &Integer) -> Option<Integer> {
         let nb = md(Integer::from(&ba * &bb) << 1u32, n);
         (ba, bb) = (na, nb);
     }
-    Some(ra)
+    Root::Found(ra)
 }
 
 /// Proves N = the number of `kind` with these parameters prime, or says why not; see the module notes. Err only for
@@ -774,7 +794,13 @@ pub fn prove(kind: &SpiralKind, p: &SpiralParams, seconds: f64) -> Result<CmOutc
                 0 => return not("N is composite: a common factor turned up".into(), true, st),
                 _ => continue,
             }
-            let Some(y) = cipolla(&rhs, &n) else { return not("N is composite: no square root".into(), true, st) };
+            let y = match cipolla(&rhs, &n) {
+                Root::Found(y) => y,
+                other => {
+                    let (reason, composite) = no_root(other);
+                    return not(reason, composite, st);
+                }
+            };
             if md(Integer::from(y.square_ref()) - &rhs, &n) != 0 {
                 return not("N is composite: a square root does not square back".into(), true, st);
             }

@@ -1174,7 +1174,7 @@
     var out = clear($('find-check-result'));
     var btn = $('find-check');
     btn.disabled = true;
-    out.appendChild(el('p', { class: 'small', text: 'Checking again…' }));
+    out.appendChild(el('p', { class: 'small', text: 'Checking again… Without the gmpy2 package the separate checker can take minutes for large numbers (tens of minutes beyond 10,000 digits); this page stays usable meanwhile.' }));
     try {
       var r = await api('/api/find/check', { tag: shownTag, n: shownFind.n });
       clear(out);
@@ -1183,11 +1183,12 @@
         ? el('p', { class: 'ok', text: '✓ kt’s own checker: OK (' + secondsWords(k.seconds) + ').' })
         : el('p', { class: 'fail', text: '! kt’s own checker did not accept this certificate: ' + (k.reason || 'no reason given') + '. Please report it.' }));
       var p = r.separate || {};
-      if (p.state === 'ok') out.appendChild(el('p', { class: 'ok', text: '✓ The separate checker: OK (' + secondsWords(p.seconds) + ', Python ' + p.version + ').' }));
-      else if (p.state === 'fail') out.appendChild(el('p', { class: 'fail', text: '! The separate checker did not accept this certificate. Please report it.' }));
-      else if (p.state === 'no_gmpy2') out.appendChild(el('p', { text: 'The separate checker did not run: Python ' + p.version + ' was found, but not the gmpy2 package. ' + p.message }));
-      else if (p.state === 'no_python') out.appendChild(el('p', { text: 'The separate checker did not run: Python 3 was not found on this PC. ' + p.message }));
+      var how = p.arithmetic_words ? ', computed ' + p.arithmetic_words : '';
+      if (p.state === 'ok') out.appendChild(el('p', { class: 'ok', text: '✓ The separate checker: OK (' + secondsWords(p.seconds) + ', Python ' + p.version + how + ').' }));
+      else if (p.state === 'fail') out.appendChild(el('p', { class: 'fail', text: '! The separate checker did not accept this certificate' + (p.arithmetic_words ? ' (computed ' + p.arithmetic_words + ')' : '') + '. Please report it.' }));
+      else if (p.state === 'no_python') out.appendChild(el('p', { text: 'The separate checker did not run. ' + p.message }));
       else out.appendChild(el('p', { text: 'The separate checker did not run. ' + (p.message || '') }));
+      if (p.hint) out.appendChild(el('p', { class: 'small', text: p.hint }));
       if (p.output || p.command) {
         out.appendChild(el('details', {}, el('summary', { text: 'Details' }),
           el('p', { class: 'small path', text: p.command ? 'Command: ' + p.command : '' }),

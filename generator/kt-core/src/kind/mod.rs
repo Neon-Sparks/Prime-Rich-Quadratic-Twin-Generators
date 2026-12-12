@@ -33,6 +33,8 @@ pub mod spiral;
 pub mod cm_proof;
 mod proth;
 mod riesel;
+#[cfg(test)]
+mod spoiled_tests;
 mod tuple;
 mod twin;
 
