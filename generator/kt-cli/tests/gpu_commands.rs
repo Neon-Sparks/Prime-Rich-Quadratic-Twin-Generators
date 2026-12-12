@@ -770,9 +770,15 @@ fn sparse_and_spiral_hunts_on_the_card() {
         ("gspiral", vec!["--l", "4", "--b", "118", "--a-lo", "0", "--a-hi", "1500"]),
     ];
     for (kind, range) in rows {
+        // One fixed depth on both devices: from 0.8.0 `--depth auto` weighs a test by its device, so the two could sieve
+        // to different depths and test the same finds in another order.
         let finds = |device: &str| {
             let tag = format!("{kind}_{device}");
-            let o = kt(&[&["hunt", "record", "--kind", kind][..], &range, &["--finds", "none", "--tag", &tag, "--results", r, "--device", device]].concat(), false);
+            let o = kt(
+                &[&["hunt", "record", "--kind", kind][..], &range, &["--finds", "none", "--depth", "1048576", "--tag", &tag, "--results", r, "--device", device]]
+                    .concat(),
+                false,
+            );
             let out = text(&o);
             println!("{out}");
             assert_eq!(o.status.code(), Some(0), "{kind} {device}: {out}");
@@ -806,6 +812,55 @@ fn sparse_and_spiral_hunts_on_the_card() {
         assert_eq!(source, "measured", "{v}");
         println!("{kind}: estimate on the card {:.1} tests/s ({source})", rate.as_f64().unwrap());
     }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// 0.8.0: the cost rule of `--depth auto` on the card, end to end, for one kind of each family: the card's hunt and
+/// the processor's each sieve to their own depth (the card's test weighed at its seconds per test times the threads,
+/// shown in the record's `sieve_value`), and over a whole small range both find the same numbers, as the finds of a
+/// whole range do not depend on the depth.
+#[test]
+fn auto_depth_on_the_card() {
+    if kt_gpu::devices().is_empty() {
+        println!("skipped: no graphics card");
+        return;
+    }
+    let dir = results("auto_card");
+    let r = dir.to_str().unwrap();
+    let rows: [(&str, Vec<&str>); 3] = [
+        ("gfermat", vec!["--n", "11", "--b-lo", "140", "--b-hi", "400"]),
+        ("gm-norm", vec!["--p-lo", "3", "--p-hi", "1300"]),
+        ("gspiral", vec!["--l", "4", "--b", "118", "--a-lo", "0", "--a-hi", "1500"]),
+    ];
+    let mut found = 0;
+    for (kind, range) in rows {
+        let hunt = |device: &str| {
+            let tag = format!("{kind}_{device}");
+            let args = [&["hunt", "record", "--kind", kind][..], &range, &["--finds", "none", "--depth", "auto", "--tag", &tag, "--results", r, "--device", device]];
+            let o = kt(&args.concat(), false);
+            let out = text(&o);
+            assert_eq!(o.status.code(), Some(0), "{kind} {device}: {out}");
+            record(&dir, &tag)
+        };
+        let (cpu, gpu) = (hunt("cpu"), hunt("gpu"));
+        let ks = |rec: &serde_json::Value| {
+            let mut v: Vec<u64> = rec["twins"].as_array().unwrap().iter().map(|t| t["k"].as_str().unwrap().parse().unwrap()).collect();
+            v.sort_unstable();
+            v
+        };
+        assert_eq!(ks(&gpu), ks(&cpu), "{kind}: the same finds at the card's depth {} and the processor's {}", gpu["depth"], cpu["depth"]);
+        found += ks(&gpu).len();
+        for rec in [&cpu, &gpu] {
+            assert!(rec["depth_rule"].as_str().unwrap().starts_with("cost rule of the base, sparse and spiral families"), "{kind}: {rec}");
+            assert_eq!(rec["sieve_stages"][0]["to_p"], 65536, "{kind}");
+        }
+        let (rate, threads) = (gpu["device"]["tests_per_second"].as_f64().unwrap(), gpu["threads"].as_f64().unwrap());
+        // V = threads / rate (each of these kinds has one member, so no later member's test is added).
+        let v = gpu["sieve_value"].as_f64().unwrap();
+        assert!((v - threads / rate).abs() <= 1e-9 * v, "{kind}: V {v}, threads {threads}, rate {rate}");
+        println!("{kind}: card depth {}, processor depth {}, {} finds", gpu["depth"], cpu["depth"], ks(&gpu).len());
+    }
+    assert!(found > 0, "no find in any row");
     std::fs::remove_dir_all(&dir).ok();
 }
 

@@ -119,6 +119,41 @@ fn hunts_find_what_gmp_finds() {
     assert_eq!(lines, 6, "rows with a probable prime on a line");
 }
 
+/// `--depth auto` (0.8.0, the cost rule from 2^16) and two fixed depths over a whole row find the same probable
+/// primes (proved and not proved): what GMP finds.
+#[test]
+fn whole_row_finds_at_any_depth() {
+    for spec in [ranged(&GMULT, 4, 104, Some(4), 0, 1500), ranged(&GSPIRAL, 4, 118, None, 0, 3000)] {
+        let kind = spec.kind;
+        for (i, depth) in [DepthRule::Auto, DepthRule::Fixed(1 << 10), DepthRule::Fixed(1 << 24)].into_iter().enumerate() {
+            let results = temp_results(&format!("depths_{}_{i}", kind.name()));
+            let mut cfg = config(spec, "d", &results);
+            cfg.depth = depth;
+            let plan = plan_spiral(&cfg.target, &spec).unwrap();
+            let rec = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+            crate::costdepth::assert_stage_survivors(&rec, &format!("{} {depth:?}", kind.name()));
+            if depth == DepthRule::Auto {
+                assert_eq!(rec.sieve_stages[0].to_p, crate::costdepth::COST_START);
+                assert!(rec.depth_rule.starts_with(crate::costdepth::COST_RULE), "{}", rec.depth_rule);
+            }
+            let mut got: Vec<u64> = rec.twins.iter().map(|t| t.k.parse().unwrap()).chain(rec.rejected.iter().map(|x| x.k.parse().unwrap())).collect();
+            got.sort_unstable();
+            assert_eq!(got, gmp_primes(&plan), "{} {depth:?}", kind.name());
+            std::fs::remove_dir_all(&results).ok();
+        }
+    }
+}
+
+/// The cost rule's survivor model of the family: flat below the law's modulus (no prime below it divides), then
+/// falling as 1/ln B; gmult has no law.
+#[test]
+fn survivor_model_of_the_family() {
+    let law = GSPIRAL.law_modulus(16).unwrap();
+    assert_eq!(survivor_model(&GSPIRAL, 16, 3), survivor_model(&GSPIRAL, 16, law));
+    assert!(survivor_model(&GSPIRAL, 16, 1 << 20) < survivor_model(&GSPIRAL, 16, law));
+    assert!(survivor_model(&GMULT, 16, 1 << 17) < survivor_model(&GMULT, 16, 1 << 16));
+}
+
 /// The sieve never removes a prime, removes a candidate only for a proper prime factor below the depth, and (where
 /// every number is at least the depth) removes every candidate with a split prime factor of the law, or any factor
 /// below 2^11.

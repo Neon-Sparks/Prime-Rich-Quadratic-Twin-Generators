@@ -729,3 +729,26 @@ base-3 probable prime of the form (a GMP scan).
 tests on the card against GMP's Fermat tests of 12 b at once on 12 threads (GMP is the processor's only test of
 N₋). n = 12 (20,480 digits): card 6.50 tests/s, processor 0.21 (ratio 30.7). n = 14 (81,920 digits): card 0.33,
 processor 0.0084 (ratio 39.1). Not pre-registered and not repeated; a guide only.
+
+### From the novelty check of 12 Dec 2026 (`prior_work.md`, last section)
+
+- **Both Gaussian-Mersenne norms of a p from one chain.** LLR tests modulo 2^(2p) + 1 =
+  (2^p + 2^((p+1)/2) + 1)(2^p − 2^((p+1)/2) + 1) and reads both norms' tests from the one residue. `gm-norm`'s
+  three-term path tests each sign by itself. On the card, with exact transforms and zero padding, a chain modulo
+  2^(2p) + 1 is twice as long and serves two numbers, so the transform work per number is about the same; the gain
+  would be one fold and carry of a binomial (cheaper than the trinomial's), one base, one check, and no shape
+  limit. It would pay more with a negacyclic weighted transform of 2p bits without padding, which needs roots of 2
+  in the three primes for a prime number of bits per digit: to be checked. The same holds for `em-norm` with
+  3^(3p) + 1. Not built; not measured. Status: an idea for the card tuning of 0.9.
+- **Right-angle convolution (Crandall and Fagin, 1994)** may be the closest known tool to the base-z path of the
+  spiral kinds; the paper could not be read in the check. Read it before the paper's rewrite.
+
+### Card memory at record sizes (from a question of the author, 12 Dec 2026)
+
+From the memory formulas in the code (`sparse_memory`, `general_memory`; not measured): a number takes about
+22 bytes per transform place on the three-term path and 44 to 58 on the general engine, so about 6 MB and 12 to
+15 MB at a million digits, and about 370 MB and 740 to 970 MB at the largest accepted size (about 76 million
+digits). Most of it is the transform workspace (three primes at twice the length), not the number. Nothing
+accumulates: a batch's memory is reused by the next. **Idea:** let the numbers of a batch share one transform
+workspace and keep only their digits on the card between steps (about a sixth of the memory), at some cost in
+speed, for record sizes and small cards. Not built; belongs with the larger-sizes work after 0.9.

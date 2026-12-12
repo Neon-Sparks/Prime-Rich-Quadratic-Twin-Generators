@@ -295,8 +295,10 @@ pub fn largest_buffer(a: &Arith, b: usize) -> u64 {
     4 * (a.primes as u64) * (b as u64) * (a.len as u64)
 }
 
-/// Programs kept at most (a few sizes' worth); more, and those kept are dropped before the next are built.
-const PROGRAMS_KEPT: usize = 12;
+/// Programs kept at most (a few sizes' worth: up to three per size, for two members at the four lane counts of a
+/// base hunt's part batches, `base::PART_LANES` and the batch); more, and those kept are dropped before the next are
+/// built.
+pub(crate) const PROGRAMS_KEPT: usize = 24;
 
 const SRC: &str = include_str!("kernels.cl");
 

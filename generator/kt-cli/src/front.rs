@@ -660,7 +660,9 @@ pub fn estimate(ask: &EstimateAsk, say: &mut dyn FnMut(String)) -> Result<Value,
                     t
                 }
             };
-            let p = search::predict_depth(&ask.target, ask.kind, threads, t, need)?;
+            // 0.8.0: on the card the rule weighs a removal at its seconds per test times the threads, as the hunt does.
+            let t_rule = if device == "gpu" { t * threads as f64 } else { t };
+            let p = search::predict_depth(&ask.target, ask.kind, threads, t_rule, need)?;
             say(format!(
                 "predicted depth {} ({} survivors expected; sieve samples took {:.1} s)",
                 p.depth, p.survivors as u64, p.seconds
@@ -719,12 +721,30 @@ pub struct BaseEstimateAsk {
     pub trial: bool,
     pub hours: Option<f64>,
     pub finds: Option<u64>,
+    /// `--finds none`: a hunt that runs until stopped (the cost rule as for every survivor tested).
+    pub until_stopped: bool,
     /// With --device gpu: the card's number in `kt devices`.
     pub card: usize,
 }
 
+/// What the cost rule of an estimate takes the hunt to test (as a hunt with the same stop rules would): a target of
+/// finds; else until stopped, every survivor; else a time; else the hunt's default target of 1 find.
+fn estimate_want(finds: Option<u64>, until_stopped: bool, hours: Option<f64>) -> kt_core::costdepth::Want {
+    use kt_core::costdepth::Want;
+    match (finds, until_stopped, hours) {
+        (Some(n), _, _) => Want { finds: Some(n), ..Want::default() },
+        (None, true, _) => Want::default(),
+        (None, false, Some(h)) => Want { seconds: Some(h * 3600.0), ..Want::default() },
+        (None, false, None) => Want { finds: Some(1), ..Want::default() },
+    }
+}
+
+/// The words of an estimate's depth where no rate is known (`--no-trial` and no `--rate`): the cost rule needs the
+/// time of a test, so the depth is that of the fixed rule of 0.7.0.
+const NO_RATE_DEPTH: &str = "fixed rule of 0.7.0 (no rate: the cost rule needs the time of a test)";
+
 /// `kt estimate` for a kind of the base family: the tests per find of the heuristic
-/// ([`kt_core::kind::base::BaseKind::constant`]) at the depth given or of the fixed rule, and with a rate (given, or
+/// ([`kt_core::kind::base::BaseKind::constant`]) at the depth given or of the hunt's cost rule, and with a rate (given, or
 /// threads / the GMP test time of the first member on one thread) the time per find and the chances. The processor
 /// only, except with --device gpu for the kinds whose first member the card takes: then the rate is the card's batch
 /// trial at the hunt's n and first b (after its check against GMP), or none ("not estimated") with --no-trial.
@@ -754,10 +774,7 @@ pub fn estimate_base(ask: &BaseEstimateAsk, say: &mut dyn FnMut(String)) -> Resu
             (Some(threads as f64 / t), Some("measured"), Some(t))
         }
     };
-    let (depth, depth_source) = match ask.depth {
-        Some(b) => (b, "given"),
-        None => (kt_core::basehunt::auto_depth(plan.digit_range.0), "fixed rule"),
-    };
+    let (depth, depth_source, depth_rule) = base_estimate_depth(ask, &plan, rate, threads, say)?;
     let tpf = kind.tests_per_find(plan.n, plan.ln_n, depth);
     let n = ask.finds.unwrap_or(1);
     let chance_at = |r: f64, hours: f64| json!({ "hours": hours, "finds": n, "probability": chance_of_finds(hours * 3600.0 * r / tpf, n) });
@@ -785,6 +802,7 @@ pub fn estimate_base(ask: &BaseEstimateAsk, say: &mut dyn FnMut(String)) -> Resu
         "t_test": t_test,
         "depth": depth,
         "depth_source": depth_source,
+        "depth_rule": depth_rule,
         "survivors_expected": null,
         "tests_per_find": tpf,
         "seconds_per_find": rate.map(|r| tpf / r),
@@ -792,6 +810,34 @@ pub fn estimate_base(ask: &BaseEstimateAsk, say: &mut dyn FnMut(String)) -> Resu
         "formula": FORMULA,
         "note": "the time to start, to measure and to sieve is not included",
     }))
+}
+
+/// The depth of a base-family estimate: given; else (0.8.0) the hunt's own first sieve and cost rule
+/// ([`kt_core::basehunt::sieve_first_window`]) with V = threads / rate, a test's time in thread-seconds on the
+/// processor (the single-thread time) and on the card (its seconds per test times the threads) alike; with no rate,
+/// the fixed rule of 0.7.0. Returns the depth, its source and the rule's text (null unless the cost rule ran).
+fn base_estimate_depth(
+    ask: &BaseEstimateAsk,
+    plan: &kt_core::basehunt::BasePlan,
+    rate: Option<f64>,
+    threads: usize,
+    say: &mut dyn FnMut(String),
+) -> Result<(u64, &'static str, Value), String> {
+    Ok(match (ask.depth, rate) {
+        (Some(b), _) => (b, "given", Value::Null),
+        (None, Some(r)) => {
+            let want = estimate_want(ask.finds, ask.until_stopped, ask.hours);
+            let rule = kt_core::search::DepthRule::Auto;
+            let fs = kt_core::basehunt::sieve_first_window(plan, &rule, threads as f64 / r, threads, want, &mut |s, d| {
+                say(format!("sieve: {}", s.line_of("b")));
+                if let Some(d) = d {
+                    say(format!("sieve: {}", d.line()));
+                }
+            })?;
+            (fs.sieve.depth(), "cost rule", Value::from(fs.rule))
+        }
+        (None, None) => (kt_core::basehunt::auto_depth(plan.digit_range.0), NO_RATE_DEPTH, Value::Null),
+    })
 }
 
 /// Why the graphics card does not take a hunt of the base family (its first member, its level n and the b of its
@@ -847,17 +893,15 @@ fn estimate_base_card(ask: &BaseEstimateAsk, say: &mut dyn FnMut(String)) -> Res
             let mut card = kt_gpu::Card::open(ask.card)?;
             let name = card.info().name.clone();
             kt_gpu::base::check_at(&mut card, m, b0, plan.n, 64)?;
-            let r = kt_gpu::base::base_trial(&mut card, m, b0, plan.n, 1.0)?;
+            let r = kt_gpu::base::base_trial(&mut card, m, b0, plan.n, 1.0, plan.candidates as usize)?;
             for &(b, rate) in &r.trial {
                 say(format!("graphics card {name}: batch {b}: {rate:.3} tests/s{}", if b == r.batch { "  <- taken" } else { "" }));
             }
             (Some(r.tests_per_second), Some("measured"), Some(name))
         }
     };
-    let (depth, depth_source) = match ask.depth {
-        Some(b) => (b, "given"),
-        None => (kt_core::basehunt::auto_depth(plan.digit_range.0), "fixed rule"),
-    };
+    let threads = ask.threads.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1));
+    let (depth, depth_source, depth_rule) = base_estimate_depth(ask, &plan, rate, threads, say)?;
     let tpf = kind.tests_per_find(plan.n, plan.ln_n, depth);
     let n = ask.finds.unwrap_or(1);
     let chance_at = |r: f64, hours: f64| json!({ "hours": hours, "finds": n, "probability": chance_of_finds(hours * 3600.0 * r / tpf, n) });
@@ -885,6 +929,7 @@ fn estimate_base_card(ask: &BaseEstimateAsk, say: &mut dyn FnMut(String)) -> Res
         "t_test": null,
         "depth": depth,
         "depth_source": depth_source,
+        "depth_rule": depth_rule,
         "survivors_expected": null,
         "tests_per_find": tpf,
         "seconds_per_find": rate.map(|r| tpf / r),
@@ -906,6 +951,8 @@ pub struct SparseEstimateAsk {
     pub trial: bool,
     pub hours: Option<f64>,
     pub finds: Option<u64>,
+    /// `--finds none`: a hunt that runs until stopped (the cost rule as for every survivor tested).
+    pub until_stopped: bool,
     /// With --device gpu: the card's number in `kt devices`.
     pub card: usize,
 }
@@ -947,7 +994,7 @@ pub fn trial_words(whole: bool) -> &'static str {
 /// ([`kt_core::kind::sparse::SparseKind::prime_chance`]: for the roof 3/ln N times the Mertens product over the
 /// sieving primes from 5; for gm-norm and em-norm Wagstaff's heuristic for Mersenne numbers, the product to
 /// max(B, 4p + 1), max(B, 6p + 1)) at the roof's middle k, or for gm-norm and em-norm over every prime p of the window
-/// ([`kt_core::sparsehunt::window_tests_per_find`]), and the depth given or of the fixed rule, and with a rate (given,
+/// ([`kt_core::sparsehunt::window_tests_per_find`]), and the depth given or of the hunt's cost rule, and with a rate (given,
 /// or threads / the GMP test time on one thread at the window's middle) the time per find and the chances. The
 /// processor (cpu, auto), or with --device gpu the card: its rate given, none with --no-trial, or a short trial of the
 /// card on the window's largest numbers after its check against GMP ([`general_card_trial`]); refused where the card
@@ -991,9 +1038,21 @@ pub fn estimate_sparse(ask: &SparseEstimateAsk, say: &mut dyn FnMut(String)) -> 
             (Some(threads as f64 / t), Some("measured"), Some(t))
         }
     };
-    let (depth, depth_source) = match ask.depth {
-        Some(b) => (b, "given"),
-        None => (kt_core::sparsehunt::auto_depth(plan.digit_range.0), "fixed rule"),
+    // 0.8.0: the hunt's own first sieve and cost rule, V = threads / rate (see `base_estimate_depth`).
+    let (depth, depth_source, depth_rule) = match (ask.depth, rate) {
+        (Some(b), _) => (b, "given", Value::Null),
+        (None, Some(r)) => {
+            let want = estimate_want(ask.finds, ask.until_stopped, ask.hours);
+            let rule = kt_core::search::DepthRule::Auto;
+            let (sieve, _, text, _) = kt_core::sparsehunt::sieve_first_window(&plan, &rule, threads as f64 / r, threads, want, &mut |s, d| {
+                say(format!("sieve: {}", s.line_of(kind.param())));
+                if let Some(d) = d {
+                    say(format!("sieve: {}", d.line()));
+                }
+            })?;
+            (sieve.depth(), "cost rule", Value::from(text))
+        }
+        (None, None) => (kt_core::sparsehunt::auto_depth(plan.digit_range.0), NO_RATE_DEPTH, Value::Null),
     };
     // 0.5.0 (T57): over the whole window, p by p for gm-norm and em-norm (their window may span many sizes).
     let tpf = kt_core::sparsehunt::window_tests_per_find(&plan, depth);
@@ -1029,6 +1088,7 @@ pub fn estimate_sparse(ask: &SparseEstimateAsk, say: &mut dyn FnMut(String)) -> 
         "t_test": t_test,
         "depth": depth,
         "depth_source": depth_source,
+        "depth_rule": depth_rule,
         "survivors_expected": null,
         "tests_per_find": tpf,
         "seconds_per_find": rate.map(|r| tpf / r),

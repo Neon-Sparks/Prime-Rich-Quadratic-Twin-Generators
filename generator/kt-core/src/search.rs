@@ -957,7 +957,7 @@ impl StageRec {
         self.line_of(if kind.record_kind().is_none() { "pair" } else { "candidate" })
     }
 
-    pub(crate) fn line_of(&self, removed: &str) -> String {
+    pub fn line_of(&self, removed: &str) -> String {
         let cost = match self.thread_seconds_per_removed {
             Some(c) => format!("{c:.3e} thread-s per removed {removed}"),
             None => "nothing removed".into(),
@@ -998,6 +998,19 @@ impl Need {
         } else {
             (needed / survivors as f64).min(1.0)
         }
+    }
+}
+
+/// The test time the automatic depth rule weighs a removal at, in thread-seconds: the measured single-thread time
+/// `t_test` on the processor; with a device's rate (tests per second) its wall seconds per test times the threads,
+/// since a removal saves 1 / rate of wall time and the sieve's stages, counted in thread-seconds, spread over all the
+/// threads (the sieve runs before the tests, so its wall time adds to the hunt's; the processor is not idle while
+/// the device tests, as `staged_loop` prepares and judges batches then). 0.8.0; before, 1 / rate, which valued a
+/// removal at 1/threads of its worth.
+pub fn sieve_test_time(t_test: f64, device_rate: Option<f64>, threads: usize) -> f64 {
+    match device_rate {
+        Some(r) => crate::costdepth::card_value(r, threads),
+        None => t_test,
     }
 }
 
@@ -1607,6 +1620,11 @@ pub struct HuntRecord {
     /// when the processor made it.
     #[serde(default)]
     pub device: Option<DeviceReport>,
+    /// 0.8.0: the test time, in thread-seconds, that `--depth auto` weighed a removal at when the tag was sieved (on a
+    /// card its seconds per test times the threads; for the base family with the later members' tests added). Left
+    /// out for a fixed depth and in records made before 0.8.0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sieve_value: Option<f64>,
     /// The windows of K after the first, in the order the hunt reached them (see the module notes, **Windows**);
     /// the last one is the current window. Empty (and left out of the file) while the hunt is in its first window,
     /// whose facts are the fields above; a record without the field is in its first window.
@@ -3067,7 +3085,9 @@ fn hunt_locked(
             p.stage("sieving");
         }
         let mut stage = 0;
-        let stages = run_sieve(&plan, &mut sieve, &cfg.depth, cfg.threads, t_test, need, &mut |s| {
+        // 0.8.0: on a device, its seconds per test times the threads (see `sieve_test_time`).
+        let t_sieve = sieve_test_time(t_test, cfg.device_report.as_ref().map(|r| r.tests_per_second), cfg.threads);
+        let stages = run_sieve(&plan, &mut sieve, &cfg.depth, cfg.threads, t_sieve, need, &mut |s| {
             stage += 1;
             say(&format!("[{}] {}", cfg.tag, s.line_for(plan.kind)));
             emit("sieve", sieve_fields(s, stage, &cfg.depth, 0));
@@ -3120,6 +3140,7 @@ fn hunt_locked(
             fermat_pseudoprimes: 0,
             trial,
             device: cfg.device_report.clone(),
+            sieve_value: (cfg.depth == DepthRule::Auto).then_some(t_sieve),
             windows: Vec::new(),
         };
         say(&format!(
@@ -4283,6 +4304,19 @@ mod tests {
         let last = stages.last().unwrap();
         assert!(cost(last) > t * last.value_factor.unwrap() || last.to_p == 1 << 40);
         assert_eq!(rep.depth, last.to_p);
+    }
+
+    /// 0.8.0: the test time the depth rule of a K·2^m hunt weighs its stages against. On the processor the measured
+    /// single-thread time; on a card its wall seconds per test times the threads (the wall time a removal saves, in
+    /// the sieve's unit of thread-seconds spread over the threads). Until 0.8.0 the card's 1 / rate was used, a
+    /// removal valued at 1/threads of its worth. A time cap then needs x·rate tests, as it should.
+    #[test]
+    fn card_test_time_is_weighted_by_the_threads() {
+        assert_eq!(sieve_test_time(0.25, None, 12), 0.25);
+        assert_eq!(sieve_test_time(0.1, Some(10.0), 12), 1.2);
+        let t = sieve_test_time(0.1, Some(10.0), 12);
+        let f = Need::Seconds(30.0).factor(crate::kind::twin(), 1000.0, 1 << 20, 1000, 12, t);
+        assert!((f - 0.3).abs() < 1e-12, "{f}");
     }
 
     #[test]
@@ -5606,7 +5640,9 @@ mod tests {
         assert!(rec.t_test_samples.is_empty(), "no test was timed: {:?}", rec.t_test_samples);
         assert!(rec.trial.is_none(), "no load trial ran");
         assert_eq!(rec.device, Some(report(50.0)));
-        let t = 0.02;
+        // 0.8.0: the depth rule weighs a test on the device at its seconds per test times the threads (2 here).
+        let t = 0.02 * 2.0;
+        assert_eq!(rec.sieve_value, Some(t), "the record shows the weighted test time");
         let stages = &rec.sieve_stages;
         assert!(!stages.is_empty());
         for s in stages {

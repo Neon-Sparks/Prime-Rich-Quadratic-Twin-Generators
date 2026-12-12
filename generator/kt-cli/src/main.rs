@@ -1840,7 +1840,9 @@ fn base_card_for_hunt(cfg: &mut HuntConfig, spec: &BaseSpec, index: usize) -> Re
         })?;
         human(&format!("[{tag}] the graphics card {name} passed its check of {} at n = {}, b = {bj} (64 steps against GMP)", mj.label(), plan.n));
     }
-    let report = kt_gpu::base::base_trial(&mut card, m, b0, plan.n, 1.0)?;
+    // 0.8.0: the trial tries no batch larger than the tests the hunt can make, for a time in proportion to them.
+    let most = kt_core::basehunt::tests_ahead(&plan, cfg.twins, cfg.max_tests);
+    let report = kt_gpu::base::base_trial(&mut card, m, b0, plan.n, 1.0, usize::try_from(most).unwrap_or(usize::MAX))?;
     human(&format!("[{tag}] the card's arithmetic at this size: {}", report.arith));
     for &(b, rate) in &report.trial {
         let taken = if b == report.batch { "  <- taken" } else { "" };
@@ -2515,6 +2517,7 @@ fn run() -> Result<(), String> {
                 trial: !no_trial,
                 hours,
                 finds: finds.and_then(Finds::count),
+                until_stopped: finds == Some(Finds::Unlimited),
                 card,
             };
             let v = front::estimate_base(&ask, &mut |line| eprintln!("{line}"))?;
@@ -2537,6 +2540,7 @@ fn run() -> Result<(), String> {
                 trial: !no_trial,
                 hours,
                 finds: finds.and_then(Finds::count),
+                until_stopped: finds == Some(Finds::Unlimited),
                 card,
             };
             let v = front::estimate_sparse(&ask, &mut |line| eprintln!("{line}"))?;
@@ -3393,6 +3397,7 @@ mod tests {
             trial: true,
             hours: None,
             finds: None,
+            until_stopped: false,
             card: 0,
         };
         let v = front::estimate_sparse(&ask("gpu", Some(1.0)), &mut |_| {}).unwrap();
@@ -3451,6 +3456,7 @@ mod tests {
             trial: true,
             hours: None,
             finds: None,
+            until_stopped: false,
             card: 0,
         };
         // 0.8.0: an estimate on the card with its rate given.
@@ -3459,7 +3465,7 @@ mod tests {
         let v = front::estimate_sparse(&ask("auto"), &mut |_| {}).unwrap();
         assert_eq!((v["kind"].as_str(), v["digits"].as_u64()), (Some("em-norm"), Some(300)));
         assert!(v["formula"].as_str().unwrap().starts_with("em-norm: ") && v["formula"].as_str().unwrap().contains("6p"), "{v}");
-        // 0.5.0 (T57): over every prime p of the window, sieved to the fixed rule's depth; a window sized by the
+        // 0.5.0 (T57): over every prime p of the window, sieved to the depth of the estimate (0.8.0: the hunt's cost rule at the rate given); a window sized by the
         // digits is narrow, so this is near 1 / the heuristic's chance at its middle p.
         let p = kt_core::sparsehunt::plan_sparse(&t, &spec).unwrap();
         let depth = v["depth"].as_u64().unwrap();
@@ -3508,6 +3514,7 @@ mod tests {
             trial,
             hours: None,
             finds: None,
+            until_stopped: false,
             card: 0,
         };
         assert!(front::estimate_base(&ask(&t, spec, "gpu", Some(1.0), true), &mut |_| {}).unwrap_err().contains("does not take"));
@@ -3529,7 +3536,12 @@ mod tests {
         assert!(v["rate"].is_null() && v["seconds_per_find"].is_null() && v["chance"].is_null(), "{v}");
         let ask = |device: &str, rate: Option<f64>| ask(&t, spec, device, rate, true);
         let v = front::estimate_base(&ask("auto", Some(10.0)), &mut |_| {}).unwrap();
-        assert_eq!((v["device"].as_str(), v["digits"].as_u64(), v["depth_source"].as_str()), (Some("cpu"), Some(50), Some("fixed rule")));
+        // 0.8.0: the depth of the hunt's cost rule, by the same sieve and decision (V = threads / rate here).
+        assert_eq!((v["device"].as_str(), v["digits"].as_u64(), v["depth_source"].as_str()), (Some("cpu"), Some(50), Some("cost rule")));
+        let rule = v["depth_rule"].as_str().unwrap();
+        assert!(rule.starts_with(kt_core::costdepth::COST_RULE) && rule.contains("V = 0.400000 thread-s") && rule.contains("a target of 1 finds"), "{rule}");
+        let depth = v["depth"].as_u64().unwrap();
+        assert!(depth >= kt_core::costdepth::COST_START && depth.is_power_of_two(), "{depth}");
         assert!(v["tests_per_find"].as_f64().unwrap() > 1.0);
         assert!(front::estimate_text(&v).contains("a find is one prime"));
     }

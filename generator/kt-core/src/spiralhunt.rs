@@ -25,8 +25,9 @@
 //! test). A candidate whose N equals q is never cleared. Where the law is one progression (all but `gmult`) only its
 //! primes are generated ([`crate::primes::Progression`]), and the classes come by Montgomery arithmetic without a
 //! list ([`SpiralKind::for_each_a_class`]). Bounds up to 2^62 are taken, in bounded memory
-//! (see [`crate::primes`]); deeper ones are refused. **Depth rule:** `--depth auto` is the base family's,
-//! 2^20·(D/100)² within [2^20, 2^62].
+//! (see [`crate::primes`]); deeper ones are refused. **Depth rule** (0.8.0): `--depth auto` is the cost rule of
+//! [`crate::costdepth`]; the survivors are modelled by Mertens's product above the factor law's modulus
+//! ([`survivor_model`]). The fixed rule of 0.7.0 ([`auto_depth`]) stays for old records.
 //!
 //! **Tests and counts.** The survivors in a seeded order, in batches on the hunt's threads. Each:
 //! [`crate::kind::cm_proof::prp_checked`] (Fermat base 3 under the Gerbicz–Li check, which guards every "composite"
@@ -330,12 +331,21 @@ pub fn plan_spiral(t: &Target, spec: &SpiralSpec) -> Result<SpiralPlan> {
     Ok(plan)
 }
 
-/// The depth of `--depth auto`: the base family's rule, 2^20·(D/100)² within [2^20, 2^62].
+/// The fixed rule of `--depth auto` before 0.8.0: the base family's, 2^20·(D/100)² within [2^20, 2^62].
 pub fn auto_depth(digits: u64) -> u64 {
     crate::basehunt::auto_depth(digits)
 }
 
-/// The rule of `--depth auto` in words, for the record.
+/// The cost rule's model of the survivors after a sieve to `b` (in proportion to them, [`crate::costdepth`]): the
+/// family has no density of its own, so 1 / ∏_(q<B') (1 − 1/q)^(−1) with B' = max(B, the law's modulus + 1), since no
+/// prime below the modulus divides N (`gmult` has no law). An estimate: it takes every admitted prime as removing
+/// 1/q on average.
+pub fn survivor_model(kind: &SpiralKind, l: u32, b: u64) -> f64 {
+    let floor = kind.law_modulus(l).map_or(0, |m| m + 1);
+    1.0 / crate::kind::sparse::inverse_product(b.max(floor))
+}
+
+/// The fixed rule in words, as records written before 0.8.0 have it.
 pub const AUTO_DEPTH_RULE: &str = "fixed rule of the spiral family: B = 2^20 x (D/100)^2 within [2^20, 2^62], D the \
 digits of the window's first candidate; every window sieved to the first window's depth";
 
@@ -929,19 +939,43 @@ pub(crate) fn hunt_spiral_locked(
         let t_samples = time_tests(&plan);
         let t_test = median(&t_samples);
         say(&format!("[{}] t_test = {t_test:.6} s (median of {t_samples:?}, GMP probable-prime test)", cfg.tag));
-        let depth = match cfg.depth {
-            DepthRule::Fixed(b) => b,
-            DepthRule::Auto => auto_depth(plan.digit_range.0),
+        // V of the cost rule (0.8.0): on a card its trial's wall seconds per test times the threads, else GMP's. The
+        // tests per find of a target: the progress line's rule of thumb at the predicted survivors.
+        let rate = card.and(cfg.device_report.as_ref()).map(|r| r.tests_per_second).filter(|r| *r > 0.0 && r.is_finite());
+        let model_at = |b: u64| survivor_model(kind, plan.l, b);
+        let base_model = model_at(3);
+        let tpf = |b: u64| {
+            let s = plan.candidates as f64 * model_at(b) / base_model;
+            s / (plan.candidates as f64 * 2.0 / plan.ln_n.max(1.0)) * kind.step() as f64 / 2.0
+        };
+        let model = crate::costdepth::CostModel {
+            value: rate.map_or(t_test, |r| crate::costdepth::card_value(r, cfg.threads)),
+            threads: cfg.threads,
+            want: crate::costdepth::Want { finds: cfg.twins, tests: cfg.max_tests, seconds: cfg.max_seconds },
+            tests_per_find: &tpf,
         };
         if let Some(p) = &cfg.progress {
             p.stage("sieving");
         }
         let ts = Instant::now();
         let mut sieve = SpiralSieve::new(&plan);
-        let stats = sieve.sieve_to(kind, depth, cfg.threads)?;
-        let stage = StageRec::of(&stats, cfg.threads, count_ones(sieve.bits()));
-        say(&format!("[{}] {}", cfg.tag, stage.line_of("a")));
-        emit("sieve", sieve_fields(&stage, 1, &DepthRule::Fixed(depth), 0));
+        let mut count = 0;
+        let stages = crate::costdepth::sieve_by_rule(
+            &cfg.depth,
+            &model,
+            &mut |to| {
+                let st = sieve.sieve_to(kind, to, cfg.threads)?;
+                Ok((st, count_ones(sieve.bits())))
+            },
+            &mut |s, d| {
+                count += 1;
+                say(&format!("[{}] {}", cfg.tag, s.line_of("a")));
+                if let Some(d) = d {
+                    say(&format!("[{}] {}", cfg.tag, d.line()));
+                }
+                emit("sieve", sieve_fields(s, count, &cfg.depth, 0));
+            },
+        )?;
         let sieve_file = window_sieve_file(&cfg.tag, 0);
         sieve.save(&cfg.results.join(&sieve_file))?;
         let survivors = count_ones(sieve.bits());
@@ -954,7 +988,7 @@ pub(crate) fn hunt_spiral_locked(
             settings: settings.clone(),
             k_label: None,
             depth_rule: match cfg.depth {
-                DepthRule::Auto => AUTO_DEPTH_RULE.into(),
+                DepthRule::Auto => model.text(),
                 DepthRule::Fixed(b) => format!("fixed: sieve straight to B = {b}"),
             },
             threads: cfg.threads,
@@ -962,7 +996,7 @@ pub(crate) fn hunt_spiral_locked(
             pair_digits: [plan.digit_range.0, plan.digit_range.1],
             candidates: plan.candidates,
             sieve_file,
-            sieve_stages: vec![stage],
+            sieve_stages: stages,
             depth: sieve.depth(),
             sieve_seconds: ts.elapsed().as_secs_f64(),
             t_test,
@@ -992,6 +1026,7 @@ pub(crate) fn hunt_spiral_locked(
             trial: None,
             // The device the hunt was made on, as for the base kinds: kept when a later session uses another.
             device: card.and(cfg.device_report.clone()),
+            sieve_value: (cfg.depth == DepthRule::Auto).then_some(model.value),
             windows: Vec::new(),
         };
         say(&format!("[{}] depth {}: {survivors} survivors of {}", cfg.tag, rec.depth, plan.candidates));

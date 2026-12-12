@@ -952,16 +952,43 @@ fn minus_steps_match_gmp_quick() {
 }
 
 /// A test of one number (the −1 member of cyclo after a proved +1 member) loads a chain of one lane, not a whole
-/// batch of copies of it; the verdict is GMP's.
+/// batch of copies of it; a part-filled batch (0.8.0) the least of the fixed lane counts that holds it; a call of
+/// more than a batch ends with its remainder's lanes. The verdicts are GMP's. Every remainder from 1 to 70 then
+/// builds no kernels beyond those of the lane counts already used (at most four counts per batch).
 #[test]
 fn one_number_one_lane() {
     use kt_core::device::BaseDevice;
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(c) = card() else { return };
     let dev = kt_gpu::base::BaseCardDevice::new(c).with_batch(11, 64);
-    for (bs, lanes) in [(vec![947u64], 1), (vec![61_932, 61_933], 64)] {
+    let many: Vec<u64> = (61_900..61_970).collect();
+    for (bs, lanes) in [(vec![947u64], 1), (vec![61_932, 61_933], 8), ((61_932..61_937).collect(), 8), (many.clone(), 8), (many[..20].to_vec(), 64)] {
         let got = dev.fermat(CycloMinus, &bs, 11).unwrap();
         assert_eq!(got.iter().map(|g| g.0).collect::<Vec<_>>(), gmp_verdicts(CycloMinus, 11, &bs), "{bs:?}");
         assert_eq!(dev.chain_batch(), Some(lanes), "{bs:?}");
+    }
+    let built = dev.compiles();
+    for count in 1..=many.len() {
+        dev.fermat(CycloMinus, &many[..count], 11).unwrap();
+        assert!(dev.chain_batch().is_some_and(|l| [1, 8, 64].contains(&l)), "{count} numbers: {:?} lanes", dev.chain_batch());
+    }
+    assert_eq!(dev.compiles(), built, "remainders 1 to 70 build nothing new");
+}
+
+/// A part batch on three primes (0.8.0): five b above the two-prime limit at n = 11 in a batch of 64 load a chain of
+/// eight lanes on three primes; the verdicts are GMP's.
+#[test]
+fn part_batch_on_three_primes() {
+    use kt_core::device::BaseDevice;
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(c) = card() else { return };
+    let dev = kt_gpu::base::BaseCardDevice::new(c).with_batch(11, 64);
+    for member in [GFermat, CycloMinus] {
+        let Some(two) = two_prime_limit(member, 11) else { continue };
+        let bs: Vec<u64> = (two + 1..).filter(|&b| card_takes(member, b, 11)).take(5).collect();
+        assert!(bs.iter().all(|&b| card_primes(member, b, 11) == Some(3)), "{member:?} {bs:?}");
+        let got = dev.fermat(member, &bs, 11).unwrap();
+        assert_eq!(got.iter().map(|g| g.0).collect::<Vec<_>>(), gmp_verdicts(member, 11, &bs), "{member:?} {bs:?}");
+        assert_eq!(dev.chain_batch(), Some(8), "{member:?}");
     }
 }

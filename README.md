@@ -242,7 +242,7 @@ faster, otherwise on the processor), and stops when three pairs are proven. Add 
 | `--seed S` | fixes the window of K and the order of the tests |
 | `--threads T` | worker threads (default: all) |
 | `--load-trial on` or `off` | `on` (the default): a new `vfft` hunt on the processor picks the numbers per thread and the threads to test with from a trial of about four seconds; `--threads` or `KT_SIMD` switch it off |
-| `--depth auto` or `2^36`, `1e11` | sieve depth; `auto` stops when sieving costs more than testing, at most 2^40 for K·2^m ± 1; a fixed rule up to 2^62 for the other kinds |
+| `--depth auto` or `2^36`, `1e11` | sieve depth; `auto` stops when sieving costs more than testing, at most 2^40 for K·2^m ± 1 and 2^62 for the other kinds |
 | `--reduce auto` | the arithmetic: `vfft` (own transform, 8 numbers per thread), `fft` (own squaring, one number per thread), `special` (GMP), `generic` (GMP, general reduction); `auto` picks |
 | `--chain checked` or `plain` | `checked` (the default for new `vfft` hunts): Fermat test with the Gerbicz check, then LLR and Proth with GMP for the probable primes. `plain`: LLR directly, with 1 test in 100 repeated with GMP |
 | `--device auto`, `cpu` or `gpu` | where the tests run. `auto` (the default) takes the graphics card if one is found, the hunt is one the card can run (a record hunt in the checked order, 5,000 digits or more), the card passes its check at the hunt's size and makes more tests per second in a short trial than the processor; otherwise the hunt runs on the processor and says why in one line. `gpu` asks for the card and stops with an error if it cannot be used; `cpu` keeps to the processor |
