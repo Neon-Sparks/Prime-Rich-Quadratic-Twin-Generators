@@ -1231,3 +1231,35 @@ records hold 24) hunts with given ranges, each used up: 201 finds (212 members),
   digits 11 s and 1.2 min; em-norm 11,329 digits 36 s and 4 min; gfermat 13,050 digits 50 s and 22 min; spiral 1,000
   digits 0.7 s and 5 s. Kept out of the guide until a recorded test.
 - **Still open:** the window's "Check again" asks for gmpy2; the spiral kinds have no second proving program.
+
+
+### 12 Dec 2026: three-term card path for the sparse kinds; the card's check made true at every size; re-check on threads
+
+- **Window:** Check again runs the separate checker with any Python 3 and names the arithmetic used.
+- **Three-term card path (`kt-gpu/src/sparse.rs`, `sparse.cl`):** roof, gm-norm and em-norm on the card with
+  arithmetic folded by B^D − t·B^Q + u, one pair of transforms a step; a bound proved in
+  `research/card_all_kinds_design.md`; the card's general device sends each number the path takes to it and the rest
+  to the general engine, so the hunts did not change. Largest runs: card against model word for word at about
+  602,000 digits; 2,000 steps against GMP at about 100,000 digits. Biggest prime a test confirmed: gm-norm
+  p = 27,529 (8,288 digits).
+- **Independent review:** arithmetic and bound sound; one hole in the check. With one block (exponents under about
+  338 bits) the Gerbicz–Li check re-ran the chain itself, so an error that repeats would pass; the general engine
+  had the same below about 135 bits. A card prime was always confirmed with GMP, so no wrong find was possible; a
+  prime called composite at those sizes could have been missed. No released version used the engine in a hunt.
+- **Fix:** two blocks or more, each shorter than every exponent; the base enters the identity through the processor
+  as well; both engines refuse N below 64 bits (those numbers go to the processor). The systematic-fault test
+  passed the old check in three ways before the final form caught it (a wrong digit; a wrong base with two blocks;
+  gm p = 67, whose exponent's low 20 bits are zero).
+- **Proof re-check on threads:** the full-length calculations of a kt-base-cert-1 certificate run side by side
+  (hunts on the hunt's threads; `--threads` for `kt prove` and `kt recheck`). Cause: proving the 8,816-digit
+  20165^2048 − 20165^1024 − 1 took about 117 s, most of it eight full-length Lucas chains one after another in the
+  re-check.
+- **Checked (my runs):** kt-gpu lib 42, general_card 26, general_hunts 4, sparse_card 14, base_hunts 6; kt-core
+  284; kt-cli 60, 14, 24, 10, 1; code check clean. `low_priority_pause_and_resume` failed once under load and passed
+  alone.
+- **Rough times (unregistered, PC loaded):** cyclo-plus 8,800 digits, prove 58.5 s to 24.0 s and re-check 22.3 s to
+  4.9 s; gfermat no gain; cyclo-minus runs too noisy to read. The three-term timing table in the design note is not
+  to be quoted until repeated with the card free (its million-digit figure is better than the transform count
+  explains).
+- **Still open:** a registered timing of the three-term path and of the re-check; `--device auto` by a measured
+  trial for the newer kinds; the cost-based sieve depth and batch sizing (in review fixes).
