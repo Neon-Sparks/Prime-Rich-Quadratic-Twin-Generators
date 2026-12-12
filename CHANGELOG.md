@@ -14,6 +14,14 @@ In preparation.
   the times, the check counts (`gerbicz_checks`: one per power on the card), the card's failed checks, flagged
   digits and transform error, the record's `device` and the sessions' card fields may differ (the user guide lists
   them).
+- **A path of the card for the sparse kinds.** Numbers of `roof`, `gm-norm` and `em-norm` are now tested on the
+  card with arithmetic made for their form (one pair of transforms a step, where the general engine needs three),
+  inside a proved bound; a number outside that bound uses the general engine as before. The results are the same.
+- **The card's check is a true check at every size.** The Gerbicz–Li check of the card's powers now always
+  compares two different calculations, and the base enters it through the processor too, so an error that repeats
+  at every step is caught. Before, for numbers under about 40 digits on the general engine, the check repeated the
+  same calculation. Numbers under 64 bits (20 digits) are no longer given to the card: a hunt tests them on the
+  processor. No released version used this engine in a hunt.
 - **Every card prime is confirmed.** A prime the card reports is recorded only after GMP confirms it (the sparse
   kinds: the certificate written, read back and checked over the whole exponent; the spiral kinds: Fermat's test
   with GMP before the proof). If GMP does not confirm it, the hunt stops with an error that says so, and nothing is
@@ -26,7 +34,7 @@ In preparation.
   `device` keeps the card the hunt was made on. Before the hunt the card is checked against GMP on the hunt's
   largest numbers, and a short trial measures its rate on whole tests where one fits, else estimates it from part of
   a test and says so. `--device auto` still gives the processor for these kinds.
-- **The command line and the window.** `kt kinds --json` gives these kinds `limits.gpu` (from 2 digits to the
+- **The command line and the window.** `kt kinds --json` gives these kinds `limits.gpu` (from 20 digits to the
   general engine's largest number); `kt estimate --device gpu` gives the card's rate (for the spiral kinds as
   `card_rate`, still without a time per find) with its source, measured or estimated from part of a test; the window
   offers the card for them and keeps only measured rates.
