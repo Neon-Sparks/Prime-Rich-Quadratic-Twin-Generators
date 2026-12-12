@@ -2,6 +2,7 @@
 //! `kt hunts` and `kt estimate`. Every JSON document here has `"v": 1` ([`kt_core::progress::FORMAT`]); the fields
 //! are listed in docs/PROGRESS_JSON.md.
 
+use kt_core::autodevice::rate_text;
 use kt_core::kind::{proof_name, proofs_text, size_word, AnyKind, Kind, KINDS};
 use kt_core::lockfile::{lock_state, LockState};
 use kt_core::progress::{chance_of_finds, FORMAT};
@@ -223,7 +224,9 @@ pub fn kinds_json() -> Value {
         })
     });
     // The spiral kinds (gspiral, gspiral-mirror, gmult, espiral): one number per candidate a, the processor, or the
-    // card's general engine for the probable-prime tests with --device gpu (the proofs on the processor).
+    // card for the probable-prime tests with --device gpu (its base-z path where its proved bound allows, the general
+    // engine otherwise; the proofs on the processor). The limits are the general engine's, every
+    // number's fallback.
     let spiral = kt_core::kind::spiral::SPIRAL_KINDS.iter().map(|&k| {
         let any = AnyKind::Spiral(k);
         json!({
@@ -768,7 +771,8 @@ pub fn estimate_base(ask: &BaseEstimateAsk, say: &mut dyn FnMut(String)) -> Resu
         let timed = time_processor(&plan, ESTIMATE_REDUCE);
         let (path, why, t) = processor_path(&plan, ESTIMATE_REDUCE, &timed)?;
         let t = t.max(1e-9);
-        say(format!("processor: {t:.6} s per Fermat test of {} on one thread ({why})", kind.members()[0].label()));
+        let how = if timed.estimated_on(path) { format!("; {PART_OF_A_TEST}") } else { String::new() };
+        say(format!("processor: {t:.6} s per Fermat test of {} on one thread ({why}{how})", kind.members()[0].label()));
         let mut inner = BaseEstimateAsk { device: "cpu".into(), threads: Some(threads), rate: Some(threads as f64 / t), ..ask.clone() };
         let on_cpu = estimate_base(&inner, say)?;
         let per = kind.tests_per_find(plan.n, plan.ln_n, kt_core::costdepth::COST_START);
@@ -784,9 +788,10 @@ pub fn estimate_base(ask: &BaseEstimateAsk, say: &mut dyn FnMut(String)) -> Resu
             let r = kt_gpu::base::base_trial(&mut card, m, b0, plan.n, 1.0, plan.candidates as usize)?;
             Ok((name, r.tests_per_second, true))
         }, say);
-        let Some((rate, _, _)) = card else { return Ok(with_choice(on_cpu, &c, "rate_source")) };
+        let source = cpu_source(cpu.estimated);
+        let Some((rate, _, _)) = card else { return Ok(with_choice(on_cpu, &c, "rate_source", source)) };
         (inner.device, inner.rate, inner.trial) = ("gpu".into(), Some(rate), false);
-        return Ok(with_choice(estimate_base_card(&inner, say)?, &c, "rate_source"));
+        return Ok(with_choice(estimate_base_card(&inner, say)?, &c, "rate_source", source));
     }
     let (rate, rate_source, t_test) = match ask.rate {
         Some(r) if !(r > 0.0 && r.is_finite()) => return Err(format!("--rate {r}: give tests per second, above 0")),
@@ -795,10 +800,11 @@ pub fn estimate_base(ask: &BaseEstimateAsk, say: &mut dyn FnMut(String)) -> Resu
         None => {
             // The path a hunt takes (`--reduce auto`), by its own rule from the same times.
             let timed = kt_core::basehunt::time_processor(&plan, ESTIMATE_REDUCE);
-            let (_, why, t) = kt_core::basehunt::processor_path(&plan, ESTIMATE_REDUCE, &timed)?;
+            let (path, why, t) = kt_core::basehunt::processor_path(&plan, ESTIMATE_REDUCE, &timed)?;
             let t = t.max(1e-9);
-            say(format!("processor: {t:.6} s per Fermat test of {} on one thread ({why}; GMP times {:?})", kind.members()[0].label(), timed.gmp));
-            (Some(threads as f64 / t), Some("measured"), Some(t))
+            let gmp = timed.gmp_times().words();
+            say(format!("processor: {t:.6} s per Fermat test of {} on one thread ({why}; GMP: {gmp})", kind.members()[0].label()));
+            (Some(threads as f64 / t), Some(cpu_source(timed.estimated_on(path))), Some(t))
         }
     };
     let (depth, depth_source, depth_rule) = base_estimate_depth(ask, &plan, rate, threads, say)?;
@@ -926,7 +932,7 @@ fn estimate_base_card(ask: &BaseEstimateAsk, say: &mut dyn FnMut(String)) -> Res
             kt_gpu::base::check_at(&mut card, m, b0, plan.n, 64)?;
             let r = kt_gpu::base::base_trial(&mut card, m, b0, plan.n, 1.0, plan.candidates as usize)?;
             for &(b, rate) in &r.trial {
-                say(format!("graphics card {name}: batch {b}: {rate:.3} tests/s{}", if b == r.batch { "  <- taken" } else { "" }));
+                say(format!("graphics card {name}: batch {b}: {} tests/s{}", rate_text(rate), if b == r.batch { "  <- taken" } else { "" }));
             }
             (Some(r.tests_per_second), Some("measured"), Some(name))
         }
@@ -1054,12 +1060,6 @@ pub fn estimate_auto(
     (c, card)
 }
 
-/// The median of a few test times (at least 1e-9 s).
-fn median_of(mut v: Vec<f64>) -> f64 {
-    v.sort_by(f64::total_cmp);
-    v.get(v.len() / 2).copied().unwrap_or(0.0).max(1e-9)
-}
-
 /// The processor's rate an estimate under `--device auto` compares, as a hunt measures it
 /// ([`kt_core::autodevice::measure_cpu`]): one run of `per` tests takes `run_seconds` on one thread; `all` runs one on
 /// each of the threads at once. Said in one line.
@@ -1072,8 +1072,7 @@ fn estimate_cpu(
     say: &mut dyn FnMut(String),
 ) -> kt_core::autodevice::CpuRate {
     let c = kt_core::autodevice::measure_cpu(run_seconds, per, threads, work, all);
-    let note = c.note.as_ref().map(|n| format!(" ({n})")).unwrap_or_default();
-    say(format!("processor: {:.3} tests/s on {threads} threads, {}{note}", c.rate(), c.source()));
+    say(crate::auto::processor_rate_line(&c, threads));
     c
 }
 
@@ -1090,17 +1089,27 @@ fn estimate_work(finds: Option<u64>, until_stopped: bool, hours: Option<f64>, pe
 }
 
 /// An estimate made on the device `--device auto` chose, with the choice put in: its `device_choice`, its `why`, and
-/// where the card was chosen its name and how its rate was found.
-fn with_choice(mut v: Value, c: &kt_core::autodevice::DeviceChoice, rate_field: &str) -> Value {
+/// where the card was chosen its name and how its rate was found; on the processor `cpu_source`, how the processor's
+/// time per test was found ("measured" on whole tests, or "estimated from part of a test").
+fn with_choice(mut v: Value, c: &kt_core::autodevice::DeviceChoice, rate_field: &str, cpu_source: &str) -> Value {
     v["device_choice"] = serde_json::to_value(c).unwrap_or(Value::Null);
     v["why"] = Value::from(c.why.clone());
     if c.card() {
         v["device_name"] = json!(c.name);
         v[rate_field] = json!(c.card_rate_source);
     } else if rate_field == "rate_source" {
-        v["rate_source"] = Value::from("measured");
+        v["rate_source"] = Value::from(cpu_source);
     }
     v
+}
+
+/// The `rate_source` of the processor's rate where its single-thread time was or was not estimated.
+fn cpu_source(estimated: bool) -> &'static str {
+    if estimated {
+        PART_OF_A_TEST
+    } else {
+        "measured"
+    }
 }
 
 /// The `rate_source` of a card's trial: `measured` for whole tests, else an estimate from part of a test (not kept
@@ -1142,8 +1151,9 @@ pub fn estimate_sparse(ask: &SparseEstimateAsk, say: &mut dyn FnMut(String)) -> 
         let threads = ask.threads.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1));
         // Compared as a hunt compares them: the processor on the window's largest numbers, the size of the card's
         // trial.
-        let tc = median_of(kt_core::sparsehunt::time_compared(&plan));
-        say(format!("processor: {tc:.6} s per test on one thread on the window's largest numbers (GMP)"));
+        let compared = kt_core::sparsehunt::time_compared_timed(&plan);
+        let tc = compared.seconds().max(1e-9);
+        say(format!("processor: {tc:.6} s per test on one thread on the window's largest numbers ({}, GMP)", compared.words()));
         let sample = sparse_card_sample(&plan);
         let per = kt_core::sparsehunt::window_tests_per_find(&plan, kt_core::costdepth::COST_START);
         let work = estimate_work(ask.finds, ask.until_stopped, ask.hours, Some(per), plan.explicit.then_some(plan.candidates));
@@ -1153,9 +1163,12 @@ pub fn estimate_sparse(ask: &SparseEstimateAsk, say: &mut dyn FnMut(String)) -> 
             Ok((t.report.name, t.report.tests_per_second, t.whole))
         }, say);
         // On the processor the estimate weighs a test as a hunt does: its own timing (the window's middle).
-        let rate = match &card {
-            Some(c) => c.0,
-            None => threads as f64 / median_of(kt_core::sparsehunt::time_tests(&plan)).max(1e-9),
+        let (rate, source) = match &card {
+            Some(c) => (c.0, "measured"),
+            None => {
+                let own = kt_core::sparsehunt::time_tests_timed(&plan);
+                (threads as f64 / own.seconds().max(1e-9), own.source())
+            }
         };
         let inner = SparseEstimateAsk {
             target: ask.target.clone(),
@@ -1170,7 +1183,7 @@ pub fn estimate_sparse(ask: &SparseEstimateAsk, say: &mut dyn FnMut(String)) -> 
             until_stopped: ask.until_stopped,
             card: ask.card,
         };
-        return Ok(with_choice(estimate_sparse(&inner, say)?, &c, "rate_source"));
+        return Ok(with_choice(estimate_sparse(&inner, say)?, &c, "rate_source", source));
     }
     let gpu = ask.device == "gpu";
     let mut device_name = None;
@@ -1190,10 +1203,10 @@ pub fn estimate_sparse(ask: &SparseEstimateAsk, say: &mut dyn FnMut(String)) -> 
             let t = general_card_trial(&sample, sparse_card_test(kind), ask.card)?;
             let r = &t.report;
             say(format!(
-                "graphics card {}: batch {}: {:.3} tests/s ({} of the {} on the window's largest numbers)",
+                "graphics card {}: batch {}: {} tests/s ({} of the {} on the window's largest numbers)",
                 r.name,
                 r.batch,
-                r.tests_per_second,
+                rate_text(r.tests_per_second),
                 trial_words(t.whole),
                 kt_gpu::huntcard::paths_words(&t.paths)
             ));
@@ -1201,12 +1214,11 @@ pub fn estimate_sparse(ask: &SparseEstimateAsk, say: &mut dyn FnMut(String)) -> 
             (Some(r.tests_per_second), Some(rate_source_of(t.whole)), None)
         }
         None => {
-            let mut v = kt_core::sparsehunt::time_tests(&plan);
-            v.sort_by(f64::total_cmp);
-            let t = v[v.len() / 2].max(1e-9);
+            let timed = kt_core::sparsehunt::time_tests_timed(&plan);
+            let t = timed.seconds().max(1e-9);
             let test = if kind.radix() == 3 { "Pocklington test" } else { "Proth test" };
-            say(format!("processor: {t:.6} s per {test} of {} on one thread (GMP, median of {v:?})", kind.label()));
-            (Some(threads as f64 / t), Some("measured"), Some(t))
+            say(format!("processor: {t:.6} s per {test} of {} on one thread (GMP, {})", kind.label(), timed.words()));
+            (Some(threads as f64 / t), Some(timed.source()), Some(t))
         }
     };
     // 0.8.0: the hunt's own first sieve and cost rule, V = threads / rate (see `base_estimate_depth`).
@@ -1307,8 +1319,9 @@ pub fn estimate_spiral(ask: &SpiralEstimateAsk, say: &mut dyn FnMut(String)) -> 
     if device == "auto" && trial {
         // As a hunt compares them: the processor on the window's largest numbers (the size of the card's trial),
         // the hunt's threads and the hunt's work rule.
-        let t = median_of(kt_core::spiralhunt::time_compared(&plan));
-        say(format!("processor: {t:.6} s per probable-prime test on one thread on the window's largest numbers (GMP)"));
+        let compared = kt_core::spiralhunt::time_compared_timed(&plan);
+        let t = compared.seconds().max(1e-9);
+        say(format!("processor: {t:.6} s per probable-prime test on one thread on the window's largest numbers ({}, GMP)", compared.words()));
         let sample = spiral_card_sample(&plan);
         let work = estimate_work(ask.finds, ask.until_stopped, ask.hours, None, plan.explicit.then_some(plan.candidates));
         let cpu = estimate_cpu(t, 1.0, threads, work, &mut || kt_core::spiralhunt::rate_on_threads(&plan, threads), say);
@@ -1330,10 +1343,10 @@ pub fn estimate_spiral(ask: &SpiralEstimateAsk, say: &mut dyn FnMut(String)) -> 
             let t = general_card_trial(&sample, kt_gpu::huntcard::HuntTest::Fermat3, card)?;
             let r = &t.report;
             say(format!(
-                "graphics card {}: batch {}: {:.3} probable-prime tests/s ({} of the {} on the window's largest numbers)",
+                "graphics card {}: batch {}: {} probable-prime tests/s ({} of the {} on the window's largest numbers)",
                 r.name,
                 r.batch,
-                r.tests_per_second,
+                rate_text(r.tests_per_second),
                 trial_words(t.whole),
                 kt_gpu::huntcard::paths_words(&t.paths)
             ));
@@ -1416,7 +1429,8 @@ pub fn estimate_text(v: &Value) -> String {
     match (v["rate"].as_f64(), v["seconds_per_find"].as_f64()) {
         (Some(r), Some(t)) => {
             s.push_str(&format!(
-                "rate {r:.3} tests per second ({}): expected time per find {} ({t:.0} s)\n",
+                "rate {} tests per second ({}): expected time per find {} ({t:.0} s)\n",
+                rate_text(r),
                 v["rate_source"].as_str().unwrap_or(""),
                 time_words(t)
             ));

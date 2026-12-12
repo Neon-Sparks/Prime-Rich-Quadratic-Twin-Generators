@@ -747,7 +747,7 @@ pub fn time_tests(plan: &BasePlan, path: BasePath) -> Vec<f64> {
 /// part of one instead
 /// ([`estimate_gmp`], [`estimate_fast`]).
 pub fn time_tests_timed(plan: &BasePlan, path: BasePath) -> crate::autodevice::TestTimes {
-    use crate::autodevice::{note_estimated, time_bounded, TestTimes, WHOLE_TEST_BUDGET_SECONDS};
+    use crate::autodevice::{note_estimated, time_bounded, whole_test_budget, TestTimes};
     let m = plan.kind.members()[0];
     let count = match path {
         BasePath::Gmp => 3,
@@ -762,7 +762,7 @@ pub fn time_tests_timed(plan: &BasePlan, path: BasePath) -> crate::autodevice::T
             let group = bs.len().max(1) as f64;
             // The budget is per test: a group of w tests is timed whole where it is predicted within w budgets.
             let out = match estimate_fast(m, &bs, plan.n) {
-                Some(e) if e.seconds / group > WHOLE_TEST_BUDGET_SECONDS => {
+                Some(e) if e.seconds / group > whole_test_budget() => {
                     TestTimes { samples: Vec::new(), estimate: Some(crate::autodevice::Estimate { seconds: e.seconds / group, ..e }) }
                 }
                 _ => {
@@ -864,7 +864,7 @@ pub fn rate_on_threads(plan: &BasePlan, path: BasePath, threads: usize) -> f64 {
         }
         _ => 0.0,
     };
-    if per_test > crate::autodevice::WHOLE_TEST_BUDGET_SECONDS {
+    if per_test > crate::autodevice::whole_test_budget() {
         rate_on_threads_parts(plan, path, threads)
     } else {
         rate_on_threads_whole(plan, path, threads)
@@ -955,6 +955,14 @@ pub struct BaseTimed {
 }
 
 impl BaseTimed {
+    /// Whether the time of `path` was estimated from part of a test (not timed on whole tests).
+    pub fn estimated_on(&self, path: BasePath) -> bool {
+        match path {
+            BasePath::Gmp => self.gmp_estimate.is_some(),
+            BasePath::Fast => self.fast_estimated,
+        }
+    }
+
     /// The GMP times as [`time_tests_timed`] gave them.
     pub fn gmp_times(&self) -> crate::autodevice::TestTimes {
         match self.gmp_estimate {
@@ -1292,6 +1300,7 @@ pub(crate) fn hunt_base_locked(
             sieve_seconds: ts.elapsed().as_secs_f64(),
             t_test,
             t_test_samples: t_samples,
+            t_test_estimated: t_estimated,
             survivors,
             expected_tests_per_twin: kind.tests_per_find(plan.n, plan.ln_n, sieve.depth()),
             next_index: 0,
@@ -2092,6 +2101,25 @@ mod tests {
         // The ceiling is the sieves' limit, 2^62 (it was 2^40, reached at 102,400 digits).
         assert_eq!(auto_depth(204_800), 1 << 42);
         assert_eq!(auto_depth(1_000_000_000), 1 << 62);
+    }
+
+    /// A hunt whose test time was estimated from part of a test says so in its record (`t_test_estimated`, no
+    /// samples); one timed by whole tests leaves the field out.
+    #[test]
+    fn record_says_when_the_test_time_was_estimated() {
+        let results = temp_results("estimated_flag");
+        for (budget, tag, want) in [(Some(0.0), "e", true), (None, "w", false)] {
+            crate::autodevice::set_budget_for_test(budget);
+            let mut cfg = config(ranged(&GFERMAT, 3, 2, 600), 0, tag, &results);
+            cfg.max_tests = Some(2);
+            let rec = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+            crate::autodevice::set_budget_for_test(None);
+            let v = serde_json::to_value(&rec).unwrap();
+            assert_eq!(v.get("t_test_estimated").and_then(|b| b.as_bool()).unwrap_or(false), want, "{tag}");
+            assert_eq!(v.get("t_test_estimated").is_some(), want, "{tag}: the field is left out when false");
+            assert_eq!(rec.t_test_samples.is_empty(), want, "{tag}: {:?}", rec.t_test_samples);
+        }
+        std::fs::remove_dir_all(&results).ok();
     }
 
     /// A hunt stopped by its test cap resumes to the same record as one run straight through, goes on into its next

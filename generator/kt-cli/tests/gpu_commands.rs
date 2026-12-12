@@ -126,8 +126,8 @@ fn kinds_lists_the_kinds() {
     for note in [
         "gfermat, cyclo-plus, cyclo-minus and cyclo take the graphics card (--device gpu) for the Fermat tests of their members at n = 11 to 23",
         "roof, gm-norm and em-norm run on the processor with GMP",
-        "with --device gpu the power of each test runs on the graphics card's general engine",
-        "gspiral, gspiral-mirror, gmult and espiral run on the processor with GMP (with --device gpu the probable-prime tests on the graphics card's general engine",
+        "with --device gpu the power of each test runs on the graphics card (its three-term path where its proved bound allows, the general engine otherwise)",
+        "gspiral, gspiral-mirror, gmult and espiral run on the processor with GMP (with --device gpu the probable-prime tests on the graphics card: its base-z path for gspiral, gspiral-mirror and espiral where its proved bound allows, the general engine otherwise, gmult on the general engine but for its few numbers that are also of gspiral's shape",
     ] {
         assert!(joined.contains(note), "{note}: {out}");
     }
@@ -1151,10 +1151,16 @@ fn auto_measures_both_devices() {
         println!("{kind}: {c}");
         let (card, cpu) = (c["card_tests_per_second"].as_f64().unwrap(), c["cpu_tests_per_second"].as_f64().unwrap());
         assert!(card > 0.0 && card.is_finite() && cpu > 0.0 && cpu.is_finite(), "{kind}: {c}");
-        // Under load one test can pass 5% of the hunt's time; then the fallback must be named with its reason.
+        // Under load one test can pass 5% of the hunt's time; then the fallback must be named with its reason. Under
+        // load, too, a test's time on one thread can pass the budget of whole tests: then it is estimated from part of
+        // a test and the run on all the threads is made from parts (its fallback named with its reason likewise).
+        let why = c["why"].as_str().unwrap();
         match c["cpu_rate_source"].as_str() {
-            Some("measured on the hunt's threads") => on_threads += 1,
-            Some("scaled from one thread") => assert!(c["why"].as_str().unwrap().contains("not run on all the hunt's threads"), "{kind}: {c}"),
+            Some("measured on the hunt's threads") | Some("measured on the hunt's threads, estimated from part of a test") => on_threads += 1,
+            Some("scaled from one thread") => assert!(why.contains("not run on all the hunt's threads"), "{kind}: {c}"),
+            Some("scaled from one thread, estimated from part of a test") => {
+                assert!(why.contains("the run on all the hunt's threads gave no rate"), "{kind}: {c}")
+            }
             _ => panic!("{kind}: no cpu_rate_source: {c}"),
         }
         assert!(["measured", "estimated from part of a test"].contains(&c["card_rate_source"].as_str().unwrap()), "{kind}: {c}");

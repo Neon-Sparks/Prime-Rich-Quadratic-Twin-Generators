@@ -422,6 +422,25 @@ fn estimate_matches_a_whole_test() {
     }
 }
 
+/// A hunt whose test time was estimated from part of a test says so in its record (`t_test_estimated`, no samples);
+/// one timed by whole tests leaves the field out.
+#[test]
+fn record_says_when_the_test_time_was_estimated() {
+    let results = temp_results("estimated_flag");
+    for (budget, tag, want) in [(Some(0.0), "e", true), (None, "w", false)] {
+        crate::autodevice::set_budget_for_test(budget);
+        let mut cfg = config(ranged(&GSPIRAL, 4, 1000, None, 0, 1200), tag, &results);
+        cfg.max_tests = Some(2);
+        let rec = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+        crate::autodevice::set_budget_for_test(None);
+        let v = serde_json::to_value(&rec).unwrap();
+        assert_eq!(v.get("t_test_estimated").and_then(|b| b.as_bool()).unwrap_or(false), want, "{tag}");
+        assert_eq!(v.get("t_test_estimated").is_some(), want, "{tag}: the field is left out when false");
+        assert_eq!(rec.t_test_samples.is_empty(), want, "{tag}: {:?}", rec.t_test_samples);
+    }
+    std::fs::remove_dir_all(&results).ok();
+}
+
 /// A hunt stopped by its test cap resumes to the same record as one run straight through, goes on into its next
 /// window when asked, and refuses a resume with other settings or of another kind.
 #[test]

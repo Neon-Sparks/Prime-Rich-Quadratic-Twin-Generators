@@ -78,18 +78,20 @@ fn cpu_rate(tag: &str, threads: usize, work: Work, probe: &mut CpuProbe, inj: &I
     };
     let mut run = || inj.cpuall.unwrap_or_else(|| (probe.all)());
     let c = measure_cpu(secs, per, threads, work, &mut run);
-    let mut note = c.note.as_ref().map(|n| format!(" ({n})")).unwrap_or_default();
-    if c.on_threads.is_some() && threads > 1 {
-        note = format!(" (scaled from one thread it would be {}){note}", sig4(c.scaled));
-    }
-    human(&format!("[{tag}] processor: {} tests/s on {threads} threads, {}{note}", sig4(c.rate()), c.source()));
+    human(&format!("[{tag}] {}", processor_rate_line(&c, threads)));
     Ok(c)
 }
 
-/// A rate to four significant figures: three decimals at ordinary sizes, scientific form below 0.01 tests/s, where
-/// three decimals would show 0.000 at record sizes.
-fn sig4(x: f64) -> String {
-    if x.is_finite() && x != 0.0 && x.abs() < 0.01 { format!("{x:.3e}") } else { format!("{x:.3}") }
+/// The processor's line of `--device auto` (in a hunt and in `kt estimate`): its rate on the hunt's threads, how it
+/// was found, and, where it was measured on the threads, the figure scaled from one thread next to it. Rates in
+/// [`kt_core::autodevice::rate_text`].
+pub fn processor_rate_line(c: &CpuRate, threads: usize) -> String {
+    use kt_core::autodevice::rate_text;
+    let mut note = c.note.as_ref().map(|n| format!(" ({n})")).unwrap_or_default();
+    if c.on_threads.is_some() && threads > 1 {
+        note = format!(" (scaled from one thread it would be {}){note}", rate_text(c.scaled));
+    }
+    format!("processor: {} tests/s on {threads} threads, {}{note}", rate_text(c.rate()), c.source())
 }
 
 /// The card a resumed tag last ran on (its last session's device; with no session, the device it was made on), or

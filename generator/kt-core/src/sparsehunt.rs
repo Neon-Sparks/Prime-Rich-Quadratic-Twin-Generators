@@ -965,7 +965,12 @@ pub fn compared_candidates(plan: &SparsePlan) -> Vec<u64> {
 /// Seconds per test on [`compared_candidates`], one thread, bounded as [`time_tests_timed`] (an estimate alone where
 /// one was made).
 pub fn time_compared(plan: &SparsePlan) -> Vec<f64> {
-    time_on(plan, &compared_candidates(plan)).list()
+    time_compared_timed(plan).list()
+}
+
+/// [`time_compared`] with how the time was found (whole tests or an estimate from part of one).
+pub fn time_compared_timed(plan: &SparsePlan) -> crate::autodevice::TestTimes {
+    time_on(plan, &compared_candidates(plan))
 }
 
 /// The processor's tests per second on `threads` threads loaded at once, on [`compared_candidates`] (thread i the
@@ -977,7 +982,7 @@ pub fn rate_on_threads(plan: &SparsePlan, threads: usize) -> f64 {
     if cs.is_empty() {
         return 0.0;
     }
-    if estimate_test(plan, cs[0]).seconds > crate::autodevice::WHOLE_TEST_BUDGET_SECONDS {
+    if estimate_test(plan, cs[0]).seconds > crate::autodevice::whole_test_budget() {
         rate_on_threads_parts(plan, threads)
     } else {
         rate_on_threads_whole(plan, threads)
@@ -1265,6 +1270,7 @@ pub(crate) fn hunt_sparse_locked(
             sieve_seconds: ts.elapsed().as_secs_f64(),
             t_test,
             t_test_samples: t_samples,
+            t_test_estimated: t_estimated,
             survivors,
             expected_tests_per_twin: window_tests_per_find(&plan, sieve.depth()),
             next_index: 0,
@@ -2097,6 +2103,27 @@ mod tests {
         assert!(plan_sparse(&target(0, 0), &ranged(&EM_NORM, None, 1, 5)).is_err());
         assert!(plan_sparse(&target(0, 0), &ranged(&ROOF, None, 3, 30)).is_err(), "a roof range needs --m");
         assert!(plan_sparse(&target(0, 0), &ranged(&ROOF, Some(4), 3, 30)).is_err(), "k must stay below 2^m");
+    }
+
+    /// A hunt whose test time was estimated from part of a test says so in its record (`t_test_estimated`, no
+    /// samples); one timed by whole tests leaves the field out, and a record without it reads as not estimated.
+    #[test]
+    fn record_says_when_the_test_time_was_estimated() {
+        let results = temp_results("estimated_flag");
+        for (budget, tag, want) in [(Some(0.0), "e", true), (None, "w", false)] {
+            crate::autodevice::set_budget_for_test(budget);
+            let mut cfg = config(ranged(&ROOF, Some(40), 3, 300), tag, &results);
+            cfg.max_tests = Some(2);
+            let rec = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+            crate::autodevice::set_budget_for_test(None);
+            let v = serde_json::to_value(&rec).unwrap();
+            assert_eq!(v.get("t_test_estimated").and_then(|b| b.as_bool()).unwrap_or(false), want, "{tag}");
+            assert_eq!(v.get("t_test_estimated").is_some(), want, "{tag}: the field is left out when false");
+            assert_eq!(rec.t_test_samples.is_empty(), want, "{tag}: {:?}", rec.t_test_samples);
+            let text = std::fs::read_to_string(results.join(format!("{tag}.json"))).unwrap();
+            assert_eq!(text.contains("\"t_test_estimated\": true"), want, "{tag}: the saved record");
+        }
+        std::fs::remove_dir_all(&results).ok();
     }
 
     /// A hunt stopped by its test cap resumes to the same record as one run straight through, goes on into its next

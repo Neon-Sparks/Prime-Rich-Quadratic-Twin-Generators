@@ -276,8 +276,9 @@ enum Cmd {
         /// Where the rate is measured: cpu (the processor's load trial, or threads / its test time), gpu (the
         /// card's batch trial after its check at the size) or auto (default: the faster of the two; the processor
         /// where no card is found). The kinds of a base b: gpu for gfermat, cyclo-plus, cyclo-minus and cyclo at n = 11 to 23
-        /// (with --no-trial and no --rate: not estimated). The sparse kinds: gpu the card's general engine (a short
-        /// trial after its check on the window's largest numbers). For both, auto measures the processor and the
+        /// (with --no-trial and no --rate: not estimated). The sparse kinds: gpu the card (its three-term path where
+        /// its proved bound allows, the general engine otherwise; a short trial after its check on the window's
+        /// largest numbers, on the paths those numbers take). For both, auto measures the processor and the
         /// card as `kt hunt` does and estimates on the device a hunt would take (the processor with --rate or
         /// --no-trial). The spiral kinds are not estimated; with gpu, and with auto where the card is taken, the
         /// card's rate is measured and given.
@@ -414,8 +415,8 @@ impl CardSettings {
 
 #[derive(Args, Clone)]
 struct RecordArgs {
-    /// Decimal digits of the numbers searched (of the largest member). Needed, except for the kinds of a base b
-    /// given --n, --b-lo and --b-hi.
+    /// Decimal digits of the numbers searched (of the largest member). Needed unless a range sets the size
+    /// (--b-lo/--b-hi with --n; --k-lo/--k-hi with --m; --p-lo/--p-hi; --a-lo/--a-hi with --l and --b).
     #[arg(long)]
     digits: Option<u64>,
     /// Bits of the odd K (the kinds of K*2^m only).
@@ -427,10 +428,10 @@ struct RecordArgs {
     k_count: Option<u64>,
     #[arg(long, default_value_t = 0)]
     seed: u64,
-    /// Size m so that every K of the range gives exactly --digits digits on both sides (without it, m is sized
-    /// for the largest K and smaller K can give one digit less). The kinds of a base b always give exactly --digits;
-    /// roof too. roof, gm-norm and em-norm refuse this option: a window of gm-norm or em-norm walks up through p,
-    /// so its numbers span several sizes from --digits upwards.
+    /// The kinds of K*2^m: size m so that every K of the range gives exactly --digits digits on both sides (without
+    /// it, m is sized for the largest K and smaller K can give one digit less). The kinds of a base b take it and
+    /// change nothing: their window of b always has exactly --digits digits. The sparse kinds (roof, gm-norm,
+    /// em-norm) and the spiral kinds (gspiral, gspiral-mirror, gmult, espiral) refuse it.
     #[arg(long)]
     exact_digits: bool,
     /// Kinds of a base b (gfermat, cyclo-plus, cyclo-minus, cyclo): the level n (default: the smallest n at which
@@ -629,8 +630,11 @@ struct HuntOpts {
     /// may change when a tag is resumed. The kinds of a base b: gpu runs the Fermat tests of every member of
     /// gfermat, cyclo-plus, cyclo-minus and cyclo on the card at n = 11 to 23 and b up to its proved limit at that n
     /// (give --n and a range of b; outside it gpu is refused). The sparse and the spiral kinds: gpu runs the powers
-    /// of their tests on the card's general engine (checked against GMP at the hunt's size first; a number the card
-    /// refuses or fails is tested on the processor; bases, proofs and certificates on the processor). For these
+    /// of their tests on the card: a path made for the form where its proved bound allows (the three-term path for
+    /// roof, gm-norm and em-norm, the base-z path for gspiral, gspiral-mirror and espiral), the general engine
+    /// otherwise; gmult on the general engine but for its few numbers that are also of gspiral's shape (checked
+    /// against GMP at the hunt's size first on each path the hunt's numbers take; a number the card refuses or fails
+    /// is tested on the processor; bases, proofs and certificates on the processor). For these
     /// kinds auto measures the processor's tests per second with the hunt's threads and the card's in a short trial
     /// at the hunt's largest size, and takes the faster, the card when it makes at least 90% of the processor's
     /// rate; no card, a hunt the card does not take, a failed check or a hunt too small to gain from the card gives
@@ -844,10 +848,13 @@ fn kinds_text() -> String {
          the program's own checked test (--reduce vfft, where it takes n and b), the rest GMP",
         "roof, gm-norm and em-norm run on the processor with GMP: one test per candidate, which is also the proof \
          (Proth's test; for em-norm Pocklington's with F = 3^((p+1)/2), cubings under the Gerbicz check); with \
-         --device gpu the power of each test runs on the graphics card's general engine under the Gerbicz-Li check, \
-         and a prime it reports is recorded only when its certificate is confirmed with GMP",
+         --device gpu the power of each test runs on the graphics card (its three-term path where its proved bound \
+         allows, the general engine otherwise) under the Gerbicz-Li check, and a prime it reports is recorded only \
+         when its certificate is confirmed with GMP",
         "gspiral, gspiral-mirror, gmult and espiral run on the processor with GMP (with --device gpu the probable-prime \
-         tests on the graphics card's general engine, each probable prime confirmed with GMP): a probable-prime test per \
+         tests on the graphics card: its base-z path for gspiral, gspiral-mirror and espiral where its proved bound \
+         allows, the general engine otherwise, gmult on the general engine but for its few numbers that are also of \
+         gspiral's shape; each probable prime confirmed with GMP): a probable-prime test per \
          candidate, then an elliptic-curve proof of each probable prime on the processor (it costs about forty tests of the same size \
          in short trials; not yet measured in a recorded test); a probable prime on a line where c*z^L is a whole \
          number times a unit (the axes and diagonals; six lines on the triangular grid) is reported 'not proved', \
@@ -1868,7 +1875,7 @@ fn base_card_open(
     human(&format!("[{tag}] the card's arithmetic at this size: {}", report.arith));
     for &(b, rate) in &report.trial {
         let taken = if b == report.batch { "  <- taken" } else { "" };
-        human(&format!("[{tag}] batch trial on {name}: batch {b}: {rate:.3} tests/s{taken}"));
+        human(&format!("[{tag}] batch trial on {name}: batch {b}: {} tests/s{taken}", kt_core::autodevice::rate_text(rate)));
     }
     emit(
         "trial",
@@ -1915,9 +1922,11 @@ fn base_auto(cfg: &mut HuntConfig, spec: &BaseSpec, index: usize) -> Result<Opti
         let t = time_processor(&plan, reduce);
         let (p, why, per_test) = processor_path(&plan, reduce, &t)?;
         path.set(p);
+        let estimated = t.estimated_on(p);
         *timed.borrow_mut() = Some(t);
         let size = kt_core::basehunt::run_size(&plan, p);
-        human(&format!("[{tag}] processor: {per_test:.6} s per Fermat test of {label} on one thread ({why}; {size} at a time)"));
+        let how = if estimated { format!("; {}", kt_core::autodevice::PART_OF_A_TEST) } else { String::new() };
+        human(&format!("[{tag}] processor: {per_test:.6} s per Fermat test of {label} on one thread ({why}; {size} at a time{how})"));
         Ok((per_test * size as f64, size as f64))
     };
     let mut all = || kt_core::basehunt::rate_on_threads(&plan, path.get(), threads);
@@ -2080,9 +2089,9 @@ fn general_card_open(
     let report = trial.report;
     human(&format!("[{tag}] the card's arithmetic at this size: {}", report.arith));
     human(&format!(
-        "[{tag}] trial on {name}: batch {}: {:.3} tests/s ({})",
+        "[{tag}] trial on {name}: batch {}: {} tests/s ({})",
         report.batch,
-        report.tests_per_second,
+        kt_core::autodevice::rate_text(report.tests_per_second),
         front::trial_words(trial.whole)
     ));
     emit(
@@ -2115,12 +2124,14 @@ fn general_device_event(o: &HuntOpts, card: Option<&kt_gpu::general::GeneralCard
     auto::device_event(&o.device, card.map(|c| c.general_name()), card.is_some().then_some(o.card), threads, why, choice);
 }
 
-/// The single-thread time of a test from a few of the hunt's tests (`samples`, their median), said in one line.
-fn processor_single_test(tag: &str, mut samples: Vec<f64>) -> Result<(f64, f64), String> {
-    samples.sort_by(f64::total_cmp);
-    let t = *samples.get(samples.len() / 2).ok_or("no test was timed on the processor")?;
-    let t = t.max(1e-9);
-    human(&format!("[{tag}] processor: {t:.6} s per test on one thread (GMP, median of {samples:?})"));
+/// The single-thread time of a test (the median of a few of the hunt's tests, or above the budget an estimate from
+/// part of one), said in one line with how it was found.
+fn processor_single_test(tag: &str, times: kt_core::autodevice::TestTimes) -> Result<(f64, f64), String> {
+    if times.samples.is_empty() && times.estimate.is_none() {
+        return Err("no test was timed on the processor".into());
+    }
+    let t = times.seconds().max(1e-9);
+    human(&format!("[{tag}] processor: {t:.6} s per test on one thread (GMP, {})", times.words()));
     Ok((t, 1.0))
 }
 
@@ -2134,7 +2145,7 @@ fn general_auto(
     test: kt_gpu::huntcard::HuntTest,
     work: kt_core::autodevice::Work,
     index: usize,
-    time_tests: &mut dyn FnMut() -> Vec<f64>,
+    time_tests: &mut dyn FnMut() -> kt_core::autodevice::TestTimes,
     on_threads: &mut dyn FnMut(usize) -> f64,
 ) -> Result<Option<kt_gpu::general::GeneralCardDevice>, String> {
     let path = cfg.results.join(format!("{}.json", cfg.tag));
@@ -2192,7 +2203,7 @@ fn prove_sparse(kind: &'static SparseKind, level: u32, c: u64, cert: Option<&Pat
 }
 
 /// `kt hunt record` for a kind of the sparse family: on the processor with GMP, or with --device gpu the powers of
-/// its tests on the graphics card's general engine.
+/// its tests on the graphics card (its three-term path where its proved bound allows, the general engine otherwise).
 fn cmd_hunt_sparse(t: Target, spec: SparseSpec, o: &HuntOpts, tag: String) -> Result<(), String> {
     let kind = spec.kind;
     let any = AnyKind::Sparse(kind);
@@ -2249,7 +2260,7 @@ fn cmd_hunt_sparse(t: Target, spec: SparseSpec, o: &HuntOpts, tag: String) -> Re
             Ok(plan) => {
                 let per = kt_core::sparsehunt::window_tests_per_find(&plan, kt_core::costdepth::COST_START);
                 let work = auto::work(&cfg, plan.candidates, plan.explicit, Some(per));
-                general_auto(&mut cfg, front::sparse_card_sample(&plan), front::sparse_card_test(kind), work, o.card, &mut || kt_core::sparsehunt::time_compared(&plan), &mut |t| kt_core::sparsehunt::rate_on_threads(&plan, t))?
+                general_auto(&mut cfg, front::sparse_card_sample(&plan), front::sparse_card_test(kind), work, o.card, &mut || kt_core::sparsehunt::time_compared_timed(&plan), &mut |t| kt_core::sparsehunt::rate_on_threads(&plan, t))?
             }
             Err(_) => None,
         },
@@ -2355,7 +2366,8 @@ fn prove_spiral(kind: &'static SpiralKind, p: SpiralParams, cert: Option<&Path>,
 }
 
 /// `kt hunt record` for a kind of the spiral family: on the processor with GMP, or with --device gpu the
-/// probable-prime tests on the graphics card's general engine (the proofs on the processor).
+/// probable-prime tests on the graphics card (its base-z path where its proved bound allows, the general engine
+/// otherwise; gmult on the general engine but for its numbers also of gspiral's shape), the proofs on the processor.
 fn cmd_hunt_spiral(t: Target, spec: SpiralSpec, o: &HuntOpts, tag: String) -> Result<(), String> {
     let kind = spec.kind;
     let any = AnyKind::Spiral(kind);
@@ -2413,7 +2425,7 @@ fn cmd_hunt_spiral(t: Target, spec: SpiralSpec, o: &HuntOpts, tag: String) -> Re
             Ok(plan) => {
                 // No checked heuristic of how often these numbers are prime: the target of finds gives no bound.
                 let work = auto::work(&cfg, plan.candidates, plan.explicit, None);
-                general_auto(&mut cfg, front::spiral_card_sample(&plan), kt_gpu::huntcard::HuntTest::Fermat3, work, o.card, &mut || kt_core::spiralhunt::time_compared(&plan), &mut |t| kt_core::spiralhunt::rate_on_threads(&plan, t))?
+                general_auto(&mut cfg, front::spiral_card_sample(&plan), kt_gpu::huntcard::HuntTest::Fermat3, work, o.card, &mut || kt_core::spiralhunt::time_compared_timed(&plan), &mut |t| kt_core::spiralhunt::rate_on_threads(&plan, t))?
             }
             Err(_) => None,
         },

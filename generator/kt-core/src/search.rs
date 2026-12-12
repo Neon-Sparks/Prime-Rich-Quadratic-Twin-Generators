@@ -1572,6 +1572,11 @@ pub struct HuntRecord {
     pub sieve_seconds: f64,
     pub t_test: f64,
     pub t_test_samples: Vec<f64>,
+    /// 0.8.0: `t_test` was estimated from part of a test (one whole test on one thread would take longer than
+    /// [`crate::autodevice::WHOLE_TEST_BUDGET_SECONDS`]), so `t_test_samples` is empty. Left out when false; older
+    /// records read as false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub t_test_estimated: bool,
     pub survivors: u64,
     pub expected_tests_per_twin: f64,
     pub next_index: u64,
@@ -3134,6 +3139,7 @@ fn hunt_locked(
             sieve_seconds: ts.elapsed().as_secs_f64(),
             t_test,
             t_test_samples: t_samples,
+            t_test_estimated: false,
             survivors,
             expected_tests_per_twin: plan.kind.tests_per_find(plan.ln_n, depth),
             next_index: 0,

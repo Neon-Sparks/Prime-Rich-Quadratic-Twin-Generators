@@ -154,6 +154,27 @@ pub const TIMING_CAP_SECONDS: f64 = 30.0;
 /// million digits). The prediction is that same estimate, so below the budget nothing changes but its few steps.
 pub const WHOLE_TEST_BUDGET_SECONDS: f64 = 2.0;
 
+#[cfg(test)]
+thread_local! {
+    static BUDGET_FOR_TEST: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
+}
+
+/// The budget the choice between whole tests and an estimate uses: [`WHOLE_TEST_BUDGET_SECONDS`], or in the crate's
+/// own tests a budget set on the calling thread ([`set_budget_for_test`]) so a small hunt takes the estimate.
+pub fn whole_test_budget() -> f64 {
+    #[cfg(test)]
+    if let Some(b) = BUDGET_FOR_TEST.with(|c| c.get()) {
+        return b;
+    }
+    WHOLE_TEST_BUDGET_SECONDS
+}
+
+/// Sets (Some) or clears (None) the budget of [`whole_test_budget`] on this thread, for tests.
+#[cfg(test)]
+pub fn set_budget_for_test(budget: Option<f64>) {
+    BUDGET_FOR_TEST.with(|c| c.set(budget));
+}
+
 /// The part of a test timed: at least this many steps …
 pub const PART_MIN_STEPS: u64 = 16;
 /// … and at least this many seconds …
@@ -285,6 +306,25 @@ impl TestTimes {
             None => format!("median of {:?}", self.samples),
         }
     }
+
+    /// The `rate_source` of a rate made from these times: "measured" for whole tests, else [`PART_OF_A_TEST`].
+    pub fn source(&self) -> &'static str {
+        if self.estimate.is_some() {
+            PART_OF_A_TEST
+        } else {
+            "measured"
+        }
+    }
+}
+
+/// A rate in tests per second for the printed lines: three decimals, or four significant figures in scientific form
+/// below 0.01, where three decimals would print 0.000 at record sizes.
+pub fn rate_text(x: f64) -> String {
+    if x.is_finite() && x != 0.0 && x.abs() < 0.01 {
+        format!("{x:.3e}")
+    } else {
+        format!("{x:.3}")
+    }
 }
 
 thread_local! {
@@ -308,7 +348,7 @@ pub fn take_estimated() -> bool {
 /// is within [`WHOLE_TEST_BUDGET_SECONDS`], else that estimate alone; noted for [`measure_cpu`].
 pub fn time_bounded<T>(items: &[T], estimate: &dyn Fn(&T) -> Estimate, test: &dyn Fn(&T)) -> TestTimes {
     let out = match items.first().map(estimate) {
-        Some(e) if e.seconds > WHOLE_TEST_BUDGET_SECONDS => TestTimes { samples: Vec::new(), estimate: Some(e) },
+        Some(e) if e.seconds > whole_test_budget() => TestTimes { samples: Vec::new(), estimate: Some(e) },
         _ => TestTimes::whole(time_each(items, test)),
     };
     note_estimated(out.estimate.is_some());
@@ -413,7 +453,7 @@ impl DeviceChoice {
 pub fn tiny(cpu_rate: Option<f64>, work: Work) -> Option<String> {
     let rate = cpu_rate.filter(|r| *r > 0.0 && r.is_finite());
     let by_tests = match (work.tests, rate) {
-        (Some(n), Some(r)) => Some((n as f64 / r, format!("{n} tests at {r:.3} tests/s"))),
+        (Some(n), Some(r)) => Some((n as f64 / r, format!("{n} tests at {} tests/s", rate_text(r)))),
         _ => None,
     };
     let by_time = work.seconds.map(|s| (s, format!("a time cap of {s:.1} s")));
@@ -456,18 +496,20 @@ pub fn decide(card: &CardOffer, cpu_rate: Option<&CpuRate>, work: Work) -> Devic
     if !(rate > 0.0 && rate.is_finite()) {
         return on_cpu(format!("the graphics card {name} gave no rate in its trial"), None, Some(source));
     }
-    let card_words = format!("the card makes {rate:.3} tests/s in its trial ({source})");
+    let card_words = format!("the card makes {} tests/s in its trial ({source})", rate_text(rate));
     let (take, why) = match cpu {
         None => (true, format!("{card_words}; the processor's rate was not measured")),
         Some(p) if rate >= p * (1.0 - CARD_MARGIN) => {
             let close = if rate < p { ", close enough to prefer the card" } else { "" };
-            (true, format!("{card_words}, the processor {p:.3} with the hunt's threads ({}){close}{note}", cpu_source.as_deref().unwrap_or(SCALED)))
+            (true, format!("{card_words}, the processor {} with the hunt's threads ({}){close}{note}", rate_text(p), cpu_source.as_deref().unwrap_or(SCALED)))
         }
         Some(p) => (
             false,
             format!(
-                "the processor makes {p:.3} tests/s with the hunt's threads ({}), the card {rate:.3} in its trial ({source}){note}",
-                cpu_source.as_deref().unwrap_or(SCALED)
+                "the processor makes {} tests/s with the hunt's threads ({}), the card {} in its trial ({source}){note}",
+                rate_text(p),
+                cpu_source.as_deref().unwrap_or(SCALED),
+                rate_text(rate)
             ),
         ),
     };

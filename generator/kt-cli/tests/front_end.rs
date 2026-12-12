@@ -320,6 +320,26 @@ fn estimate_against_the_record() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// 0.8.0: where one test on one thread would take longer than the budget (here a roof of 300,000 digits, about
+/// three hours), `kt estimate` on the processor estimates the time from part of a test within seconds: its line says
+/// so in place of a median of whole tests, and the JSON's `rate_source` tells the estimate from a measurement.
+#[test]
+fn estimate_says_when_the_time_was_estimated() {
+    let args = ["estimate", "--kind", "roof", "--digits", "300000", "--device", "cpu", "--depth", "1e6"];
+    let start = Instant::now();
+    let o = kt(&args);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    let out = text(&o);
+    let line = out.lines().find(|l| l.starts_with("processor: ")).unwrap_or_else(|| panic!("no processor line: {out}"));
+    assert!(line.contains("estimated from part of a test: ") && !line.contains("median of"), "{line}");
+    let o = kt(&[&args[..], &["--json"]].concat());
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    let v: Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["rate_source"], "estimated from part of a test", "{v}");
+    assert!(v["t_test"].as_f64().unwrap() > 60.0, "{v}");
+    assert!(start.elapsed() < Duration::from_secs(60), "two estimates took {:?}", start.elapsed());
+}
+
 /// A long hunt (no target: `--finds none`) is stopped by its control file as Ctrl+C would stop it: the file is
 /// noticed and removed, the hunt ends with "interrupted" and the record is saved; while it runs its status file
 /// says so and `kt hunts` lists it as running; the same command goes on from the record.

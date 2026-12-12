@@ -806,7 +806,12 @@ pub fn time_tests_timed(plan: &SpiralPlan) -> crate::autodevice::TestTimes {
 /// Seconds per probable-prime test on the window's largest candidates (one thread, up to 3, bounded as
 /// [`time_tests_timed`]): the processor's single-thread time `--device auto` compares.
 pub fn time_compared(plan: &SpiralPlan) -> Vec<f64> {
-    time_on(&timed_values(plan, true)).list()
+    time_compared_timed(plan).list()
+}
+
+/// [`time_compared`] with how the time was found (whole tests or an estimate from part of one).
+pub fn time_compared_timed(plan: &SpiralPlan) -> crate::autodevice::TestTimes {
+    time_on(&timed_values(plan, true))
 }
 
 /// The processor's probable-prime tests per second on `threads` threads loaded at once, on the window's largest
@@ -817,7 +822,7 @@ pub fn rate_on_threads(plan: &SpiralPlan, threads: usize) -> f64 {
     if ns.is_empty() {
         return 0.0;
     }
-    if estimate_prp(&ns[0]).seconds > crate::autodevice::WHOLE_TEST_BUDGET_SECONDS {
+    if estimate_prp(&ns[0]).seconds > crate::autodevice::whole_test_budget() {
         rate_on_threads_parts(plan, threads)
     } else {
         rate_on_threads_whole(plan, threads)
@@ -1087,6 +1092,7 @@ pub(crate) fn hunt_spiral_locked(
             sieve_seconds: ts.elapsed().as_secs_f64(),
             t_test,
             t_test_samples: t_samples,
+            t_test_estimated: t_estimated,
             survivors,
             expected_tests_per_twin: per_find,
             next_index: 0,
