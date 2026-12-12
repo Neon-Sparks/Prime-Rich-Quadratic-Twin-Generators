@@ -349,6 +349,79 @@ fn plans_by_digits_and_windows() {
     assert!(plan_spiral(&target(0, 0), &ranged(&ESPIRAL, 12, 7, None, 0, 100)).unwrap().lo == 4);
 }
 
+/// Record sizes: the start-up timing of a hunt (`time_tests`), of `--device auto` and `kt estimate` (`time_compared`,
+/// then the processor's rate on the threads by [`crate::autodevice::measure_cpu`]) returns in seconds at 300,000
+/// digits, where one whole probable-prime test takes about an hour; the time is then an estimate, said so. A watchdog
+/// stops the test process if the timing runs on.
+#[test]
+fn startup_timing_is_bounded_at_record_size() {
+    use crate::autodevice::{measure_cpu, watchdog, Work};
+    let _dog = watchdog(120.0, "the spiral family's start-up timing at 300,000 digits");
+    for kind in SPIRAL_KINDS {
+        let plan = plan_spiral(&target(300_000, 1), &SpiralSpec { kind, l: None, b: None, j: None, lo: None, hi: None }).unwrap();
+        let t0 = Instant::now();
+        let t = crate::search::median(&time_tests(&plan));
+        let tc = crate::search::median(&time_compared(&plan));
+        let cpu = measure_cpu(tc, 1.0, 4, Work { tests: Some(1 << 20), seconds: None }, &mut || rate_on_threads(&plan, 4));
+        let secs = t0.elapsed().as_secs_f64();
+        let name = kind.name();
+        assert!(secs < 20.0, "{name}: the start-up timing took {secs:.1} s");
+        assert!(t > 60.0 && tc > 60.0, "{name}: a whole test at {} digits takes minutes, not {t} s / {tc} s", plan.digit_range.0);
+        assert!(cpu.source().contains("estimated"), "{name}: {cpu:?}");
+    }
+}
+
+/// Record sizes: the processor's rate on all the hunt's threads (`rate_on_threads`) returns in seconds at 300,000
+/// digits, measured from parts of tests run on every thread at once. A watchdog stops the test process if it runs on.
+#[test]
+fn rate_on_threads_is_bounded_at_record_size() {
+    let _dog = crate::autodevice::watchdog(120.0, "the spiral family's rate on the threads at 300,000 digits");
+    for kind in SPIRAL_KINDS {
+        let plan = plan_spiral(&target(300_000, 1), &SpiralSpec { kind, l: None, b: None, j: None, lo: None, hi: None }).unwrap();
+        let t0 = Instant::now();
+        let r = rate_on_threads(&plan, 4);
+        let secs = t0.elapsed().as_secs_f64();
+        assert!(secs < 20.0, "{}: the rate on the threads took {secs:.1} s", kind.name());
+        assert!(r > 0.0 && r < 4.0 / 60.0, "{}: 4 threads make far less than a test a minute at this size: {r}", kind.name());
+    }
+}
+
+/// Where both are cheap (about 3,500 digits), the rate on 4 threads from parts of tests is within a factor of 2
+/// either way of the rate from whole tests on 4 threads (the best of two of each, as another program may share the
+/// processor).
+#[test]
+fn rate_from_parts_matches_whole_tests_on_threads() {
+    for kind in SPIRAL_KINDS {
+        let plan = plan_spiral(&target(3_500, 1), &SpiralSpec { kind, l: None, b: None, j: None, lo: None, hi: None }).unwrap();
+        let best = |f: &dyn Fn() -> f64| f().max(f());
+        let whole = best(&|| rate_on_threads_whole(&plan, 4));
+        let parts = best(&|| rate_on_threads_parts(&plan, 4));
+        let r = parts / whole;
+        assert!((0.5..=2.0).contains(&r), "{}: {parts:.3} tests/s from parts against {whole:.3} from whole tests", kind.name());
+    }
+}
+
+/// The estimate from part of a probable-prime test against a whole test where both are cheap (about 3,500 digits, a
+/// whole test under a second): the least of three estimates within a factor of 2 either way of the least of two whole
+/// tests (the least of each, as another program may share the processor).
+#[test]
+fn estimate_matches_a_whole_test() {
+    for kind in SPIRAL_KINDS {
+        let plan = plan_spiral(&target(3_500, 1),&SpiralSpec { kind, l: None, b: None, j: None, lo: None, hi: None }).unwrap();
+        let n = timed_values(&plan, false).remove(0);
+        let whole = (0..2)
+            .map(|_| {
+                let t = Instant::now();
+                prp_checked(&n, None).unwrap();
+                t.elapsed().as_secs_f64()
+            })
+            .fold(f64::INFINITY, f64::min);
+        let est = (0..3).map(|_| estimate_prp(&n)).min_by(|a, b| a.seconds.total_cmp(&b.seconds)).unwrap();
+        let r = est.seconds / whole;
+        assert!((0.5..=2.0).contains(&r), "{}: estimate {:.4} s ({}) against a whole test of {whole:.4} s", kind.name(), est.seconds, est.words());
+    }
+}
+
 /// A hunt stopped by its test cap resumes to the same record as one run straight through, goes on into its next
 /// window when asked, and refuses a resume with other settings or of another kind.
 #[test]

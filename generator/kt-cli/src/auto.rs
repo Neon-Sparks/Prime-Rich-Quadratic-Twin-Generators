@@ -69,15 +69,27 @@ fn cpu_rate(tag: &str, threads: usize, work: Work, probe: &mut CpuProbe, inj: &I
     if let Some(r) = inj.cpu {
         return Ok(CpuRate::measured(r));
     }
+    // Only the probe below may say its time was estimated from part of a test (`measure_cpu` reads it): an earlier
+    // timing on this thread does not count.
+    let _ = kt_core::autodevice::take_estimated();
     let (secs, per) = match inj.cpu1 {
         Some(s) => (s, 1.0),
         None => (probe.single)()?,
     };
     let mut run = || inj.cpuall.unwrap_or_else(|| (probe.all)());
     let c = measure_cpu(secs, per, threads, work, &mut run);
-    let note = c.note.as_ref().map(|n| format!(" ({n})")).unwrap_or_default();
-    human(&format!("[{tag}] processor: {:.3} tests/s on {threads} threads, {}{note}", c.rate(), c.source()));
+    let mut note = c.note.as_ref().map(|n| format!(" ({n})")).unwrap_or_default();
+    if c.on_threads.is_some() && threads > 1 {
+        note = format!(" (scaled from one thread it would be {}){note}", sig4(c.scaled));
+    }
+    human(&format!("[{tag}] processor: {} tests/s on {threads} threads, {}{note}", sig4(c.rate()), c.source()));
     Ok(c)
+}
+
+/// A rate to four significant figures: three decimals at ordinary sizes, scientific form below 0.01 tests/s, where
+/// three decimals would show 0.000 at record sizes.
+fn sig4(x: f64) -> String {
+    if x.is_finite() && x != 0.0 && x.abs() < 0.01 { format!("{x:.3e}") } else { format!("{x:.3}") }
 }
 
 /// The card a resumed tag last ran on (its last session's device; with no session, the device it was made on), or

@@ -46,7 +46,7 @@ use crate::kind::sparse_proof::{proth_base, prove_find, test_member, verify_spar
 use crate::proof::ArithStats;
 use rug::Integer;
 use crate::search::{
-    auto_batch, emit_in, median, permute, progress_fields, read_record, remove_if_there, say_in, settings_diff,
+    auto_batch, emit_in, permute, progress_fields, read_record, remove_if_there, say_in, settings_diff,
     sieve_fields, window_seed, window_sieve_file, write_atomic, write_record, DepthRule, HuntConfig, HuntRecord, Rejected,
     Session, Settings, SplitMix64, StageRec, Target, Twin, WindowRec, RANGE_CAP, SEED_OFFSET, TWINS_IN_RANGE,
 };
@@ -902,21 +902,58 @@ pub fn timed_candidates(plan: &SparsePlan) -> Vec<u64> {
         .collect()
 }
 
-/// Seconds per test on [`timed_candidates`] (one thread, up to 3, stopping after a test longer than
-/// [`crate::autodevice::TIMING_CAP_SECONDS`]; the median taken by the caller).
+/// Seconds per test on [`timed_candidates`] (one thread; the median taken by the caller): see [`time_tests_timed`];
+/// an estimate alone where one was made.
 pub fn time_tests(plan: &SparsePlan) -> Vec<f64> {
+    time_tests_timed(plan).list()
+}
+
+/// The single-thread test times of [`timed_candidates`]: up to 3 whole tests (stopping after one longer than
+/// [`crate::autodevice::TIMING_CAP_SECONDS`]) where one is predicted within
+/// [`crate::autodevice::WHOLE_TEST_BUDGET_SECONDS`], else an estimate from part of a test ([`estimate_test`]).
+pub fn time_tests_timed(plan: &SparsePlan) -> crate::autodevice::TestTimes {
     time_on(plan, &timed_candidates(plan))
 }
 
-/// Seconds per test on `cs`, one thread, bounded as [`time_tests`]; [0.0] where there is none.
-fn time_on(plan: &SparsePlan, cs: &[u64]) -> Vec<f64> {
-    let mut out = crate::autodevice::time_each(cs, &|&c| {
+/// The test times on `cs`, one thread, bounded as [`time_tests_timed`]; [0.0] where there is none.
+fn time_on(plan: &SparsePlan, cs: &[u64]) -> crate::autodevice::TestTimes {
+    let mut out = crate::autodevice::time_bounded(cs, &|&c| estimate_test(plan, c), &|&c| {
         let _ = test_member(plan.kind, plan.level, c);
     });
-    if out.is_empty() {
-        out.push(0.0);
+    if out.samples.is_empty() && out.estimate.is_none() {
+        out.samples.push(0.0);
     }
     out
+}
+
+/// The time of one test of candidate c ([`test_member`]) estimated from part of it.
+///
+/// **Why the scaling holds.** The test is two chains of powering steps, y ↦ y^e mod N (e = 2, em-norm e = 3), of t
+/// and s steps ((N − 1)/e = e^s·(e^t + c₀), [`SparseKind::shape`]), each under the Gerbicz check, which adds about
+/// 2√k steps to a chain of k (a product per block of √k steps and √k steps of the check per segment, one segment
+/// or two); the rest (the base's Jacobi symbols, the multiplication by a^c₀ and its check) is a few operations. Every
+/// step is the same GMP arithmetic on operands of N's size (a square, or a square and a product, then a division by
+/// N), whose cost does not depend on the values; so the time of some steps of that arithmetic on N, scaled by the
+/// steps of the test, is the time of the test. Not counted: for em-norm the further bases a prime may need (a
+/// composite is decided by its first base).
+fn estimate_test(plan: &SparsePlan, c: u64) -> crate::autodevice::Estimate {
+    let kind = plan.kind;
+    let n = kind.value(plan.level, c);
+    let (t, _, s) = kind.shape(plan.level, c);
+    let e: u32 = if kind.form() == crate::kind::sparse::SparseForm::EmNorm { 3 } else { 2 };
+    let chain = |k: u32| f64::from(k) + 2.0 * f64::from(k).sqrt();
+    // A full-size residue, as in the test after its first steps.
+    let mut y = Integer::from(&n >> 1u32) + 7u32;
+    crate::autodevice::time_part(chain(t) + chain(s), if e == 3 { "cubings" } else { "squarings" }, &mut || {
+        // The test's step ([`crate::kind::sparse_proof`]'s `power_step`).
+        if e == 3 {
+            let sq = Integer::from(y.square_ref()) % &n;
+            y *= sq;
+        } else {
+            y.square_mut();
+        }
+        y %= &n;
+    })
 }
 
 /// The candidates `--device auto` compares the processor on: up to 3 of the kind from the end of the window (its
@@ -925,14 +962,31 @@ pub fn compared_candidates(plan: &SparsePlan) -> Vec<u64> {
     (0..plan.candidates).rev().map(|i| plan.c_of(i)).filter(|&c| plan.kind.check(plan.level, c).is_ok()).take(3).collect()
 }
 
-/// Seconds per test on [`compared_candidates`], one thread, bounded as [`time_tests`].
+/// Seconds per test on [`compared_candidates`], one thread, bounded as [`time_tests_timed`] (an estimate alone where
+/// one was made).
 pub fn time_compared(plan: &SparsePlan) -> Vec<f64> {
-    time_on(plan, &compared_candidates(plan))
+    time_on(plan, &compared_candidates(plan)).list()
 }
 
-/// Tests per second with one whole test of [`compared_candidates`] on each of `threads` threads at once (thread i
-/// the i-th of them, round again), the wall time to the last finish: the processor's rate `--device auto` compares.
+/// The processor's tests per second on `threads` threads loaded at once, on [`compared_candidates`] (thread i the
+/// i-th of them, round again): the rate `--device auto` compares. From whole tests ([`rate_on_threads_whole`]) where
+/// one is predicted within [`crate::autodevice::WHOLE_TEST_BUDGET_SECONDS`], else from parts of tests
+/// ([`rate_on_threads_parts`]), bounded at any size.
 pub fn rate_on_threads(plan: &SparsePlan, threads: usize) -> f64 {
+    let cs = compared_candidates(plan);
+    if cs.is_empty() {
+        return 0.0;
+    }
+    if estimate_test(plan, cs[0]).seconds > crate::autodevice::WHOLE_TEST_BUDGET_SECONDS {
+        rate_on_threads_parts(plan, threads)
+    } else {
+        rate_on_threads_whole(plan, threads)
+    }
+}
+
+/// Tests per second with one whole test of [`compared_candidates`] on each of `threads` threads at once, the wall
+/// time to the last finish.
+fn rate_on_threads_whole(plan: &SparsePlan, threads: usize) -> f64 {
     let cs = compared_candidates(plan);
     if cs.is_empty() {
         return 0.0;
@@ -941,6 +995,16 @@ pub fn rate_on_threads(plan: &SparsePlan, threads: usize) -> f64 {
         let _ = test_member(plan.kind, plan.level, cs[i % cs.len()]);
         1
     })
+}
+
+/// Tests per second on `threads` threads at once from a part of a test of [`compared_candidates`] on each
+/// ([`crate::autodevice::parts_on_threads`] with [`estimate_test`]'s steps).
+fn rate_on_threads_parts(plan: &SparsePlan, threads: usize) -> f64 {
+    let cs = compared_candidates(plan);
+    if cs.is_empty() {
+        return 0.0;
+    }
+    crate::autodevice::parts_on_threads(threads, &|i| estimate_test(plan, cs[i % cs.len()]).seconds)
 }
 
 /// The sieve of a new tag's first window by `rule` (0.8.0), for a hunt and for `kt estimate` alike: algebraic
@@ -1161,9 +1225,10 @@ pub(crate) fn hunt_sparse_locked(
         }
         say(&format!("[{}] {}", cfg.tag, plan.describe()));
         say(&format!("[{}] {}", cfg.tag, path_line(kind)));
-        let t_samples = time_tests(&plan);
-        let t_test = median(&t_samples);
-        say(&format!("[{}] t_test = {t_test:.6} s (median of {t_samples:?}, GMP)", cfg.tag));
+        // Whole tests where one fits the budget, else an estimate from part of a test (said, and no samples kept).
+        let timed = time_tests_timed(&plan);
+        let (t_samples, t_test, t_estimated) = (timed.samples.clone(), timed.seconds(), timed.estimate.is_some());
+        say(&format!("[{}] t_test = {t_test:.6} s ({}, GMP)", cfg.tag, timed.words()));
         // V of the cost rule (0.8.0): on a card its trial's wall seconds per test times the threads, else GMP's.
         let rate = card.and(cfg.device_report.as_ref()).map(|r| r.tests_per_second).filter(|r| *r > 0.0 && r.is_finite());
         let value = rate.map_or(t_test, |r| crate::costdepth::card_value(r, cfg.threads));
@@ -1233,18 +1298,19 @@ pub(crate) fn hunt_sparse_locked(
             "[{}] depth {}: {survivors} survivors of {}, expected {:.0} tests per prime",
             cfg.tag, rec.depth, plan.candidates, rec.expected_tests_per_twin
         ));
-        emit(
-            "sieve_done",
-            serde_json::json!({
-                "window": 0,
-                "depth": rec.depth,
-                "survivors": survivors,
-                "candidates": plan.candidates,
-                "expected_tests_per_find": rec.expected_tests_per_twin,
-                "t_test": rec.t_test,
-                "seconds": rec.sieve_seconds,
-            }),
-        );
+        let mut done = serde_json::json!({
+            "window": 0,
+            "depth": rec.depth,
+            "survivors": survivors,
+            "candidates": plan.candidates,
+            "expected_tests_per_find": rec.expected_tests_per_twin,
+            "t_test": rec.t_test,
+            "seconds": rec.sieve_seconds,
+        });
+        if t_estimated {
+            done["t_test_estimated"] = serde_json::json!(true);
+        }
+        emit("sieve_done", done);
         write_record(&json_path, &rec)?;
         (rec, sieve, 0.0)
     };
@@ -2217,6 +2283,82 @@ mod tests {
         let top: Vec<u64> = (3..700).rev().filter(|&p| GM_NORM.check(0, p).is_ok()).take(3).collect();
         assert_eq!(compared_candidates(&plan), top);
         assert!(time_compared(&plan).iter().all(|t| *t > 0.0));
+    }
+
+    /// Record sizes: the start-up timing of a hunt (`time_tests`), of `--device auto` and `kt estimate`
+    /// (`time_compared`, then the processor's rate on the threads by [`crate::autodevice::measure_cpu`]) returns in
+    /// seconds at about 300,000 digits, where one whole test takes about an hour; the time is then an estimate, said
+    /// so. A watchdog stops the test process if the timing runs on.
+    #[test]
+    fn startup_timing_is_bounded_at_record_size() {
+        use crate::autodevice::{measure_cpu, watchdog, Work};
+        let _dog = watchdog(120.0, "the sparse family's start-up timing at 300,000 digits");
+        // The roof at m = 500,000 (about 301,000 digits), gm-norm and em-norm at about the same size.
+        for spec in [ranged(&ROOF, Some(500_000), 1, 400), ranged(&GM_NORM, None, 1_000_000, 1_000_400), ranged(&EM_NORM, None, 630_000, 630_400)] {
+            let plan = plan_sparse(&target(0, 0), &spec).unwrap();
+            let t0 = Instant::now();
+            let t = crate::search::median(&time_tests(&plan));
+            let tc = crate::search::median(&time_compared(&plan));
+            let cpu = measure_cpu(tc, 1.0, 4, Work { tests: Some(1 << 20), seconds: None }, &mut || rate_on_threads(&plan, 4));
+            let secs = t0.elapsed().as_secs_f64();
+            let name = spec.kind.name();
+            assert!(secs < 20.0, "{name}: the start-up timing took {secs:.1} s");
+            assert!(t > 60.0 && tc > 60.0, "{name}: a whole test at {} digits takes minutes, not {t} s / {tc} s", plan.digit_range.0);
+            assert!(cpu.source().contains("estimated"), "{name}: {cpu:?}");
+        }
+    }
+
+    /// Record sizes: the processor's rate on all the hunt's threads (`rate_on_threads`, what `--device auto` compares)
+    /// returns in seconds at about 300,000 digits, measured from parts of tests run on every thread at once. A
+    /// watchdog stops the test process if it runs on.
+    #[test]
+    fn rate_on_threads_is_bounded_at_record_size() {
+        let _dog = crate::autodevice::watchdog(120.0, "the sparse family's rate on the threads at 300,000 digits");
+        for spec in [ranged(&ROOF, Some(500_000), 1, 400), ranged(&GM_NORM, None, 1_000_000, 1_000_400), ranged(&EM_NORM, None, 630_000, 630_400)] {
+            let plan = plan_sparse(&target(0, 0), &spec).unwrap();
+            let t0 = Instant::now();
+            let r = rate_on_threads(&plan, 4);
+            let secs = t0.elapsed().as_secs_f64();
+            let name = spec.kind.name();
+            assert!(secs < 20.0, "{name}: the rate on the threads took {secs:.1} s");
+            assert!(r > 0.0 && r < 4.0 / 60.0, "{name}: 4 threads make far less than a test a minute at this size: {r}");
+        }
+    }
+
+    /// Where both are cheap (about 3,600 digits), the rate on 4 threads from parts of tests is within a factor of 2
+    /// either way of the rate from whole tests on 4 threads (the best of two of each, as another program may share
+    /// the processor).
+    #[test]
+    fn rate_from_parts_matches_whole_tests_on_threads() {
+        for spec in [ranged(&ROOF, Some(6_000), 1, 400), ranged(&GM_NORM, None, 12_000, 12_400), ranged(&EM_NORM, None, 7_600, 8_000)] {
+            let plan = plan_sparse(&target(0, 0), &spec).unwrap();
+            let best = |f: &dyn Fn() -> f64| f().max(f());
+            let whole = best(&|| rate_on_threads_whole(&plan, 4));
+            let parts = best(&|| rate_on_threads_parts(&plan, 4));
+            let r = parts / whole;
+            assert!((0.5..=2.0).contains(&r), "{}: {parts:.3} tests/s from parts against {whole:.3} from whole tests", spec.kind.name());
+        }
+    }
+
+    /// The estimate from part of a test against a whole test where both are cheap (about 3,600 to 3,700 digits, a
+    /// whole test under a second): the least of three estimates within a factor of 2 either way of the least of two
+    /// whole tests (the least of each, as another program may share the processor).
+    #[test]
+    fn estimate_matches_a_whole_test() {
+        for spec in [ranged(&ROOF, Some(6_000), 1, 400), ranged(&GM_NORM, None, 12_000, 12_400), ranged(&EM_NORM, None, 7_600, 8_000)] {
+            let plan = plan_sparse(&target(0, 0), &spec).unwrap();
+            let c = timed_candidates(&plan)[0];
+            let whole = (0..2)
+                .map(|_| {
+                    let t = Instant::now();
+                    test_member(plan.kind, plan.level, c).unwrap();
+                    t.elapsed().as_secs_f64()
+                })
+                .fold(f64::INFINITY, f64::min);
+            let est = (0..3).map(|_| estimate_test(&plan, c)).min_by(|a, b| a.seconds.total_cmp(&b.seconds)).unwrap();
+            let r = est.seconds / whole;
+            assert!((0.5..=2.0).contains(&r), "{}: estimate {:.4} s ({}) against a whole test of {whole:.4} s", spec.kind.name(), est.seconds, est.words());
+        }
     }
 
     /// 0.8.0, `--device auto`: the choice handed in by `kt hunt` (the card, by injected rates that favour it; then
