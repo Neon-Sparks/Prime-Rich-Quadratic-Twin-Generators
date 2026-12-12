@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 
 pub mod basehunt;
+pub mod costdepth;
 pub mod device;
 pub mod family;
 pub mod fftsq;

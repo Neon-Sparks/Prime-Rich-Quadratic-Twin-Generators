@@ -623,6 +623,12 @@ impl BaseCardDevice {
     pub fn chain_batch(&self) -> Option<usize> {
         self.card.lock().ok().and_then(|c| c.base_batch())
     }
+
+    /// Test hook: the kernel programs the card has built so far.
+    #[doc(hidden)]
+    pub fn compiles(&self) -> u64 {
+        self.card.lock().map(|c| c.compiles()).unwrap_or(0)
+    }
 }
 
 impl FermatDevice for BaseCardDevice {
@@ -652,17 +658,53 @@ impl BaseDevice for BaseCardDevice {
         set.or_else(|| base_arith(n).map(|a| a.batch)).unwrap_or(1)
     }
     fn fermat(&self, member: BaseMember, bs: &[u64], n: u32) -> Result<Vec<(bool, ArithStats)>> {
-        // One number alone (the −1 member of cyclo after a proved +1 member) gets a chain of one lane, not a batch
-        // of copies of it.
-        let batch = if bs.len() == 1 { 1 } else { self.batch(member, n) };
+        // Each chunk of up to a batch gets a chain of `part_lanes` lanes: one number alone (the −1 member of cyclo
+        // after a proved +1 member) one lane, a part-filled batch the least of a few fixed counts that holds it.
+        let batch = self.batch(member, n);
         let mut card = self.card.lock().map_err(|_| "graphics card: lock poisoned".to_string())?;
         let mut out = Vec::with_capacity(bs.len());
         for chunk in bs.chunks(batch) {
-            out.extend(fermat_checked_card(&mut card, member, chunk, n, batch)?);
+            out.extend(fermat_checked_card(&mut card, member, chunk, n, part_lanes(chunk.len(), batch))?);
         }
         Ok(out)
     }
 }
+
+/// The lane counts a part-filled batch may take below the batch itself.
+pub const PART_LANES: [usize; 3] = [1, 8, 64];
+
+/// The lanes of the card's chain for `count` numbers in a device whose batch is `batch`: the least of
+/// [`PART_LANES`] that holds them and is below the batch, else the batch. Until 0.8.0 a part-filled batch had every
+/// lane of the batch (copies of its first b), so 40 numbers in a batch of 1024 cost as much as 1024. The lane count
+/// is built into the kernels, so a few fixed counts keep the kernels a hunt builds to a few (at most four per batch),
+/// whatever remainders its shuffled windows leave.
+pub fn part_lanes(count: usize, batch: usize) -> usize {
+    let batch = batch.max(1);
+    PART_LANES.into_iter().find(|&l| l < batch && count <= l).unwrap_or(batch)
+}
+
+/// The batch sizes the trial tries: the table's batch, its half and its double where `fits`, none above the most
+/// numbers the hunt can test (`most`, rounded up to a power of two); where every one is above it, that power of two
+/// alone (if it fits).
+pub fn trial_sizes(table: usize, most: usize, fits: impl Fn(usize) -> bool) -> Vec<usize> {
+    let top = most.max(1).next_power_of_two();
+    let sizes: Vec<usize> = [table / 2, table, 2 * table].into_iter().filter(|&b| b >= 1 && b <= top && fits(b)).collect();
+    if sizes.is_empty() && top < table.max(1) {
+        return [top].into_iter().filter(|&b| fits(b)).collect();
+    }
+    sizes
+}
+
+/// Seconds the trial times one row for: [`TRIAL_SHARE`] of the card's time for the hunt's `most` tests at this row's
+/// speed (`per_step` seconds per step of a batch of `batch`, `bits` steps per test), within [`TRIAL_MIN`] and `secs`.
+pub fn row_seconds(secs: f64, per_step: f64, bits: f64, batch: usize, most: usize) -> f64 {
+    let work = per_step * bits * most.div_ceil(batch.max(1)) as f64;
+    (TRIAL_SHARE * work).clamp(TRIAL_MIN.min(secs), secs)
+}
+
+/// The share of the tests' predicted time a row of the trial may take, and the least time of a row.
+pub const TRIAL_SHARE: f64 = 0.01;
+pub const TRIAL_MIN: f64 = 0.05;
 
 /// Seconds of steps before the timed part (the card comes back to speed after a pause).
 const WARM_UP: f64 = 0.3;
@@ -722,18 +764,18 @@ pub fn check_at(card: &mut Card, member: BaseMember, b0: u64, n: u32, steps: u64
 }
 
 /// The batch trial of the base family at the hunt's member, n and first b (`b0`): the arithmetic's batch, its half
-/// and its double (those the card's memory holds), each stepping for about `secs` after a warm-up from random
-/// residues; then two lanes of each against GMP. The fastest batch is taken; tests per second are its steps per
-/// second over the exponent's bits, times [`WHOLE_TEST_FACTOR`].
-pub fn base_trial(card: &mut Card, member: BaseMember, b0: u64, n: u32, secs: f64) -> Result<DeviceReport> {
+/// and its double (those the card's memory holds; 0.8.0: none above `most`, the most numbers the hunt can test, see
+/// [`trial_sizes`]), each stepping after a warm-up from random residues for [`row_seconds`] (at most `secs`, in
+/// proportion to the hunt's tests); then two lanes of each against GMP. The fastest batch is taken; tests per second
+/// are its steps per second over the exponent's bits, times [`WHOLE_TEST_FACTOR`].
+pub fn base_trial(card: &mut Card, member: BaseMember, b0: u64, n: u32, secs: f64, most: usize) -> Result<DeviceReport> {
     let primes = card_primes(member, b0, n).ok_or_else(|| format!("graphics card: b = {b0} at n = {n} is outside the card's bound"))?;
     let a = base_arith_with(n, primes)
         .ok_or_else(|| format!("the graphics card takes n from {N_CARD_MIN} to {N_CARD_MAX} for the base family"))?;
     let bits = member.value(b0, n).significant_bits() as f64;
     let memory = card.info().memory_bytes;
     let s = if member == BaseMember::GFermat { 2 } else { 1 };
-    let sizes: Vec<usize> =
-        [a.batch / 2, a.batch, 2 * a.batch].into_iter().filter(|&b| b >= 1 && base_memory_check(a.len, a.primes, b, 64, memory).is_ok()).collect();
+    let sizes = trial_sizes(a.batch, most, |b| base_memory_check(a.len, a.primes, b, 64, memory).is_ok());
     let mut rows = Vec::new();
     for &batch in &sizes {
         let bs: Vec<u64> = (0..batch as u64).map(|i| b0 + s * i).filter(|&b| card_takes(member, b, n)).collect();
@@ -749,10 +791,11 @@ pub fn base_trial(card: &mut Card, member: BaseMember, b0: u64, n: u32, secs: f6
         ch.steps(0..probe, &no)?;
         ch.get(0)?;
         let per = t.elapsed().as_secs_f64() / probe as f64;
-        let warm = ((WARM_UP / per) as u64).max(1);
+        let row = row_seconds(secs, per, bits, batch, most);
+        let warm = ((WARM_UP.min(row) / per) as u64).max(1);
         ch.steps(0..warm, &no)?;
         ch.get(0)?;
-        let steps = ((secs / per) as u64).clamp(10, 1_000_000);
+        let steps = ((row / per) as u64).clamp(10, 1_000_000);
         let t = Instant::now();
         ch.steps(0..steps, &no)?;
         let pick = [0, bs.len() - 1];
@@ -787,4 +830,61 @@ pub fn base_trial(card: &mut Card, member: BaseMember, b0: u64, n: u32, secs: f6
         trial: rows,
         tests_per_second,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A part-filled batch gets the least of a few fixed lane counts that holds it, not the whole batch (0.8.0); one
+    /// number one lane.
+    #[test]
+    fn a_part_batch_has_its_own_lanes() {
+        assert_eq!(part_lanes(1, 1024), 1);
+        assert_eq!(part_lanes(2, 1024), 8);
+        assert_eq!(part_lanes(40, 1024), 64);
+        assert_eq!(part_lanes(65, 1024), 1024);
+        assert_eq!(part_lanes(1024, 1024), 1024);
+        assert_eq!(part_lanes(5, 4), 4);
+        assert_eq!(part_lanes(0, 64), 1);
+        assert_eq!(part_lanes(9, 64), 64);
+    }
+
+    /// Every remainder a shuffled window can leave builds kernels for at most four lane counts per batch (the card
+    /// keeps [`crate::card::PROGRAMS_KEPT`] programs, at most three per count; a power of two per remainder would be
+    /// eleven counts at a batch of 1024 and would rebuild kernels, some 5 s each, as the remainders vary).
+    #[test]
+    fn part_batches_build_few_kernels() {
+        for batch in [1usize, 4, 8, 64, 256, 1024] {
+            let counts: std::collections::BTreeSet<usize> = (0..=batch).map(|c| part_lanes(c, batch)).collect();
+            assert!(counts.len() <= PART_LANES.len() + 1, "batch {batch}: {counts:?}");
+            assert!((1..=batch).all(|c| part_lanes(c, batch) >= c), "batch {batch}");
+            assert!(2 * 3 * counts.len() <= crate::card::PROGRAMS_KEPT, "two members' kernels for every count are kept");
+        }
+    }
+
+    /// The trial tries no batch above what the hunt can test: 40 tests of a table batch of 1024 try 64 alone; 400
+    /// try 512 (the half); a whole range of 100,000 tries all three. Memory still rules a size out.
+    #[test]
+    fn trial_sizes_follow_the_tests_ahead() {
+        let all = |_: usize| true;
+        assert_eq!(trial_sizes(1024, 100_000, all), vec![512, 1024, 2048]);
+        assert_eq!(trial_sizes(1024, 1024, all), vec![512, 1024]);
+        assert_eq!(trial_sizes(1024, 400, all), vec![512]);
+        assert_eq!(trial_sizes(1024, 40, all), vec![64]);
+        assert_eq!(trial_sizes(1024, 1, all), vec![1]);
+        assert_eq!(trial_sizes(1024, 100_000, |b| b <= 1024), vec![512, 1024]);
+        assert_eq!(trial_sizes(64, 0, all), vec![1]);
+    }
+
+    /// A row's time is a hundredth of the card's predicted time for the hunt's tests, at least 0.05 s and at most the
+    /// time asked for: 40 tests of 58,000 steps at 1 ms a step (one batch, 58 s) time 0.58 s; three tests of 1,000
+    /// steps at 0.1 ms, 0.05 s; a whole band, the full second.
+    #[test]
+    fn trial_time_follows_the_tests_ahead() {
+        assert!((row_seconds(1.0, 1e-3, 58_000.0, 64, 40) - 0.58).abs() < 1e-9);
+        assert_eq!(row_seconds(1.0, 1e-4, 1_000.0, 4, 3), TRIAL_MIN);
+        assert_eq!(row_seconds(1.0, 1e-3, 58_000.0, 1024, 1_000_000), 1.0);
+        assert_eq!(row_seconds(0.01, 1e-4, 1_000.0, 4, 3), 0.01);
+    }
 }

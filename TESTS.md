@@ -3378,3 +3378,55 @@ stored records hold 24) records (roof 6,061, gm-norm 10,904, em-norm 8,079
   - `sessions[].tests_minus` holds the test count of +1 kinds (gfermat), whose record counts `tests_plus`.
 - **Own mistakes:** PFGW needed helper factors for the base kinds (above); a first start at 01:00 ran under a
   shell that did not pass KT_PFGW, was stopped after seconds and its partial results deleted before the run here.
+
+## T58: the cost rule of `--depth auto` and the quick start of small card hunts for the eleven newer kinds (0.7.0 against 0.8.0)
+
+- **Registered:** 12 Dec 2026, before any of its runs. Old build: the published `kt 0.7.0`. New build: the branch
+  `v2` with the cost rule (`generator/kt-core/src/costdepth.rs`) and the card's start-up changes
+  (`research/sieve_techniques.md` section 7), built with `cargo build --release`. Rough, unregistered runs made
+  while building (single runs, part of them on a card shared with other work) chose the commands below and are not
+  part of the result. Run with the card free of other work and the processor otherwise idle, at the 65 W limit.
+- **Question:** does `--depth auto` by the cost of a test (0.8.0) cut the time of small hunts of the newer kinds
+  against the fixed rule of 0.7.0, with the same finds over a whole range, and does a small card hunt of a base kind
+  now start in a time in proportion to its tests?
+- **Method:** each command three times on each build, a fresh results folder and tag per run, in the order old,
+  new, old, new, old, new; 12 threads (the default). The three repeats use `--seed 1`, `--seed 2` and `--seed 3`
+  (the same seed for the old and the new run of a pair), so the repeats differ in the order of the tests, and for
+  command 5 in its window, as well as in timing noise. No command stops at a find: each runs a fixed number of
+  tests (`--max-tests`) or a whole range (`--finds none`), so its time does not hang on where a prime falls in each
+  build's shuffle. From each run's output and record: the sieve's time (sum of `sieve_stages[].seconds`), the
+  start-up time (from the start of the command to the line `t_test = ...`: the card's check and batch trial and, on
+  0.7.0, its timing batch), the tests made (`first_tests`, later members), the test time (`test_seconds`) and the
+  seconds of the proofs of finds (from the proof lines), the total wall time of the command, the depth, the
+  survivors and the finds. Before the runs, one throwaway run of command 2 on each build, so that the card driver's
+  cache holds the kernels of every batch size (a first build of a size's kernels takes seconds). The commands
+  (each at most 8,850 digits):
+  1. `kt hunt record --kind cyclo-minus --n 11 --b-lo 20000 --b-hi 20400 --device gpu --finds none --max-tests 40`
+  2. `kt hunt record --kind cyclo --n 11 --b-lo 20000 --b-hi 21000 --device gpu --max-tests 40 --depth 4000000`
+  3. As 1 on the processor (`--device cpu`).
+  4. Controls on the processor over whole ranges (`--finds none`), T57's ranges: `gfermat --n 8 --b-lo 64700000
+     --b-hi 64704000`; `roof --m 2490 --k-lo 2379852357570600000 --k-hi 2379852357570618000`; `gmult --l 64
+     --b 63435988 --j 1 --a-lo 7340000 --a-hi 7343000`.
+  5. A hunt of K·2^m ± 1 on the card to a fixed number of tests: `kt hunt record --digits 3000 --device gpu
+     --finds none --max-tests 300` (twins, the default kind).
+  6. A control on the card over a whole range: `kt hunt record --kind cyclo-minus --n 11 --b-lo 20000 --b-hi 20100
+     --device gpu --finds none`.
+- **Predictions** (each can fail):
+  1. Command 1: the new build's depth is between 2^22 and 2^24 (0.7.0: 8,136,790,481) and its sieve takes under a
+     tenth of 0.7.0's; its total time less the proofs of finds is at least 50% lower in the median of three.
+  2. Command 2 (a fixed depth, so the same sieve): the new build's start-up is under 10 s and its test time for the
+     40 tests under a fifth of 0.7.0's; total at least 50% lower in the median.
+  3. Command 3: the new build's depth is at most 0.7.0's and its total time less the proofs is not higher by more
+     than 5%.
+  4. Controls: the finds are the same set on both builds; the total time of each is not higher on the new build by
+     more than 5% in the median.
+  5. Command 5: the new build's depth is deeper than 0.7.0's (its card test weighed at its seconds per test times the
+     threads) by at least two stages, and its total time to the 300 tests is not higher by more than 5% in the median.
+  6. Command 6: the finds are the same set on both builds; the new build's total time is lower in the median.
+  7. Every find of every run is proven and its certificate re-checked (`kt recheck`).
+- **Failure:** any prediction not met. A different set of finds over a whole range (predictions 4 and 6) is a fault
+  of the product, not of the prediction.
+- **What it does not show:** large hunts (the windows here hold 100 to 6,000 candidates); the sparse and spiral
+  kinds on the card (their card start-up is not changed); whether the depth chosen is the best one; with a fixed
+  number of tests (commands 1, 3 and 5) the builds test different numbers (their survivors and shuffles differ), so
+  the number of proofs of finds may differ, which is why prediction 1 and 3 leave the proofs out.

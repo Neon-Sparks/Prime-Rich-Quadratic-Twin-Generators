@@ -30,6 +30,25 @@ In preparation.
   general engine's largest number); `kt estimate --device gpu` gives the card's rate (for the spiral kinds as
   `card_rate`, still without a time per find) with its source, measured or estimated from part of a test; the window
   offers the card for them and keeps only measured rates.
+- **Sieve depth from the cost of a test for the eleven newer kinds.** `--depth auto` for the kinds of a base b, the
+  sparse kinds and the spiral kinds no longer sieves to a fixed bound (2^20 × (D/100)²). It sieves to 2^16, then
+  doubles the bound while a stage's predicted cost per removed candidate is below the time of a test, weighted by the
+  share of the survivors the hunt will test (a target of finds, `--max-tests`, `--minutes`), and stops before the
+  sieve would pass half the time of the tests. The next stage is predicted from the slice of the first stage from
+  2^15 to 2^16, and the survivors are counted from the sieve itself. A given `--depth` is obeyed as before; hunts
+  begun under the fixed rule resume with their depth unchanged. Over a whole range the finds are the same at any
+  depth; with a target of finds the first find may be another prime of the range, since the survivors are tested in
+  a shuffled order. The record's new optional field `sieve_value` gives the test time the rule weighed.
+  `kt estimate` of these kinds now runs the same sieve and rule, given or measuring a rate (without one, with
+  `--no-trial`, it still uses the fixed rule and says so).
+- **The card's test counts its threads in the depth rule.** On the card a test is now weighed at its seconds per test
+  times the hunt's threads: a removal saves one test's wall time, and the sieve's stages are counted in
+  thread-seconds spread over all the threads. Hunts of K·2^m ± 1 on the card begun from 0.8.0 therefore sieve deeper
+  than before; `kt estimate` predicts the same.
+- **Small card hunts of the base kinds start sooner.** The card's batch trial tries no batch larger than the tests
+  the hunt can make and lasts in proportion to them; the hunt takes its test time from the trial instead of testing
+  and discarding a whole batch first (without a trial, from a group timed after its kernels are built); and a batch
+  filled only in part runs on 1, 8 or 64 lanes, the least that hold it, instead of every lane of the batch.
 
 ## 0.7.0
 

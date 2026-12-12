@@ -463,7 +463,7 @@ filtered by p mod m = 1. That break also made the square-root routines loop fore
 square-root and root-of-unity search is now bounded, and each result is checked; a composite gives "no root" (a
 test feeds Carmichael numbers and products of primes 1 mod 2^k). Before the fix, that test hung under a time limit.
 
-## 7. Design (12 Dec 2026, not built): sieve depth from the cost of a test, for the eleven newer kinds
+## 7. Built (12 Dec 2026, 0.8.0): sieve depth from the cost of a test, for the eleven newer kinds
 
 **The fault.** These kinds take their depth from a fixed rule, `auto_depth` = 2^20·(D/100)² with D the digits of
 the window's first number, kept within 2^20 and 2^62, and sieve to it in one stage with no time check. The cost of
@@ -489,7 +489,7 @@ stage's cost from the last measured stage, predict its removals from the kind's 
 counts, which are too small in windows of a few hundred), and run the stage only if the predicted cost per removed
 candidate is below the value V of removing one. V, in thread-seconds, is f·(t_first + Σ P(earlier members
 prime)·t_j): on the processor t_first is the measured time of a test; on the card it is the card's time per test
-times the threads, since the sieve and the card do not run at once; f is the share of survivors the hunt expects to
+times the threads (a removal saves a test's wall time, and a stage's thread-seconds spread over the threads); f is the share of survivors the hunt expects to
 test (1 for a whole range; less with a target of finds, a time cap or a cap on tests). Bounds 2^16 and 2^62; stop
 also if the sieve's time would pass half the predicted time of the tests; a window so small that testing everything
 costs less than the first stage stops there. An explicit `--depth` is obeyed as now. On resume the depth reached is
@@ -510,3 +510,68 @@ time, tests, test time, total time, depth, survivors and finds.
 **To check as well:** in the K·2^m hunts on a card the time of a test is a wall-clock figure (1 / tests per
 second) compared with thread-seconds of sieving, which may stop the sieve too early by up to the number of
 threads.
+
+**As built (0.8.0, `generator/kt-core/src/costdepth.rs`).** The design above, with these differences:
+
+- **The survivor model.** The removals of the next stage come from each family's own expected tests per find after
+  a sieve to B, taken in proportion to the survivors: the base kinds' `tests_per_find` (the sieve factor of section
+  1.3), the sparse kinds' `window_tests_per_find`, and for the spiral kinds, which have no density of their own,
+  1 / ∏_(q<B') (1 − 1/q)^(−1) with B' = max(B, law modulus + 1) (`survivor_model`). The spiral model is the
+  weakest: it takes every admitted prime as removing 1/q on average.
+- **The cost of the next stage** is the last stage's thread-seconds scaled by the ratio of the primes in the two
+  stages (prime number theorem). The first stage holds fixed work (the small primes that clear most bits of a large
+  window; the spiral family tries every class of every prime below 2^11), so it runs in two calls, to 2^15 and to
+  2^16, recorded as one stage, and the second stage is predicted from the slice [2^15, 2^16) alone (review of
+  12 Dec: predicted from the whole first stage, a dear first stage stopped the sieve at 2^16).
+- **The survivors** of each stage are counted from the sieve's bits after it (review of 12 Dec: they were counted
+  from the window's candidates less the removals, which for `gm-norm` and `em-norm`, whose sieve clears the p that
+  are not prime before the first stage, overstated them about three times at p up to 1,300, loosened the half-time
+  rule and sieved two or three stages too deep). The record's optional `sieve_value` gives the V weighed.
+- **Flat stretches.** Where the model predicts no removal in the next stage (below a factor law's modulus, where no
+  prime can divide), the stage is run while a deeper bound is predicted to remove some and the half-time rule
+  allows; otherwise the sieve stops.
+- **The later members.** V = t_first·(1 + P) for `cyclo`, P = min(1, e^γ·ln 2^20 / ln N) the chance of reaching
+  the −1 member (small at every size the card takes). The proofs of finds are not counted: a sieve does not remove
+  primes.
+- **The processor's path.** On the processor V is the test of the path the session takes (`choose_path_timed`: the
+  fast checked chain where it is faster, else GMP; with `--reduce vfft` the fast chain, timed), chosen once before
+  the sieve for a new tag.
+- **The card.** V is `threads / rate` with the rate of the card's batch trial; the hunt no longer times a batch of
+  real tests (see below). Without a trial's rate a group of at most 16 is timed on its second call, after the first
+  has built the kernels.
+- **Later windows** are sieved to the first window's depth under either rule (no new decision per window), so a
+  record of the fixed rule needs no branch: its depth is kept on resume and in later windows. `is_old_rule` tells
+  the two texts apart for tests and readers.
+- **`kt estimate`** of the base and sparse kinds runs the hunt's own first sieve and rule
+  (`sieve_first_window`) with V = threads / rate; with no rate (`--no-trial`, no `--rate`) it keeps the fixed rule
+  and says so. The spiral kinds give no estimate. The estimate's stage times are its own, so its depth can differ
+  from a hunt's by a stage; no test compares the two depths under measured times.
+
+**The check of section "To check as well" (the K·2^m hunts on a card): real, fixed.** The stage's cost was in
+thread-seconds and the test time 1 / tests per second, wall time; a removal was valued at 1/threads of its worth.
+From 0.8.0 the rule uses threads / rate (`search::sieve_test_time`), and `kt estimate --device gpu` predicts with the
+same. K·2^m hunts on the card begun from 0.8.0 sieve deeper than before (by about log2 of the threads stages, fewer
+where the half-time cap or the 2^40 cap binds); the record's `t_test` is still the card's wall seconds per test.
+
+**The slow start of small card hunts of the base kinds (found with this work).** A rough, unregistered run of
+`cyclo`, n = 11, 1,000 b, `--max-tests 40`, `--depth 4000000` with the build before 0.8.0 on a free card took 2.6 s
+for the card's checks and batch trial, then 32.4 s timing the card on a whole batch of real tests whose results were
+thrown away (the window's first 1,000 b, run in a chain of 1,024 lanes), 0.07 s of sieve, then 30.2 s for its 40
+tests, because a part-filled batch ran in a chain of the full 1,024 lanes (copies of its first b). With a card
+shared with other work (the trial's rate a quarter of this) the same two parts took about 127 s and 57 s. Fixed:
+the test time comes from the batch trial's rate; a part-filled batch runs on 1, 8 or 64 lanes, the least that hold
+it (`part_lanes`; a power of two per remainder, as first built, would make up to eleven lane counts at a batch of
+1,024, each with its own kernels, past the card's store of programs, now 24); and the trial tries no batch above the tests the hunt can make (`trial_sizes`, from
+`basehunt::tests_ahead`), each row lasting a hundredth of the card's predicted time for them, between 0.05 s and
+1 s (`row_seconds`). The recorded comparison is T58 in TESTS.md.
+
+**Rough figures after the change (unregistered, single runs, 12 threads, the card partly shared).** `cyclo-minus`,
+n = 11, 400 b, `--device gpu --primes 1`: before, 24.7 s to the test time (3.5 s of checks and trial, then the timing
+batch), 327 s of sieve to 8,136,790,481 (44 survivors), 220 s of tests and the proof, 571 s in all; after, 1.2 s,
+1.6 s of sieve in eight stages to 2^23 (62 survivors), 171 s of tests and the proof (most of it the N + 1 proof of
+the find), 174 s in all; both found 20165^2048 − 20165^1024 − 1 (8,816 digits). `cyclo`, n = 11, 1,000 b,
+`--max-tests 40 --depth 4000000`: before 65.5 s, after 9.1 s on the first run (about 5 s of it building the
+kernels for a batch of 64, which the card driver then keeps) and 3.1 s on the next. These runs were made before the
+review's changes (the first-stage slice, the survivors from the bits, the fixed lane counts); they are not
+measurements of the build as it now is. T58 is the recorded comparison.
+

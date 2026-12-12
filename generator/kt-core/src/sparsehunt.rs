@@ -25,9 +25,9 @@
 //! p's norm is trial-divided by q = 4jp + 1 < B only (its factor law); em-norm likewise by q = 6jp + 1 < B; B at most
 //! 2^62. The q with a prime factor below 2^16 other than themselves are struck first, and each q left costs one power
 //! ([`trial_factor`] says why neither changes what is removed). A candidate whose N equals the prime q is never
-//! cleared. **Depth rule:** as
-//! the base family's, `--depth auto` sieves to B = 2^20·(D/100)² within [2^20, 2^62] (D the digits of the window's
-//! first candidate), every window to the depth of the first; `--depth B` sieves to B.
+//! cleared. **Depth rule** (0.8.0): `--depth auto` is the cost rule of [`crate::costdepth`] (stages doubling from 2^16
+//! while a removal costs less than a test; removals from [`window_tests_per_find`]), every window to the depth of the
+//! first; `--depth B` sieves to B. The fixed rule of 0.7.0 ([`auto_depth`]) stays for old records and for `kt estimate` without a rate.
 //!
 //! **Tests and counts.** The survivors in a seeded order, in batches on the hunt's threads, each tested by
 //! [`crate::kind::sparse_proof::test_member`]. Counts: `next_index` and `tests_plus` the tests, `fermat_prp` the
@@ -218,12 +218,12 @@ pub fn plan_sparse(t: &Target, spec: &SparseSpec) -> Result<SparsePlan> {
     })
 }
 
-/// The depth of `--depth auto`: the base family's rule, 2^20·(D/100)² within [2^20, 2^62].
+/// The fixed rule of `--depth auto` before 0.8.0 (kept for old records and for `kt estimate` without a rate): the base family's, 2^20·(D/100)² within [2^20, 2^62].
 pub fn auto_depth(digits: u64) -> u64 {
     crate::basehunt::auto_depth(digits)
 }
 
-/// The rule of `--depth auto` in words, for the record.
+/// The fixed rule in words, as records written before 0.8.0 have it.
 pub const AUTO_DEPTH_RULE: &str = "fixed rule of the sparse family: B = 2^20 x (D/100)^2 within [2^20, 2^62], D the \
 digits of the window's first candidate; every window sieved to the first window's depth";
 
@@ -918,6 +918,43 @@ pub fn time_tests(plan: &SparsePlan) -> Vec<f64> {
     out
 }
 
+/// The sieve of a new tag's first window by `rule` (0.8.0), for a hunt and for `kt estimate` alike: algebraic
+/// factors removed, then a fixed depth or the cost rule ([`crate::costdepth`]) with V = `value` (thread-seconds of a
+/// test: on the processor the single-thread GMP time, on a card [`crate::costdepth::card_value`]) and the share f
+/// from `want`. Returns the sieve, its stages, the record's `depth_rule` and the V weighed (None for a fixed depth).
+pub fn sieve_first_window(
+    plan: &SparsePlan,
+    rule: &DepthRule,
+    value: f64,
+    threads: usize,
+    want: crate::costdepth::Want,
+    log: &mut dyn FnMut(&StageRec, Option<&crate::costdepth::Decision>),
+) -> Result<(SparseSieve, Vec<StageRec>, String, Option<f64>)> {
+    let kind = plan.kind;
+    let tpf = |b: u64| window_tests_per_find(plan, b);
+    let model = crate::costdepth::CostModel { value, threads, want, tests_per_find: &tpf };
+    let mut sieve = SparseSieve::new(plan);
+    let algebraic = sieve.remove_algebraic(kind);
+    let mut first = true;
+    let stages = crate::costdepth::sieve_by_rule(
+        rule,
+        &model,
+        &mut |to| {
+            let mut st = sieve.sieve_to(kind, to, threads)?;
+            if std::mem::take(&mut first) {
+                st.removed += algebraic;
+            }
+            Ok((st, count_ones(sieve.bits())))
+        },
+        log,
+    )?;
+    let (text, v) = match rule {
+        DepthRule::Auto => (model.text(), Some(model.value)),
+        DepthRule::Fixed(b) => (format!("fixed: sieve straight to B = {b}"), None),
+    };
+    Ok((sieve, stages, text, v))
+}
+
 /// The expected tests per find of a window after a sieve to `depth`, by the heuristic of
 /// [`crate::kind::sparse`]. The roof: at the window's middle k (its numbers are all of about one size). gm-norm and
 /// em-norm, whose window of p may span many sizes: the expected survivors of the sieve over the expected primes,
@@ -1102,21 +1139,23 @@ pub(crate) fn hunt_sparse_locked(
         let t_samples = time_tests(&plan);
         let t_test = median(&t_samples);
         say(&format!("[{}] t_test = {t_test:.6} s (median of {t_samples:?}, GMP)", cfg.tag));
-        let depth = match cfg.depth {
-            DepthRule::Fixed(b) => b,
-            DepthRule::Auto => auto_depth(plan.digit_range.0),
-        };
+        // V of the cost rule (0.8.0): on a card its trial's wall seconds per test times the threads, else GMP's.
+        let rate = card.and(cfg.device_report.as_ref()).map(|r| r.tests_per_second).filter(|r| *r > 0.0 && r.is_finite());
+        let value = rate.map_or(t_test, |r| crate::costdepth::card_value(r, cfg.threads));
         if let Some(p) = &cfg.progress {
             p.stage("sieving");
         }
         let ts = Instant::now();
-        let mut sieve = SparseSieve::new(&plan);
-        let algebraic = sieve.remove_algebraic(kind);
-        let mut stats = sieve.sieve_to(kind, depth, cfg.threads)?;
-        stats.removed += algebraic;
-        let stage = StageRec::of(&stats, cfg.threads, count_ones(sieve.bits()));
-        say(&format!("[{}] {}", cfg.tag, stage.line_of(kind.param())));
-        emit("sieve", sieve_fields(&stage, 1, &DepthRule::Fixed(depth), 0));
+        let want = crate::costdepth::Want { finds: cfg.twins, tests: cfg.max_tests, seconds: cfg.max_seconds };
+        let mut count = 0;
+        let (sieve, stages, depth_rule, value) = sieve_first_window(&plan, &cfg.depth, value, cfg.threads, want, &mut |s, d| {
+            count += 1;
+            say(&format!("[{}] {}", cfg.tag, s.line_of(kind.param())));
+            if let Some(d) = d {
+                say(&format!("[{}] {}", cfg.tag, d.line()));
+            }
+            emit("sieve", sieve_fields(s, count, &cfg.depth, 0));
+        })?;
         let sieve_file = window_sieve_file(&cfg.tag, 0);
         sieve.save(&cfg.results.join(&sieve_file))?;
         let survivors = count_ones(sieve.bits());
@@ -1125,16 +1164,13 @@ pub(crate) fn hunt_sparse_locked(
             tag: cfg.tag.clone(),
             settings: settings.clone(),
             k_label: None,
-            depth_rule: match cfg.depth {
-                DepthRule::Auto => AUTO_DEPTH_RULE.into(),
-                DepthRule::Fixed(b) => format!("fixed: sieve straight to B = {b}"),
-            },
+            depth_rule,
             threads: cfg.threads,
             twins_target: cfg.twins,
             pair_digits: [plan.digit_range.0, plan.digit_range.1],
             candidates: plan.candidates,
             sieve_file,
-            sieve_stages: vec![stage],
+            sieve_stages: stages,
             depth: sieve.depth(),
             sieve_seconds: ts.elapsed().as_secs_f64(),
             t_test,
@@ -1164,6 +1200,7 @@ pub(crate) fn hunt_sparse_locked(
             trial: None,
             // The device the hunt was made on, as for the base kinds: kept when a later session uses another.
             device: card.and(cfg.device_report.clone()),
+            sieve_value: value,
             windows: Vec::new(),
         };
         say(&format!(
@@ -1591,6 +1628,47 @@ mod tests {
             Ok(text)
         } else {
             Err(format!("{text}{}", String::from_utf8_lossy(&out.stderr)))
+        }
+    }
+
+    /// `--depth auto` (0.8.0, the cost rule from 2^16) and two fixed depths over a whole range find the same: what
+    /// GMP finds.
+    #[test]
+    fn whole_range_finds_at_any_depth() {
+        for (kind, m, lo, hi) in [(&ROOF, Some(40u32), 3u64, 6000u64), (&GM_NORM, None, 3, 1400)] {
+            let want = gmp_finds(kind, m.unwrap_or(0), lo, hi);
+            for (i, depth) in [DepthRule::Auto, DepthRule::Fixed(1 << 10), DepthRule::Fixed(1 << 24)].into_iter().enumerate() {
+                let results = temp_results(&format!("depths_{}_{i}", kind.name()));
+                let mut cfg = config(ranged(kind, m, lo, hi), "d", &results);
+                cfg.depth = depth;
+                let rec = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+                if depth == DepthRule::Auto {
+                    assert_eq!(rec.sieve_stages[0].to_p, crate::costdepth::COST_START);
+                    assert!(rec.depth_rule.starts_with(crate::costdepth::COST_RULE), "{}", rec.depth_rule);
+                }
+                let mut got: Vec<u64> = rec.twins.iter().map(|t| t.k.parse().unwrap()).collect();
+                got.sort_unstable();
+                assert_eq!(got, want, "{} {depth:?}", kind.name());
+                std::fs::remove_dir_all(&results).ok();
+            }
+        }
+    }
+
+    /// 0.8.0: the survivors each stage records (and the cost rule weighs) are the bits really set. gm-norm and
+    /// em-norm clear the p that are not prime before the first stage, so a count from the candidates would be some
+    /// three times too high at p up to 1300; roof clears nothing before.
+    #[test]
+    fn stage_survivors_are_the_bits_set() {
+        for (kind, m, lo, hi) in [(&GM_NORM, None, 3u64, 1300u64), (&EM_NORM, None, 3, 1300), (&ROOF, Some(40u32), 3, 6000)] {
+            for (i, depth) in [DepthRule::Auto, DepthRule::Fixed(1 << 20)].into_iter().enumerate() {
+                let results = temp_results(&format!("bits_{}_{i}", kind.name()));
+                let mut cfg = config(ranged(kind, m, lo, hi), "s", &results);
+                cfg.depth = depth;
+                cfg.max_tests = Some(1);
+                let rec = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+                crate::costdepth::assert_stage_survivors(&rec, &format!("{} {depth:?}", kind.name()));
+                std::fs::remove_dir_all(&results).ok();
+            }
         }
     }
 

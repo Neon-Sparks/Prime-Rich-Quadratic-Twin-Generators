@@ -19,11 +19,12 @@
 //! ([`crate::kind::base::BaseMember::for_each_root`]); and where the window above the guard is small against the
 //! roots, each of its b is tested against p directly instead ([`direct_is_cheaper`]). Bounds up to 2^62 are taken
 //! for every kind, in bounded memory (see [`crate::primes`]); deeper ones are refused (the trial factors' arithmetic
-//! needs primes below 2^63). **Depth rule** (a simple fixed rule, not the measured cost rule of K·2^m hunts: a window
-//! here may hold only a few hundred b, so a stage often removes none, and a cost per removed b cannot be measured):
-//! `--depth auto` sieves to B = 2^20·(D/100)², kept within [2^20, 2^62]
-//! (D the digits of the window's first b); GMP's test time grows about as D², and so does the depth at which a removed
-//! b saves what the sieve spends on it. `--depth B` sieves to B. Every window is sieved to the depth of the first.
+//! needs primes below 2^63). **Depth rule** (0.8.0): `--depth auto` is the cost rule of [`crate::costdepth`]: stages
+//! doubling from 2^16, each run only while its predicted cost per removed b (time measured, removals from
+//! [`BaseKind::tests_per_find`], since a window of a few hundred b gives counts too small to measure) is below the
+//! value of a test; on a card that value is its seconds per test times the threads. The fixed rule of 0.7.0
+//! ([`auto_depth`], B = 2^20·(D/100)²) stays for the records written under it and for `kt estimate` without a rate.
+//! `--depth B` sieves to B. Every window is sieved to the depth of the first.
 //!
 //! **Tests.** The survivors in a seeded order (the record hunts' shuffle), in batches on the hunt's threads: the
 //! first member gets a Fermat test to base 3, with GMP or with the checked chain of [`crate::vsq::base`] (the +1
@@ -147,14 +148,85 @@ pub fn plan_base(t: &Target, spec: &BaseSpec) -> Result<BasePlan> {
     })
 }
 
-/// The depth of `--depth auto`: 2^20·(D/100)², within [2^20, 2^62] (see the module notes; 2^62 is the deepest bound
+/// The fixed rule of `--depth auto` before 0.8.0 (kept for old records and for `kt estimate` without a rate): 2^20·(D/100)², within [2^20, 2^62] (see the module notes; 2^62 is the deepest bound
 /// the sieves take, [`crate::primes::SIEVE_LIMIT`]).
 pub fn auto_depth(digits: u64) -> u64 {
     let d = digits as f64 / 100.0;
     ((1u64 << 20) as f64 * d * d).clamp((1u64 << 20) as f64, crate::primes::SIEVE_LIMIT as f64) as u64
 }
 
-/// The rule of `--depth auto` in words, for the record.
+/// A new tag's first window, sieved by [`sieve_first_window`].
+pub struct FirstSieve {
+    pub sieve: BaseSieve,
+    pub stages: Vec<StageRec>,
+    /// The record's `depth_rule`.
+    pub rule: String,
+    /// The V the cost rule weighed a removal at (thread-seconds); None for a fixed depth.
+    pub value: Option<f64>,
+}
+
+/// The sieve of a new tag's first window by `rule` (0.8.0), for a hunt and for `kt estimate` alike: algebraic
+/// factors removed, then a fixed depth or the cost rule ([`crate::costdepth`]) with V = `first_value` (thread-seconds
+/// of a test of the first member: on the processor the single-thread time of the path taken, on a card
+/// [`crate::costdepth::card_value`]) plus the later member's test weighted by the chance it is reached, and the
+/// share f from `want`. `log` sees each stage.
+pub fn sieve_first_window(
+    plan: &BasePlan,
+    rule: &DepthRule,
+    first_value: f64,
+    threads: usize,
+    want: crate::costdepth::Want,
+    log: &mut dyn FnMut(&StageRec, Option<&crate::costdepth::Decision>),
+) -> Result<FirstSieve> {
+    let kind = plan.kind;
+    // The later member of cyclo is tested only after a prime first member.
+    let later = if kind.members().len() > 1 {
+        (crate::search::EULER_GAMMA.exp() * ((1u64 << 20) as f64).ln() / plan.ln_n.max(1.0)).min(1.0)
+    } else {
+        0.0
+    };
+    let tpf = |b: u64| kind.tests_per_find(plan.n, plan.ln_n, b);
+    let model = crate::costdepth::CostModel { value: first_value * (1.0 + later), threads, want, tests_per_find: &tpf };
+    let mut sieve = BaseSieve::new(plan);
+    let algebraic = sieve.remove_algebraic(kind);
+    let mut first = true;
+    let stages = crate::costdepth::sieve_by_rule(
+        rule,
+        &model,
+        &mut |to| {
+            let mut st = sieve.sieve_to(kind, to, threads)?;
+            if std::mem::take(&mut first) {
+                st.removed += algebraic;
+            }
+            Ok((st, count_ones(&sieve.bits)))
+        },
+        log,
+    )?;
+    let (rule, value) = match rule {
+        DepthRule::Auto => (model.text(), Some(model.value)),
+        DepthRule::Fixed(b) => (format!("fixed: sieve straight to B = {b}"), None),
+    };
+    Ok(FirstSieve { sieve, stages, rule, value })
+}
+
+/// The most first-member tests a new hunt of `plan` can make, for the card's batch trial: the window's b, at most
+/// `max_tests`, and with a target of finds at most that many times the expected tests per find after a sieve to
+/// 2^16 (more than after the real sieve, so the figure is high, never low).
+pub fn tests_ahead(plan: &BasePlan, finds: Option<u64>, max_tests: Option<u64>) -> u64 {
+    let mut most = plan.candidates;
+    if let Some(t) = max_tests {
+        most = most.min(t);
+    }
+    if let Some(r) = finds {
+        let per = plan.kind.tests_per_find(plan.n, plan.ln_n, crate::costdepth::COST_START).ceil();
+        if per.is_finite() && per >= 0.0 {
+            most = most.min((r as f64 * per).min(u64::MAX as f64) as u64);
+        }
+    }
+    most.max(1)
+}
+
+/// The fixed rule in words, as records written before 0.8.0 have it.
 pub const AUTO_DEPTH_RULE: &str = "fixed rule of the base family: B = 2^20 x (D/100)^2 within [2^20, 2^62], D the \
 digits of the window's first b; every window sieved to the first window's depth";
 
@@ -698,6 +770,12 @@ pub fn fast_takes_plan(plan: &BasePlan) -> bool {
 /// `auto`, and `special`, the default of a hunt made in code: the faster of the two on the window's first b,
 /// timed once, where the fast path takes the window) and the line that says why.
 pub fn choose_path(plan: &BasePlan, reduce: Reduce, gmp_seconds: f64) -> Result<(BasePath, String)> {
+    choose_path_timed(plan, reduce, gmp_seconds).map(|(p, why, _)| (p, why))
+}
+
+/// [`choose_path`] with the seconds per test of the path taken (GMP's as given; the fast path's timed on the
+/// window's first b), for the cost rule of `--depth auto`.
+pub fn choose_path_timed(plan: &BasePlan, reduce: Reduce, gmp_seconds: f64) -> Result<(BasePath, String, f64)> {
     let m = plan.kind.members()[0];
     let takes = fast_takes_plan(plan);
     let limit = || match crate::vsq::base::fast_limit(m, plan.n) {
@@ -714,16 +792,19 @@ pub fn choose_path(plan: &BasePlan, reduce: Reduce, gmp_seconds: f64) -> Result<
         }
     };
     match reduce {
-        Reduce::Generic => Ok((BasePath::Gmp, "GMP, as asked (--reduce generic)".into())),
+        Reduce::Generic => Ok((BasePath::Gmp, "GMP, as asked (--reduce generic)".into(), gmp_seconds)),
         Reduce::Fft => Err(format!("kind {}: --reduce takes auto, vfft (the program's own checked test) or generic (GMP)", plan.kind.name())),
-        _ if !takes => Ok((BasePath::Gmp, no_fast())),
-        Reduce::Vfft => Ok((BasePath::Fast, "the program's own checked test, as asked (--reduce vfft)".into())),
+        _ if !takes => Ok((BasePath::Gmp, no_fast(), gmp_seconds)),
+        Reduce::Vfft => {
+            let fast = median(&time_tests(plan, BasePath::Fast));
+            Ok((BasePath::Fast, "the program's own checked test, as asked (--reduce vfft)".into(), fast))
+        }
         _ => {
             let fast = median(&time_tests(plan, BasePath::Fast));
             Ok(if fast < gmp_seconds {
-                (BasePath::Fast, format!("the program's own checked test: {fast:.6} s per test against {gmp_seconds:.6} s with GMP"))
+                (BasePath::Fast, format!("the program's own checked test: {fast:.6} s per test against {gmp_seconds:.6} s with GMP"), fast)
             } else {
-                (BasePath::Gmp, format!("GMP: {gmp_seconds:.6} s per test against {fast:.6} s with the program's own checked test"))
+                (BasePath::Gmp, format!("GMP: {gmp_seconds:.6} s per test against {fast:.6} s with the program's own checked test"), gmp_seconds)
             })
         }
     }
@@ -844,6 +925,8 @@ pub(crate) fn hunt_base_locked(
     let json_path = cfg.results.join(format!("{}.json", cfg.tag));
     let certs = cfg.results.join("certs");
     let settings = plan.settings(&cfg.depth);
+    // The processor's path, when a new tag has chosen it already (the cost rule needs its test time).
+    let mut chosen: Option<(BasePath, String)> = None;
     let (mut rec, sieve, prior_total) = if json_path.exists() {
         let rec = read_record(&json_path)?;
         if rec.kind_name() != kind.name() {
@@ -912,37 +995,56 @@ pub(crate) fn hunt_base_locked(
         }
         say(&format!("[{}] {}", cfg.tag, plan.describe()));
         say(&format!("[{}] {}", cfg.tag, line()));
-        // The test time of a new tag: three GMP tests, or on a card one batch of the card's tests (whose first b it
-        // takes) per test, so that a card hunt does not wait minutes on GMP at large n before it starts.
+        // The test time of a new tag: on a card the rate of its batch trial (0.8.0: no batch of real tests is made
+        // and thrown away to time it), or without a trial one small group of the card's tests, timed after a first call of
+        // the same group has built its kernels; else three GMP tests.
         let m = kind.members()[0];
-        let on_card: Vec<u64> = card.map_or_else(Vec::new, |d| {
-            (0..plan.candidates.min(d.batch(m, plan.n) as u64)).map(|i| plan.b_of(i)).filter(|&b| d.takes(m, b, plan.n)).collect()
-        });
-        let (t_samples, timed_on) = match card {
-            Some(d) if !on_card.is_empty() => {
+        let rate = card.and(cfg.device_report.as_ref()).map(|r| r.tests_per_second).filter(|r| *r > 0.0 && r.is_finite());
+        let on_card: Vec<u64> = match (card, rate) {
+            (Some(d), None) => (0..plan.candidates.min(d.batch(m, plan.n).min(crate::costdepth::CARD_TIMING) as u64))
+                .map(|i| plan.b_of(i))
+                .filter(|&b| d.takes(m, b, plan.n))
+                .collect(),
+            _ => Vec::new(),
+        };
+        let (t_samples, timed_on) = match (card, rate) {
+            (Some(_), Some(r)) => (vec![1.0 / r], "the card's batch trial, wall seconds per test"),
+            (Some(d), None) if !on_card.is_empty() => {
+                // The first call builds the kernels for the group's lanes (seconds on a card); time the second.
+                d.fermat(m, &on_card, plan.n).map_err(|e| format!("graphics card {}: {e}", d.base_name()))?;
                 let t = Instant::now();
                 d.fermat(m, &on_card, plan.n).map_err(|e| format!("graphics card {}: {e}", d.base_name()))?;
-                (vec![t.elapsed().as_secs_f64() / on_card.len() as f64], "the card, per test of a batch")
+                (vec![t.elapsed().as_secs_f64() / on_card.len() as f64], "the card, per test of a group")
             }
             _ => (time_tests(&plan, BasePath::Gmp), "GMP"),
         };
         let t_test = median(&t_samples);
         say(&format!("[{}] t_test = {t_test:.6} s (median of {t_samples:?}, {timed_on})", cfg.tag));
-        let depth = match cfg.depth {
-            DepthRule::Fixed(b) => b,
-            DepthRule::Auto => auto_depth(plan.digit_range.0),
+        // V of the cost rule: on a card its wall seconds per test times the threads; on the processor the test of
+        // the path this session will take. The later member of cyclo is tested only after a prime first member.
+        let first_value = match card {
+            Some(_) if !on_card.is_empty() || rate.is_some() => crate::costdepth::card_value(1.0 / t_test.max(1e-12), cfg.threads),
+            _ => {
+                let (p, why, secs) = choose_path_timed(&plan, cfg.reduce, t_test)?;
+                chosen = Some((p, why));
+                secs
+            }
         };
         if let Some(p) = &cfg.progress {
             p.stage("sieving");
         }
         let ts = Instant::now();
-        let mut sieve = BaseSieve::new(&plan);
-        let algebraic = sieve.remove_algebraic(kind);
-        let mut stats = sieve.sieve_to(kind, depth, cfg.threads)?;
-        stats.removed += algebraic;
-        let stage = StageRec::of(&stats, cfg.threads, count_ones(&sieve.bits));
-        say(&format!("[{}] {}", cfg.tag, stage.line_of("b")));
-        emit("sieve", sieve_fields(&stage, 1, &DepthRule::Fixed(depth), 0));
+        let want = crate::costdepth::Want { finds: cfg.twins, tests: cfg.max_tests, seconds: cfg.max_seconds };
+        let mut count = 0;
+        let first_sieve = sieve_first_window(&plan, &cfg.depth, first_value, cfg.threads, want, &mut |s, d| {
+            count += 1;
+            say(&format!("[{}] {}", cfg.tag, s.line_of("b")));
+            if let Some(d) = d {
+                say(&format!("[{}] {}", cfg.tag, d.line()));
+            }
+            emit("sieve", sieve_fields(s, count, &cfg.depth, 0));
+        })?;
+        let FirstSieve { sieve, stages, rule: depth_rule, value } = first_sieve;
         let sieve_file = window_sieve_file(&cfg.tag, 0);
         sieve.save(&cfg.results.join(&sieve_file))?;
         let survivors = count_ones(&sieve.bits);
@@ -951,16 +1053,13 @@ pub(crate) fn hunt_base_locked(
             tag: cfg.tag.clone(),
             settings: settings.clone(),
             k_label: None,
-            depth_rule: match cfg.depth {
-                DepthRule::Auto => AUTO_DEPTH_RULE.into(),
-                DepthRule::Fixed(b) => format!("fixed: sieve straight to B = {b}"),
-            },
+            depth_rule,
             threads: cfg.threads,
             twins_target: cfg.twins,
             pair_digits: [plan.digit_range.0, plan.digit_range.1],
             candidates: plan.candidates,
             sieve_file,
-            sieve_stages: vec![stage],
+            sieve_stages: stages,
             depth: sieve.depth(),
             sieve_seconds: ts.elapsed().as_secs_f64(),
             t_test,
@@ -989,6 +1088,7 @@ pub(crate) fn hunt_base_locked(
             fermat_pseudoprimes: 0,
             trial: None,
             device: card.and(cfg.device_report.clone()),
+            sieve_value: value,
             windows: Vec::new(),
         };
         say(&format!(
@@ -1014,12 +1114,13 @@ pub(crate) fn hunt_base_locked(
     rec.twins_target = cfg.twins;
     // The path of this session (the record does not depend on it: see `test_group`). On a card the b it does not
     // take go to the processor's checked test where that takes them, else to GMP.
-    let (path, why) = match card {
-        Some(d) => (
+    let (path, why) = match (card, chosen) {
+        (Some(d), _) => (
             BasePath::Fast,
             format!("the graphics card {} (exact arithmetic, checked), the b it does not take on the processor", d.base_name()),
         ),
-        None => choose_path(&plan, cfg.reduce, rec.t_test)?,
+        (None, Some(c)) => c,
+        (None, None) => choose_path(&plan, cfg.reduce, rec.t_test)?,
     };
     say(&format!("[{}] Fermat tests of {}: {why}", cfg.tag, kind.members()[0].label()));
     // 0.5.0 (T57): the record says what this session runs: the reduction asked for, the path taken ("vfft", the
@@ -1974,6 +2075,170 @@ mod tests {
             std::fs::remove_dir_all(&rd).ok();
             std::fs::remove_dir_all(&rg).ok();
         }
+    }
+
+    /// 0.8.0: with the card's batch trial in the config, a new tag takes its test time from the trial's rate and makes
+    /// no batch of real tests to time it (0.7.0 made one more call of the first member, up to a whole batch, whose
+    /// results were thrown away).
+    #[test]
+    fn card_test_time_from_the_trial() {
+        let kind = &crate::kind::base::CYCLO_MINUS;
+        let dev = GmpDevice { calls: std::sync::Mutex::new(Vec::new()), minus_fails: false, minus_refused: false, failed_checks: false };
+        let rd = temp_results("trialrate");
+        let mut cfg = config(ranged(kind, 7, 2, 1500), 0, "d", &rd);
+        cfg.depth = DepthRule::Auto;
+        cfg.device_report =
+            Some(crate::device::DeviceReport { name: "gmp-device".into(), batch: 8, arith: String::new(), trial: vec![(8, 50.0)], tests_per_second: 50.0 });
+        let rec = crate::search::hunt_with(&cfg, &AtomicBool::new(false), Some(&dev)).unwrap();
+        assert_eq!(rec.t_test, 1.0 / 50.0);
+        assert_eq!(rec.sieve_value, Some(crate::costdepth::card_value(50.0, cfg.threads)), "V: the card's seconds per test times the threads");
+        let made: u64 = dev.calls.lock().unwrap().iter().map(|c| c.1 as u64).sum();
+        assert_eq!(made, rec.first_tests(), "only the hunt's own tests are made");
+        std::fs::remove_dir_all(&rd).ok();
+    }
+
+    /// The test time the cost rule weighs is that of the path that will run: with `--reduce vfft` the fast path's,
+    /// timed, not GMP's (given here as an impossible 1000 s); with `--reduce generic` GMP's as given.
+    #[test]
+    fn the_value_is_the_time_of_the_path_taken() {
+        let plan = plan_base(&target(0, 0), &ranged(&GFERMAT, 10, 1000, 1200)).unwrap();
+        if !fast_takes_plan(&plan) {
+            eprintln!("skipped: the fast path does not take the window on this processor");
+            return;
+        }
+        let (p, _, secs) = choose_path_timed(&plan, Reduce::Vfft, 1000.0).unwrap();
+        assert_eq!(p, BasePath::Fast);
+        assert!(secs > 0.0 && secs < 1.0, "{secs}");
+        let (p, _, secs) = choose_path_timed(&plan, Reduce::Generic, 1000.0).unwrap();
+        assert_eq!((p, secs), (BasePath::Gmp, 1000.0));
+    }
+
+    /// A card without a trial's rate is timed on one group of its tests, called twice: the first call builds the
+    /// kernels for the group's lanes (seconds on a real card), only the second is timed. So the hunt makes its own
+    /// tests and two groups more, the groups of the window's first b.
+    #[test]
+    fn card_timing_leaves_out_the_build() {
+        let kind = &crate::kind::base::CYCLO_MINUS;
+        let dev = GmpDevice { calls: std::sync::Mutex::new(Vec::new()), minus_fails: false, minus_refused: false, failed_checks: false };
+        let rd = temp_results("cardwarm");
+        let cfg = config(ranged(kind, 7, 2, 1500), 0, "d", &rd);
+        assert!(cfg.device_report.is_none());
+        let rec = crate::search::hunt_with(&cfg, &AtomicBool::new(false), Some(&dev)).unwrap();
+        let calls = dev.calls.lock().unwrap().clone();
+        let group = 8.min(crate::costdepth::CARD_TIMING);
+        assert_eq!(&calls[..2], &[(BaseMember::CycloMinus, group), (BaseMember::CycloMinus, group)], "{calls:?}");
+        let made: u64 = calls.iter().map(|c| c.1 as u64).sum();
+        assert_eq!(made, rec.first_tests() + 2 * group as u64);
+        std::fs::remove_dir_all(&rd).ok();
+    }
+
+    /// The most tests the card's trial is sized for: the window, a cap on tests, a target of finds.
+    #[test]
+    fn tests_ahead_of_a_hunt() {
+        let plan = plan_base(&target(0, 0), &ranged(&CYCLO, 11, 20_000, 21_000)).unwrap();
+        assert_eq!(tests_ahead(&plan, None, None), 1000);
+        assert_eq!(tests_ahead(&plan, Some(1), Some(40)), 40);
+        let small = plan_base(&target(0, 0), &ranged(&GFERMAT, 3, 2, 600)).unwrap();
+        let per = GFERMAT.tests_per_find(3, small.ln_n, 1 << 16).ceil() as u64;
+        assert_eq!(tests_ahead(&small, Some(1), None), per.min(small.candidates));
+        assert!(tests_ahead(&small, Some(1), None) < small.candidates);
+    }
+
+    /// `--depth auto` (0.8.0) runs the cost rule's stages from 2^16, doubling, says so in the record, and finds what
+    /// GMP finds over the whole range; two fixed depths over the whole range find the same.
+    #[test]
+    fn cost_rule_and_whole_range_finds() {
+        for (kind, n, lo, hi) in [(&crate::kind::base::CYCLO_MINUS, 7u32, 2u64, 1500u64), (&GFERMAT, 4, 2, 4000)] {
+            let want = gmp_finds(kind, n, lo, hi);
+            let mut finds = Vec::new();
+            for (i, depth) in [DepthRule::Auto, DepthRule::Fixed(1 << 12), DepthRule::Fixed(1 << 24)].into_iter().enumerate() {
+                let rd = temp_results(&format!("cost_{}_{i}", kind.name()));
+                let mut cfg = config(ranged(kind, n, lo, hi), 0, "c", &rd);
+                cfg.depth = depth;
+                let rec = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+                crate::costdepth::assert_stage_survivors(&rec, &format!("{} {depth:?}", kind.name()));
+                if depth == DepthRule::Auto {
+                    assert_eq!(rec.sieve_stages[0].to_p, crate::costdepth::COST_START);
+                    for w in rec.sieve_stages.windows(2) {
+                        assert_eq!(w[1].to_p, 2 * w[0].to_p);
+                    }
+                    assert!(rec.depth_rule.starts_with(crate::costdepth::COST_RULE), "{}", rec.depth_rule);
+                    assert!(rec.sieve_stages.iter().all(|s| s.value_factor.is_some()));
+                    assert!(rec.sieve_value.is_some_and(|v| v > 0.0 && v == rec.t_test), "{:?} against {}", rec.sieve_value, rec.t_test);
+                } else {
+                    assert_eq!(rec.sieve_stages.len(), 1);
+                    assert_eq!(rec.sieve_value, None);
+                }
+                let mut got: Vec<u64> = rec.twins.iter().map(|t| t.k.parse().unwrap()).collect();
+                got.sort_unstable();
+                finds.push(got);
+                std::fs::remove_dir_all(&rd).ok();
+            }
+            assert!(want.len() >= 3, "{}: {} finds is too few a test", kind.name(), want.len());
+            for f in &finds {
+                assert_eq!(f, &want, "{}", kind.name());
+            }
+        }
+    }
+
+    /// A record written under the fixed rule of 0.7.0 (`--depth auto`, depth 2^20) resumes with that depth, and its
+    /// next window is sieved to it: the cost rule is not applied to it.
+    #[test]
+    fn old_record_resumes_unchanged() {
+        let results = temp_results("oldrule");
+        let (lo, hi, n) = (2u64, 600u64, 3u32);
+        let in_first = gmp_finds(&GFERMAT, n, lo, hi).len() as u64;
+        let mut cfg = config(ranged(&GFERMAT, n, lo, hi), 0, "o", &results);
+        cfg.depth = DepthRule::Fixed(auto_depth(plan_base(&target(0, 0), &ranged(&GFERMAT, n, lo, hi)).unwrap().digit_range.0));
+        cfg.max_tests = Some(5);
+        let first = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+        assert_eq!(first.depth, 1 << 20);
+        // Made into a record of 0.7.0's `--depth auto`.
+        let path = results.join("o.json");
+        let mut v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        v["settings"]["depth"] = "auto".into();
+        v["depth_rule"] = AUTO_DEPTH_RULE.into();
+        std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+        cfg.depth = DepthRule::Auto;
+        cfg.max_tests = None;
+        cfg.next_window = Some(true);
+        cfg.twins = Some(in_first + 1);
+        let rec = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+        assert_eq!(rec.depth_rule, AUTO_DEPTH_RULE);
+        assert!(crate::costdepth::is_old_rule(&rec.depth_rule));
+        assert_eq!((rec.depth, rec.sieve_stages.len()), (1 << 20, 1));
+        assert_eq!(rec.windows.len(), 1);
+        assert_eq!(rec.windows[0].depth, 1 << 20);
+        std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// A record made under the cost rule (on a mock card whose trial gives 50 tests/s, so V is set, not timed)
+    /// resumes with its depth, its stages, its rule and its V, sieves nothing again for its first window, and
+    /// sieves its next window to the first window's depth.
+    #[test]
+    fn cost_rule_record_resumes_and_goes_on() {
+        let results = temp_results("newrule");
+        let (lo, hi, n) = (2u64, 600u64, 3u32);
+        let in_first = gmp_finds(&GFERMAT, n, lo, hi).len() as u64;
+        let dev = GmpDevice { calls: std::sync::Mutex::new(Vec::new()), minus_fails: false, minus_refused: false, failed_checks: false };
+        let mut cfg = config(ranged(&GFERMAT, n, lo, hi), 0, "c", &results);
+        cfg.depth = DepthRule::Auto;
+        cfg.device_report =
+            Some(crate::device::DeviceReport { name: "gmp-device".into(), batch: 8, arith: String::new(), trial: vec![(8, 50.0)], tests_per_second: 50.0 });
+        cfg.max_tests = Some(5);
+        let first = crate::search::hunt_with(&cfg, &AtomicBool::new(false), Some(&dev)).unwrap();
+        assert!(first.depth_rule.starts_with(crate::costdepth::COST_RULE));
+        assert_eq!(first.sieve_value, Some(crate::costdepth::card_value(50.0, cfg.threads)));
+        assert!(first.depth >= crate::costdepth::COST_START && first.first_tests() == 5);
+        cfg.max_tests = None;
+        cfg.next_window = Some(true);
+        cfg.twins = Some(in_first + 1);
+        let rec = crate::search::hunt_with(&cfg, &AtomicBool::new(false), Some(&dev)).unwrap();
+        assert_eq!((&rec.depth_rule, rec.depth, &rec.sieve_stages, rec.sieve_value), (&first.depth_rule, first.depth, &first.sieve_stages, first.sieve_value));
+        assert!(rec.first_tests() > first.first_tests(), "the tests went on");
+        assert_eq!(rec.windows.len(), 1, "a next window was begun");
+        assert_eq!(rec.windows[0].depth, first.depth, "sieved to the first window's depth");
+        std::fs::remove_dir_all(&results).ok();
     }
 
     /// A device error on a test of the −1 member of cyclo (one b per call) does not stop the hunt: that number is
