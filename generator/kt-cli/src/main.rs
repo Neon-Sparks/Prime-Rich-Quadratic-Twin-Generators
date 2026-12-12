@@ -270,7 +270,7 @@ enum Cmd {
         a: RecordArgs,
         /// Where the rate is measured: cpu (the processor's load trial, or threads / its test time), gpu (the
         /// card's batch trial after its check at the size) or auto (default: the faster of the two; the processor
-        /// where no card is found). The kinds of a base b: gpu for gfermat, cyclo-plus and cyclo at n = 11 to 23
+        /// where no card is found). The kinds of a base b: gpu for gfermat, cyclo-plus, cyclo-minus and cyclo at n = 11 to 23
         /// (with --no-trial and no --rate: not estimated), auto the processor. The sparse kinds: the processor only.
         #[arg(long, value_parser = ["cpu", "gpu", "auto"], default_value = "auto")]
         device: String,

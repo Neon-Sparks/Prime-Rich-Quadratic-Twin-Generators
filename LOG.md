@@ -1119,3 +1119,69 @@ records hold 24) hunts with given ranges, each used up: 201 finds (212 members),
 - **State of the releases:** 0.5.0 is published; 0.6.0 is prepared, not yet published.
 - **Not done:** the card for `cyclo-minus`, the −1 number of `cyclo`, the sparse and spiral kinds; a recorded test of
   any 0.6.0 speed; whole card tests above n = 16; the 63 spiral finds of T57 still have no independent prover.
+
+### 11 Dec 2026: version 0.6.0 published and tried
+
+- **Published** as a pre-release on GitHub (tag `v0.6.0`): Windows installer, zip, Linux download, SHA-256 file. The
+  build passed on Windows and Linux.
+- **Tried (unregistered):** the installer's SHA-256 matched the published file; installed, `kt --version` says
+  `kt 0.6.0`. A hunt on the card (`gfermat`, n = 11, b from 100,000 to 104,000, two primes wanted) found and proved
+  102262^2048 + 1 (10,260 digits) and 103124^2048 + 1 (10,268 digits); `software/recheck_cert.py` accepted both
+  certificates, and the installed copy proved the first again with `kt prove`.
+- **Faults found in 0.6.0:** `kt prove --kind gfermat` prints "The graphics card does not take this kind", which is
+  no longer true of hunts. To be corrected in the next version.
+- **To time alone:** that hunt ran at about 2.5 tests a second against 11 in its own batch trial, while the card was
+  shared with another job. Not yet known whether this is a slowdown.
+
+### 11 Dec 2026: general exact card engine built (not yet in any hunt)
+
+- **What:** a module of `kt-gpu` (`general.rs`, `general.cl`) that tests any odd N on the card: Montgomery
+  multiplication on the three-prime transform, a 128-bit rebuild, two parallel carry rounds, and the checked Fermat
+  test (Gerbicz–Li) on top. The fallback path for every kind and the only card path planned for `gmult`. The bound
+  is proved in integer arithmetic (`research/card_all_kinds_design.md`, "General engine (step 4)"); the largest N it
+  takes with base 3 has 251,658,237 bits (about 75.7 million digits).
+- **Checked:** card against a plain model word for word; card against GMP on products, squarings and whole tests
+  up to 13,395 digits; first steps at about 100,000 and 1,000,000 digits; a few steps at length 2^18; injected
+  faults caught. Lengths from 2^19 up rest on the proof alone.
+- **Independent review:** no fault found. Its points were closed: numbers sharing a factor with the test base go to
+  GMP and are not counted as failed checks; the note says exactly which values each kernel checks; six tests added.
+- **Rough timing (unregistered; card and processor shared):** per squaring, about 17, 59 and 81 times one GMP thread
+  at 10,000, 100,000 and 1,000,000 digits. Not timed against the base kinds' own path.
+- **Next:** the checked power for the sparse kinds' tests, compiling the kernels once per card, the batch size from
+  the card's memory; then wiring into the hunts with a measured trial.
+
+### 11 Dec 2026: card path for `cyclo-minus` and the −1 number of `cyclo` built
+
+- **What:** a third fold of the base kinds' card path, for N = b^(2^n) − b^(2^(n−1)) − 1 (with Y = b^(2^(n−1)),
+  Y² = Y + 1 and Y³ = 2Y + 1). Two primes up to 49,009,372 (n = 11) down to 3,063,074 (n = 19), three primes above
+  and from n = 20, b below 2^31; b = 3, b = 4 from n = 19 and b = 5 at n = 23 go to the processor. The proof is in
+  `research/stage2_novel_ideas.md`.
+- **Checked by its builder:** every card result equal to GMP's: whole tests at n = 11 to 13, chains at n = 11 to
+  20, injected faults caught; hunts on card and processor give the same records. Two deliberate breaks of the fold
+  were each caught by a test.
+- **Independent review:** fold, carries, bound and all nine two-prime limits recomputed and confirmed; nothing that
+  could give a wrong verdict. Two faults of bookkeeping were found and are being fixed: the −1 number's check counts
+  were not added to the record, and a device error on a −1 test stopped the hunt.
+- **Trial hunt (unregistered):** `cyclo-minus` at n = 11 on the card found and proved the numbers of b = 20165,
+  57524 and 61932 (8,816 to 9,814 digits) in 1,997 tests, none handed to the processor; the certificates pass the
+  re-check.
+- **Rough timing (unregistered; card shared):** at b = 100,000 the card made 6.5 tests a second at n = 12 and 0.33
+  at n = 14, against 0.21 and 0.0084 with GMP on 12 threads.
+
+### 12 Dec 2026: version 0.7.0 prepared and tried
+
+- **In it:** the card's test for `cyclo-minus` and for both numbers of `cyclo`; the −1 number's check counts in the
+  record; a card error on a −1 test falls back to the processor; both numbers checked against GMP before a `cyclo`
+  hunt; the corrected line of the base kinds and the `kt estimate --device` help; the general card test in the code,
+  used by no command.
+- **Checked:** the whole suite and the code check passed on the combined code (kt-cli 58, 14, 22, 10, 1; kt-core 262;
+  kt-gpu lib 30, base_card 15, base_hunts 6, card_vs_model 11, general_card 25, hunts 13, long_rows 1, trial 3,
+  whole_tests 26; none failed). The texts were audited by a separate agent: 15 points, all corrected.
+- **Trial with the 0.7.0 build (unregistered, card shared):** `kt hunt record --kind cyclo-minus --n 11 --b-lo 20000
+  --b-hi 20400 --device gpu --primes 1` found and proved 20165^2048 − 20165^1024 − 1 (8,816 digits) after 25 tests,
+  all on the card.
+- **Slowdown seen in that trial, to fix next:** the sieve took 227 s to remove 356 of the 400 b (depth 8,136,790,481,
+  7.7 thread-seconds per removed b), while the card's trial gave 0.063 s per test. The sieve depth of these kinds
+  comes from a fixed rule, not from the cost of a test, so a small window is sieved far too deep: here the sieve cost
+  about 120 times one card test for every b it removed. The rule should stop where removing one more candidate costs
+  as much as testing it, as the K·2^m hunts already do.

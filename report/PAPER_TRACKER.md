@@ -168,7 +168,20 @@ Facts from `CHANGELOG.md`, `TESTS.md`, `LOG.md`, `research/spiral_cm_proof.md`, 
   primes proved; the failed prediction was `kt prove --kind gfermat --b 3` not refused). Both are correctness tests,
   all short; no time from them is used. 63 spiral finds of T57 have no independent prover on this PC (PFGW and gmpy2
   gave probable-prime verdicts only). Last registered test number: T57.
-- **Releases:** 0.3.0, 0.4.0 and 0.5.0 published on GitHub as pre-releases; 0.6.0 prepared (11 Dec 2026).
+- **Releases:** 0.3.0, 0.4.0, 0.5.0 and 0.6.0 (11 Dec 2026) published on GitHub as pre-releases; 0.7.0 prepared
+  (12 Dec 2026).
+- **0.7.0 (facts):**
+  - The card runs the Fermat tests of `cyclo-minus` and of both numbers of `cyclo` (a third fold of the base path:
+    b^(2^n) = b^(2^(n−1)) + 1 modulo the −1 number), n = 11 to 23, b below 2^31 except b = 3 at every n, b = 4 from n = 19 and
+    b = 5 at n = 23. Two primes up to 49,009,372 (n = 11) down to 3,063,074 (n = 19), three above. Fold, bound and
+    limits recomputed by an independent review; whole tests compared with GMP at n = 11 to 13 only. Not timed in a
+    recorded test. A trial hunt (unregistered) found and proved three primes of `cyclo-minus` at n = 11, the largest
+    61932^2048 − 61932^1024 − 1 (9,814 digits).
+  - A general exact card test of any odd N (Montgomery on three primes, checked power with a base per number) is
+    in the code and used by no hunt: bound proved, compared with GMP in whole tests to 13,395 digits and first steps
+    at about a million digits, reviewed independently. Not timed in a recorded test.
+  - Corrected from 0.6.0: the line that said the base kinds run on the processor only; the −1 number's check counts
+    missing from `cyclo` records; a card error on a −1 test stopping the hunt.
 - **0.6.0 (facts):**
   - The card runs the first-number Fermat tests of `gfermat`, `cyclo-plus` and `cyclo` at n = 11 to 23 for b below
     2^31: two primes (n up to 19, up to a proved limit per n) or three primes, under the Gerbicz check, a failed
@@ -179,8 +192,8 @@ Facts from `CHANGELOG.md`, `TESTS.md`, `LOG.md`, `research/spiral_cm_proof.md`, 
     2^62 in bounded memory (about 150 MB shared plus 8 MB per thread), numbers with an algebraic factor removed
     before the sieve, square-root searches that cannot loop. The sieve keeps exactly the candidates the old one kept,
     apart from the algebraic-factor numbers; checked bit for bit against the old routine, not timed.
-  - Not done: the card for `cyclo-minus`, the −1 number of `cyclo`, the sparse and spiral kinds (designed in
-    `research/card_all_kinds_design.md`, costs are estimates; `cyclo-minus` being built); larger sizes untested.
+  - Not done in 0.6.0: the card for `cyclo-minus`, the −1 number of `cyclo` (done in 0.7.0), the sparse and spiral
+    kinds (designed in `research/card_all_kinds_design.md`, costs are estimates); larger sizes untested.
 - **In the paper:** Section 5.10 (added 11 Dec 2026, with Sections 7.1 and 7.2 and a note in the abstract and
   Section 1 brought into line), and a paragraph in `paper/summary.md`. The paper's own text stops at T46 otherwise;
   T47 to T55 (the rule for lanes and threads, the card path for K·2^m ± 1, the table to 500,000 digits) are in
