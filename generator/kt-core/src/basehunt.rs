@@ -759,6 +759,44 @@ pub fn time_tests(plan: &BasePlan, path: BasePath) -> Vec<f64> {
     }
 }
 
+/// The numbers one run of `path` tests on one thread, as [`time_tests`] times it: 1 with GMP, a group of as many b as
+/// the lanes (at most the window's) with the fast path.
+pub fn run_size(plan: &BasePlan, path: BasePath) -> u64 {
+    match path {
+        BasePath::Gmp => 1,
+        BasePath::Fast => plan.candidates.min(vsq::lanes(crate::fftsq::simd_in_use()).unwrap_or(1) as u64).max(1),
+    }
+}
+
+/// Tests per second of the first member's Fermat test on `path` with one whole run (one number with GMP, a group with
+/// the fast path, as [`time_tests`] times them) on each of `threads` threads at once, the wall time to the last
+/// finish: the processor's rate `--device auto` compares.
+pub fn rate_on_threads(plan: &BasePlan, path: BasePath, threads: usize) -> f64 {
+    let m = plan.kind.members()[0];
+    match path {
+        BasePath::Gmp => {
+            let vs: Vec<_> = (0..plan.candidates.min(3)).map(|i| m.value(plan.b_of(i), plan.n)).collect();
+            if vs.is_empty() {
+                return 0.0;
+            }
+            crate::autodevice::on_threads(threads, &|i| {
+                let _ = prp(&vs[i % vs.len()]);
+                1
+            })
+        }
+        BasePath::Fast => {
+            let bs: Vec<u64> = (0..run_size(plan, path).min(plan.candidates)).map(|i| plan.b_of(i)).collect();
+            if bs.is_empty() {
+                return 0.0;
+            }
+            crate::autodevice::on_threads(threads, &|_| {
+                let _ = fermat_checked(m, &bs, plan.n);
+                bs.len() as u64
+            })
+        }
+    }
+}
+
 /// Whether the fast path takes the first member of every b of the window (both ends: the limit is on b).
 pub fn fast_takes_plan(plan: &BasePlan) -> bool {
     let m = plan.kind.members()[0];
@@ -1089,6 +1127,7 @@ pub(crate) fn hunt_base_locked(
             trial: None,
             device: card.and(cfg.device_report.clone()),
             sieve_value: value,
+            device_choice: cfg.device_choice.clone(),
             windows: Vec::new(),
         };
         say(&format!(
@@ -1179,6 +1218,7 @@ pub(crate) fn hunt_base_locked(
         device: card.map_or_else(|| "cpu".into(), |d| d.base_name()),
         card_tests: card.map(|_| card_made.get()),
         card_to_processor: card.map(|_| card_handed.get()),
+        device_choice: cfg.device_choice.clone(),
     };
     let fail = |rec: &mut HuntRecord, e: String| -> String {
         rec.sessions.push(session(rec, format!("error: {e}")));
@@ -2075,6 +2115,37 @@ mod tests {
             std::fs::remove_dir_all(&rd).ok();
             std::fs::remove_dir_all(&rg).ok();
         }
+    }
+
+    /// 0.8.0, `--device auto`: the choice handed in by `kt hunt` goes into the session and into the record of the tag it
+    /// made (the card's, with the device; then a resume on the processor by its own choice, which only its session
+    /// keeps); the finds are those of the processor's hunt with GMP.
+    #[test]
+    fn auto_choice_is_recorded() {
+        let kind = &crate::kind::base::CYCLO_MINUS;
+        let rg = temp_results("autogmp");
+        let mut g = config(ranged(kind, 7, 2, 1500), 0, "d", &rg);
+        g.reduce = Reduce::Generic;
+        let on_gmp = hunt(&g, &AtomicBool::new(false)).unwrap();
+        assert_eq!((on_gmp.device_choice.as_ref(), on_gmp.sessions[0].device_choice.as_ref()), (None, None));
+        let dev = GmpDevice { calls: std::sync::Mutex::new(Vec::new()), minus_fails: false, minus_refused: false, failed_checks: false };
+        let rd = temp_results("autodev");
+        let mut cfg = config(ranged(kind, 7, 2, 1500), 0, "d", &rd);
+        let card = crate::autodevice::test_choice(500.0, 20.0);
+        cfg.max_tests = Some(on_gmp.first_tests() / 2);
+        cfg.device_choice = Some(card.clone());
+        let first = crate::search::hunt_with(&cfg, &AtomicBool::new(false), Some(&dev)).unwrap();
+        assert_eq!((first.device_choice.as_ref(), first.sessions[0].device_choice.as_ref()), (Some(&card), Some(&card)));
+        let proc = crate::autodevice::test_choice(1.0, 700.0);
+        cfg.max_tests = None;
+        cfg.device_choice = Some(proc.clone());
+        let done = hunt(&cfg, &AtomicBool::new(false)).unwrap();
+        assert_eq!((done.device_choice.as_ref(), done.sessions[1].device_choice.as_ref()), (Some(&card), Some(&proc)));
+        let ks = |r: &HuntRecord| r.twins.iter().map(|t| (t.k.clone(), t.m)).collect::<Vec<_>>();
+        assert_eq!(ks(&done), ks(&on_gmp));
+        assert_eq!((done.tests_minus, done.tests_plus), (on_gmp.tests_minus, on_gmp.tests_plus));
+        std::fs::remove_dir_all(&rd).ok();
+        std::fs::remove_dir_all(&rg).ok();
     }
 
     /// 0.8.0: with the card's batch trial in the config, a new tag takes its test time from the trial's rate and makes

@@ -144,8 +144,8 @@ pub(crate) mod gmp_general {
     /// transform on the card), the device the hunt was made on, and per session its batch, path, device and the
     /// card's two counts.
     pub const TIMES: [&str; 5] = ["sieve_seconds", "t_test", "t_test_samples", "test_seconds", "total_seconds"];
-    pub const DEVICE_FIELDS: [&str; 5] = ["gerbicz_checks", "gerbicz_failures", "fft_fallbacks", "max_fft_error", "device"];
-    pub const SESSION_FIELDS: [&str; 7] = ["started_utc", "seconds", "batch", "simd", "device", "card_tests", "card_to_processor"];
+    pub const DEVICE_FIELDS: [&str; 6] = ["gerbicz_checks", "gerbicz_failures", "fft_fallbacks", "max_fft_error", "device", "device_choice"];
+    pub const SESSION_FIELDS: [&str; 8] = ["started_utc", "seconds", "batch", "simd", "device", "card_tests", "card_to_processor", "device_choice"];
 
     /// A record as JSON without the fields that may differ ([`DEVICE_FIELDS`], [`TIMES`], every `seconds` and
     /// `thread_seconds_per_removed` inside it, and of each session [`SESSION_FIELDS`]); without the sessions when

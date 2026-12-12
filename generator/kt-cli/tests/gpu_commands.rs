@@ -885,3 +885,187 @@ fn sparse_and_spiral_gpu_without_card() {
     }
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// One small hunt of each newer family (a whole range, one fixed depth, so that its finds do not depend on the
+/// device): the kind, its range options.
+fn newer_rows() -> [(&'static str, Vec<&'static str>); 3] {
+    [
+        ("gfermat", vec!["--n", "11", "--b-lo", "140", "--b-hi", "200"]),
+        ("gm-norm", vec!["--p-lo", "3", "--p-hi", "1300"]),
+        ("gspiral", vec!["--l", "4", "--b", "118", "--a-lo", "0", "--a-hi", "1500"]),
+    ]
+}
+
+/// `kt` with `KT_TEST_AUTO_RATES` set (the rates `--device auto` compares in place of the measured ones), the card
+/// ruled out where asked.
+fn kt_rates(args: &[&str], no_card: bool, rates: &str) -> Output {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_kt"));
+    c.args(args).env("KT_TEST_AUTO_RATES", rates);
+    if no_card {
+        c.env("KT_GPU_OPENCL_LIBRARY", NO_LIBRARY);
+    }
+    c.output().expect("kt runs")
+}
+
+/// A hunt of one of [`newer_rows`] under `tag` in `dir`, with `extra` options; its output and record.
+fn newer_hunt(kind: &str, range: &[&str], tag: &str, dir: &std::path::Path, extra: &[&str], run: &dyn Fn(&[&str]) -> Output) -> (String, serde_json::Value) {
+    let r = dir.to_str().unwrap();
+    let args = [&["hunt", "record", "--kind", kind][..], range, &["--finds", "none", "--depth", "1048576", "--tag", tag, "--results", r], extra].concat();
+    let o = run(&args);
+    let out = text(&o);
+    assert_eq!(o.status.code(), Some(0), "{kind} {tag}: {out}");
+    (out, record(dir, tag))
+}
+
+/// The finds of a record, sorted.
+fn finds_of(rec: &serde_json::Value) -> Vec<(String, u64)> {
+    let mut v: Vec<(String, u64)> = rec["twins"].as_array().unwrap().iter().map(|t| (t["k"].as_str().unwrap().to_string(), t["m"].as_u64().unwrap())).collect();
+    v.sort();
+    v
+}
+
+/// 0.8.0, `--device auto` for the newer kinds at a small size: the processor, with one line that says why (no card;
+/// with a card, a hunt this small is too little work to try it), the choice kept in the session and the record, and
+/// the finds those of `--device cpu`.
+#[test]
+fn auto_small_newer_hunts_take_the_processor() {
+    let dir = results("auto_small");
+    for (kind, range) in newer_rows() {
+        let (_, cpu) = newer_hunt(kind, &range, &format!("{kind}_cpu"), &dir, &["--device", "cpu"], &|a| kt(a, false));
+        assert!(cpu.get("device_choice").is_none() && cpu["sessions"][0].get("device_choice").is_none(), "{kind}: {cpu}");
+        for no_card in [true, false] {
+            let tag = format!("{kind}_auto_{no_card}");
+            let (out, rec) = newer_hunt(kind, &range, &tag, &dir, &[], &|a| kt(a, no_card));
+            assert_eq!(out.matches("--device auto:").count(), 1, "{kind}: {out}");
+            assert!(out.contains("the hunt runs on the processor"), "{kind}: {out}");
+            let why = if no_card || kt_gpu::devices().is_empty() { "no graphics card" } else { "too little" };
+            assert!(out.contains(why), "{kind} ({why}): {out}");
+            assert_eq!(rec["sessions"][0]["device"], "cpu", "{kind}");
+            let c = &rec["sessions"][0]["device_choice"];
+            assert_eq!((c["asked"].as_str(), c["device"].as_str()), (Some("auto"), Some("cpu")), "{kind}: {rec}");
+            assert!(c["why"].as_str().unwrap().contains(why), "{kind}: {c}");
+            assert_eq!(&rec["device_choice"], c, "{kind}: the record keeps the choice of the session that made it");
+            assert!(rec["device"].is_null(), "{kind}");
+            assert_eq!(finds_of(&rec), finds_of(&cpu), "{kind}");
+            assert_eq!((&rec["tests_plus"], &rec["tests_minus"]), (&cpu["tests_plus"], &cpu["tests_minus"]), "{kind}");
+            // `kt estimate` (default auto) makes the same choice and says why.
+            let o = kt(&[&["estimate", "--kind", kind][..], &range, &["--json"]].concat(), no_card);
+            assert_eq!(o.status.code(), Some(0), "{kind}: {}", text(&o));
+            let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+            // The device the estimate names is the one of its choice; without a card it is the processor, said why.
+            let c = &v["device_choice"];
+            assert_eq!(v["device"], c["device"], "{kind}: {v}");
+            assert_eq!(c["asked"], "auto", "{kind}: {v}");
+            if no_card || kt_gpu::devices().is_empty() {
+                assert_eq!(c["device"], "cpu", "{kind}: {v}");
+                assert!(c["why"].as_str().unwrap().contains("no graphics card"), "{kind}: {v}");
+            }
+        }
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// 0.8.0, with a card: `--device auto` with rates that favour the card (injected in place of the measured ones)
+/// runs the hunt on the card; with rates that favour the processor, after the card's trial, on the processor; both
+/// say both rates and why, and find what `--device cpu` finds.
+#[test]
+fn auto_takes_the_faster_device() {
+    let cards = kt_gpu::devices();
+    if cards.is_empty() {
+        println!("skipped: no graphics card");
+        return;
+    }
+    let dir = results("auto_faster");
+    for (kind, range) in newer_rows() {
+        let (_, cpu) = newer_hunt(kind, &range, &format!("{kind}_cpu"), &dir, &["--device", "cpu"], &|a| kt(a, false));
+        let (out, rec) = newer_hunt(kind, &range, &format!("{kind}_card"), &dir, &[], &|a| kt_rates(a, false, "card=1000,cpu=0.001"));
+        println!("{out}");
+        assert!(out.contains(&format!("--device auto: the hunt runs on the graphics card {}: ", cards[0].name)), "{kind}: {out}");
+        assert_eq!(rec["sessions"][0]["device"], cards[0].name.as_str(), "{kind}");
+        let c = &rec["sessions"][0]["device_choice"];
+        assert_eq!((c["device"].as_str(), c["card_tests_per_second"].as_f64(), c["cpu_tests_per_second"].as_f64()), (Some("gpu"), Some(1000.0), Some(0.001)), "{kind}: {c}");
+        assert_eq!(c["card_rate_source"], "measured", "{kind}");
+        assert_eq!(rec["device"]["name"], cards[0].name.as_str(), "{kind}");
+        assert_eq!(finds_of(&rec), finds_of(&cpu), "{kind}");
+        assert_eq!(rec["gerbicz_failures"], 0, "{kind}");
+        let (out, rec) = newer_hunt(kind, &range, &format!("{kind}_proc"), &dir, &[], &|a| kt_rates(a, false, "card=0.01,cpu=1"));
+        assert!(out.contains("trial on") || out.contains("batch trial on"), "{kind}: the card was tried: {out}");
+        assert!(out.contains("--device auto: ") && out.contains("; the hunt runs on the processor"), "{kind}: {out}");
+        let c = &rec["sessions"][0]["device_choice"];
+        assert_eq!((c["device"].as_str(), c["card_tests_per_second"].as_f64(), c["cpu_tests_per_second"].as_f64()), (Some("cpu"), Some(0.01), Some(1.0)), "{kind}: {c}");
+        assert_eq!((rec["sessions"][0]["device"].as_str(), rec["device"].is_null()), (Some("cpu"), true), "{kind}");
+        assert_eq!(finds_of(&rec), finds_of(&cpu), "{kind}");
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// 0.8.0, with a card, two threads: the processor's rate compared is the one measured on all the hunt's threads,
+/// not the threads over one thread's time. Injected: one test takes 1 s on one thread (scaled: 2 tests/s), the run on
+/// both threads makes 1 test/s, the card 1.5: the scaled figure would take the processor, the measured one takes the
+/// card, and the choice names its source. Where one test takes 40 s on one thread (over 30 s), the run on the threads
+/// is skipped: the scaled figure decides (here against a card of 0.04 tests/s: the processor, though the injected
+/// run on the threads, 0.01, would have taken the card), and the line and the record say so. Finds as on `cpu`.
+#[test]
+fn auto_compares_the_rate_on_the_hunts_threads() {
+    let cards = kt_gpu::devices();
+    if cards.is_empty() {
+        println!("skipped: no graphics card");
+        return;
+    }
+    let dir = results("auto_threads");
+    for (kind, range) in newer_rows() {
+        // Enough numbers that a 1 s test is under 5% of the hunt's predicted time (gfermat takes even b only).
+        let range = if kind == "gfermat" { vec!["--n", "11", "--b-lo", "140", "--b-hi", "340"] } else { range };
+        let two = ["--threads", "2"];
+        let (_, cpu) = newer_hunt(kind, &range, &format!("{kind}_cpu"), &dir, &[&two[..], &["--device", "cpu"]].concat(), &|a| kt(a, false));
+        let (out, rec) = newer_hunt(kind, &range, &format!("{kind}_m"), &dir, &two, &|a| kt_rates(a, false, "card=1.5,cpu1=1,cpuall=1"));
+        assert!(out.contains("--device auto: the hunt runs on the graphics card"), "{kind}: {out}");
+        let c = &rec["sessions"][0]["device_choice"];
+        assert_eq!((c["device"].as_str(), c["cpu_tests_per_second"].as_f64()), (Some("gpu"), Some(1.0)), "{kind}: {c}");
+        assert_eq!(c["cpu_rate_source"], "measured on the hunt's threads", "{kind}: {c}");
+        assert!(c["why"].as_str().unwrap().contains("measured on the hunt's threads"), "{kind}: {c}");
+        assert_eq!(finds_of(&rec), finds_of(&cpu), "{kind}");
+        let (out, rec) = newer_hunt(kind, &range, &format!("{kind}_s"), &dir, &two, &|a| kt_rates(a, false, "card=0.04,cpu1=40,cpuall=0.01"));
+        assert!(out.contains("; the hunt runs on the processor") && out.contains("longer than 30 s"), "{kind}: {out}");
+        let c = &rec["sessions"][0]["device_choice"];
+        assert_eq!((c["device"].as_str(), c["cpu_tests_per_second"].as_f64()), (Some("cpu"), Some(0.05)), "{kind}: {c}");
+        assert_eq!(c["cpu_rate_source"], "scaled from one thread", "{kind}: {c}");
+        assert_eq!(finds_of(&rec), finds_of(&cpu), "{kind}");
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// 0.8.0: a resumed tag keeps the device of its last session under `--device auto`. A record made before this
+/// change (on the processor, with no `device_choice`) goes on on the processor whatever the rates say, and its
+/// record is unchanged but for the new session; with a card, a card tag goes on on the card whatever the rates say.
+/// The finds are those of a hunt on the processor in one go.
+#[test]
+fn auto_resume_keeps_the_device() {
+    let dir = results("auto_resume");
+    let (kind, range) = ("gm-norm", vec!["--p-lo", "3", "--p-hi", "1300"]);
+    let (_, whole) = newer_hunt(kind, &range, "whole", &dir, &["--device", "cpu"], &|a| kt(a, false));
+    let half = (whole["tests_plus"].as_u64().unwrap() / 2).to_string();
+    let (_, old) = newer_hunt(kind, &range, "old", &dir, &["--device", "cpu", "--max-tests", &half], &|a| kt(a, false));
+    assert!(old.get("device_choice").is_none() && old["sessions"][0].get("device_choice").is_none());
+    let (out, rec) = newer_hunt(kind, &range, "old", &dir, &[], &|a| kt_rates(a, false, "card=1000,cpu=0.001"));
+    assert!(out.contains("--device auto: tag old ran on the processor in its last session"), "{out}");
+    assert_eq!(rec["sessions"][1]["device"], "cpu");
+    assert_eq!(rec["sessions"][1]["device_choice"]["kept"], true, "{rec}");
+    assert!(rec.get("device_choice").is_none(), "the record of a tag made before keeps its fields");
+    for key in ["settings", "depth", "survivors", "sieve_file", "candidates", "pair_digits"] {
+        assert_eq!(rec[key], old[key], "{key}");
+    }
+    assert_eq!(finds_of(&rec), finds_of(&whole));
+    let cards = kt_gpu::devices();
+    if cards.is_empty() {
+        println!("skipped the card tag: no graphics card");
+        std::fs::remove_dir_all(&dir).ok();
+        return;
+    }
+    newer_hunt(kind, &range, "card", &dir, &["--device", "gpu", "--max-tests", &half], &|a| kt(a, false));
+    let (out, rec) = newer_hunt(kind, &range, "card", &dir, &[], &|a| kt_rates(a, false, "card=0.001,cpu=1000"));
+    assert!(out.contains(&format!("--device auto: the hunt runs on the graphics card {}: tag card ran on the graphics card", cards[0].name)), "{out}");
+    assert_eq!(rec["sessions"][1]["device"], cards[0].name.as_str());
+    assert_eq!(finds_of(&rec), finds_of(&whole));
+    std::fs::remove_dir_all(&dir).ok();
+}

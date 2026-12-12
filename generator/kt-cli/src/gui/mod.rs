@@ -357,8 +357,9 @@ pub(crate) struct EstimatePlan {
 /// ([`plan::size_args`]), the stop rules as `--finds` and `--hours`, and the rate: given (`rate`), measured now
 /// (`measure`), or the rate file's for this kind's first number ([`rates::rate_key`]) on the device asked for. A
 /// hunt sized by a range of b, k or p is only measured: it has no size in digits to keep a rate under or to scale
-/// one to. The kinds of a base b whose first number the card takes, and the sparse kinds, are estimated on the card
-/// when it is asked for (as `kt hunt record` runs them there only with `--device gpu`); the others on the processor. `Ok(None)`: no rate yet ("not measured on this PC yet").
+/// one to. The kinds of a base b and the sparse kinds are estimated on the card when it is asked for, and under
+/// Automatic on the device `kt hunt record --device auto` would take (`kt estimate --device auto` measures both); the
+/// others on the processor. `Ok(None)`: no rate yet ("not measured on this PC yet").
 pub(crate) fn estimate_plan(v: &Value, rates: &[rates::Rate], today: &str) -> Result<Option<EstimatePlan>, String> {
     let kind = kt_core::kind::any_by_name(v["kind"].as_str().unwrap_or("")).map_err(|_| "Pick a form of prime.".to_string())?;
     let digits = v["digits"].as_u64().filter(|&d| d >= 2).ok_or("Give a size in digits.")?;
@@ -371,8 +372,10 @@ pub(crate) fn estimate_plan(v: &Value, rates: &[rates::Rate], today: &str) -> Re
     let power2 = kind.power2().is_some();
     // From 0.8.0 the sparse kinds too are estimated on the card when it is asked for (their tests on its general
     // engine).
-    let base_card = (kind.base().is_some() || kind.sparse().is_some()) && kind.devices().contains(&"gpu") && v["device"].as_str() == Some("gpu");
-    let device = if power2 { v["device"].as_str().unwrap_or("auto") } else if base_card { "gpu" } else { "cpu" };
+    let asked = v["device"].as_str().unwrap_or("auto");
+    let base_card = (kind.base().is_some() || kind.sparse().is_some()) && kind.devices().contains(&"gpu") && asked != "cpu";
+    // 0.8.0: Automatic is measured on both devices for these kinds too, as `kt hunt` decides it.
+    let device = if power2 { asked } else if base_card && asked == "gpu" { "gpu" } else if base_card { "auto" } else { "cpu" };
     let card = v["card"].as_u64().unwrap_or(0);
     let key = rates::rate_key(kind);
     let exact = v["exact_digits"].as_bool().unwrap_or(true);
@@ -417,7 +420,8 @@ pub(crate) fn estimate_plan(v: &Value, rates: &[rates::Rate], today: &str) -> Re
     } else {
         // The card's table, as `kt kinds --json` gives it: 5,000 digits up, for K of 40 bits.
         let (lo, hi) = crate::front::card_digits(40);
-        let card_takes = power2 && (lo..=hi).contains(&digits);
+        let (_, most) = crate::front::general_card_bits();
+        let card_takes = (power2 && (lo..=hi).contains(&digits)) || (kind.sparse().is_some() && (20..=most).contains(&digits));
         let Some(b) = rates::pick(rates, device, &key, digits, card_takes) else { return Ok(None) };
         args.extend(["--rate".into(), b.rate.to_string(), "--device".into(), b.device.clone()]);
         let basis = if b.exact { "measured" } else { "scaled" };
@@ -1275,6 +1279,9 @@ mod tests {
             let p = estimate_plan(&m, &[], "2026-12-11").unwrap().unwrap();
             assert_eq!((p.basis, p.keep), ("measured", Some((key, 1000))), "{kind}");
             assert!(!p.args.contains(&"--rate".to_string()));
+            // 0.8.0: Automatic is measured on both devices, as a hunt decides it.
+            let at = p.args.iter().position(|a| a == "--device").unwrap();
+            assert_eq!(p.args[at + 1], "auto", "{kind}");
             parses(&p.args);
         }
         // A range of p: not measured until asked, then measured with nothing kept (no size in digits to keep it

@@ -70,10 +70,13 @@ criterion), and its certificate holds the curve, the point and the point's order
 
 The nine kinds of K·2^m ± 1 run on the processor, and on a graphics card from 5,000 digits up (the card tests the
 first number of each candidate; the other numbers are tested and every find is proved on the processor). The
-eleven newer kinds run on the processor, except that with `--device gpu` the card makes the Fermat tests of
+eleven newer kinds run on the processor or, where the card takes them, on the card: it makes the Fermat tests of
 `gfermat`, `cyclo-plus`, `cyclo-minus` and both numbers of `cyclo` at levels n from 11 to 23, for every b below 2^31
 except a few of the smallest, with exact arithmetic under the Gerbicz check (whole tests on the card have been
-compared with GMP up to n = 16, and for the −1 numbers up to n = 13); the proofs run on the processor. On the processor `gfermat` and the +1 numbers of `cyclo-plus` and `cyclo` get the
+compared with GMP up to n = 16, and for the −1 numbers up to n = 13), and in the development version the tests of
+the sparse and spiral kinds on its general engine; the proofs run on the processor. In the development version
+`--device auto` (the default) measures the processor and the card briefly for each hunt of these kinds and takes
+the faster, the card when the two are close; `--device gpu` and `cpu` choose one. On the processor `gfermat` and the +1 numbers of `cyclo-plus` and `cyclo` get the
 program's own checked test (several numbers at once), used up to a limit on b set in the program for each n (about
 5 million at n = 7 down to about 740,000 at n = 16); a failed check is repeated with GMP. Outside the limit, and
 off the card for `cyclo-minus` and the −1 numbers of `cyclo`, GMP is used; the other kinds use GMP. Family hunts (twins kn² ±
@@ -245,7 +248,7 @@ faster, otherwise on the processor), and stops when three pairs are proven. Add 
 | `--depth auto` or `2^36`, `1e11` | sieve depth; `auto` stops when sieving costs more than testing, at most 2^40 for K·2^m ± 1 and 2^62 for the other kinds |
 | `--reduce auto` | the arithmetic: `vfft` (own transform, 8 numbers per thread), `fft` (own squaring, one number per thread), `special` (GMP), `generic` (GMP, general reduction); `auto` picks |
 | `--chain checked` or `plain` | `checked` (the default for new `vfft` hunts): Fermat test with the Gerbicz check, then LLR and Proth with GMP for the probable primes. `plain`: LLR directly, with 1 test in 100 repeated with GMP |
-| `--device auto`, `cpu` or `gpu` | where the tests run. `auto` (the default) takes the graphics card if one is found, the hunt is one the card can run (a record hunt in the checked order, 5,000 digits or more), the card passes its check at the hunt's size and makes more tests per second in a short trial than the processor; otherwise the hunt runs on the processor and says why in one line. `gpu` asks for the card and stops with an error if it cannot be used; `cpu` keeps to the processor |
+| `--device auto`, `cpu` or `gpu` | where the tests run. `auto` (the default) takes the graphics card if one is found, the hunt is one the card can run (a record hunt in the checked order, 5,000 digits or more), the card passes its check at the hunt's size and makes more tests per second in a short trial than the processor; otherwise the hunt runs on the processor and says why in one line. For the eleven newer kinds (in the development version) it compares the card's short trial with the processor's tests per second and takes the card when the two are close; a hunt too small to gain from the card runs on the processor, and a resumed hunt keeps its device. `gpu` asks for the card and stops with an error if it cannot be used; `cpu` keeps to the processor |
 | `--card N` | which graphics card, by its number in `kt devices` (default 0); also on `kt bench --device gpu` and `kt selftest --device gpu`. A number with no card is an error |
 
 **How long?** Measured on the PC above on the processor with 12 threads, in runs of three pairs each, time per pair: about 3 s at

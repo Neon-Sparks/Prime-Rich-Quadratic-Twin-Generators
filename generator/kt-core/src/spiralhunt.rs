@@ -762,6 +762,27 @@ pub fn time_tests(plan: &SpiralPlan) -> Vec<f64> {
     out
 }
 
+/// Tests per second with one whole probable-prime test of the window's first candidates (up to 3, round again) on
+/// each of `threads` threads at once, the wall time to the last finish: the processor's rate `--device auto` compares.
+pub fn rate_on_threads(plan: &SpiralPlan, threads: usize) -> f64 {
+    let mut ns = Vec::new();
+    let mut i = 0;
+    while ns.len() < 3 && i < plan.candidates {
+        let p = plan.params(plan.a_of(i));
+        i += 1;
+        if plan.kind.check(&p).is_ok() {
+            ns.push(plan.kind.value(&p));
+        }
+    }
+    if ns.is_empty() {
+        return 0.0;
+    }
+    crate::autodevice::on_threads(threads, &|i| {
+        let _ = prp_checked(&ns[i % ns.len()], None);
+        1
+    })
+}
+
 /// A number of finds: "1 prime", "2 primes".
 pub fn count_text(kind: &SpiralKind, n: u64) -> String {
     let (one, many) = kind.words();
@@ -1027,6 +1048,7 @@ pub(crate) fn hunt_spiral_locked(
             // The device the hunt was made on, as for the base kinds: kept when a later session uses another.
             device: card.and(cfg.device_report.clone()),
             sieve_value: (cfg.depth == DepthRule::Auto).then_some(model.value),
+            device_choice: cfg.device_choice.clone(),
             windows: Vec::new(),
         };
         say(&format!("[{}] depth {}: {survivors} survivors of {}", cfg.tag, rec.depth, plan.candidates));
@@ -1088,6 +1110,7 @@ pub(crate) fn hunt_spiral_locked(
         device: card.map_or_else(|| "cpu".into(), |d| d.general_name()),
         card_tests: card.map(|_| card_made.get()),
         card_to_processor: card.map(|_| card_handed.get()),
+        device_choice: cfg.device_choice.clone(),
     };
     let fail = |rec: &mut HuntRecord, e: String| -> String {
         rec.sessions.push(session(rec, format!("error: {e}")));

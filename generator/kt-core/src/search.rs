@@ -1543,6 +1543,10 @@ pub struct Session {
     pub card_tests: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card_to_processor: Option<u64>,
+    /// 0.8.0, hunts of the base, sparse and spiral families: what `--device auto` chose for this session, both rates
+    /// and why ([`crate::autodevice::DeviceChoice`]). Absent for `--device cpu` and `gpu` and in older records.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_choice: Option<crate::autodevice::DeviceChoice>,
 }
 
 fn device_before_field() -> String {
@@ -1625,6 +1629,10 @@ pub struct HuntRecord {
     /// out for a fixed depth and in records made before 0.8.0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sieve_value: Option<f64>,
+    /// 0.8.0: what `--device auto` chose for the session that made the tag (hunts of the base, sparse and spiral
+    /// families), as in its session. Absent for a tag made with `--device cpu` or `gpu` and in older records.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_choice: Option<crate::autodevice::DeviceChoice>,
     /// The windows of K after the first, in the order the hunt reached them (see the module notes, **Windows**);
     /// the last one is the current window. Empty (and left out of the file) while the hunt is in its first window,
     /// whose facts are the fields above; a record without the field is in its first window.
@@ -1815,6 +1823,10 @@ pub struct HuntConfig {
     /// device handed in, the checked order needs no processor vector chain for the size (a new tag, and its resume).
     /// Not a setting: a resume may run on another device.
     pub device_report: Option<DeviceReport>,
+    /// What `--device auto` chose for a hunt of the base, sparse or spiral family, and why ([`crate::autodevice`]):
+    /// the session keeps it, and so does the record of a tag it makes. None: no choice was made (`--device cpu` or
+    /// `gpu`, a hunt made in code, the kinds of K·2^m ± 1).
+    pub device_choice: Option<crate::autodevice::DeviceChoice>,
     /// From this many digits ([`PART_DIGITS`]) a batch on a staged device (a card) is saved in its middle to
     /// `<results>/<tag>.batch`, at points where its check has just passed and at least `part_secs` seconds apart
     /// ([`PART_SECS`]; zero: at every passed check), and a stop asked for (Ctrl+C, the time cap) ends that batch at
@@ -1888,6 +1900,7 @@ impl HuntConfig {
             lane_trial: false,
             trial_secs: 1.0,
             device_report: None,
+            device_choice: None,
             part_digits: PART_DIGITS,
             part_secs: PART_SECS,
             next_window: None,
@@ -3141,6 +3154,7 @@ fn hunt_locked(
             trial,
             device: cfg.device_report.clone(),
             sieve_value: (cfg.depth == DepthRule::Auto).then_some(t_sieve),
+            device_choice: None,
             windows: Vec::new(),
         };
         say(&format!(
@@ -3256,6 +3270,7 @@ fn hunt_locked(
             device: device_name.clone(),
             card_tests: None,
             card_to_processor: None,
+            device_choice: None,
         });
         match save(rec, &format!("error: {e}")) {
             Ok(()) => e,
@@ -3730,6 +3745,7 @@ fn hunt_locked(
         device: device_name,
         card_tests: None,
         card_to_processor: None,
+        device_choice: None,
     });
     save(&mut rec, reason)?;
     if printed_at.get() != Some(rec.first_tests()) {

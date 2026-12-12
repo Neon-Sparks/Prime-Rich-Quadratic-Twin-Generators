@@ -92,7 +92,7 @@
           <select id="device"></select>
           <button class="btn out sm" type="button" id="check-device" title="Runs a short self-test that checks the device calculates correctly. About a minute.">Check this device</button>
         </div>
-        <p class="small muted gap-top">Automatic uses the graphics card when it is faster for this hunt, and the processor otherwise.</p>
+        <p class="small muted gap-top">Automatic: the program measures the processor and the graphics card for this hunt and takes the faster, preferring the graphics card when they are close.</p>
         <p class="small muted" id="device-note" hidden></p>
         <p class="field-error" id="err-device" hidden></p>
         <div id="check-result" role="status"></div>

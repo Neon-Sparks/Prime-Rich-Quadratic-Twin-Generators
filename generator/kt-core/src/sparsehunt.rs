@@ -918,6 +918,19 @@ pub fn time_tests(plan: &SparsePlan) -> Vec<f64> {
     out
 }
 
+/// Tests per second with one whole test of [`timed_candidates`] on each of `threads` threads at once (thread i the
+/// i-th of them, round again), the wall time to the last finish: the processor's rate `--device auto` compares.
+pub fn rate_on_threads(plan: &SparsePlan, threads: usize) -> f64 {
+    let cs = timed_candidates(plan);
+    if cs.is_empty() {
+        return 0.0;
+    }
+    crate::autodevice::on_threads(threads, &|i| {
+        let _ = test_member(plan.kind, plan.level, cs[i % cs.len()]);
+        1
+    })
+}
+
 /// The sieve of a new tag's first window by `rule` (0.8.0), for a hunt and for `kt estimate` alike: algebraic
 /// factors removed, then a fixed depth or the cost rule ([`crate::costdepth`]) with V = `value` (thread-seconds of a
 /// test: on the processor the single-thread GMP time, on a card [`crate::costdepth::card_value`]) and the share f
@@ -1201,6 +1214,7 @@ pub(crate) fn hunt_sparse_locked(
             // The device the hunt was made on, as for the base kinds: kept when a later session uses another.
             device: card.and(cfg.device_report.clone()),
             sieve_value: value,
+            device_choice: cfg.device_choice.clone(),
             windows: Vec::new(),
         };
         say(&format!(
@@ -1265,6 +1279,7 @@ pub(crate) fn hunt_sparse_locked(
         device: card.map_or_else(|| "cpu".into(), |d| d.general_name()),
         card_tests: card.map(|_| card_made.get()),
         card_to_processor: card.map(|_| card_handed.get()),
+        device_choice: cfg.device_choice.clone(),
     };
     let fail = |rec: &mut HuntRecord, e: String| -> String {
         rec.sessions.push(session(rec, format!("error: {e}")));
@@ -2177,6 +2192,52 @@ mod tests {
             std::fs::remove_dir_all(&dir).ok();
             std::fs::remove_dir_all(&cpu_dir).ok();
         }
+    }
+
+    /// 0.8.0, `--device auto`: the choice handed in by `kt hunt` (the card, by injected rates that favour it; then
+    /// the processor, by rates that favour it) goes into the session and into the record of the tag it made; a resume
+    /// with another choice adds it to its own session and leaves the record's. The finds are the processor's whatever
+    /// was chosen.
+    #[test]
+    fn rate_on_threads_measures() {
+        let spec = ranged(&GM_NORM, None, 3, 700);
+        let plan = plan_sparse(&target(0, 0), &spec).unwrap();
+        let r = rate_on_threads(&plan, 2);
+        assert!(r > 0.0 && r.is_finite(), "{r}");
+    }
+
+    #[test]
+    fn auto_choice_is_recorded() {
+        let spec = ranged(&GM_NORM, None, 3, 700);
+        let (cpu, cpu_dir) = hunt_on(spec, "acpu", None);
+        let cpu = cpu.unwrap();
+        assert_eq!((cpu.device_choice.as_ref(), cpu.sessions[0].device_choice.as_ref()), (None, None));
+        // Card chosen: the device runs the hunt.
+        let card = crate::autodevice::test_choice(500.0, 20.0);
+        assert!(card.card());
+        let results = temp_results("acard");
+        let mut cfg = config(spec, "h", &results);
+        cfg.max_tests = Some(cpu.first_tests() / 2);
+        cfg.device_choice = Some(card.clone());
+        let dev = GmpGeneral::new(7);
+        let first = hunt_in(&cfg, Some(&dev)).unwrap();
+        assert_eq!((first.device_choice.as_ref(), first.sessions[0].device_choice.as_ref()), (Some(&card), Some(&card)));
+        // The rest on the processor, by a choice that favours it: its session says so, the record keeps the first.
+        let proc = crate::autodevice::test_choice(1.0, 700.0);
+        assert!(!proc.card());
+        cfg.max_tests = None;
+        cfg.device_choice = Some(proc.clone());
+        let done = hunt_in(&cfg, None).unwrap();
+        assert_eq!(done.device_choice.as_ref(), Some(&card));
+        assert_eq!(done.sessions[1].device_choice.as_ref(), Some(&proc));
+        assert_eq!(done.sessions[1].device, "cpu");
+        let ks = |r: &HuntRecord| r.twins.iter().map(|t| t.k.clone()).collect::<Vec<_>>();
+        assert_eq!(ks(&done), ks(&cpu));
+        assert_eq!((done.tests_plus, done.rejected.len()), (cpu.tests_plus, cpu.rejected.len()));
+        // Read back from the file.
+        assert_eq!(read_record(&results.join("h.json")).unwrap(), done);
+        std::fs::remove_dir_all(&results).ok();
+        std::fs::remove_dir_all(&cpu_dir).ok();
     }
 
     /// 0.8.0: a device that answers "prime" for a composite number stops the hunt with an error that says the card

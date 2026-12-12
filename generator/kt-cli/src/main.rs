@@ -6,6 +6,7 @@
 //! end reads (`kt hunt --progress json`, the `--json` forms, `kt estimate`, `kt hunts`) is described in
 //! docs/PROGRESS_JSON.md.
 
+mod auto;
 mod front;
 mod gui;
 
@@ -275,9 +276,11 @@ enum Cmd {
         /// Where the rate is measured: cpu (the processor's load trial, or threads / its test time), gpu (the
         /// card's batch trial after its check at the size) or auto (default: the faster of the two; the processor
         /// where no card is found). The kinds of a base b: gpu for gfermat, cyclo-plus, cyclo-minus and cyclo at n = 11 to 23
-        /// (with --no-trial and no --rate: not estimated), auto the processor. The sparse kinds: gpu the card's general
-        /// engine (a short trial after its check on the window's largest numbers), cpu and auto the processor. The
-        /// spiral kinds are not estimated; with gpu the card's rate is measured and given.
+        /// (with --no-trial and no --rate: not estimated). The sparse kinds: gpu the card's general engine (a short
+        /// trial after its check on the window's largest numbers). For both, auto measures the processor and the
+        /// card as `kt hunt` does and estimates on the device a hunt would take (the processor with --rate or
+        /// --no-trial). The spiral kinds are not estimated; with gpu, and with auto where the card is taken, the
+        /// card's rate is measured and given.
         #[arg(long, value_parser = ["cpu", "gpu", "auto"], default_value = "auto")]
         device: String,
         /// The graphics card's number in `kt devices`.
@@ -625,10 +628,14 @@ struct HuntOpts {
     /// batch and gives the test time the sieve depth is set by; no card, or a failed check, is an error. The device
     /// may change when a tag is resumed. The kinds of a base b: gpu runs the Fermat tests of every member of
     /// gfermat, cyclo-plus, cyclo-minus and cyclo on the card at n = 11 to 23 and b up to its proved limit at that n
-    /// (give --n and a range of b; outside it gpu is refused), auto gives the processor. The sparse and the spiral
-    /// kinds: gpu runs the powers of their tests on the card's general engine (checked against GMP at the hunt's
-    /// size first; a number the card refuses or fails is tested on the processor; bases, proofs and certificates on
-    /// the processor), auto gives the processor.
+    /// (give --n and a range of b; outside it gpu is refused). The sparse and the spiral kinds: gpu runs the powers
+    /// of their tests on the card's general engine (checked against GMP at the hunt's size first; a number the card
+    /// refuses or fails is tested on the processor; bases, proofs and certificates on the processor). For these
+    /// kinds auto measures the processor's tests per second with the hunt's threads and the card's in a short trial
+    /// at the hunt's largest size, and takes the faster, the card when it makes at least 90% of the processor's
+    /// rate; no card, a hunt the card does not take, a failed check or a hunt too small to gain from the card gives
+    /// the processor. One line says the choice, both rates and why; the session and the record keep it. A resumed
+    /// tag keeps the device of its last session under auto.
     #[arg(long, value_parser = ["cpu", "gpu", "auto"], default_value = "auto")]
     device: String,
     /// With --device gpu or auto: the graphics card's number in `kt devices`. A number with no card is an error.
@@ -845,6 +852,10 @@ fn kinds_text() -> String {
          in short trials; not yet measured in a recorded test); a probable prime on a line where c*z^L is a whole \
          number times a unit (the axes and diagonals; six lines on the triangular grid) is reported 'not proved', \
          not as a find, unless the power of the ramified prime is odd",
+        "for these eleven kinds --device auto (the default) measures the processor and the graphics card in a short \
+         trial and takes the faster, the card when the two are close; a hunt too small to gain from the card, one the \
+         card does not take, or a PC without a card runs on the processor, and a resumed hunt keeps the device of its \
+         last session. The finds are the same on either device",
     ] {
         s.push_str(&wrap(note, "", KINDS_WIDTH));
     }
@@ -1820,10 +1831,22 @@ fn range_target(any: AnyKind, o: &HuntOpts, tag: &str, ranged: bool) -> Result<O
 /// `index` opened, its chain checked against GMP at the hunt's n and b, the batch trial, and the device with the
 /// trial's batch; `cfg` gets the report. Every reason not to use the card is an error.
 fn base_card_for_hunt(cfg: &mut HuntConfig, spec: &BaseSpec, index: usize) -> Result<kt_gpu::base::BaseCardDevice, String> {
-    let tag = cfg.tag.clone();
     if let Some(why) = front::base_card_refusal(&cfg.target, spec)? {
         return Err(format!("--device gpu: {why}; use --device cpu"));
     }
+    base_card_open(cfg, spec, index, &|why| format!("--device gpu: {why}; use --device cpu")).map(|o| o.dev)
+}
+
+/// Card number `index` opened for a hunt of the base family that it takes, its chain checked against GMP at the
+/// hunt's n and b for every member it will test, the batch trial, and the device with the trial's batch; `cfg` gets
+/// the report. A failed check is said through `wrap`.
+fn base_card_open(
+    cfg: &mut HuntConfig,
+    spec: &BaseSpec,
+    index: usize,
+    wrap: &dyn Fn(String) -> String,
+) -> Result<auto::Opened<kt_gpu::base::BaseCardDevice>, String> {
+    let tag = cfg.tag.clone();
     let plan = kt_core::basehunt::plan_base(&cfg.target, spec)?;
     let m = spec.kind.members()[0];
     let b0 = if kt_gpu::base::card_takes(m, plan.lo, plan.n) { plan.lo } else { plan.b_of(plan.candidates - 1) };
@@ -1835,9 +1858,8 @@ fn base_card_for_hunt(cfg: &mut HuntConfig, spec: &BaseSpec, index: usize) -> Re
         if j > 0 && !kt_gpu::base::card_takes(mj, bj, plan.n) {
             continue;
         }
-        kt_gpu::base::check_at(&mut card, mj, bj, plan.n, 64).map_err(|e| {
-            format!("--device gpu: the graphics card {name} failed its check of {} at the hunt's size ({e}); use --device cpu", mj.label())
-        })?;
+        kt_gpu::base::check_at(&mut card, mj, bj, plan.n, 64)
+            .map_err(|e| wrap(format!("the graphics card {name} failed its check of {} at the hunt's size ({e})", mj.label())))?;
         human(&format!("[{tag}] the graphics card {name} passed its check of {} at n = {}, b = {bj} (64 steps against GMP)", mj.label(), plan.n));
     }
     // 0.8.0: the trial tries no batch larger than the tests the hunt can make, for a time in proportion to them.
@@ -1862,8 +1884,56 @@ fn base_card_for_hunt(cfg: &mut HuntConfig, spec: &BaseSpec, index: usize) -> Re
         }),
     );
     let dev = kt_gpu::base::BaseCardDevice::new(card).with_batch(plan.n, report.batch);
+    let tests_per_second = report.tests_per_second;
     cfg.device_report = Some(report);
-    Ok(dev)
+    Ok(auto::Opened { dev, name, tests_per_second, whole: true })
+}
+
+/// `--device auto` for a hunt of the base family; see [`auto::choose`]. The processor's rate is that of the first
+/// member's Fermat test on the path a hunt takes (the faster of GMP and the program's own checked test where that
+/// takes the window, GMP alone with `--reduce generic`), with the hunt's threads.
+fn base_auto(cfg: &mut HuntConfig, spec: &BaseSpec, index: usize) -> Result<Option<kt_gpu::base::BaseCardDevice>, String> {
+    use kt_core::basehunt::{fast_takes_plan, time_tests, BasePath};
+    // A plan that cannot be made is the hunt's own error, given by the hunt.
+    let Ok(plan) = kt_core::basehunt::plan_base(&cfg.target, spec) else { return Ok(None) };
+    let path = cfg.results.join(format!("{}.json", cfg.tag));
+    let existing = if path.exists() { search::read_record(&path).ok() } else { None };
+    let refusal = if cfg.reduce == kt_core::proof::Reduce::Generic {
+        Some("--reduce generic runs GMP on the processor".to_string())
+    } else {
+        front::base_card_refusal(&cfg.target, spec)?
+    };
+    let per = spec.kind.tests_per_find(plan.n, plan.ln_n, kt_core::costdepth::COST_START);
+    let work = auto::work(cfg, plan.candidates, plan.explicit, Some(per));
+    let (tag, threads) = (cfg.tag.clone(), cfg.threads);
+    let label = spec.kind.members()[0].label();
+    // The path the processor would take: the faster on one thread (GMP alone where the fast path does not take the
+    // window); the run on all the threads uses it too.
+    let path = std::cell::Cell::new(BasePath::Gmp);
+    let mut single = || {
+        let mut t = time_tests(&plan, BasePath::Gmp);
+        t.sort_by(f64::total_cmp);
+        let gmp = t[t.len() / 2];
+        let fast = if fast_takes_plan(&plan) { Some(time_tests(&plan, BasePath::Fast)[0]) } else { None };
+        let (p, per_test) = match fast {
+            Some(f) if f < gmp => (BasePath::Fast, f),
+            _ => (BasePath::Gmp, gmp),
+        };
+        path.set(p);
+        let size = kt_core::basehunt::run_size(&plan, p);
+        let what = if p == BasePath::Fast { "the program's own checked test, a group of" } else { "GMP," };
+        human(&format!("[{tag}] processor: {per_test:.6} s per Fermat test of {label} on one thread ({what} {size} at a time)"));
+        Ok((per_test * size as f64, size as f64))
+    };
+    let mut all = || kt_core::basehunt::rate_on_threads(&plan, path.get(), threads);
+    auto::choose(
+        cfg,
+        existing.as_ref(),
+        refusal,
+        work,
+        &mut auto::CpuProbe { single: &mut single, all: &mut all },
+        &mut |c| base_card_open(c, spec, index, &|why| why),
+    )
 }
 
 /// `kt hunt record` for a kind of the base family: on the processor (GMP or the program's own checked test), or
@@ -1878,6 +1948,9 @@ fn cmd_hunt_base(t: Target, spec: BaseSpec, o: &HuntOpts, tag: String) -> Result
         if o.card > 0 && o.card >= kt_gpu::devices().len() {
             return Err(kt_gpu::card::no_such_card(o.card, kt_gpu::devices().len()));
         }
+    }
+    if o.device == "auto" && o.card > 0 && o.card >= kt_gpu::devices().len() {
+        return Err(kt_gpu::card::no_such_card(o.card, kt_gpu::devices().len()));
     }
     let results = o.results.clone().unwrap_or_else(default_results);
     let threads = threads_or_all(o.threads);
@@ -1913,23 +1986,17 @@ fn cmd_hunt_base(t: Target, spec: BaseSpec, o: &HuntOpts, tag: String) -> Result
         "off" => Some(false),
         _ => None,
     };
-    let card = if o.device == "gpu" { Some(base_card_for_hunt(&mut cfg, &spec, o.card)?) } else { None };
-    let why = match (o.device.as_str(), &card) {
+    let card = match o.device.as_str() {
+        "gpu" => Some(base_card_for_hunt(&mut cfg, &spec, o.card)?),
+        "auto" => base_auto(&mut cfg, &spec, o.card)?,
+        _ => None,
+    };
+    let why = match (o.device.as_str(), cfg.device_choice.as_ref()) {
         ("gpu", _) => "asked for (--device gpu)",
-        ("auto", _) => "the processor: --device auto runs the kinds of a base b on the processor (GMP, or the program's own checked test for the +1 members); give --device gpu for the graphics card",
+        (_, Some(c)) => c.why.as_str(),
         _ => "asked for (--device cpu)",
     };
-    emit(
-        "device",
-        json!({
-            "device": if card.is_some() { "gpu" } else { "cpu" },
-            "asked": o.device,
-            "name": card.as_ref().map(|c| c.base_name()),
-            "card": card.is_some().then_some(o.card),
-            "threads": threads,
-            "why": why,
-        }),
-    );
+    auto::device_event(&o.device, card.as_ref().map(|c| c.base_name()), card.is_some().then_some(o.card), threads, why, cfg.device_choice.as_ref());
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     let progress = PROGRESS.get().cloned();
@@ -1972,20 +2039,32 @@ fn cmd_hunt_base(t: Target, spec: BaseSpec, o: &HuntOpts, tag: String) -> Result
 /// those numbers (48 steps), a short trial of its rate, and the device; `cfg` gets the report. Every reason not to use
 /// the card is an error.
 fn general_card_for_hunt(cfg: &mut HuntConfig, sample: &[(rug::Integer, u64)], index: usize) -> Result<kt_gpu::general::GeneralCardDevice, String> {
-    let tag = cfg.tag.clone();
     if let Some(why) = front::general_card_refusal(sample) {
         return Err(format!("--device gpu: {why}; use --device cpu"));
     }
     if index > 0 && index >= kt_gpu::devices().len() {
         return Err(kt_gpu::card::no_such_card(index, kt_gpu::devices().len()));
     }
+    general_card_open(cfg, sample, index, &|why| format!("--device gpu: {why}; use --device cpu")).map(|o| o.dev)
+}
+
+/// Card number `index` opened for a hunt of the sparse or spiral family whose window's largest numbers are `sample`
+/// (the card takes them), its general engine checked against GMP on them (48 steps) and a short trial of its rate;
+/// `cfg` gets the report. A failed check is said through `wrap` (the words of `--device gpu`, or as they are for
+/// `--device auto`).
+fn general_card_open(
+    cfg: &mut HuntConfig,
+    sample: &[(rug::Integer, u64)],
+    index: usize,
+    wrap: &dyn Fn(String) -> String,
+) -> Result<auto::Opened<kt_gpu::general::GeneralCardDevice>, String> {
+    let tag = cfg.tag.clone();
     let card = kt_gpu::Card::open(index)?;
     let name = card.info().name.clone();
     let ns: Vec<rug::Integer> = sample.iter().map(|(n, _)| n.clone()).collect();
     let bases: Vec<u64> = sample.iter().map(|&(_, a)| a).collect();
-    kt_gpu::general::check_general(&card, &ns, &bases, 48).map_err(|e| {
-        format!("--device gpu: the graphics card {name} failed its check at the hunt's size ({e}); use --device cpu")
-    })?;
+    kt_gpu::general::check_general(&card, &ns, &bases, 48)
+        .map_err(|e| wrap(format!("the graphics card {name} failed its check at the hunt's size ({e})")))?;
     let bits = ns.iter().map(|n| n.significant_bits()).max().unwrap_or(0);
     human(&format!("[{tag}] the graphics card {name} passed its check of the general engine at {bits} bits (48 steps against GMP)"));
     let trial = kt_gpu::general::general_trial(&card, &ns, bases[0], 1.0)?;
@@ -2011,28 +2090,56 @@ fn general_card_for_hunt(cfg: &mut HuntConfig, sample: &[(rug::Integer, u64)], i
             "kept": false,
         }),
     );
+    let tests_per_second = report.tests_per_second;
     cfg.device_report = Some(report);
-    Ok(kt_gpu::general::GeneralCardDevice::new(card))
+    Ok(auto::Opened { dev: kt_gpu::general::GeneralCardDevice::new(card), name, tests_per_second, whole: trial.whole })
 }
 
-/// The "device" event of a hunt of the sparse or spiral family.
-fn general_device_event(o: &HuntOpts, card: Option<&kt_gpu::general::GeneralCardDevice>, threads: usize) {
-    let why = match o.device.as_str() {
-        "gpu" => "asked for (--device gpu): the tests' powers on the graphics card's general engine, the bases, proofs and certificates on the processor",
-        "auto" => "the processor: --device auto runs this kind on the processor (GMP); give --device gpu for the graphics card",
+/// The "device" event of a hunt of the sparse or spiral family (with `--device auto`, its choice).
+fn general_device_event(o: &HuntOpts, card: Option<&kt_gpu::general::GeneralCardDevice>, threads: usize, choice: Option<&kt_core::autodevice::DeviceChoice>) {
+    let why = match (o.device.as_str(), choice) {
+        ("gpu", _) => "asked for (--device gpu): the tests' powers on the graphics card's general engine, the bases, proofs and certificates on the processor",
+        (_, Some(c)) => c.why.as_str(),
         _ => "asked for (--device cpu)",
     };
-    emit(
-        "device",
-        json!({
-            "device": if card.is_some() { "gpu" } else { "cpu" },
-            "asked": o.device,
-            "name": card.map(|c| c.general_name()),
-            "card": card.is_some().then_some(o.card),
-            "threads": threads,
-            "why": why,
-        }),
-    );
+    auto::device_event(&o.device, card.map(|c| c.general_name()), card.is_some().then_some(o.card), threads, why, choice);
+}
+
+/// The single-thread time of a test from a few of the hunt's tests (`samples`, their median), said in one line.
+fn processor_single_test(tag: &str, mut samples: Vec<f64>) -> Result<(f64, f64), String> {
+    samples.sort_by(f64::total_cmp);
+    let t = *samples.get(samples.len() / 2).ok_or("no test was timed on the processor")?;
+    let t = t.max(1e-9);
+    human(&format!("[{tag}] processor: {t:.6} s per test on one thread (GMP, median of {samples:?})"));
+    Ok((t, 1.0))
+}
+
+/// `--device auto` for a hunt of the sparse or spiral family: the card's sample (or why it does not take the hunt's
+/// numbers), the work ahead, the processor's single-thread test times (`time_tests`) and its run of one test on each
+/// of the hunt's threads at once (`on_threads`) given; see [`auto::choose`].
+fn general_auto(
+    cfg: &mut HuntConfig,
+    sample: Result<Vec<(rug::Integer, u64)>, String>,
+    work: kt_core::autodevice::Work,
+    index: usize,
+    time_tests: &mut dyn FnMut() -> Vec<f64>,
+    on_threads: &mut dyn FnMut(usize) -> f64,
+) -> Result<Option<kt_gpu::general::GeneralCardDevice>, String> {
+    let path = cfg.results.join(format!("{}.json", cfg.tag));
+    let existing = if path.exists() { search::read_record(&path).ok() } else { None };
+    let (tag, threads) = (cfg.tag.clone(), cfg.threads);
+    let (sample, refusal) = match sample {
+        Ok(s) => (s, None),
+        Err(why) => (Vec::new(), Some(why)),
+    };
+    auto::choose(
+        cfg,
+        existing.as_ref(),
+        refusal,
+        work,
+        &mut auto::CpuProbe { single: &mut || processor_single_test(&tag, time_tests()), all: &mut || on_threads(threads) },
+        &mut |c| general_card_open(c, &sample, index, &|why| why),
+    )
 }
 
 /// The lines of `kt prove` for a kind of the sparse family: Proth's test (em-norm: Pocklington's), which is the
@@ -2085,6 +2192,9 @@ fn cmd_hunt_sparse(t: Target, spec: SparseSpec, o: &HuntOpts, tag: String) -> Re
         }
         s
     } else {
+        if o.device == "auto" && o.card > 0 && o.card >= kt_gpu::devices().len() {
+            return Err(kt_gpu::card::no_such_card(o.card, kt_gpu::devices().len()));
+        }
         Vec::new()
     };
     let results = o.results.clone().unwrap_or_else(default_results);
@@ -2120,8 +2230,20 @@ fn cmd_hunt_sparse(t: Target, spec: SparseSpec, o: &HuntOpts, tag: String) -> Re
         "off" => Some(false),
         _ => None,
     };
-    let card = if o.device == "gpu" { Some(general_card_for_hunt(&mut cfg, &sample, o.card)?) } else { None };
-    general_device_event(o, card.as_ref(), threads);
+    let card = match o.device.as_str() {
+        "gpu" => Some(general_card_for_hunt(&mut cfg, &sample, o.card)?),
+        // A plan that cannot be made is the hunt's own error, given by the hunt.
+        "auto" => match kt_core::sparsehunt::plan_sparse(&cfg.target, &spec) {
+            Ok(plan) => {
+                let per = kt_core::sparsehunt::window_tests_per_find(&plan, kt_core::costdepth::COST_START);
+                let work = auto::work(&cfg, plan.candidates, plan.explicit, Some(per));
+                general_auto(&mut cfg, front::sparse_card_sample(&plan), work, o.card, &mut || kt_core::sparsehunt::time_tests(&plan), &mut |t| kt_core::sparsehunt::rate_on_threads(&plan, t))?
+            }
+            Err(_) => None,
+        },
+        _ => None,
+    };
+    general_device_event(o, card.as_ref(), threads, cfg.device_choice.as_ref());
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     let progress = PROGRESS.get().cloned();
@@ -2233,6 +2355,9 @@ fn cmd_hunt_spiral(t: Target, spec: SpiralSpec, o: &HuntOpts, tag: String) -> Re
         }
         s
     } else {
+        if o.device == "auto" && o.card > 0 && o.card >= kt_gpu::devices().len() {
+            return Err(kt_gpu::card::no_such_card(o.card, kt_gpu::devices().len()));
+        }
         Vec::new()
     };
     let results = o.results.clone().unwrap_or_else(default_results);
@@ -2270,8 +2395,19 @@ fn cmd_hunt_spiral(t: Target, spec: SpiralSpec, o: &HuntOpts, tag: String) -> Re
         "off" => Some(false),
         _ => None,
     };
-    let card = if o.device == "gpu" { Some(general_card_for_hunt(&mut cfg, &sample, o.card)?) } else { None };
-    general_device_event(o, card.as_ref(), threads);
+    let card = match o.device.as_str() {
+        "gpu" => Some(general_card_for_hunt(&mut cfg, &sample, o.card)?),
+        "auto" => match kt_core::spiralhunt::plan_spiral(&cfg.target, &spec) {
+            Ok(plan) => {
+                // No checked heuristic of how often these numbers are prime: the target of finds gives no bound.
+                let work = auto::work(&cfg, plan.candidates, plan.explicit, None);
+                general_auto(&mut cfg, front::spiral_card_sample(&plan), work, o.card, &mut || kt_core::spiralhunt::time_tests(&plan), &mut |t| kt_core::spiralhunt::rate_on_threads(&plan, t))?
+            }
+            Err(_) => None,
+        },
+        _ => None,
+    };
+    general_device_event(o, card.as_ref(), threads, cfg.device_choice.as_ref());
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     let progress = PROGRESS.get().cloned();

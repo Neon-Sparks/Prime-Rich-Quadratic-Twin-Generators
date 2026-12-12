@@ -33,7 +33,21 @@ In preparation.
   in a session), as for the kinds of K·2^m ± 1; the kinds of a base b now follow the same rule. The record's
   `device` keeps the card the hunt was made on. Before the hunt the card is checked against GMP on the hunt's
   largest numbers, and a short trial measures its rate on whole tests where one fits, else estimates it from part of
-  a test and says so. `--device auto` still gives the processor for these kinds.
+  a test and says so. `--device auto` chooses between the card and the processor for these kinds (next point).
+- **`--device auto` measures both devices for the eleven newer kinds.** For the kinds of a base b, the sparse kinds
+  and the spiral kinds, `auto` (the default) no longer always gives the processor. Where a card is found and takes
+  the hunt's numbers, the processor's tests per second with the hunt's threads are measured (one whole test on each
+  of the hunt's threads at once, the tests over the time to the last finish; scaled from one thread where one test
+  would take over 30 seconds or over 5% of the hunt's predicted time, and said so in `cpu_rate_source`) and compared
+  with the card's short trial at the hunt's largest size; the card is taken when it makes at least 90% of the processor's
+  rate, so a tie goes to the card. No card, a hunt the card does not take, a failed check, or a hunt whose work ahead
+  would take the processor less than about ten seconds runs on the processor. One line says the choice, both rates
+  and why (a rate estimated from part of a test is said to be one); the `device` event carries the rates, and each
+  session run under `auto` and the record of a tag it made keep the choice in a new optional field, `device_choice`.
+  A resumed tag keeps the device of its last session; records made before keep loading and resume as before.
+  `kt estimate --device auto` and the window's estimates of these kinds make the same choice and say why. The finds,
+  certificates and counts are those of the processor's hunt whatever is chosen. Where the card overtakes the
+  processor is left to a registered test (T59).
 - **The command line and the window.** `kt kinds --json` gives these kinds `limits.gpu` (from 20 digits to the
   general engine's largest number); `kt estimate --device gpu` gives the card's rate (for the spiral kinds as
   `card_rate`, still without a time per find) with its source, measured or estimated from part of a test; the window

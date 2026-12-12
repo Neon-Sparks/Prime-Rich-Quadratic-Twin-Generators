@@ -470,6 +470,34 @@ fn hunt_in(cfg: &HuntConfig, dev: Option<&GmpGeneral>) -> Result<HuntRecord> {
     crate::search::hunt_with(cfg, &AtomicBool::new(false), dev.map(|d| d as &dyn FermatDevice))
 }
 
+/// 0.8.0, `--device auto`: the choice handed in by `kt hunt` goes into the session and into the record of the tag it
+/// made, the card's (injected rates favour it) with the device, the processor's (rates favour it) without; a resume
+/// with another choice keeps the record's. The finds and "not proved" lines are those of the processor's hunt.
+#[test]
+fn auto_choice_is_recorded() {
+    let spec = ranged(&GSPIRAL, 4, 118, None, 0, 1200);
+    let (cpu, cpu_dir) = hunt_on(spec, "acpu", None);
+    let cpu = cpu.unwrap();
+    assert_eq!((cpu.device_choice.as_ref(), cpu.sessions[0].device_choice.as_ref()), (None, None));
+    let card = crate::autodevice::test_choice(500.0, 20.0);
+    let results = temp_results("acard");
+    let mut cfg = config(spec, "h", &results);
+    cfg.max_tests = Some(cpu.first_tests() / 2);
+    cfg.device_choice = Some(card.clone());
+    let first = hunt_in(&cfg, Some(&GmpGeneral::new(9))).unwrap();
+    assert_eq!((first.device_choice.as_ref(), first.sessions[0].device_choice.as_ref()), (Some(&card), Some(&card)));
+    let proc = crate::autodevice::test_choice(1.0, 700.0);
+    cfg.max_tests = None;
+    cfg.device_choice = Some(proc.clone());
+    let done = hunt_in(&cfg, None).unwrap();
+    assert_eq!((done.device_choice.as_ref(), done.sessions[1].device_choice.as_ref()), (Some(&card), Some(&proc)));
+    let ks = |r: &HuntRecord| r.twins.iter().map(|t| t.k.clone()).collect::<Vec<_>>();
+    assert_eq!(ks(&done), ks(&cpu));
+    assert_eq!((done.tests_plus, &done.rejected), (cpu.tests_plus, &cpu.rejected));
+    std::fs::remove_dir_all(&results).ok();
+    std::fs::remove_dir_all(&cpu_dir).ok();
+}
+
 /// The lines of a certificate without those of the run (found, seconds, program).
 fn cert_lines(path: &Path) -> Vec<String> {
     std::fs::read_to_string(path)

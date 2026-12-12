@@ -258,9 +258,9 @@
     base: { letters: 'b is the base, a whole number the program chooses; n is the level. b^(2^n) means b multiplied by itself 2^n times.',
             gpu: 'On the graphics card: the Fermat tests of each number, for n from 11 to 23 and b up to a limit proved for each n (every b of the kind, up to 2,147,483,647, at every n); every proof, and any b the card does not take, on the processor. Give n and a range of b to use the card.' },
     sparse: { letters: 'k, m and p are whole numbers the program chooses, p a prime. 3^p means 3 multiplied by itself p times; i is the square root of −1 and ω a complex cube root of 1.',
-              gpu: 'On the graphics card: the power of each test, checked as it runs; the base of each test, every prime\'s certificate and its check with GMP on the processor. A number the card does not take is tested on the processor. Automatic runs this form on the processor: choose the graphics card to use it.' },
+              gpu: 'On the graphics card: the power of each test, checked as it runs; the base of each test, every prime\'s certificate and its check with GMP on the processor. A number the card does not take is tested on the processor. Automatic measures the processor and the graphics card for the hunt and takes the faster, preferring the card when they are close.' },
     spiral: { letters: 'z = a + b·i is a point of the square grid (i is the square root of −1), or z = a + b·ω of the triangular grid (ω is a cube root of 1 other than 1); a and b are whole numbers the program chooses. z^L means z multiplied by itself L times; |x|² is the square of the size of x, and Norm is the same for the triangular grid. Each probable prime is proved with an elliptic curve, a proof that costs about forty tests of the same size in short trials; not yet measured in a recorded test.',
-              gpu: 'On the graphics card: the probable-prime test of each number, checked as it runs; each probable prime is confirmed with GMP and proved with an elliptic curve on the processor. A number the card does not take is tested on the processor. Automatic runs this form on the processor: choose the graphics card to use it.' },
+              gpu: 'On the graphics card: the probable-prime test of each number, checked as it runs; each probable prime is confirmed with GMP and proved with an elliptic curve on the processor. A number the card does not take is tested on the processor. Automatic measures the processor and the graphics card for the hunt and takes the faster, preferring the card when they are close.' },
   };
   function familyOf(k) { return k && k.group ? k.group : 'power2'; }
 
@@ -593,6 +593,10 @@
     else if (r.basis === 'scaled') basis ='Estimated from a measurement at ' + num(r.basis_digits) + ' digits on this PC (' + dev + ').';
     else basis = 'Measured on this PC on ' + dateWords(r.basis_date) + ' (' + dev + ', ' + (r.basis_digits ? num(r.basis_digits) + ' digits' : 'this range') + ').';
     dl.appendChild(el('dd', { class: 'small', text: basis }));
+    if (e.device_choice && e.device_choice.why) {
+      dl.appendChild(el('dt', { text: 'Why the ' + dev }));
+      dl.appendChild(el('dd', { class: 'small', text: 'Automatic: ' + e.device_choice.why + '.' }));
+    }
     box.appendChild(dl);
     box.appendChild(el('button', { type: 'button', class: 'btn out sm', text: 'Measure again (about 30 seconds)', onclick: function () { measure(); } }));
     var year = 365.25 * 86400;
@@ -1394,6 +1398,10 @@
       }
       dl.appendChild(el('dt', { text: 'Measured on' }));
       dl.appendChild(el('dd', { text: (e.device === 'gpu' ? 'the graphics card' : 'the processor') + ', ' + (e.rate < 10 ? fixed(e.rate, 2) : fixed(e.rate, 1)) + ' tests per second' }));
+      if (e.device_choice && e.device_choice.why) {
+        dl.appendChild(el('dt', { text: 'Why this device' }));
+        dl.appendChild(el('dd', { text: e.device_choice.why }));
+      }
       out.appendChild(dl);
     } catch (err) {
       clear(out).appendChild(errorBox(err));

@@ -710,6 +710,7 @@ pub fn estimate(ask: &EstimateAsk, say: &mut dyn FnMut(String)) -> Result<Value,
 }
 
 /// What `kt estimate` was asked for a kind of the base family.
+#[derive(Clone)]
 pub struct BaseEstimateAsk {
     pub target: Target,
     pub spec: kt_core::basehunt::BaseSpec,
@@ -755,6 +756,31 @@ pub fn estimate_base(ask: &BaseEstimateAsk, say: &mut dyn FnMut(String)) -> Resu
     }
     let plan = kt_core::basehunt::plan_base(&ask.target, &ask.spec)?;
     let threads = ask.threads.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1));
+    // 0.8.0: `--device auto` measures both devices (the processor as below) and estimates on the one a hunt would take.
+    if ask.device == "auto" && ask.rate.is_none() && ask.trial {
+        let mut inner = BaseEstimateAsk { device: "cpu".into(), threads: Some(threads), ..ask.clone() };
+        let on_cpu = estimate_base(&inner, say)?;
+        let t = on_cpu["t_test"].as_f64().ok_or("the processor's rate was not measured")?;
+        let per = kind.tests_per_find(plan.n, plan.ln_n, kt_core::costdepth::COST_START);
+        let work = estimate_work(ask.finds, ask.until_stopped, ask.hours, Some(per));
+        let m = kind.members()[0];
+        // The path whose single-thread time was taken (the faster), run on all the threads.
+        use kt_core::basehunt::{fast_takes_plan, rate_on_threads, run_size, time_tests, BasePath};
+        let path = if fast_takes_plan(&plan) && time_tests(&plan, BasePath::Fast)[0] <= t * 1.05 { BasePath::Fast } else { BasePath::Gmp };
+        let size = run_size(&plan, path) as f64;
+        let cpu = estimate_cpu(t * size, size, threads, work, &mut || rate_on_threads(&plan, path, threads), say);
+        let (c, card) = estimate_auto(base_card_refusal(&ask.target, &ask.spec)?, &cpu, work, &mut || {
+            let b0 = if kt_gpu::base::card_takes(m, plan.lo, plan.n) { plan.lo } else { plan.b_of(plan.candidates - 1) };
+            let mut card = kt_gpu::Card::open(ask.card)?;
+            let name = card.info().name.clone();
+            kt_gpu::base::check_at(&mut card, m, b0, plan.n, 64).map_err(|e| format!("the graphics card {name} failed its check ({e})"))?;
+            let r = kt_gpu::base::base_trial(&mut card, m, b0, plan.n, 1.0, plan.candidates as usize)?;
+            Ok((name, r.tests_per_second, true))
+        }, say);
+        let Some((rate, _, _)) = card else { return Ok(with_choice(on_cpu, &c, "rate_source")) };
+        (inner.device, inner.rate, inner.trial) = ("gpu".into(), Some(rate), false);
+        return Ok(with_choice(estimate_base_card(&inner, say)?, &c, "rate_source"));
+    }
     let (rate, rate_source, t_test) = match ask.rate {
         Some(r) if !(r > 0.0 && r.is_finite()) => return Err(format!("--rate {r}: give tests per second, above 0")),
         Some(r) => (Some(r), Some("given"), Some(threads as f64 / r)),
@@ -795,7 +821,11 @@ pub fn estimate_base(ask: &BaseEstimateAsk, say: &mut dyn FnMut(String)) -> Resu
         "constant": kind.constant(plan.n),
         "device": "cpu",
         "device_name": null,
-        "why": "the processor (GMP, or the program's own checked test for its +1 members): cpu and auto give it for this kind; with --device gpu the graphics card makes the Fermat tests of this kind at n = 11 to 23",
+        "why": if ask.device == "cpu" {
+            "asked for (--device cpu): the processor (GMP, or the program's own checked test for its +1 members)"
+        } else {
+            "--device auto with no trial (--rate or --no-trial): the processor; without them auto measures the processor and the graphics card and takes the faster, the card when they are close"
+        },
         "threads": threads,
         "rate": rate,
         "rate_source": rate_source,
@@ -968,6 +998,83 @@ pub fn general_card_trial(sample: &[(rug::Integer, u64)], index: usize) -> Resul
     kt_gpu::general::general_trial(&card, &ns, bases[0], 1.0)
 }
 
+/// `kt estimate --device auto` for a kind of the base, sparse or spiral family, as `kt hunt` decides it
+/// ([`kt_core::autodevice::decide`]): the processor's tests per second with the threads (`cpu`), why the card does not
+/// take the hunt's numbers (`refusal`), the work the estimate is for, and the card's trial (`trial`: its name, tests
+/// per second and whether whole tests were timed), run only where a card is found, takes the numbers and the work is
+/// not too small. The choice and, where the card was chosen, its rate, whether whole tests were timed and its name.
+pub fn estimate_auto(
+    refusal: Option<String>,
+    cpu: &kt_core::autodevice::CpuRate,
+    work: kt_core::autodevice::Work,
+    trial: &mut dyn FnMut() -> Result<(String, f64, bool), String>,
+    say: &mut dyn FnMut(String),
+) -> (kt_core::autodevice::DeviceChoice, Option<(f64, bool, String)>) {
+    use kt_core::autodevice::{decide, tiny, CardOffer};
+    let offer = match (kt_gpu::devices().is_empty(), refusal) {
+        (true, _) => CardOffer::Unavailable(kt_gpu::card::NO_CARD.into()),
+        (false, Some(why)) => CardOffer::Unavailable(why),
+        (false, None) if tiny(Some(cpu.scaled), work).is_some() => CardOffer::Untried,
+        (false, None) => match trial() {
+            Ok((name, tests_per_second, whole)) => CardOffer::Measured { name, tests_per_second, whole },
+            Err(e) => CardOffer::Unavailable(e),
+        },
+    };
+    let c = decide(&offer, Some(cpu), work);
+    let card = match (&offer, c.card()) {
+        (CardOffer::Measured { name, tests_per_second, whole }, true) => Some((*tests_per_second, *whole, name.clone())),
+        _ => None,
+    };
+    say(format!("--device auto: {}", if c.card() { format!("the graphics card: {}", c.why) } else { format!("{}; the processor", c.why) }));
+    (c, card)
+}
+
+/// The processor's rate an estimate under `--device auto` compares, as a hunt measures it
+/// ([`kt_core::autodevice::measure_cpu`]): one run of `per` tests takes `run_seconds` on one thread; `all` runs one on
+/// each of the threads at once. Said in one line.
+fn estimate_cpu(
+    run_seconds: f64,
+    per: f64,
+    threads: usize,
+    work: kt_core::autodevice::Work,
+    all: &mut dyn FnMut() -> f64,
+    say: &mut dyn FnMut(String),
+) -> kt_core::autodevice::CpuRate {
+    let c = kt_core::autodevice::measure_cpu(run_seconds, per, threads, work, all);
+    let note = c.note.as_ref().map(|n| format!(" ({n})")).unwrap_or_default();
+    say(format!("processor: {:.3} tests/s on {threads} threads, {}{note}", c.rate(), c.source()));
+    c
+}
+
+/// The work an estimate is for, as the tiny rule of `--device auto` weighs it: the target of finds (the hunt's
+/// default of one where no stop is given) times `per_find` where it is known, and the run time.
+fn estimate_work(finds: Option<u64>, until_stopped: bool, hours: Option<f64>, per_find: Option<f64>) -> kt_core::autodevice::Work {
+    let target = match (finds, until_stopped, hours) {
+        (Some(n), _, _) => Some(n),
+        (None, false, None) => Some(1),
+        _ => None,
+    };
+    let tests = match (target, per_find.filter(|p| p.is_finite() && *p >= 0.0)) {
+        (Some(n), Some(p)) => Some((n as f64 * p).ceil().min(u64::MAX as f64) as u64),
+        _ => None,
+    };
+    kt_core::autodevice::Work { tests, seconds: hours.map(|h| h * 3600.0) }
+}
+
+/// An estimate made on the device `--device auto` chose, with the choice put in: its `device_choice`, its `why`, and
+/// where the card was chosen its name and how its rate was found.
+fn with_choice(mut v: Value, c: &kt_core::autodevice::DeviceChoice, rate_field: &str) -> Value {
+    v["device_choice"] = serde_json::to_value(c).unwrap_or(Value::Null);
+    v["why"] = Value::from(c.why.clone());
+    if c.card() {
+        v["device_name"] = json!(c.name);
+        v[rate_field] = json!(c.card_rate_source);
+    } else if rate_field == "rate_source" {
+        v["rate_source"] = Value::from("measured");
+    }
+    v
+}
+
 /// The `rate_source` of a card's trial: `measured` for whole tests, else an estimate from part of a test (not kept
 /// by the window as a measured rate).
 pub fn rate_source_of(whole: bool) -> &'static str {
@@ -1002,6 +1109,36 @@ pub fn trial_words(whole: bool) -> &'static str {
 pub fn estimate_sparse(ask: &SparseEstimateAsk, say: &mut dyn FnMut(String)) -> Result<Value, String> {
     let kind = ask.spec.kind;
     let plan = kt_core::sparsehunt::plan_sparse(&ask.target, &ask.spec)?;
+    // 0.8.0: `--device auto` measures both devices and estimates on the one a hunt would take.
+    if ask.device == "auto" && ask.rate.is_none() && ask.trial {
+        let threads = ask.threads.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1));
+        let mut v = kt_core::sparsehunt::time_tests(&plan);
+        v.sort_by(f64::total_cmp);
+        let t = v[v.len() / 2].max(1e-9);
+        say(format!("processor: {t:.6} s per test on one thread (GMP, median of {v:?})"));
+        let sample = sparse_card_sample(&plan);
+        let per = kt_core::sparsehunt::window_tests_per_find(&plan, kt_core::costdepth::COST_START);
+        let work = estimate_work(ask.finds, ask.until_stopped, ask.hours, Some(per));
+        let cpu = estimate_cpu(t, 1.0, threads, work, &mut || kt_core::sparsehunt::rate_on_threads(&plan, threads), say);
+        let (c, card) = estimate_auto(sample.as_ref().err().cloned(), &cpu, work, &mut || {
+            let t = general_card_trial(sample.as_ref().map_err(Clone::clone)?, ask.card)?;
+            Ok((t.report.name, t.report.tests_per_second, t.whole))
+        }, say);
+        let inner = SparseEstimateAsk {
+            target: ask.target.clone(),
+            spec: ask.spec,
+            device: if card.is_some() { "gpu" } else { "cpu" }.into(),
+            threads: Some(threads),
+            depth: ask.depth,
+            rate: Some(card.as_ref().map_or(threads as f64 / t, |c| c.0)),
+            trial: false,
+            hours: ask.hours,
+            finds: ask.finds,
+            until_stopped: ask.until_stopped,
+            card: ask.card,
+        };
+        return Ok(with_choice(estimate_sparse(&inner, say)?, &c, "rate_source"));
+    }
     let gpu = ask.device == "gpu";
     let mut device_name = None;
     let sample = if gpu { sparse_card_sample(&plan).map_err(|why| format!("--device gpu: {why}; use --device cpu"))? } else { Vec::new() };
@@ -1079,8 +1216,10 @@ pub fn estimate_sparse(ask: &SparseEstimateAsk, say: &mut dyn FnMut(String)) -> 
         "why": if gpu {
             "asked for (--device gpu): the powers of the tests on the graphics card's general engine, the bases and the \
              certificates on the processor"
+        } else if ask.device == "cpu" {
+            "asked for (--device cpu): the processor (GMP)"
         } else {
-            "the processor (GMP): cpu and auto give it for this kind; --device gpu gives the graphics card"
+            "--device auto with no trial (--rate or --no-trial): the processor; without them auto measures the processor and the graphics card and takes the faster, the card when they are close"
         },
         "threads": if gpu { Value::Null } else { Value::from(threads) },
         "rate": rate,
@@ -1130,11 +1269,34 @@ pub fn estimate_spiral(
     say: &mut dyn FnMut(String),
 ) -> Result<Value, String> {
     let plan = kt_core::spiralhunt::plan_spiral(target, spec)?;
-    let gpu = device == "gpu";
+    let mut gpu = device == "gpu";
     let mut card_rate = Value::Null;
     let mut card_rate_source = Value::Null;
     let mut device_name = Value::Null;
-    if gpu {
+    let mut choice = Value::Null;
+    // 0.8.0: `--device auto` measures both devices and names the one a hunt would take (still no time per find).
+    if device == "auto" && trial {
+        let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+        let mut v = kt_core::spiralhunt::time_tests(&plan);
+        v.sort_by(f64::total_cmp);
+        let t = v[v.len() / 2].max(1e-9);
+        say(format!("processor: {t:.6} s per probable-prime test on one thread (GMP, median of {v:?})"));
+        let sample = spiral_card_sample(&plan);
+        let work = kt_core::autodevice::Work::default();
+        let cpu = estimate_cpu(t, 1.0, threads, work, &mut || kt_core::spiralhunt::rate_on_threads(&plan, threads), say);
+        let (c, chosen) = estimate_auto(sample.as_ref().err().cloned(), &cpu, work, &mut || {
+            let t = general_card_trial(sample.as_ref().map_err(Clone::clone)?, card)?;
+            Ok((t.report.name, t.report.tests_per_second, t.whole))
+        }, say);
+        if let Some((r, whole, name)) = chosen {
+            gpu = true;
+            card_rate = Value::from(r);
+            card_rate_source = Value::from(rate_source_of(whole));
+            device_name = Value::from(name);
+        }
+        choice = serde_json::to_value(&c).unwrap_or(Value::Null);
+    }
+    if device == "gpu" {
         let sample = spiral_card_sample(&plan).map_err(|why| format!("--device gpu: {why}; use --device cpu"))?;
         if trial {
             let t = general_card_trial(&sample, card)?;
@@ -1167,6 +1329,7 @@ pub fn estimate_spiral(
         "device_name": device_name,
         "card_rate": card_rate,
         "card_rate_source": card_rate_source,
+        "device_choice": choice,
         "window": plan.describe(),
         "reason": "no heuristic for how often these numbers are prime has been checked against a direct count, so the \
                    tests per find, the time and the chances are not given; a short hunt with --minutes shows the rate",

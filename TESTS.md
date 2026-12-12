@@ -3430,3 +3430,45 @@ stored records hold 24) records (roof 6,061, gm-norm 10,904, em-norm 8,079
   kinds on the card (their card start-up is not changed); whether the depth chosen is the best one; with a fixed
   number of tests (commands 1, 3 and 5) the builds test different numbers (their survivors and shuffles differ), so
   the number of proofs of finds may differ, which is why prediction 1 and 3 leave the proofs out.
+
+## T59: where the card overtakes the processor for the newer kinds, and whether `--device auto` takes the faster
+
+- **Registered:** 12 Dec 2026, before any of its runs. Not run yet. Build: the branch `v2` with `--device auto` for the
+  eleven newer kinds (`generator/kt-core/src/autodevice.rs`, `generator/kt-cli/src/auto.rs`), built with
+  `cargo build --release`. Rough, unregistered figures seen while building (a sparse hunt at about 300 to 390 digits:
+  the card a few tens of tests per second, the processor some hundreds on 12 threads, the card shared with other
+  work) chose the ladder below and are not part of the result. Run with the card free of other work and the processor
+  otherwise idle, at the 65 W limit.
+- **Question:** for one kind of each newer family, at which size does a hunt on the graphics card make more tests
+  per second than the same hunt on the processor (12 threads), and does `--device auto` take the faster device at
+  each size (the card where the two are within 10%)?
+- **Method:** three families, one kind each: `gfermat` (powers of a base, `--n 11`, the card's own test), `gm-norm`
+  (sparse) and `gspiral` (spiral, `--l 4`). A ladder of sizes: 300, 1,000, 2,000, 5,000 and 10,000 digits (`--digits`;
+  `gfermat` from 2,100 digits, the least its card level n = 11 gives, so its ladder is 2,100, 5,000 and 10,000). At
+  each size and for each kind three runs with `--device cpu`, three with `--device gpu` and three with the default
+  `--device auto`, the three repeats with `--seed 1`, `--seed 2` and `--seed 3` (the same seed on every device), in the
+  order cpu, gpu, auto for each seed; a fresh results folder and tag per run. Every run has one fixed depth
+  (`--depth 1048576`), `--finds none` and a fixed number of tests, `--max-tests`, chosen so that the slower device
+  ends within 30 minutes: 2,400 tests up to 2,000 digits, 480 at 5,000 and 120 at 10,000 digits; a size where a
+  first run on either device passes 25 minutes is given half as many tests for all its runs, said in the result. From
+  each run's record: tests of the first member per second of test time (`first_tests / test_seconds`), the whole wall
+  time, the finds, and for `auto` the session's `device_choice` (device, both rates, the card rate's source, the
+  processor rate's `cpu_rate_source`, why), noted per rung of the ladder.
+  Before the runs, one throwaway `--device gpu` run of each kind at 1,000 digits, so that the card driver's cache
+  holds the kernels. The crossing size of a kind is the least size of the ladder from which the card's median rate
+  stays above the processor's.
+- **Predictions** (each can fail):
+  1. At 300 digits the processor's median rate is above the card's for `gm-norm` and `gspiral`.
+  2. At 10,000 digits the card's median rate is above the processor's for `gfermat` and `gm-norm`.
+  3. At every size where the forced runs' median rates differ by more than 10%, the three `auto` runs take the faster
+     device; where they are within 10%, the card.
+  4. The `cpu` and `gpu` runs of one seed and size find the same set of numbers (one depth, one shuffle, the same
+     tests); the `auto` run of that seed finds the same set again.
+  5. The `auto` runs' wall time is at most 5% above that of the forced run on the device they took, in the median
+     (the cost of the comparison).
+  6. Every find of every run is proven and its certificate re-checked (`kt recheck`).
+- **Failure:** any prediction not met. Prediction 4 or 6 failing is a fault of the product, not of the prediction.
+- **What it does not show:** sizes above 10,000 digits; the other eight newer kinds (`cyclo`'s later member, `roof`,
+  `em-norm`, the other spiral kinds); other PCs or cards, whose crossing sizes differ (which is why `auto` measures
+  instead of fixing a size); a hunt's time to a find (fixed numbers of tests are compared); the card shared with
+  other work.

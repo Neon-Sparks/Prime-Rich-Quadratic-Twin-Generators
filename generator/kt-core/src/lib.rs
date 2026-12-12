@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 
+pub mod autodevice;
 pub mod basehunt;
 pub mod costdepth;
 pub mod device;
