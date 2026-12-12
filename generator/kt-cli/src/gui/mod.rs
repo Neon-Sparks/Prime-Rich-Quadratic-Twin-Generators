@@ -710,7 +710,8 @@ impl Gui {
     }
 
     /// "Check again": the certificate checked again by the program (`kt recheck --json`, its own GMP code), and by
-    /// the separate checker `recheck_cert.py` when Python 3 with gmpy2 is found. Both results are kept in
+    /// the separate checker `recheck_cert.py` when Python 3 is found (with gmpy2 it uses GMP, else Python's own
+    /// integers, slower for large numbers; the call has no time limit). Both results are kept in
     /// `checks.json` for the list of finds.
     fn check_find(&self, v: &Value) -> Response {
         let tag = v["tag"].as_str().unwrap_or("");

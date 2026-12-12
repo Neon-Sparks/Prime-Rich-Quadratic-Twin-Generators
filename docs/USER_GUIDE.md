@@ -238,8 +238,9 @@ The window has six screens, chosen at the top or with Alt+1 to Alt+6, and a page
   newest first, with a filter by kind, and whether it has been checked again.
 - **A find.** The numbers, how each was proved, and the certificate's name. **Show certificate** shows the
   certificate's text. **Check again** repeats every proof from the certificate twice: with the program's own
-  re-check (`kt recheck`), and with the separate checker `recheck_cert.py` when Python 3 with the gmpy2 package
-  is found (if not, it says what is missing). **Text for reporting this find** is a ready text to copy. There
+  re-check (`kt recheck`), and with the separate checker `recheck_cert.py` when Python 3
+  is found (with the gmpy2 package it uses GMP; without it, Python's own integers, which takes minutes for large
+  numbers, and the window says which arithmetic was used; with no Python 3 it says so). **Text for reporting this find** is a ready text to copy. There
   are also buttons to open the results folder and copy the numbers. Every find shown is already proved and its
   certificate checked again.
 - **Tools** (Alt+4). **Prove a number**: every number of one candidate of a kind, with a certificate when all
@@ -1201,9 +1202,10 @@ needs a browser and `xdg-open`. With `--no-open` it only prints the address.
 has been open for the time set in Settings, 10 minutes unless changed, or its console window was closed). Hunts
 go on. Start `kt gui` again.
 
-**Check again says the separate checker did not run.** It needs Python 3 and the gmpy2 package
-(`python -m pip install gmpy2`), and `recheck_cert.py` beside the program. The program's own re-check runs
-either way.
+**Check again says the separate checker did not run.** It needs Python 3 and `recheck_cert.py`
+beside the program. The gmpy2 package is not required: without it the check runs with Python's own integers and
+takes longer (seconds at 1,000 digits, minutes at 10,000, tens of minutes beyond); `python -m pip install gmpy2`
+makes it fast. The program's own re-check runs either way.
 
 **"no graphics card found (no OpenCL library, or no graphics card behind it)".** `kt` found no OpenCL. Install
 or update the graphics driver from the card's maker; that driver provides OpenCL. Some PCs have a card whose

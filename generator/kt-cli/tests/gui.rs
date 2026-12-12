@@ -447,9 +447,15 @@ fn finds_certificates_report_check_and_prove() {
     let (st, chk) = g.post("/api/find/check", json!({ "tag": "f1", "n": 0 }));
     assert_eq!((st, chk["kt"]["ok"].as_bool()), (200, Some(true)), "{chk}");
     let state = chk["separate"]["state"].as_str().unwrap();
-    assert!(["ok", "no_python", "no_gmpy2", "no_script"].contains(&state), "{chk}");
-    if state != "ok" {
+    // A Python 3 without gmpy2 gives a verdict too (no state "no_gmpy2"), naming the arithmetic it used.
+    assert!(["ok", "no_python", "no_script"].contains(&state), "{chk}");
+    if state == "ok" {
+        let a = chk["separate"]["arithmetic"].as_str();
+        assert!(matches!(a, Some("gmp" | "python")) && chk["separate"]["arithmetic_words"].is_string(), "{chk}");
+        assert_eq!(chk["separate"]["hint"].is_string(), a == Some("python"), "{chk}");
+    } else {
         assert!(chk["separate"]["message"].as_str().unwrap().contains("Python 3"), "{chk}");
+        assert!(!chk["separate"]["message"].as_str().unwrap().contains("gmpy2"), "{chk}");
     }
     println!("separate checker: {state}");
     let f1 = g.get("/api/finds?tag=f1");

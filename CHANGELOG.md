@@ -40,6 +40,8 @@ In preparation.
 - **PFGW for the base and sparse kinds.** The new `software/pfgw_helper.py` writes the expression and helper files
   PFGW needs from a certificate, and the user guide shows the commands for every kind but the spiral ones. They
   were tried on one small find of each of these kinds (151 to 482 digits): PFGW proved all eight numbers.
+- **The window's Check again runs without gmpy2.** It runs the separate checker with any Python 3 and says which
+  arithmetic was used; without gmpy2 it says the check can take minutes for large numbers and how to install it.
 - **Tests.** Certificates with one field changed are refused by `kt` and by the checker in both arithmetics, for
   every kind.
 
