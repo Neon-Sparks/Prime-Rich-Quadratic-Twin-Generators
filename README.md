@@ -184,7 +184,7 @@ target/release/kt test --k 800339819235 --m 33178          # prove one known pai
 target/release/kt prove --kind riesel --k 3 --m 12676      # prove a known prime 3*2^12676-1, with a certificate
 target/release/kt hunt record --kind gm-norm --digits 300 --primes 1   # a prime 2^p +/- 2^((p+1)/2) + 1 of about 300 digits
 target/release/kt prove --kind gspiral --a 34 --b 118 --l 4   # prove the spiral prime |(34+118i)^4-i|^2, with a certificate
-python ../software/recheck_cert.py ../results/stage2/certs/v2_10000_800339819235_33178.cert   # needs gmpy2
+python ../software/recheck_cert.py ../results/stage2/certs/v2_10000_800339819235_33178.cert   # Python 3; uses gmpy2 if installed
 ```
 
 `kt --help` and `kt <command> --help` list every command and option. Run from inside the repository, a hunt
@@ -267,8 +267,9 @@ gives the expected tests and time per find and the chance of a find in a day, a 
 trial on this PC. `kt time --digits D` times LLR and Proth tests on one thread. `kt bench` times the tests of a
 list of numbers. `kt sieve` runs the sieve alone.
 
-**Re-checking a certificate.** `python software/recheck_cert.py FILE...` needs only Python and gmpy2 and shares no
-code with `kt`. It reads all five certificate formats and prints `OK` or `FAIL` with the reason for each file.
+**Re-checking a certificate.** `python software/recheck_cert.py FILE...` needs only Python 3 and shares no
+code with `kt`. It computes with GMP when the gmpy2 package is installed and with Python's own integers otherwise or
+with `--no-gmp` (slower, and independent of the library `kt` proves with). It reads all five certificate formats and prints `OK` or `FAIL` with the reason for each file.
 
 **Twins kn² ± 1 for a chosen k.** `kt hunt family --k K --digits D` searches k·c²·4^e ± 1 over c, and
 `--k table:D` takes the best k of D digits from the table of the companion repository

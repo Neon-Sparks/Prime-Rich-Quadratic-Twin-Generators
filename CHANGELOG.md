@@ -30,6 +30,18 @@ In preparation.
   general engine's largest number); `kt estimate --device gpu` gives the card's rate (for the spiral kinds as
   `card_rate`, still without a time per find) with its source, measured or estimated from part of a test; the window
   offers the card for them and keeps only measured rates.
+- **The separate checker needs no GMP.** `recheck_cert.py` checks every certificate with Python's own integers when
+  given `--no-gmp`, or by itself when the gmpy2 package is not installed. The verdicts and messages are the same, and
+  it says which arithmetic it used. A find can so be checked without the library the program proves with; it is
+  slower at large sizes.
+- **"Not proved", not "composite".** A probable prime of a spiral kind whose square-root search gives up is now
+  reported "not proved". Before, it was called composite, though nothing had shown that. No such number was ever
+  recorded as a find.
+- **PFGW for the base and sparse kinds.** The new `software/pfgw_helper.py` writes the expression and helper files
+  PFGW needs from a certificate, and the user guide shows the commands for every kind but the spiral ones. They
+  were tried on one small find of each of these kinds (151 to 482 digits): PFGW proved all eight numbers.
+- **Tests.** Certificates with one field changed are refused by `kt` and by the checker in both arithmetics, for
+  every kind.
 
 ## 0.7.0
 

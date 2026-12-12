@@ -19,6 +19,7 @@ on:
     paths:
       - "generator/**"
       - "software/recheck_cert.py"
+      - "software/pfgw_helper.py"
       - "installer/**"
       - "docs/USER_GUIDE.md"
       - "docs/PROGRESS_JSON.md"
@@ -67,7 +68,7 @@ jobs:
           mkdir -p "dist/$name"
           install -m 755 generator/target/release/kt "dist/$name/kt"
           install -m 644 docs/USER_GUIDE.md docs/PROGRESS_JSON.md CHANGELOG.md LICENSE installer/linux/INSTALL.txt \
-            software/recheck_cert.py "dist/$name/"
+            software/recheck_cert.py software/pfgw_helper.py "dist/$name/"
           libs=$(ldd "dist/$name/kt" | tr '\n' ' ')
           echo "::notice title=shared libraries of kt (Linux)::$libs"
           if echo "$libs" | grep -qi opencl; then
@@ -139,7 +140,7 @@ jobs:
           rm -rf dist
           mkdir -p "$stage"
           cp generator/target/release/kt.exe "$stage/"
-          cp docs/USER_GUIDE.md docs/PROGRESS_JSON.md CHANGELOG.md software/recheck_cert.py installer/windows/welcome.cmd "$stage/"
+          cp docs/USER_GUIDE.md docs/PROGRESS_JSON.md CHANGELOG.md software/recheck_cert.py software/pfgw_helper.py installer/windows/welcome.cmd "$stage/"
           cp LICENSE "$stage/LICENSE.txt"
           todo=("$stage/kt.exe")
           seen=" "
@@ -210,7 +211,7 @@ jobs:
           $dir = Join-Path $env:LOCALAPPDATA 'Programs\kt'
           & "$dir\kt.exe" --version
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          foreach ($f in 'USER_GUIDE.md', 'LICENSE.txt', 'recheck_cert.py', 'welcome.cmd', 'CHANGELOG.md', 'PROGRESS_JSON.md') {
+          foreach ($f in 'USER_GUIDE.md', 'LICENSE.txt', 'recheck_cert.py', 'pfgw_helper.py', 'welcome.cmd', 'CHANGELOG.md', 'PROGRESS_JSON.md') {
             if (-not (Test-Path "$dir\$f")) { Write-Error "$f was not installed"; exit 1 }
           }
           if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'kt-results'))) { Write-Error "no results folder"; exit 1 }
