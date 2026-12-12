@@ -366,3 +366,214 @@ counted; `settings.reduce_resolved` does not say `card`; the window's estimate d
 - Batch sizes above 32 at small sizes; lengths between powers of two (D need not equal LEN/2: any D with 2D ≤ LEN
   works with the same kernels, which would save the carries' share but not the transforms').
 - Saving a transform: the low half of T·N' and the high half of m·N are each only half of a full product.
+
+## Three-term path (steps 2 and 3)
+
+Built 12 December 2026 in `generator/kt-gpu/src/sparse.rs` and `sparse.cl` (crate `kt-gpu`), and wired into the
+card's general device the same day (below). The general engine's Gerbicz–Li chain was moved into
+`general::checked_chain` (a trait `PowerChain`), which both paths use. An independent review then found a hole in
+that check, older than this path and shared by both: it is closed in "The check made true" below, which changed
+the general engine's behaviour for small numbers and short exponents.
+
+### The check made true (both engines)
+
+- **The hole.** The blocks were t = round(√(bits/cost)), so t = 1 for exponents below about 1.5·cost bits (about
+  90 bits in the general engine, 225 on this path). With t = 1 the check's L steps start from d_0·a^0 = 1 with the
+  bits of S = E: they are the chain itself, step for step. An error that repeats (a wrong tap, a kernel or compiler
+  fault, a broken unit) repeats in both and the check passes: a wrong verdict could come back unseen. The test
+  `systematic_faults_are_caught` showed it before the fix: at 64 bits (general) and 68 bits (gm-norm p = 67) a digit
+  changed before every step gave a wrong residue counted as checked.
+- **Two different computations** (`general::chain_blocks`). Now t ≥ 2 and L is shorter than every exponent of the
+  batch (t is raised where needed). Then some chunk c_i with i < t − 1 is not zero, so S_lo differs from the last
+  chunk c_(t−1): the check's L steps differ from the chain's last block in their bits (and as a rule in their start).
+  `checked_chain` refuses blocks that do not meet this. An exponent shorter than `EXP_MIN_BITS` = 16 bits is made
+  with GMP (a few products; a fallback), so a mixed batch never needs a huge t.
+- **The base enters the identity.** With the first fix alone the test still failed for a wrong factor (base 4
+  where 5 or 7 is due, at every step): a card that multiplies by a wrong g everywhere computes a true power of g,
+  and a check whose every factor is the card's passes unless S_hi ≠ 0. And the hunts' exponents are sparse
+  ((N − 1)/2 of gm-norm p = 67 is 2^66 + 2^33), so S_hi = 0 is common. Now the processor makes a^s, s the lowest
+  `CHECK_BASE_BITS` = 20 bits of S_lo (or 2^z where those are zero and S_lo reaches 2^z; where S_lo is 0, S_hi ≥ 1),
+  and the card's check steps take the bits of S_lo − s. A wrong factor g then passes only where (a/g)^(S_hi·2^L + s)
+  ≡ 1 (mod N). The cost is one power of 20 squarings with GMP per number, next to the a^(S_hi) already made.
+- **The floor.** N of fewer than `general::MIN_BITS` = 64 bits goes to the processor: a wrong pair of residues
+  agrees modulo N by chance about once in N, so the floor keeps that below 2^−63. Refused alike by
+  `sparse::lane` / `plan` / `takes`, the entry points of both engines (`power_checked_general`,
+  `power_checked_sparse`, both `half_power_batch` and `third_power_batch`; one refused number refuses the whole
+  call, in both), and the device's `takes(bits, a)`; `fermat_batch` decides such numbers on the processor
+  (counted as fallbacks), as it did for N below 5.
+- **Smallest and largest accepted.** General engine: N from 64 bits up to its bound at D = 2^23, 251,658,237
+  bits with base 3 and 251,658,206 bits with base 2^32 − 1 (about 7.6·10^7 digits; printed by `largest_sizes`). Three-term
+  path: N from 64 bits (gm-norm p ≥ 65, em-norm p ≥ 41, roof m ≥ 32 with k below 2^31) up to the sizes in
+  "Largest sizes accepted" below.
+
+### Design as built
+
+- **Step 2, the checked power.** `power_checked_sparse(card, &[PowerJob], batch)`: a^E mod N for any E ≥ 1 and a
+  base per number, x ← x²·g^bit, under the same Gerbicz–Li check as the general engine (the identity holds with g in
+  place of 3). A base sharing a factor with N, or an exponent below 16 bits, goes to GMP before the chain (a
+  fallback), as there; an empty call gives an empty result, as there.
+- **Lanes only from the bound.** `SparseChain::with_lanes` makes every lane again from its shape, w and base
+  (`lane`) and refuses one that differs (a lane changed by hand would run outside the proved bound).
+- **The multiple.** Each number is c0·N = Y² − τY + υ, Y = β^h: roof (β = 2, h = m, τ = k, c0 = υ = 1), gm-norm
+  (β = 2, h = (p + 1)/2, τ = 2s, c0 = υ = 2), em-norm (β = 3, h = (p + 1)/2, τ = 3s, c0 = υ = 3). With B = β^w,
+  D = ⌈2h/w⌉, f = wD − 2h < w and h + f = wQ + r (r < w): M = β^f·c0·N = B^D − t·B^Q + u, t = τβ^r, u = υβ^f, and
+  Q = D/2 + (f − 2r)/(2w) ≤ D/2. D is not a power of two: the transform is the least power of two from 2L. The
+  card keeps a residue modulo M; the processor reduces modulo N when it reads one (N divides M, checked exactly when
+  a chain is made).
+- **The residue** is L = D + K signed digits base B, every digit at most hd in size (hd = ⌊B/2⌋ plus a few).
+  Places D to L − 1 hold what the carries put there: nothing is wrapped. That is the answer to the design's first
+  risk: there is no carry past the top to fold back (with t of up to w bits a folded carry would not be a digit).
+- **One step**: the three-prime transform squares the L digits (2L − 1 coefficients); `sfold` rebuilds each
+  coefficient (centred Garner) and writes, for p < D, e_p = f·Σ mult·c_(p+shift) over the lane's *taps*, then
+  `scarry` cuts each e_p into K balanced digits and carries in two parallel rounds. So a step is one forward and one
+  inverse transform and two light kernels, against the general engine's three of each and three carries.
+- **Taps.** X^D ≡ S(X) = t·X^Q − u (t and u in balanced digits base B, so every coefficient of S is at most B/2 and a
+  roof k up to 2^62 is a few digits). X^j mod M for j from D to 2L − 2 is worked out on the processor by events (a
+  term that reaches D is replaced by its multiple of S; at most three levels, since Q ≤ D/2 and j < 2D + 2K) and
+  stored as runs (shift, lo, hi, mult): e_p takes mult·c_(p+shift) for lo ≤ p < hi. A gm-norm or em-norm lane has
+  about ten runs, a roof with a large k a few dozen. Multipliers are kept in 128 bits (products of up to three
+  coefficients of S); the kernel works modulo 2^128, exact by the bound.
+- **Batches.** One batch has one B (so one w) and one transform length; each lane has its own D, Q, K, hd, taps and
+  base. `half_power_batch` and `third_power_batch` (the same signatures and `Outcome` types as the general engine's)
+  find each number's form from N (`Shape::of`), plan it alone (the shortest transform, then the largest w), group
+  numbers whose plans agree (β, length, w) and run each group in batches of `sparse_batch` (memory, at most 32,
+  sized from the group's largest tap count; it first assumed 64 taps per lane, which a roof with more would have
+  overrun). So numbers of about one size share a batch and none pays for a much longer transform.
+- **In the hunts.** The card's general device (`GeneralCardDevice`) sends each number of a `half_power` or
+  `third_power` call that `sparse::takes(n, a)` accepts to the three-term path and the rest to the general engine,
+  the results in the caller's order and the counts as before; `fermat3` (the spiral kinds) stays on the general
+  engine. Its `takes(bits, a)` is true from 64 bits to the general engine's limit, and every number in that range
+  is taken by one engine or the other; numbers the three-term path alone could take above that limit are not
+  claimed.
+  No change in `kt-core` or `kt-cli` was needed.
+
+### The bound and its proof (`sparse::lane`)
+
+All in integer arithmetic; a number, w or base it does not cover is refused (an error in plain words).
+
+Let the input digits satisfy |x_i| ≤ hd, i < L. Write n_j = min(j + 1, 2L − 1 − j), the number of products in
+coefficient j of the square (0 outside [0, 2L − 2]); P = P1·P2·P3.
+
+1. **Coefficients.** |c_j| ≤ n_j·hd² ≤ L·hd². Require L·hd² ≤ (P − 1)/2: then the centred Garner value (in
+   (−P/2, P/2)) is c_j itself. Every digit is below P3 in size (B < 2^31), so a digit enters the transform as p + d.
+2. **Reduction.** Σ_j c_j X^j ≡ Σ_(p<D) e'_p X^p (mod M) with e'_p = Σ_runs mult·c_(p+shift), since each run
+   records the coefficient of X^p in X^j mod M (the processor's reduction is exact integer arithmetic). Then
+   |e_p| = |f·e'_p| ≤ g·hd²·F(p), F(p) = Σ_(runs active at p) |mult|·n_(p+shift). F is a sum of functions linear
+   in p except where a run starts or ends or p + shift passes L − 1, so its maximum over [0, D) is at one of the
+   points 0, D − 1, lo − 1, lo, hi − 1, hi, L − 2 − shift, L − 1 − shift, L − shift (`f_max`). Require
+   E = g·hd²·max F ≤ 2^127 − 1: every e_p is then exact in 128-bit two's complement, whatever the intermediate
+   wraps modulo 2^128 (the sum of products is a ring computation).
+3. **Carries.** A balanced split v = qB + r, r ∈ (−B/2, B/2], gives |r| ≤ hb = ⌊B/2⌋ and |q| ≤ ⌊(|v| + hb)/B⌋. K is
+   the least count with K − 1 such splits taking E to at most hb; so every e_p is K digits, the last at most hb.
+   The first round's sums s_j (j < D + K − 1) are at most K·hb; the second round's digits d_j = r(s_j) + q(s_(j−1))
+   are at most hd' = hb + ⌊(K·hb + hb)/B⌋, for j < L = D + K (s_(L−1) = 0, so nothing lands at L). Σ d_j B^j =
+   Σ e_p B^p exactly (each split keeps the value), so the output is ≡ x²·f (mod M).
+4. **Induction.** Starting at hd = hb (the processor's digits) and K = 1, K is raised until the pieces of E (which
+   grows with L = D + K) need no more, then hd' is computed; if hd' > hd the whole is done again with hd = hd'. The
+   bound holds where this settles with K ≤ 8 and conditions 1 and 2 met; then every step of a sound card maps
+   digits within hd to digits within hd, and no flag is raised. The kernels flag a last piece above hb, a digit
+   above hd or a nonzero digit from L on (a fault), and a flagged number is tested with GMP.
+
+**What the flag does not cover.** As in the general engine: a wrong value that still fits its pieces is not
+flagged; the Gerbicz–Li check is what catches it.
+
+### What the tests show (`kt-gpu/tests/sparse_card.rs`, `sparse.rs` unit tests)
+
+- **Model against GMP**: random digits, every digit hd, every digit −hd and alternating signs, with and without the
+  factor, for roof (k = 51, k = 370371, k = 2^61 + 3), gm-norm and em-norm at the smallest, a middle and the
+  largest w: the output is ≡ x²·f (mod M), every digit within hd, every e_p within E, and the all-hd square reaches
+  the coefficient bound L·hd² (so condition 1 is tight, not slack).
+- **The bound's maximum**: `f_max` equals the maximum of F over every place for D from 4 to 80, both for taps of
+  real forms and for 200 arbitrary tap lists per D.
+- **Taps**: a random vector of 2L − 1 coefficients and its reduction by the taps are congruent modulo M (GMP),
+  for each test form at four w, and M = β^f·c0·N exactly.
+- **Card against model, word for word**: every digit after several steps, the factor on and off, transform lengths
+  64 to 524,288 (gm p = 2,000,003, about 602,000 digits, the longest).
+- **Steps against GMP**: mixed sizes in one batch, and 2,000 steps at about 100,000 digits (gm p = 332,201, roof
+  m = 166,111, em p = 209,597) equal to GMP's x²·g^bit.
+- **Verdicts against GMP**: known primes and composites of each kind (gm p 1367, 3041, 10141 and neighbours; roof
+  m 300, 1000, 5000; em-norm numbers, p 41 to 1,500, bases 2 and 5), and at some thousands of digits: gm
+  p = 27,529 (8,288 digits, prime, base with Jacobi symbol −1), roof m = 16,610, em p = 6,007.
+- **Faults**: a digit changed by +1, by −5 and by 2^30 (twice hd) in mid-chain are each caught by the check (one
+  Gerbicz–Li failure, counted as `gerbicz_failures` 1; the number is then computed with GMP and takes GMP's
+  residue, while `fft_fallbacks`, which counts flagged lanes and shared factors, stays 0) and every residue still
+  equals GMP's; every
+  digit near ±2^31 in a lane whose K pieces barely hold its bound is flagged by card and model alike, while the
+  lane beside it is not flagged and equals the model.
+- **Refusals**: w out of range, a base of 2^32, a batch mixing β = 2 and β = 3, a number of none of the three
+  forms (by `takes`, `power_checked_sparse` and `half_power_batch`), and sizes past the length cap.
+- **Added after review** (`systematic_faults_are_caught` in both test files, and the rest in `sparse_card.rs` and
+  `sparse.rs`):
+  - a systematic fault in one lane for every step (one digit's bit cleared or the digit negated before each
+    square, or the lane's base replaced by another) at the smallest accepted size and larger ones (general: 64,
+    65, 200 and 2,000 bits; three-term: gm p 67, em p 41, roof m 33 and gm p 1,367, em p 1,033, roof m 1,000):
+    one Gerbicz–Li failure in that lane, none in the other, every residue equal to GMP's;
+  - bases near 2^32 (2^32 − 5 and 2^32 − 1) on the model (g up to 2^32 − 5 in every model test) and the card;
+  - inputs searched to drive the fold toward its bound with mixed signs (`worst_input`): for some lanes they beat
+    the all-hd input, and every e_p stays within E on the model and the card;
+  - roof with k near 2^62 at m = 100 to 100,000 (planned, held against GMP; on the card at m up to 10,000) and with
+    k near 2^m at m = 50, 61, 62 (refused by the bound: they go to the general engine);
+  - an empty call, a base sharing a factor with N, a base above N, a short exponent, a number below the floor and
+    such a number among others, a lane changed by hand (refused by `with_lanes`), a batch sized from a lane's real
+    tap count;
+  - card against model at transform length 2^21 (gm p = 28,999,999, about 8.7 million digits, a few steps).
+- **In the hunts** (`general_hunts.rs`): gm-norm, em-norm and roof hunts on the card's device equal the
+  processor's finds, and a test counter shows the three-term path ran each tested number; the other kinds' rows
+  start at 64 bits.
+- **Seen to fail.** Each guard was broken on purpose and the test watching it failed, then the code was restored:
+  the factor multiply removed from `sfold` (card against model fails at once); the second fold of a run in the
+  taps dropped (taps test fails); `f_max` cut to tap starts only (not caught by real forms' taps, which is why the
+  arbitrary tap lists were added; with them it fails); the flag write removed from `scarry` (flag test fails).
+  After review: the systematic-fault tests failed on the code before the fix in three stages (a repeat run let a
+  wrong digit through at 64 bits; with t ≥ 2 a wrong base still passed; with the base's low bits on the processor a
+  wrong base still passed for gm p = 67, whose exponent's low 20 bits are 0, hence s = 2^z). The floor, the
+  re-made lanes, the empty call, the tap sizing and the routing counter were each broken on purpose and their tests
+  failed.
+
+### Rough timings (unregistered; shared card and processor)
+
+Milliseconds per modular squaring per number, gm-norm with base 3 and no factor, best batch of 1 to 32 on each
+card path, test `timing_probe` (release build, run once by hand, 12 Dec 2026):
+
+| Size | Three-term (batch, length) | General engine | GMP, one thread | General / three-term | GMP / three-term |
+|---|---|---|---|---|---|
+| p = 33,223 (10,000 digits) | 0.0012 ms (32, 4,096) | 0.0030 ms | 0.140 ms | 2.5 | about 115 |
+| p = 332,201 (100,000 digits) | 0.0156 ms (32, 32,768) | 0.0224 ms | 12.0 ms | 1.4 | about 770 |
+| p = 3,321,937 (1,000,000 digits) | 0.063 ms (2, 262,144) | 0.248 ms | 86.6 ms | 3.9 | about 1,370 |
+
+These figures are rough and unregistered, and they time squaring steps only. Other agents were building and
+testing on the same machine: GMP took two to four times as long as in the 11 December run above, so the GMP
+columns are not reliable and should not be quoted; the card-against-card column is the fairer one. The
+100,000-digit case gains least because its general transform happens to fit its length well. They were taken
+before the check was made true (t ≥ 2 blocks cost a little more check work for short exponents; the steps are the
+same). Not measured: a full verdict end to end (transfers, check blocks, reading back). The general engine's figures here
+are about half those of the 11 December table above, and the three-term figure at a million digits is better
+than the count of transforms alone explains; neither difference has been explained, so no figure of this table
+is to be quoted until a registered test with the card free has repeated it.
+
+### Largest sizes accepted
+
+`L_MAX` = 2^23 digits (a transform of 2^24) is the length cap; within it the bound holds for every size, and the
+plan takes the largest w that keeps the shortest transform. Test `largest_sizes` finds by bisection the largest h
+accepted for base 3 and base 2^32 − 1 for each kind and checks each is past a million digits and the next size is
+refused. The length cap, not the bound, is what stops each kind:
+
+| Kind | Base 3: largest h (digits) | Base 2^32 − 1: largest h (digits) |
+|---|---|---|
+| roof (k = 3) | m = 117,440,610 (about 7.1·10^7), w = 30, K = 3 | m = 116,228,288 (about 7.0·10^7), w = 29, K = 4 |
+| gm-norm | p = 243,269,761 (about 7.3·10^7), w = 30, K = 5 | p = 232,456,575 (about 7.0·10^7), w = 29, K = 4 |
+| em-norm | p = 158,331,067 (about 7.6·10^7), w = 19, K = 5 | p = 127,506,947 (about 6.1·10^7), w = 19, K = 4 |
+
+(These are sizes the bound proves; nothing near them was run here. The largest run was about 602,000 digits for
+word-for-word checks and about 100,000 digits for 2,000 steps against GMP.)
+
+### Left for later
+
+- Sizes above the general engine's limit that only the three-term path could take are not claimed by the device's
+  `takes(bits, a)` (it has no number to look at); claiming them needs a change of the interface in kt-core.
+- The wrong-base part of the check is probabilistic: it relies on S_hi·2^L + s being nonzero, which `checked_chain`
+  ensures, and on the wrong base's power differing from the right one's, as in any Gerbicz–Li check.
+- A fused fold-and-carry kernel, and a two-prime transform for small sizes where L·hd² is far below P.
+- `PRODUCT_COST` (used to choose the check block) is a guess, not measured.
+- The flag is reachable only by gross faults: the bound leaves little room between hd and the K pieces' capacity
+  for some plans and much for others; the Gerbicz–Li check is what guards the rest.

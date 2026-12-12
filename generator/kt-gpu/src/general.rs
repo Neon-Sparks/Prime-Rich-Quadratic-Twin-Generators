@@ -61,6 +61,17 @@ pub const D_MIN: usize = 16;
 pub const D_MAX: usize = 1 << 23;
 /// The most pieces a value is cut into.
 pub const K_MAX: u32 = 8;
+/// The smallest N the card's checked powers take (both engines, `crate::sparse` too): 64 bits, N ≥ 2^63. Below it
+/// a number goes to the processor. The Gerbicz–Li check compares two residues modulo N; a wrong pair agrees by
+/// chance about once in N, so the floor keeps that chance below 2^−63 per number.
+pub const MIN_BITS: u32 = 64;
+/// The shortest exponent a checked chain takes; a shorter one is computed on the processor (a few products) and
+/// counted as a fallback. See [`chain_blocks`].
+pub const EXP_MIN_BITS: u32 = 16;
+/// The lowest bits of the check's sum S whose power of the base the processor makes (at most; L if shorter): see
+/// `checked_chain`. 20 bits: a power with GMP of 20 squarings, and a wrong factor slips through only where those
+/// bits and S_hi are all zero (or the factors' ratio has a small order modulo N).
+pub const CHECK_BASE_BITS: u64 = 20;
 
 /// The proved numbers of one digit size w, length D and base a: the digit bound h of a residue (input and output of
 /// a step), the pieces K and digit bounds of T (kt, ht) and m (km, hm), the pieces of S (ku), and the largest
@@ -328,7 +339,7 @@ pub fn general_memory(len: usize, b: usize, products: bool, bw: usize) -> u64 {
     4 * words as u64
 }
 
-fn powmod(mut a: u64, mut e: u64, p: u64) -> u64 {
+pub(crate) fn powmod(mut a: u64, mut e: u64, p: u64) -> u64 {
     let mut r = 1u64;
     a %= p;
     while e > 0 {
@@ -341,7 +352,7 @@ fn powmod(mut a: u64, mut e: u64, p: u64) -> u64 {
     r
 }
 
-fn inv32(p: u32) -> u32 {
+pub(crate) fn inv32(p: u32) -> u32 {
     let mut x = p;
     for _ in 0..5 {
         x = x.wrapping_mul(2u32.wrapping_sub(p.wrapping_mul(x)));
@@ -349,20 +360,20 @@ fn inv32(p: u32) -> u32 {
     x
 }
 
-fn to_mont(x: u64, p: u64) -> u32 {
+pub(crate) fn to_mont(x: u64, p: u64) -> u32 {
     (((x % p) << 32) % p) as u32
 }
 
 /// A kernel with its global size and its work-group size (None: the driver chooses).
-type Kn = (Kernel, usize, Option<usize>);
+pub(crate) type Kn = (Kernel, usize, Option<usize>);
 
-enum Arg {
+pub(crate) enum Arg {
     Mem(cl_mem),
     U(cl_uint),
 }
 use Arg::{Mem, U};
 
-fn kern(prog: &Program, name: &str, args: &[Arg], gws: usize, lws: Option<usize>) -> Result<Kn> {
+pub(crate) fn kern(prog: &Program, name: &str, args: &[Arg], gws: usize, lws: Option<usize>) -> Result<Kn> {
     let k = Kernel::create(prog, name).map_err(cl_err("making a kernel"))?;
     for (i, arg) in args.iter().enumerate() {
         unsafe {
@@ -377,7 +388,7 @@ fn kern(prog: &Program, name: &str, args: &[Arg], gws: usize, lws: Option<usize>
     Ok((k, gws, lws))
 }
 
-fn run(queue: &CommandQueue, k: &Kn) -> Result<()> {
+pub(crate) fn run(queue: &CommandQueue, k: &Kn) -> Result<()> {
     unsafe { queue.enqueue_nd_range_kernel(k.0.get(), 1, ptr::null(), &k.1, k.2.as_ref().map_or(ptr::null(), |x| x as *const usize), &[]) }
         .map(drop)
         .map_err(cl_err("running a kernel"))
@@ -462,6 +473,18 @@ pub struct DigitFault {
     pub delta: i64,
 }
 
+/// Test hook: a systematic fault, the same at every step of one lane (the chain's and the check's), as a wrong
+/// program or a broken card would make it: `Digit` changes digit `digit` before every step in a way that keeps the
+/// digit inside its bound (so no kernel flags it: the general engine clears the digit's lowest bit, the three-term
+/// path negates it); `Base` makes the card multiply by `base` where the lane's base is due (a wrong factor, every
+/// step).
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Systematic {
+    Digit { lane: usize, digit: usize },
+    Base { lane: usize, base: u64 },
+}
+
 /// The verdict of one number: whether a^(N−1) ≡ 1 (mod N), the residue a^(N−1) mod N, and the counts
 /// (`gerbicz_checks` 1 where the card's chain was checked; `fft_fallbacks` or `gerbicz_failures` 1 where the number
 /// went to GMP).
@@ -495,6 +518,7 @@ pub struct GeneralChain<'c> {
     stats: Vec<ArithStats>,
     steps_done: u64,
     fault: Option<DigitFault>,
+    every: Option<Systematic>,
     set: Setup,
 }
 
@@ -566,6 +590,7 @@ impl<'c> GeneralChain<'c> {
             stats: vec![ArithStats::default(); ns.len()],
             steps_done: 0,
             fault: None,
+            every: None,
             set,
         };
         for lane in 0..ch.used {
@@ -820,6 +845,18 @@ impl<'c> GeneralChain<'c> {
         self.fault = Some(f);
     }
 
+    /// Test hook: a systematic fault from now on (see [`Systematic`]).
+    #[doc(hidden)]
+    pub fn systematic(&mut self, s: Systematic) -> Result<()> {
+        if let Systematic::Base { lane, base } = s {
+            let fas: Vec<u32> = (0..self.batch).map(|i| if i == lane { base as u32 } else { self.bases[if i < self.used { i } else { 0 }] as u32 }).collect();
+            let (_, queue, _) = self.card.general_parts();
+            unsafe { queue.enqueue_write_buffer(&mut self.set._bufs[5], CL_BLOCKING, 0, &fas, &[]) }.map_err(cl_err("writing the bases"))?;
+        }
+        self.every = Some(s);
+        Ok(())
+    }
+
     fn sync_host(&mut self) -> Result<()> {
         if !self.host_fresh {
             let card = self.card;
@@ -968,6 +1005,16 @@ impl<'c> GeneralChain<'c> {
 
     /// Steps x ← x²·a^(bit(lane, i)) for i in `range`, in order, in every lane.
     pub fn steps(&mut self, range: std::ops::Range<u64>, bit: &dyn Fn(usize, u64) -> bool) -> Result<()> {
+        if let Some(Systematic::Digit { lane, digit }) = self.every {
+            for i in range {
+                self.sync_host()?;
+                self.host[lane][digit] &= !1;
+                self.card_fresh = false;
+                self.values[lane] = None;
+                self.run_steps(i..i + 1, bit)?;
+            }
+            return Ok(());
+        }
         let call = 32 * self.bw as u64;
         let mut i = range.start;
         while i < range.end {
@@ -1036,10 +1083,34 @@ impl<'c> GeneralChain<'c> {
 /// soundness.
 pub const PRODUCT_COST: f64 = 60.0;
 
-/// The blocks (t, L) of a checked test with `bits` bits of exponent.
+/// The blocks (t, L) of a checked test with `bits` bits of exponent (every lane's that long).
 pub fn blocks(bits: u64) -> (u64, u64) {
-    let t = ((bits as f64 / PRODUCT_COST).sqrt().round() as u64).clamp(1, bits.max(1));
-    (t, bits.div_ceil(t).max(1))
+    chain_blocks(bits.max(2), bits.max(2), PRODUCT_COST)
+}
+
+/// The blocks (t, L) of a checked chain whose exponents have from `min_bits` (at least 2) to `max_bits` bits, one
+/// checkpoint costing about `cost` steps: t about √(max_bits/cost), but **t ≥ 2 and L < min_bits**. Both are what
+/// make the Gerbicz–Li check compare two different computations. With t = 1 the check's L steps from d_0·a^0 = 1
+/// with the bits of S = E are the chain itself, step for step, so an error that repeats (a wrong program, a broken
+/// unit) repeats in both and passes. With t ≥ 2 and every exponent longer than L, some chunk c_i (i < t − 1) is not
+/// zero, so S_lo ≠ c_(t−1) and the check's last L steps differ from the chain's last block in their bits (and as a
+/// rule in their start, d_(t−1)·a^(S_hi) against y_(t−1)).
+pub fn chain_blocks(max_bits: u64, min_bits: u64, cost: f64) -> (u64, u64) {
+    assert!(min_bits >= 2 && max_bits >= min_bits, "chain_blocks({max_bits}, {min_bits})");
+    let mut t = ((max_bits as f64 / cost).sqrt().round() as u64).max(2);
+    // L = ⌈max/t⌉ ≤ min − 1.
+    t = t.max(max_bits.div_ceil(min_bits - 1)).min(max_bits);
+    (t, max_bits.div_ceil(t))
+}
+
+/// [`chain_blocks`] for these exponents (each of [`EXP_MIN_BITS`] bits or more).
+pub(crate) fn exp_blocks(exps: &[Integer], cost: f64) -> Result<(u64, u64)> {
+    let max = exps.iter().map(|e| u64::from(e.significant_bits())).max().unwrap_or(0);
+    let min = exps.iter().map(|e| u64::from(e.significant_bits())).min().unwrap_or(0);
+    if min < u64::from(EXP_MIN_BITS) {
+        return Err(format!("graphics card: an exponent of {min} bits in a checked chain (the least is {EXP_MIN_BITS})"));
+    }
+    Ok(chain_blocks(max, min, cost))
 }
 
 /// The checked Fermat test to base a of each N of `ns` (odd, each taken by [`choose`]; at most `batch` of them,
@@ -1083,20 +1154,37 @@ pub fn power_checked_general(card: &Card, jobs: &[PowerJob], batch: usize) -> Re
 /// [`power_checked_general`] with a test fault in the chain.
 ///
 /// **The chain.** E by left-to-right binary exponentiation, y ← y²·a^bit (a the lane's own base, the kernels'
-/// factor per lane), every exponent written with T bits (T the longest of the batch). With (t, L) = [`blocks`]`(T)`
-/// the bits are read as t·L bits from the top (the leading steps where every lane holds 1 skipped), in t chunks c_i
-/// of L bits: y_(i+1) = y_i^(2^L)·a^(c_i), y_0 = 1. **The check (Gerbicz–Li).** d_i = d_(i−1)·y_i mod N with GMP
-/// (d_0 = 1); then d_t = (d_(t−1)·a^(S_hi))^(2^L)·a^(S_lo) with S = Σ c_i = S_hi·2^L + S_lo: L more steps on the card
-/// from d_(t−1)·a^(S_hi). A wrong residue anywhere breaks the identity except by a chance of about 1/N; a zero d_t
-/// is a failed check. **Results.** A lane flagged by a kernel or failing the check is computed with GMP
+/// factor per lane), every exponent written with T bits (T the longest of the batch). With (t, L) =
+/// [`chain_blocks`] (t ≥ 2 and L shorter than every exponent of the batch) the bits are read as t·L bits from the
+/// top (the leading steps where every lane holds 1 skipped), in t chunks c_i of L bits: y_(i+1) = y_i^(2^L)·a^(c_i),
+/// y_0 = 1. **The check (Gerbicz–Li).** d_i = d_(i−1)·y_i mod N with GMP (d_0 = 1); then d_t =
+/// (d_(t−1)·a^(S_hi))^(2^L)·a^(S_lo) with S = Σ c_i = S_hi·2^L + S_lo: L more steps on the card from
+/// d_(t−1)·a^(S_hi), the factor taken at the bits of S_lo − s, times a^s with GMP, s the lowest
+/// [`CHECK_BASE_BITS`] bits of S_lo (or 2^z where they are zero; see `checked_chain`). A wrong residue anywhere
+/// breaks the identity except by a chance of about 1/N; a zero d_t is a failed check. The conditions on t and L make
+/// the check's steps differ from the chain's, so an error that repeats at every step is caught too, and the
+/// processor's a^(S_hi) and a^s make the base itself enter the identity (a card multiplying by a wrong factor at
+/// every step computes a true power of the wrong base, which the card's steps alone cannot see). **Results.** A lane flagged by a kernel or failing the check is computed with GMP
 /// (`fft_fallbacks` or `gerbicz_failures` 1) and takes GMP's residue; otherwise the residue is y_t from a checked
 /// chain. **Shared factors.** A job with gcd(a, N) > 1 never goes on the card (its chain would reach a d_t that is
 /// not a unit, which the check could not tell from a fault): it is computed with GMP before the chain and counted as
 /// a fallback (`fft_fallbacks` 1), not as a failed check. With gcd(a, N) = 1 every y_i and d_i is a unit, so a zero
-/// d_t can only come from a fault. A base at or above N needs nothing more: the factor a enters the step as it is,
-/// inside the bound. The fault's lane counts the jobs put on the card.
+/// d_t can only come from a fault. An exponent shorter than [`EXP_MIN_BITS`] bits is computed with GMP too (a few
+/// products; a fallback). A base at or above N needs nothing more: the factor a enters the step as it is, inside the
+/// bound. N below [`MIN_BITS`] bits is refused. An empty call gives an empty result. The fault's lane counts the jobs
+/// put on the card.
 #[doc(hidden)]
 pub fn power_checked_general_with(card: &Card, jobs: &[PowerJob], batch: usize, fault: Option<DigitFault>) -> Result<Vec<Power>> {
+    power_general(card, jobs, batch, fault, None)
+}
+
+/// [`power_checked_general`] with a systematic test fault (its lane counts the jobs put on the card).
+#[doc(hidden)]
+pub fn power_checked_general_systematic(card: &Card, jobs: &[PowerJob], batch: usize, s: Systematic) -> Result<Vec<Power>> {
+    power_general(card, jobs, batch, None, Some(s))
+}
+
+fn power_general(card: &Card, jobs: &[PowerJob], batch: usize, fault: Option<DigitFault>, sys: Option<Systematic>) -> Result<Vec<Power>> {
     // The same refusals as the chain's (a base, an exponent or an N the engine does not take), before any job goes
     // to GMP; N against the limit of the batch's largest base.
     let amax = jobs.iter().map(|j| j.a).max().unwrap_or(2);
@@ -1107,11 +1195,18 @@ pub fn power_checked_general_with(card: &Card, jobs: &[PowerJob], batch: usize, 
         if j.a < 2 {
             return Err(format!("graphics card: base {} (the general engine takes 2 to 2^32 - 1)", j.a));
         }
+        if j.n.significant_bits() < MIN_BITS {
+            return Err(format!("graphics card: N of {} bits (the card's checked powers take {MIN_BITS} bits or more)", j.n.significant_bits()));
+        }
         choose(&j.n, amax, W_MAX)?;
     }
-    let coprime: Vec<bool> = jobs.iter().map(|j| Integer::from(j.n.gcd_ref(&Integer::from(j.a))) == 1u32).collect();
+    // On the card: a base prime to N and an exponent of EXP_MIN_BITS bits or more. Otherwise GMP (a fallback).
+    let coprime: Vec<bool> = jobs
+        .iter()
+        .map(|j| j.e.significant_bits() >= EXP_MIN_BITS && Integer::from(j.n.gcd_ref(&Integer::from(j.a))) == 1u32)
+        .collect();
     let on_card: Vec<PowerJob> = jobs.iter().zip(&coprime).filter(|(_, &c)| c).map(|(j, _)| j.clone()).collect();
-    let mut card_out = if on_card.is_empty() { Vec::new() } else { power_on_card(card, &on_card, batch, fault)? }.into_iter();
+    let mut card_out = if on_card.is_empty() { Vec::new() } else { power_on_card(card, &on_card, batch, fault, sys)? }.into_iter();
     let mut out = Vec::with_capacity(jobs.len());
     for (j, &c) in jobs.iter().zip(&coprime) {
         if c {
@@ -1125,15 +1220,60 @@ pub fn power_checked_general_with(card: &Card, jobs: &[PowerJob], batch: usize, 
 }
 
 /// The chain and check of [`power_checked_general_with`] for jobs whose base is prime to N.
-fn power_on_card(card: &Card, jobs: &[PowerJob], batch: usize, fault: Option<DigitFault>) -> Result<Vec<Power>> {
+fn power_on_card(card: &Card, jobs: &[PowerJob], batch: usize, fault: Option<DigitFault>, sys: Option<Systematic>) -> Result<Vec<Power>> {
     let moduli: Vec<Integer> = jobs.iter().map(|j| j.n.clone()).collect();
     let bases: Vec<u64> = jobs.iter().map(|j| j.a).collect();
     let exps: Vec<Integer> = jobs.iter().map(|j| j.e.clone()).collect();
-    let bits = exps.iter().map(|e| u64::from(e.significant_bits())).max().unwrap_or(1).max(1);
-    let (t, l) = blocks(bits);
+    let (t, l) = exp_blocks(&exps, PRODUCT_COST)?;
     let mut ch = GeneralChain::new_bases(card, &moduli, &bases, batch, l)?;
     if let Some(f) = fault {
         ch.inject(f);
+    }
+    if let Some(s) = sys {
+        ch.systematic(s)?;
+    }
+    checked_chain(&mut ch, &moduli, &bases, &exps, t, l)
+}
+
+/// A batch of residues on the card that steps x ← x²·a^bit per lane: what the checked power needs of a chain (the
+/// general engine's and the three-term path's, `crate::sparse`).
+pub(crate) trait PowerChain {
+    fn used(&self) -> usize;
+    fn failed(&mut self, lane: usize) -> Result<bool>;
+    fn get(&mut self, lane: usize) -> Result<Integer>;
+    fn set(&mut self, lane: usize, x: &Integer) -> Result<()>;
+    fn steps(&mut self, range: std::ops::Range<u64>, bit: &dyn Fn(usize, u64) -> bool) -> Result<()>;
+    fn stats(&self, lane: usize) -> ArithStats;
+}
+
+impl PowerChain for GeneralChain<'_> {
+    fn used(&self) -> usize {
+        GeneralChain::used(self)
+    }
+    fn failed(&mut self, lane: usize) -> Result<bool> {
+        GeneralChain::failed(self, lane)
+    }
+    fn get(&mut self, lane: usize) -> Result<Integer> {
+        GeneralChain::get(self, lane)
+    }
+    fn set(&mut self, lane: usize, x: &Integer) -> Result<()> {
+        GeneralChain::set(self, lane, x)
+    }
+    fn steps(&mut self, range: std::ops::Range<u64>, bit: &dyn Fn(usize, u64) -> bool) -> Result<()> {
+        GeneralChain::steps(self, range, bit)
+    }
+    fn stats(&self, lane: usize) -> ArithStats {
+        GeneralChain::stats(self, lane)
+    }
+}
+
+/// The chain and Gerbicz–Li check of [`power_checked_general_with`] on any [`PowerChain`] whose lanes hold the
+/// moduli, bases and exponents given (bases prime to their N), with blocks (t, L).
+pub(crate) fn checked_chain<C: PowerChain>(ch: &mut C, moduli: &[Integer], bases: &[u64], exps: &[Integer], t: u64, l: u64) -> Result<Vec<Power>> {
+    let bits = exps.iter().map(|e| u64::from(e.significant_bits())).max().unwrap_or(1).max(1);
+    // The conditions of a true check (see `chain_blocks`); refused rather than run unchecked.
+    if t < 2 || t * l < bits || exps.iter().any(|e| u64::from(e.significant_bits()) <= l) {
+        return Err(format!("graphics card: blocks t = {t}, L = {l} do not give a true check for exponents of up to {bits} bits"));
     }
     let used = ch.used();
     let total = t * l;
@@ -1142,7 +1282,7 @@ fn power_on_card(card: &Card, jobs: &[PowerJob], batch: usize, fault: Option<Dig
         let pos = total - 1 - i;
         pos < bits && e.get_bit(pos as u32)
     };
-    let all_failed = |ch: &mut GeneralChain| -> Result<bool> {
+    let all_failed = |ch: &mut C| -> Result<bool> {
         for lane in 0..used {
             if !ch.failed(lane)? {
                 return Ok(false);
@@ -1156,7 +1296,7 @@ fn power_on_card(card: &Card, jobs: &[PowerJob], batch: usize, fault: Option<Dig
     let mut sums: Vec<Integer> = vec![Integer::new(); used];
     for block in 0..t {
         ch.steps((block * l).max(skip)..(block + 1) * l, &|lane, i| bit_of(&exps[lane], i))?;
-        if all_failed(&mut ch)? {
+        if all_failed(ch)? {
             break;
         }
         for lane in 0..used {
@@ -1179,7 +1319,28 @@ fn power_on_card(card: &Card, jobs: &[PowerJob], batch: usize, fault: Option<Dig
     for (lane, x) in lost.iter_mut().enumerate() {
         *x = ch.failed(lane)?;
     }
-    let s_lo: Vec<Integer> = sums.iter().map(|s| Integer::from(s.keep_bits_ref(l as u32))).collect();
+    // The check's own steps take the bits of S_lo except its lowest z; a^(those z bits) is the processor's (a short
+    // power with GMP). So the base enters the identity through the processor as well as the card: a card that
+    // multiplies by a wrong factor at every step, chain and check alike, keeps the chain consistent with itself
+    // (it computes a true power of the wrong base) and would pass a check whose every factor is the card's.
+    // The processor's part is never empty: S mod 2^z, or 2^z where those bits are zero and S_lo reaches 2^z; where
+    // S_lo is 0, S_hi ≥ 1 (an exponent longer than L has a chunk below the last that is not zero) and the base
+    // enters through a^(S_hi). (The hunts' exponents, such as (N − 1)/2 of gm-norm, are sparse: their sums often
+    // end in many zero bits.)
+    let z = l.min(CHECK_BASE_BITS);
+    let low: Vec<Integer> = sums
+        .iter()
+        .map(|s| {
+            let lw = Integer::from(s.keep_bits_ref(z as u32));
+            let s_lo = Integer::from(s.keep_bits_ref(l as u32));
+            if lw == 0u32 && s_lo >= (Integer::from(1) << z as u32) {
+                Integer::from(1) << z as u32
+            } else {
+                lw
+            }
+        })
+        .collect();
+    let s_lo: Vec<Integer> = sums.iter().zip(&low).map(|(s, lw)| Integer::from(s.keep_bits_ref(l as u32)) - lw).collect();
     for lane in (0..used).filter(|&lane| !lost[lane]) {
         let s_hi = Integer::from(&sums[lane] >> l as u32);
         let n = &moduli[lane];
@@ -1188,7 +1349,7 @@ fn power_on_card(card: &Card, jobs: &[PowerJob], batch: usize, fault: Option<Dig
         start %= n;
         ch.set(lane, &start)?;
     }
-    if !all_failed(&mut ch)? {
+    if !all_failed(ch)? {
         ch.steps(0..l, &|lane, i| s_lo[lane].get_bit((l - 1 - i) as u32))?;
     }
     let mut out = Vec::with_capacity(used);
@@ -1202,7 +1363,9 @@ fn power_on_card(card: &Card, jobs: &[PowerJob], batch: usize, fault: Option<Dig
             gmp()
         } else {
             stats.gerbicz_checks = 1;
-            let right = ch.get(lane)?;
+            let mut right = ch.get(lane)?;
+            right *= Integer::from(bases[lane]).pow_mod(&low[lane], n).expect("positive modulus");
+            right %= n;
             if right != d[lane] || d[lane].is_zero() {
                 stats.gerbicz_failures = 1;
                 gmp()
@@ -1269,9 +1432,11 @@ fn in_batches(card: &Card, jobs: &[PowerJob]) -> Result<Vec<Power>> {
 /// The spiral kinds' test (gspiral, gspiral-mirror, gmult, espiral): Fermat's test to base 3 with the verdict of
 /// `kt_core::kind::cm_proof::prp_checked` — true for a probable prime. N below 5 or even is decided on the
 /// processor as that function does (2 and 3 true; 0, 1, 4 and every other even N false; the residue GMP's, 0 for
-/// N = 0), counted as a fallback.
+/// N = 0), and so is an odd N below the floor of [`MIN_BITS`] bits (3^(N−1) mod N with GMP); both counted as a
+/// fallback.
 pub fn fermat_batch(card: &Card, ns: &[Integer]) -> Result<Vec<Outcome<bool>>> {
-    let small = |n: &Integer| *n < 5 || n.is_even();
+    let tiny = |n: &Integer| *n < 5 || n.is_even();
+    let small = |n: &Integer| tiny(n) || n.significant_bits() < MIN_BITS;
     let jobs: Vec<PowerJob> = ns.iter().filter(|n| !small(n)).map(|n| PowerJob { n: n.clone(), a: 3, e: Integer::from(n - 1u32) }).collect();
     let mut got = in_batches(card, &jobs)?.into_iter();
     Ok(ns
@@ -1279,7 +1444,8 @@ pub fn fermat_batch(card: &Card, ns: &[Integer]) -> Result<Vec<Outcome<bool>>> {
         .map(|n| {
             if small(n) {
                 let residue = if *n > 1 { Integer::from(3).pow_mod(&Integer::from(n - 1u32), n).unwrap_or_default() } else { Integer::new() };
-                Outcome { result: *n == 2 || *n == 3, residue, stats: ArithStats { fft_fallbacks: 1, ..ArithStats::default() } }
+                let result = if tiny(n) { *n == 2 || *n == 3 } else { residue == 1u32 };
+                Outcome { result, residue, stats: ArithStats { fft_fallbacks: 1, ..ArithStats::default() } }
             } else {
                 let p = got.next().expect("one result per number on the card");
                 Outcome { result: p.residue == 1u32, residue: p.residue, stats: p.stats }
@@ -1290,7 +1456,8 @@ pub fn fermat_batch(card: &Card, ns: &[Integer]) -> Result<Vec<Outcome<bool>>> {
 
 /// The roof's and gm-norm's test: r = a^((N−1)/2) mod N with each number's base a (Jacobi (a/N) = −1, chosen by the
 /// caller); the result is r = N − 1, which proves N prime (Proth); anything else proves it composite (Euler). Each
-/// N odd, from 3 on.
+/// N odd, of [`MIN_BITS`] bits or more; one number refused (below the floor, above the limit) refuses the whole
+/// call (an error, nothing answered), as on the three-term path.
 pub fn half_power_batch(card: &Card, jobs: &[(Integer, u64)]) -> Result<Vec<Outcome<bool>>> {
     let pj: Vec<PowerJob> = jobs.iter().map(|(n, a)| PowerJob { n: n.clone(), a: *a, e: Integer::from(n - 1u32) >> 1u32 }).collect();
     let got = in_batches(card, &pj)?;
@@ -1313,7 +1480,8 @@ pub enum Cubic {
 }
 
 /// em-norm's test: c = a^((N−1)/3) mod N with each number's base a (2, 5, 7, 11, …, chosen by the caller) and what
-/// it says ([`Cubic`]). Each N odd, from 3 on, with 3 dividing N − 1 (refused otherwise).
+/// it says ([`Cubic`]). Each N odd, of [`MIN_BITS`] bits or more, with 3 dividing N − 1; one number refused refuses
+/// the whole call, as in [`half_power_batch`].
 pub fn third_power_batch(card: &Card, jobs: &[(Integer, u64)]) -> Result<Vec<Outcome<Cubic>>> {
     if let Some((n, _)) = jobs.iter().find(|(n, _)| !Integer::from(n - 1u32).is_divisible_u(3)) {
         return Err(format!("graphics card: N - 1 is not divisible by 3 for N of {} bits", n.significant_bits()));
@@ -1503,8 +1671,11 @@ impl GeneralDevice for GeneralCardDevice {
     fn general_name(&self) -> String {
         self.name.clone()
     }
+    /// N of [`MIN_BITS`] bits or more up to the general engine's limit: every such number is taken by the general
+    /// engine, and those of a sparse shape inside the three-term path's bound go there instead (`crate::sparse`),
+    /// so the answer holds for both. Smaller numbers go to the processor.
     fn takes(&self, bits: u64, a: u64) -> bool {
-        (2..1 << 32).contains(&a) && bits >= 2 && bits <= largest_bits(a.max(HUNT_BASE_MAX), W_MAX)
+        (2..1 << 32).contains(&a) && bits >= u64::from(MIN_BITS) && bits <= largest_bits(a.max(HUNT_BASE_MAX), W_MAX)
     }
     fn batch(&self, bits: u64) -> usize {
         self.card().map_or(1, |c| general_batch(&c, bits, HUNT_BASE_MAX))
@@ -1515,12 +1686,29 @@ impl GeneralDevice for GeneralCardDevice {
     }
     fn half_power(&self, jobs: &[(Integer, u64)]) -> Result<Vec<(bool, ArithStats)>> {
         let card = self.card()?;
-        Ok(half_power_batch(&card, jobs)?.into_iter().map(|o| (o.result, o.stats)).collect())
+        let got = routed(jobs, |js| crate::sparse::half_power_batch(&card, js), |js| half_power_batch(&card, js))?;
+        Ok(got.into_iter().map(|o| (o.result, o.stats)).collect())
     }
     fn third_power(&self, jobs: &[(Integer, u64)]) -> Result<Vec<(Integer, ArithStats)>> {
         let card = self.card()?;
-        Ok(third_power_batch(&card, jobs)?.into_iter().map(|o| (o.residue, o.stats)).collect())
+        let got = routed(jobs, |js| crate::sparse::third_power_batch(&card, js), |js| third_power_batch(&card, js))?;
+        Ok(got.into_iter().map(|o| (o.residue, o.stats)).collect())
     }
+}
+
+/// The jobs the three-term path takes (`crate::sparse::takes`) to `sparse`, the rest to `general`; the results in
+/// the jobs' order.
+fn routed<T>(
+    jobs: &[(Integer, u64)],
+    sparse: impl FnOnce(&[(Integer, u64)]) -> Result<Vec<Outcome<T>>>,
+    general: impl FnOnce(&[(Integer, u64)]) -> Result<Vec<Outcome<T>>>,
+) -> Result<Vec<Outcome<T>>> {
+    let three: Vec<bool> = jobs.par_iter().map(|(n, a)| crate::sparse::takes(n, *a)).collect();
+    let pick = |want: bool| -> Vec<(Integer, u64)> { jobs.iter().zip(&three).filter(|(_, &s)| s == want).map(|(j, _)| j.clone()).collect() };
+    let (sj, gj) = (pick(true), pick(false));
+    let mut s = if sj.is_empty() { Vec::new() } else { sparse(&sj)? }.into_iter();
+    let mut g = if gj.is_empty() { Vec::new() } else { general(&gj)? }.into_iter();
+    Ok(three.iter().map(|&t| if t { s.next() } else { g.next() }.expect("one result per job")).collect())
 }
 
 #[cfg(test)]

@@ -18,6 +18,8 @@ pub mod card;
 pub mod general;
 pub mod model;
 pub mod selftest;
+#[allow(unsafe_code)] // The three-term path's buffers and kernel launches, as in `card`.
+pub mod sparse;
 pub mod trial;
 
 pub use arith::{arith_for, digits_to_int, from_r_form, int_to_digits, r_bits, to_r_form, Arith};

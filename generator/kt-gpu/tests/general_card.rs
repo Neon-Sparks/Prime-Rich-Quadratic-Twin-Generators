@@ -11,8 +11,8 @@ use kt_gpu::card::{devices, Card};
 use kt_gpu::general::{
     blocks, bound, choose, fermat_batch, fermat_checked_general, fermat_checked_general_with, general_batch,
     general_batch_for, general_compiles, general_memory, half_power_batch, largest_bits, model_step, model_trace,
-    modulus_digits, n_limit, power_checked_general, power_checked_general_with, third_power_batch, Cubic, DigitFault,
-    GeneralChain, PowerJob, BATCH_CAP, D_MAX, D_MIN, W_MAX, W_MIN,
+    modulus_digits, n_limit, power_checked_general, power_checked_general_systematic, power_checked_general_with, third_power_batch, Cubic, DigitFault,
+    GeneralChain, PowerJob, Systematic, BATCH_CAP, D_MAX, D_MIN, EXP_MIN_BITS, MIN_BITS, W_MAX, W_MIN,
 };
 use rug::Integer;
 use std::sync::Mutex;
@@ -464,10 +464,10 @@ fn whole_tests_small() {
         assert!(p.is_probably_prime(5) != rug::integer::IsPrime::No, "{} bits: a known prime", p.significant_bits());
     }
     let mut composites = vec![
-        Integer::from(91u32),
-        Integer::from(121u32),
-        Integer::from(1105u32),
-        Integer::from(2465u32),
+        mersenne(67),
+        mersenne(71),
+        (Integer::from(1u32) << 64u32) + 1u32,
+        3u32 * mersenne(89),
         mersenne(1279) + 2u32,
         mersenne(4423) - 2u32,
         roof(1000, 3 * 12345),
@@ -478,6 +478,11 @@ fn whole_tests_small() {
     check_whole(&card, &composites, 3, composites.len());
     check_whole(&card, &composites[..4], 2, 4);
     check_whole(&card, &[mersenne(2203), gm_norm(3041), composites[6].clone()], 5, 3);
+    // Below the floor (64 bits) the card refuses, alone or among others: such numbers are the processor's.
+    for small in [91u32, 121, 1105, 2465] {
+        assert!(fermat_checked_general(&card, &[Integer::from(small)], 3, 1).is_err(), "{small}");
+        assert!(fermat_checked_general(&card, &[mersenne(1279), Integer::from(small)], 3, 2).is_err(), "{small}");
+    }
 }
 
 /// One batch at about 10,000 digits (D = 2048): the Mersenne prime 2^44497 − 1 (13,395 digits), the Gaussian
@@ -636,16 +641,18 @@ fn card_matches_model_with_the_largest_factor() {
     }
 }
 
-/// N sharing a factor with a (gcd(a, N) > 1: 3, 9, 15, 21 and 3·p with a = 3) is not put on the card: GMP's verdict,
-/// counted as a fallback (`fft_fallbacks` 1), never as a failed check; the other numbers of the batch are checked on
-/// the card as usual. A batch of such numbers alone builds no chain. A base at or above N (7 for N = 5, 2^31 − 1 for
-/// N = 7, 1,000,003 for N = 101 and 103) runs on the card and equals GMP; so does N = 5 in a batch with 2^61 − 1.
+/// N sharing a factor with a (gcd(a, N) > 1: 3, 9, 15 and 21 times a prime, with a = 3) is not put on the card:
+/// GMP's verdict, counted as a fallback (`fft_fallbacks` 1), never as a failed check; the other numbers of the batch
+/// are checked on the card as usual. A batch of such numbers alone builds no chain. A base at or above N cannot reach
+/// the card any more (N is at least 2^63, the base below 2^32): N below the floor of 64 bits (5, 7, 101, 2^61 − 1)
+/// is refused, alone or in company.
 #[test]
 fn shared_factor_and_base_above_n() {
     let _g = lock();
     let Some(card) = card() else { return };
     let p = mersenne(127);
-    let mixed = vec![Integer::from(3u32), mersenne(1279), Integer::from(9u32), Integer::from(&p * 3u32), gm_norm(1367), Integer::from(21u32)];
+    let q = mersenne(89);
+    let mixed = vec![Integer::from(&q * 3u32), mersenne(1279), Integer::from(&q * 9u32), Integer::from(&p * 3u32), gm_norm(1367), Integer::from(&p * 21u32)];
     let got = fermat_checked_general(&card, &mixed, 3, mixed.len()).unwrap();
     for (n, v) in mixed.iter().zip(&got) {
         let want = gmp_residue(n, 3);
@@ -654,7 +661,7 @@ fn shared_factor_and_base_above_n() {
         let wanted = if shared { (0, 1, 0) } else { (1, 0, 0) };
         assert_eq!((v.stats.gerbicz_checks, v.stats.fft_fallbacks, v.stats.gerbicz_failures), wanted, "{} bits: {:?}", n.significant_bits(), v.stats);
     }
-    let alone = vec![Integer::from(3u32), Integer::from(15u32)];
+    let alone = vec![Integer::from(&q * 3u32), Integer::from(&q * 15u32)];
     let got = fermat_checked_general(&card, &alone, 3, 2).unwrap();
     for (n, v) in alone.iter().zip(&got) {
         assert_eq!(v.residue, gmp_residue(n, 3));
@@ -662,12 +669,12 @@ fn shared_factor_and_base_above_n() {
     }
     for (ns, a) in [
         (vec![Integer::from(5u32), Integer::from(101u32)], 7u64),
-        (vec![Integer::from(7u32), Integer::from(101u32)], (1 << 31) - 1),
-        (vec![Integer::from(101u32), Integer::from(103u32)], 1_000_003),
-        (vec![mersenne(61), Integer::from(5u32)], 3),
+        (vec![Integer::from(7u32), q.clone()], (1 << 31) - 1),
+        (vec![mersenne(61), mersenne(127)], 3),
     ] {
-        check_whole(&card, &ns, a, ns.len());
+        assert!(fermat_checked_general(&card, &ns, a, ns.len()).is_err(), "{ns:?}: below the floor");
     }
+    assert!(power_checked_general(&card, &[], 4).unwrap().is_empty(), "an empty call");
 }
 
 /// A checked batch whose numbers need different D (16, 64, 256 and 2048 alone): the batch runs at the largest, every
@@ -680,7 +687,7 @@ fn whole_tests_mixed_lengths() {
     while odd.is_divisible_u(3) {
         odd += 2u32;
     }
-    let ns = vec![Integer::from(1105u32), mersenne(1279), gm_norm(3041), mersenne(44497), odd];
+    let ns = vec![mersenne(89), mersenne(1279), gm_norm(3041), mersenne(44497), odd];
     let ds: Vec<usize> = ns.iter().map(|n| choose(n, 3, W_MAX).unwrap().d).collect();
     println!("D alone: {ds:?}");
     assert!(ds.iter().min() < ds.iter().max() && ds.len() > 2, "different lengths");
@@ -851,15 +858,43 @@ fn gmp_power(n: &Integer, a: u64, e: &Integer) -> Integer {
     Integer::from(a).pow_mod(e, n).expect("positive modulus")
 }
 
-/// Whether the counts say the job was checked on the card (gcd(a, N) = 1) or computed by GMP before the chain.
+/// Whether the counts say the job was checked on the card (gcd(a, N) = 1) or computed by GMP before the chain
+/// (a shared factor, or N below the floor where `fermat_batch` decides it on the processor).
 fn assert_counts(n: &Integer, a: u64, st: &kt_core::proof::ArithStats, what: &str) {
-    let shared = Integer::from(n.gcd_ref(&Integer::from(a))) > 1u32;
+    let shared = Integer::from(n.gcd_ref(&Integer::from(a))) > 1u32 || n.significant_bits() < MIN_BITS;
     let got = (st.gerbicz_checks, st.gerbicz_failures, st.fft_fallbacks);
     let want = if shared { (0, 0, 1) } else { (1, 0, 0) };
     assert_eq!(got, want, "{what}: {} bits, a = {a}: {st:?}", n.significant_bits());
 }
 
-/// One batch of 32 jobs on the card against GMP: numbers of 40, 700, 5000 and 12,000 bits (D = 16 to 512 alone, so
+/// A systematic fault, the same at every step of one lane, the check's steps included: a digit's lowest bit cleared
+/// before every step (inside the bound, so no flag) and a wrong factor (base 4 where another is due). At the smallest
+/// size the engine takes and at larger ones, the check fails, GMP answers and the result is GMP's; the clean lane
+/// beside it (the same N, another base) is checked on the card.
+#[test]
+fn systematic_faults_are_caught() {
+    let _g = lock();
+    let Some(card) = card() else { return };
+    let mut rng = Rng(211);
+    for bits in [64u32, 65, 200, 2_000] {
+        let n = rng.odd(bits);
+        let e = Integer::from(&n - 1u32);
+        // Two bases prime to N (a base sharing a factor goes to GMP before the chain), neither 4.
+        let bases: Vec<u64> = [5u64, 7, 11, 13, 17, 19].into_iter().filter(|&a| Integer::from(n.gcd_ref(&Integer::from(a))) == 1u32).take(2).collect();
+        let jobs: Vec<PowerJob> = bases.iter().map(|&a| PowerJob { n: n.clone(), a, e: e.clone() }).collect();
+        let want: Vec<Integer> = jobs.iter().map(|j| gmp_power(&j.n, j.a, &j.e)).collect();
+        for fault in [Systematic::Digit { lane: 0, digit: 1 }, Systematic::Base { lane: 0, base: 4 }] {
+            let got = power_checked_general_systematic(&card, &jobs, 2, fault).unwrap();
+            let what = format!("{bits} bits, {fault:?}");
+            assert_eq!(got[0].residue, want[0], "{what}");
+            assert_eq!((got[0].stats.gerbicz_checks, got[0].stats.gerbicz_failures, got[0].stats.fft_fallbacks), (1, 1, 0), "{what}: caught by the check");
+            assert_eq!(got[1].residue, want[1], "{what}");
+            assert_eq!((got[1].stats.gerbicz_checks, got[1].stats.gerbicz_failures, got[1].stats.fft_fallbacks), (1, 0, 0), "{what}: the clean lane");
+        }
+    }
+}
+
+/// One batch of 32 jobs on the card against GMP: numbers of 64, 700, 5000 and 12,000 bits (D = 16 to 512 alone, so
 /// one batch of mixed lengths), bases 2, 3, 5, 65,537, 1,000,003, 2^31 − 1 and 2^32 − 1 in turn, and exponents
 /// E = 1, E = 2, E = 2^64, E a power of two longer than N, E all ones longer than N, E with long runs (200 ones, 200
 /// zeros, 200 ones), a short random E and a random E longer than N.
@@ -872,7 +907,7 @@ fn power_against_gmp_exponents_and_bases() {
     let runs = (ones(200) << 400u32) + ones(200);
     let bases = [2u64, 3, 5, 65_537, 1_000_003, (1 << 31) - 1, (1u64 << 32) - 1];
     let mut jobs = Vec::new();
-    for bits in [40u32, 700, 5000, 12_000] {
+    for bits in [64u32, 700, 5000, 12_000] {
         let n = rng.odd(bits);
         let exps = [
             Integer::from(1),
@@ -892,7 +927,12 @@ fn power_against_gmp_exponents_and_bases() {
     let got = power_checked_general(&card, &jobs, jobs.len()).unwrap();
     for (j, p) in jobs.iter().zip(&got) {
         assert_eq!(p.residue, gmp_power(&j.n, j.a, &j.e), "{} bits, a = {}, E of {} bits", j.n.significant_bits(), j.a, j.e.significant_bits());
-        assert_counts(&j.n, j.a, &p.stats, "power");
+        if j.e.significant_bits() < EXP_MIN_BITS {
+            // E = 1 and E = 2: a few products, made with GMP (a fallback).
+            assert_eq!((p.stats.gerbicz_checks, p.stats.fft_fallbacks), (0, 1), "E of {} bits", j.e.significant_bits());
+        } else {
+            assert_counts(&j.n, j.a, &p.stats, "power");
+        }
     }
     println!("{} powers in one batch: equal to GMP", jobs.len());
 }
@@ -941,15 +981,15 @@ fn mixed_bases_take_the_largest_bound() {
         println!("D = {d}, bases {bases:?}: card equal to the model");
     }
 
-    let job = |n: u32, a: u64, e: u32| PowerJob { n: Integer::from(n), a, e: Integer::from(e) };
-    assert!(power_checked_general(&card, &[job(101, 3, 0)], 1).is_err(), "E = 0");
-    assert!(power_checked_general(&card, &[job(101, 1, 5)], 1).is_err(), "a = 1");
-    assert!(power_checked_general(&card, &[job(101, 1 << 32, 5)], 1).is_err(), "a = 2^32");
+    let job = |a: u64, e: u32| PowerJob { n: mersenne(89), a, e: Integer::from(e) };
+    assert!(power_checked_general(&card, &[job(3, 0)], 1).is_err(), "E = 0");
+    assert!(power_checked_general(&card, &[job(1, 5)], 1).is_err(), "a = 1");
+    assert!(power_checked_general(&card, &[job(1 << 32, 5)], 1).is_err(), "a = 2^32");
     let mut top = n_limit(&bound(W_MAX, D_MAX, 3).unwrap());
     if top.is_even() {
         top -= 1u32;
     }
-    let jobs = [PowerJob { n: top, a: 3, e: Integer::from(5) }, job(101, big, 5)];
+    let jobs = [PowerJob { n: top, a: 3, e: Integer::from(5) }, job(big, 5)];
     let e = power_checked_general(&card, &jobs, 2).expect_err("N at a = 3's top limit with a larger base in the batch");
     println!("refused: {e}");
 }
@@ -1091,8 +1131,9 @@ fn is_small_prime(a: u64) -> bool {
     a >= 2 && (2..a).take_while(|d| d * d <= a).all(|d| !a.is_multiple_of(d))
 }
 
-/// em-norm's test, c = a^((N−1)/3) mod N: em-norm primes found by GMP (p up to 1500) with base 2 or the first prime
-/// base whose c is not 1 give c² + c + 1 ≡ 0; a prime with a cubic-residue base gives c = 1 (next base);
+/// em-norm's test, c = a^((N−1)/3) mod N: em-norm primes found by GMP (p from 41, above the floor, to 1500)
+/// with base 2 or the first prime base whose c is not 1 give c² + c + 1 ≡ 0; a prime with a cubic-residue base
+/// gives c = 1 (next base);
 /// composites with base 2 are composite (or c = 1); every residue equals GMP's.
 #[test]
 fn third_powers_of_em_norm() {
@@ -1100,7 +1141,7 @@ fn third_powers_of_em_norm() {
     let Some(card) = card() else { return };
     let mut primes = Vec::new();
     let mut comps = Vec::new();
-    for p in (5u32..1500).step_by(2) {
+    for p in (41u32..1500).step_by(2) {
         for plus in [false, true] {
             let n = em_norm(p, plus);
             if n.is_probably_prime(25) != rug::integer::IsPrime::No {

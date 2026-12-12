@@ -8,13 +8,14 @@
 use kt_core::device::{FermatDevice, GeneralDevice};
 use kt_core::family::{Form, Result};
 use kt_core::kind::sparse::{SparseKind, EM_NORM, GM_NORM, ROOF};
-use kt_core::kind::spiral::{SpiralKind, ESPIRAL, GMULT, GSPIRAL, GSPIRAL_MIRROR};
+use kt_core::kind::spiral::{SpiralKind, SpiralParams, ESPIRAL, GMULT, GSPIRAL, GSPIRAL_MIRROR};
 use kt_core::proof::{ArithStats, FermatResult};
 use kt_core::search::{hunt_with, DepthRule, HuntConfig, HuntRecord, ModeSpec, Target};
 use kt_core::sparsehunt::SparseSpec;
 use kt_core::spiralhunt::SpiralSpec;
 use kt_gpu::card::{devices, Card};
-use kt_gpu::general::{check_general, largest_bits, GeneralCardDevice, HUNT_BASE_MAX, W_MAX};
+use kt_gpu::general::{check_general, largest_bits, GeneralCardDevice, HUNT_BASE_MAX, MIN_BITS, W_MAX};
+use kt_gpu::sparse::sparse_numbers_run;
 use rug::Integer;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -132,6 +133,17 @@ fn spiral(kind: &'static SpiralKind, l: u32, b: i64, j: Option<u32>, lo: u64, hi
     Spec::Spiral(SpiralSpec { kind, l: Some(l), b: Some(b), j, lo: Some(lo), hi: Some(hi) })
 }
 
+/// The smallest number of a row's window (the numbers grow with k, p or a there).
+fn smallest(spec: &Spec) -> Integer {
+    match spec {
+        Spec::Sparse(s) => match s.m {
+            Some(m) => s.kind.value(m, s.hi.unwrap() - 1),
+            None => s.kind.value(0, s.lo.unwrap()),
+        },
+        Spec::Spiral(s) => s.kind.value(&SpiralParams { l: s.l.unwrap(), a: s.lo.unwrap() as i64, b: s.b.unwrap(), j: s.j.unwrap_or(0) }),
+    }
+}
+
 fn run(spec: &Spec, name: &str, dev: Option<&dyn FermatDevice>) -> (HuntRecord, PathBuf) {
     let dir = results(name);
     let mut cfg = config("h", &dir);
@@ -152,15 +164,20 @@ fn seven_kinds_on_the_card_as_on_the_processor() {
     let Some(c) = card() else { return };
     let name = c.info().name.clone();
     let dev = GeneralCardDevice::new(c);
+    // Every row's numbers are of 64 bits or more (the card's floor, `general::MIN_BITS`), so the card tests them
+    // all: the smallest of each row is checked below.
     let rows: Vec<(&str, Spec)> = vec![
         ("roof", sparse(&ROOF, Some(40), 3, 3000)),
-        ("gm-norm", sparse(&GM_NORM, None, 3, 1300)),
-        ("em-norm", sparse(&EM_NORM, None, 3, 1300)),
-        ("gspiral", spiral(&GSPIRAL, 4, 118, None, 0, 1500)),
-        ("gspiral-mirror", spiral(&GSPIRAL_MIRROR, 4, 118, None, 0, 1500)),
-        ("gmult", spiral(&GMULT, 4, 104, Some(4), 0, 800)),
-        ("espiral", spiral(&ESPIRAL, 4, 100, None, 50, 800)),
+        ("gm-norm", sparse(&GM_NORM, None, 67, 1300)),
+        ("em-norm", sparse(&EM_NORM, None, 41, 1300)),
+        ("gspiral", spiral(&GSPIRAL, 4, 118, None, 250, 1500)),
+        ("gspiral-mirror", spiral(&GSPIRAL_MIRROR, 4, 118, None, 250, 1500)),
+        ("gmult", spiral(&GMULT, 4, 104, Some(4), 250, 800)),
+        ("espiral", spiral(&ESPIRAL, 4, 100, None, 320, 800)),
     ];
+    for (what, spec) in &rows {
+        assert!(smallest(spec).significant_bits() >= MIN_BITS, "{what}: {} bits", smallest(spec).significant_bits());
+    }
     for (what, spec) in &rows {
         let (cpu, cdir) = run(spec, &format!("cpu_{what}"), None);
         let (got, ddir) = run(spec, &format!("card_{what}"), Some(&dev));
@@ -179,6 +196,39 @@ fn seven_kinds_on_the_card_as_on_the_processor() {
     }
 }
 
+/// The sparse kinds' hunts on the card go through the three-term path (`kt_gpu::sparse`): a gm-norm, an em-norm and
+/// a roof hunt (sizes from about 100 to 2,000 bits, several lengths) give the same record as on the processor, and
+/// every number the card was asked for ran on the three-term path (its counter rose by the session's card tests).
+#[test]
+fn sparse_hunts_take_the_three_term_path() {
+    let _g = lock();
+    let Some(c) = card() else { return };
+    let dev = GeneralCardDevice::new(c);
+    let rows: Vec<(&str, Spec)> = vec![
+        ("gm-norm", sparse(&GM_NORM, None, 89, 1400)),
+        ("em-norm", sparse(&EM_NORM, None, 61, 1300)),
+        ("roof", sparse(&ROOF, Some(300), 3, 4000)),
+    ];
+    for (what, spec) in &rows {
+        assert!(smallest(spec).significant_bits() >= MIN_BITS, "{what}");
+        let (cpu, cdir) = run(spec, &format!("tcpu_{what}"), None);
+        let before = sparse_numbers_run();
+        let (got, ddir) = run(spec, &format!("tcard_{what}"), Some(&dev));
+        let ran = sparse_numbers_run() - before;
+        same(&cpu, &cdir, &got, &ddir, what);
+        let s = &got.sessions[0];
+        assert_eq!(s.card_to_processor, Some(0), "{what}");
+        assert_eq!(Some(ran), s.card_tests, "{what}: every card test on the three-term path");
+        println!(
+            "{what}: {} finds, the largest {} digits; {ran} numbers on the three-term path",
+            got.twins.len(),
+            got.twins.iter().map(|t| t.digits).max().unwrap_or(0)
+        );
+        std::fs::remove_dir_all(&cdir).ok();
+        std::fs::remove_dir_all(&ddir).ok();
+    }
+}
+
 /// Numbers the card refuses (here those above the middle size of the range) are tested on the processor and counted
 /// as handed to it; the record is the processor's. The card's own limit: sizes above the general engine's largest
 /// number are refused, sizes inside it taken.
@@ -190,6 +240,7 @@ fn numbers_the_card_refuses_go_to_the_processor() {
     let top = largest_bits(HUNT_BASE_MAX, W_MAX);
     assert!(top > 3_000_000, "{top}");
     assert!(dev.takes(top, 3) && dev.takes(64, 997) && !dev.takes(top + 1, 3) && !dev.takes(64, 1 << 32) && !dev.takes(64, 1));
+    assert!(!dev.takes(63, 3) && !dev.takes(2, 3), "below the floor of {MIN_BITS} bits: the processor's");
     for (what, spec, mid) in [("gm-norm", sparse(&GM_NORM, None, 3, 1300), 700u64), ("gspiral", spiral(&GSPIRAL, 4, 118, None, 0, 1500), 70)] {
         let refusing = Refusing { inner: &dev, max_bits: mid };
         let (cpu, cdir) = run(&spec, &format!("rcpu_{what}"), None);
