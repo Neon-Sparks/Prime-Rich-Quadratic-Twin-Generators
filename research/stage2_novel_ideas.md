@@ -742,3 +742,13 @@ processor 0.0084 (ratio 39.1). Not pre-registered and not repeated; a guide only
   3^(3p) + 1. Not built; not measured. Status: an idea for the card tuning of 0.9.
 - **Right-angle convolution (Crandall and Fagin, 1994)** may be the closest known tool to the base-z path of the
   spiral kinds; the paper could not be read in the check. Read it before the paper's rewrite.
+
+### Card memory at record sizes (from a question of the author, 12 Dec 2026)
+
+From the memory formulas in the code (`sparse_memory`, `general_memory`; not measured): a number takes about
+22 bytes per transform place on the three-term path and 44 to 58 on the general engine, so about 6 MB and 12 to
+15 MB at a million digits, and about 370 MB and 740 to 970 MB at the largest accepted size (about 76 million
+digits). Most of it is the transform workspace (three primes at twice the length), not the number. Nothing
+accumulates: a batch's memory is reused by the next. **Idea:** let the numbers of a batch share one transform
+workspace and keep only their digits on the card between steps (about a sixth of the memory), at some cost in
+speed, for record sizes and small cards. Not built; belongs with the larger-sizes work after 0.9.
