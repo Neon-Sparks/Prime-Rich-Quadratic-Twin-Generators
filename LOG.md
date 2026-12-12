@@ -1208,3 +1208,26 @@ records hold 24) hunts with given ranges, each used up: 201 finds (212 members),
   of its test hunts: `em-norm` 527 digits, `gm-norm` 301 digits (small test finds). Rough, unregistered: at about
   300 to 390 digits the card hunt makes 21 to 27 tests a second against about 721 on the processor, so the card
   pays only at larger sizes and `--device auto` keeps the processor for these kinds until a measured trial decides.
+
+### 12 Dec 2026: proof audit, checker without GMP, PFGW tried on the base and sparse kinds
+
+- **Audit (separate agent, read-only):** every find of all twenty kinds is proved, written to a certificate, read
+  back and re-checked before it is recorded; no path (processor, card, resume, `kt prove`) records a find without a
+  proof; a card "prime" is always confirmed on the processor first. The checker accepted all 332 existing
+  certificates of the newer formats. Gaps found, none of them a wrong find: program and checker both rest on GMP;
+  thin wrong-certificate tests for several kinds; one wrong label; PFGW commands only for K·2^m ± 1; stale texts.
+- **Built:** `recheck_cert.py --no-gmp` (Python's own integers; automatic without gmpy2; same verdicts); tests that a
+  certificate with one field changed is refused by `kt` and by the checker in both arithmetics (132 refusals in the
+  Python test; `kind/spoiled_tests.rs`); Cipolla's give-up is "not proved"; `software/pfgw_helper.py`.
+- **Checked:** Python tests pass with GMP, with `--no-gmp` and with gmpy2 blocked; kt-core 282 passed; code check
+  clean. Existing certificates (the agent's run): 1,173 up to 20,000 digits OK with GMP, 1,096 up to 2,000 digits OK
+  without; six kt-cert-1 files above 20,000 digits not re-run.
+- **PFGW tried (the yardstick program, run in place):** one small find of each kind made with `kt` 0.7.0 on the
+  processor, then proved again by PFGW from the helper's files: 5788^128+1 (482 digits), 1604^128−1604^64+1 (411),
+  5203^128−5203^64−1 (476), the cyclo pair of b = 50129 at n = 5 (151 digits each), the roof prime
+  2^994 − 2782980261393521436·2^497 + 1 (300), 2^997+2^499+1 (301), 3^659−3^330+1 (315). All eight: "is prime!".
+- **Checker without GMP, rough times (one run each, other work on the PC, unregistered):** about equal near 1,000
+  digits; twin 10,000 digits 8 s with GMP and 2 min without; riesel/proth 10,000 digits 5 s and 1 min; gm-norm 8,288
+  digits 11 s and 1.2 min; em-norm 11,329 digits 36 s and 4 min; gfermat 13,050 digits 50 s and 22 min; spiral 1,000
+  digits 0.7 s and 5 s. Kept out of the guide until a recorded test.
+- **Still open:** the window's "Check again" asks for gmpy2; the spiral kinds have no second proving program.
