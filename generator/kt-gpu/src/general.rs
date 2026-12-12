@@ -34,7 +34,7 @@
 
 use crate::arith::{digits_to_int, int_to_digits, prime_product, rows, Arith, J2, LB, NK, PRIMES};
 use crate::card::{cl_err, general_twiddles, Card};
-use kt_core::device::{DeviceReport, FermatDevice, GeneralDevice};
+use kt_core::device::{FermatDevice, GeneralDevice};
 use kt_core::family::Form;
 use kt_core::proof::{ArithStats, FermatResult};
 use opencl3::command_queue::CommandQueue;
@@ -1534,6 +1534,13 @@ pub fn check_general(card: &Card, ns: &[Integer], bases: &[u64], steps: u64) -> 
         return Err("graphics card: the general engine's check needs one base per number".into());
     }
     let mut ch = GeneralChain::new_bases(card, ns, bases, ns.len(), steps.max(1))?;
+    against_gmp(&mut ch, ns, bases, steps, "the general engine")
+}
+
+/// The pre-hunt check of one chain (any path's) loaded with `ns` and their bases: a random start and random bits per
+/// lane (from a seed made of the numbers), `steps` steps x ← x²·a^bit, each lane compared with GMP; an error in plain
+/// words naming the path (`what`) where a lane differs or is flagged.
+pub(crate) fn against_gmp<C: PowerChain + ?Sized>(ch: &mut C, ns: &[Integer], bases: &[u64], steps: u64, what: &str) -> Result<()> {
     let mut seed = ns.iter().fold(0x51_7CC1_B727_220Au64, |s, n| s ^ u64::from(n.significant_bits()).rotate_left(17) ^ n.to_u64_wrapping());
     let mut next = || {
         seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -1563,8 +1570,8 @@ pub fn check_general(card: &Card, ns: &[Integer], bases: &[u64], steps: u64) -> 
         }
         if ch.failed(lane)? || ch.get(lane)? != want {
             return Err(format!(
-                "graphics card: the general engine differs from GMP after {steps} steps (a number of {} bits, base {}); \
-                 the card's arithmetic is not to be trusted",
+                "graphics card: {what} differs from GMP after {steps} steps (a number of {} bits, base {}); the card's \
+                 arithmetic is not to be trusted",
                 n.significant_bits(),
                 bases[lane]
             ));
@@ -1576,76 +1583,6 @@ pub fn check_general(card: &Card, ns: &[Integer], bases: &[u64], steps: u64) -> 
 /// The share of a test's time spent in its squarings (the rest: the check's products and its last L steps, the
 /// readings and the work on the processor), a rough factor from short runs; the trial's rate is scaled by it.
 pub const GENERAL_WHOLE_TEST_FACTOR: f64 = 0.85;
-
-/// The card's rate from [`general_trial`]: its report and whether the rate is from whole tests (false: from part of
-/// a test, an estimate).
-pub struct GeneralTrial {
-    pub report: DeviceReport,
-    pub whole: bool,
-}
-
-/// A short trial of the card's rate for a hunt whose numbers are like `ns` (a few of the hunt's, one base a), on a
-/// batch of [`general_batch`] numbers (the given ones repeated). A few steps are timed first; when a whole test of
-/// the batch fits in about 3 × `secs` seconds, the batch's whole checked tests are made (Fermat's test to base 3 of
-/// each, as a hunt makes them) and the rate is the batch over their time, measured. Otherwise the batch makes steps
-/// for about `secs` seconds, its last state checked against GMP, and the rate is batch × steps per second / the bits
-/// of the exponent × [`GENERAL_WHOLE_TEST_FACTOR`]: an estimate from part of a test.
-pub fn general_trial(card: &Card, ns: &[Integer], a: u64, secs: f64) -> Result<GeneralTrial> {
-    let bits = ns.iter().map(|n| u64::from(n.significant_bits())).max().ok_or("graphics card: no number for the trial")?;
-    let batch = general_batch(card, bits, HUNT_BASE_MAX);
-    let lanes: Vec<Integer> = (0..batch).map(|i| ns[i % ns.len()].clone()).collect();
-    let mut ch = GeneralChain::new_bases(card, &lanes, &vec![a; batch], batch, 64)?;
-    let d = ch.bound().d;
-    let report = |rate: f64| DeviceReport {
-        name: card.info().name.clone(),
-        batch,
-        arith: format!("general engine, D = {d} digits of 30 bits, three-prime transform of length {}", 2 * d),
-        trial: vec![(batch, rate)],
-        tests_per_second: rate,
-    };
-    let starts: Vec<Integer> = lanes.iter().map(|n| Integer::from(n / 3u32) + 7u32).collect();
-    for (l, x) in starts.iter().enumerate() {
-        ch.set(l, x)?;
-    }
-    let no = |_: usize, _: u64| false;
-    let probe = 8u64;
-    let t = std::time::Instant::now();
-    ch.steps(0..probe, &no)?;
-    ch.get(0)?;
-    let per = t.elapsed().as_secs_f64().max(1e-9) / probe as f64;
-    if per * bits as f64 <= 3.0 * secs {
-        // Whole tests: the batch's checked Fermat tests, their verdicts compared with GMP's.
-        drop(ch);
-        let t = std::time::Instant::now();
-        let got = fermat_batch(card, &lanes)?;
-        let seconds = t.elapsed().as_secs_f64().max(1e-9);
-        for (n, o) in ns.iter().zip(&got) {
-            if o.result != Integer::from(3).pow_mod(&Integer::from(n - 1u32), n).is_ok_and(|r| r == 1u32) {
-                return Err(format!(
-                    "graphics card: the general engine's trial test of a number of {} bits differs from GMP; the card's \
-                     arithmetic is not to be trusted",
-                    n.significant_bits()
-                ));
-            }
-        }
-        return Ok(GeneralTrial { report: report(batch as f64 / seconds), whole: true });
-    }
-    let steps = ((secs / per) as u64).clamp(8, 1_000_000);
-    let t = std::time::Instant::now();
-    ch.steps(0..steps, &no)?;
-    let last = ch.get(batch - 1)?;
-    let seconds = t.elapsed().as_secs_f64().max(1e-9);
-    let total = probe + steps;
-    let want = starts[batch - 1].clone().pow_mod(&(Integer::from(1) << total as u32), &lanes[batch - 1]).expect("positive modulus");
-    if ch.failed(batch - 1)? || last != want {
-        return Err(format!(
-            "graphics card: the general engine's trial differs from GMP after {total} steps (batch {batch}, {bits} bits); \
-             the card's arithmetic is not to be trusted"
-        ));
-    }
-    let rate = batch as f64 * steps as f64 / seconds / bits as f64 * GENERAL_WHOLE_TEST_FACTOR;
-    Ok(GeneralTrial { report: report(rate), whole: false })
-}
 
 // The card as the general device of a hunt of the sparse or spiral family (`kt_core::device::GeneralDevice`): the
 /// batches of [`fermat_batch`], [`half_power_batch`] and [`third_power_batch`], one call at a time.
@@ -1701,36 +1638,49 @@ impl GeneralDevice for GeneralCardDevice {
     /// general engine also fails on are decided on the processor.
     fn fermat3(&self, ns: &[Integer]) -> Result<Vec<(bool, ArithStats)>> {
         let card = self.card()?;
-        let general = |xs: &[Integer]| -> Result<Vec<Outcome<bool>>> { Ok(fermat_batch(&card, xs).unwrap_or_else(|_| fermat_on_processor(xs))) };
-        let routes = crate::spiral::routes(ns, 3);
-        let (mut zs, mut zl, mut gs) = (Vec::new(), Vec::new(), Vec::new());
-        for (n, r) in ns.iter().zip(&routes) {
-            match r {
-                crate::spiral::Route::Lane(l) => {
-                    zs.push(n.clone());
-                    zl.push((**l).clone());
-                }
-                _ => gs.push(n.clone()),
-            }
-        }
-        let mut z = if zs.is_empty() { Vec::new() } else { crate::spiral::fermat_planned_or(&card, &zs, zl, &general).unwrap_or_else(|_| fermat_on_processor(&zs)) }.into_iter();
-        let mut g = if gs.is_empty() { Vec::new() } else { general(&gs)? }.into_iter();
-        Ok(routes
-            .iter()
-            .map(|r| if matches!(r, crate::spiral::Route::Lane(_)) { z.next() } else { g.next() }.expect("one result per number"))
-            .map(|o| (o.result, o.stats))
-            .collect())
+        Ok(fermat3_routed(&card, ns)?.into_iter().map(|o| (o.result, o.stats)).collect())
     }
     fn half_power(&self, jobs: &[(Integer, u64)]) -> Result<Vec<(bool, ArithStats)>> {
         let card = self.card()?;
-        let got = routed(jobs, |js| crate::sparse::half_power_batch(&card, js), |js| half_power_batch(&card, js))?;
-        Ok(got.into_iter().map(|o| (o.result, o.stats)).collect())
+        Ok(half_power_routed(&card, jobs)?.into_iter().map(|o| (o.result, o.stats)).collect())
     }
     fn third_power(&self, jobs: &[(Integer, u64)]) -> Result<Vec<(Integer, ArithStats)>> {
         let card = self.card()?;
-        let got = routed(jobs, |js| crate::sparse::third_power_batch(&card, js), |js| third_power_batch(&card, js))?;
-        Ok(got.into_iter().map(|o| (o.residue, o.stats)).collect())
+        Ok(third_power_routed(&card, jobs)?.into_iter().map(|o| (o.residue, o.stats)).collect())
     }
+}
+
+/// The spiral kinds' test as [`GeneralCardDevice`] makes it (and the card's trial, `crate::huntcard`): the numbers
+/// the base-z path takes (`crate::spiral::routes` with base 3) go there, the rest to the general engine; a number
+/// the base-z path cannot hold goes to the general engine, and only numbers the general engine also fails on are
+/// decided on the processor. The results in the caller's order.
+pub fn fermat3_routed(card: &Card, ns: &[Integer]) -> Result<Vec<Outcome<bool>>> {
+    let general = |xs: &[Integer]| -> Result<Vec<Outcome<bool>>> { Ok(fermat_batch(card, xs).unwrap_or_else(|_| fermat_on_processor(xs))) };
+    let routes = crate::spiral::routes(ns, 3);
+    let (mut zs, mut zl, mut gs) = (Vec::new(), Vec::new(), Vec::new());
+    for (n, r) in ns.iter().zip(&routes) {
+        match r {
+            crate::spiral::Route::Lane(l) => {
+                zs.push(n.clone());
+                zl.push((**l).clone());
+            }
+            _ => gs.push(n.clone()),
+        }
+    }
+    let mut z = if zs.is_empty() { Vec::new() } else { crate::spiral::fermat_planned_or(card, &zs, zl, &general).unwrap_or_else(|_| fermat_on_processor(&zs)) }.into_iter();
+    let mut g = if gs.is_empty() { Vec::new() } else { general(&gs)? }.into_iter();
+    Ok(routes.iter().map(|r| if matches!(r, crate::spiral::Route::Lane(_)) { z.next() } else { g.next() }.expect("one result per number")).collect())
+}
+
+/// The roof's and gm-norm's test as [`GeneralCardDevice`] makes it: the jobs the three-term path takes on it, the
+/// rest on the general engine ([`half_power_batch`]); the results in the jobs' order.
+pub fn half_power_routed(card: &Card, jobs: &[(Integer, u64)]) -> Result<Vec<Outcome<bool>>> {
+    routed(jobs, |js| crate::sparse::half_power_batch(card, js), |js| half_power_batch(card, js))
+}
+
+/// em-norm's test as [`GeneralCardDevice`] makes it, routed as [`half_power_routed`].
+pub fn third_power_routed(card: &Card, jobs: &[(Integer, u64)]) -> Result<Vec<Outcome<Cubic>>> {
+    routed(jobs, |js| crate::sparse::third_power_batch(card, js), |js| third_power_batch(card, js))
 }
 
 /// The jobs the three-term path takes (`crate::sparse::takes`) to `sparse`, the rest to `general`; the results in

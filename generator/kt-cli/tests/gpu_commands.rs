@@ -786,7 +786,11 @@ fn sparse_and_spiral_hunts_on_the_card() {
         };
         let (_, cpu) = finds("cpu");
         let (out, gpu) = finds("gpu");
-        assert!(out.contains("passed its check of the general engine") && out.contains("trial on"), "{out}");
+        // The check and the trial on the path the tests take: gm-norm's numbers on the three-term path, gspiral's on
+        // the base-z path, each with the general engine checked as its fallback.
+        let path = if kind == "gspiral" { "base-z path" } else { "three-term path" };
+        assert!(out.contains(&format!("passed its check of the {path} and of the general engine (its fallback)")) && out.contains("trial on"), "{out}");
+        assert!(out.contains(&format!("the card's arithmetic at this size: {path}, ")), "{out}");
         let ks = |rec: &serde_json::Value| rec["twins"].as_array().unwrap().iter().map(|t| t["k"].as_str().unwrap().to_string()).collect::<Vec<_>>();
         assert_eq!(ks(&gpu), ks(&cpu), "{kind}");
         assert!(!ks(&gpu).is_empty(), "{kind}: no find");
@@ -795,6 +799,7 @@ fn sparse_and_spiral_hunts_on_the_card() {
         assert_eq!((s["device"].as_str(), s["simd"].as_str()), (Some(cards[0].name.as_str()), Some("card")), "{kind}");
         assert!(s["card_tests"].as_u64().unwrap() > 0 && s["card_to_processor"].is_u64(), "{kind}: {s}");
         assert!(gpu["device"]["tests_per_second"].as_f64().unwrap() > 0.0, "{kind}: {gpu}");
+        assert!(gpu["device"]["arith"].as_str().unwrap().starts_with(&format!("{path}, ")), "{kind}: {}", gpu["device"]);
         assert_eq!(gpu["gerbicz_failures"], 0, "{kind}");
         for t in gpu["twins"].as_array().unwrap() {
             let c = dir.join(t["cert"].as_str().unwrap());
@@ -811,6 +816,37 @@ fn sparse_and_spiral_hunts_on_the_card() {
         // Numbers this small: whole tests fit in the trial, so the rate is measured, not estimated from part of one.
         assert_eq!(source, "measured", "{v}");
         println!("{kind}: estimate on the card {:.1} tests/s ({source})", rate.as_f64().unwrap());
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// With a card: a gmult hunt (j = 3: no spiral shape, so no path made for its form) checks and times the card's
+/// general engine only, and says so; the record's arithmetic names the general engine. The record of a roof hunt
+/// names the three-term path.
+#[test]
+fn gmult_on_the_card_names_the_general_engine() {
+    if kt_gpu::devices().is_empty() {
+        println!("skipped: no graphics card");
+        return;
+    }
+    let dir = results("gmult_card");
+    let r = dir.to_str().unwrap();
+    let rows: [(&str, Vec<&str>, &str, &str); 2] = [
+        ("gmult", vec!["--l", "64", "--b", "104", "--j", "3", "--a-lo", "7777", "--a-hi", "7900"], "the general engine at", "general engine, D = "),
+        ("roof", vec!["--digits", "1000"], "the three-term path and of the general engine (its fallback) at", "three-term path, D = "),
+    ];
+    for (kind, range, checked, arith) in rows {
+        let o = kt(&[&["hunt", "record", "--kind", kind][..], &range, &["--max-tests", "8", "--depth", "65536", "--tag", kind, "--results", r, "--device", "gpu"]].concat(), false);
+        let out = text(&o);
+        println!("{out}");
+        assert_eq!(o.status.code(), Some(0), "{kind}: {out}");
+        assert!(out.contains(&format!("passed its check of {checked}")), "{kind}: {out}");
+        assert!(out.contains(&format!("the card's arithmetic at this size: {arith}")), "{kind}: {out}");
+        if kind == "gmult" {
+            assert!(!out.contains("base-z path") && !out.contains("three-term path"), "{out}");
+        }
+        let rec = record(&dir, kind);
+        assert!(rec["device"]["arith"].as_str().unwrap().starts_with(arith), "{kind}: {}", rec["device"]);
     }
     std::fs::remove_dir_all(&dir).ok();
 }
