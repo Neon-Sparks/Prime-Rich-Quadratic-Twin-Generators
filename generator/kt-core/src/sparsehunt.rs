@@ -40,7 +40,11 @@
 use crate::family::Result;
 use crate::kind::base::is_prime_u64;
 use crate::kind::sparse::{SparseForm, SparseKind, P_MAX, ROOF_K_LIMIT};
-use crate::kind::sparse_proof::{prove_find, test_member, CheckStats, Verdict};
+use crate::device::{decided_on_device, GeneralDevice};
+use crate::device::{card_error_notes, FailureRule, CARD_ERRORS};
+use crate::kind::sparse_proof::{proth_base, prove_find, test_member, verify_sparse_certificate, CheckStats, SparseCertificate, Verdict};
+use crate::proof::ArithStats;
+use rug::Integer;
 use crate::search::{
     auto_batch, emit_in, median, permute, progress_fields, read_record, remove_if_there, say_in, settings_diff,
     sieve_fields, window_seed, window_sieve_file, write_atomic, write_record, DepthRule, HuntConfig, HuntRecord, Rejected,
@@ -704,6 +708,188 @@ pub fn test_candidate(kind: &SparseKind, level: u32, c: u64) -> Result<SparseOut
     })
 }
 
+/// Candidates tested on a general device ([`test_on_device`]): per candidate its outcome, the device's counts,
+/// whether the device's answer is the verdict (false: the processor's test gave it), and the powers the device made
+/// and decided for it and those it handed to the processor (refused, flagged, a failed check, or a device error),
+/// added to the session's counts when the candidate is applied; over the batch, the errors of the device's calls.
+pub struct DeviceTested {
+    pub outs: Vec<Result<SparseOutcome>>,
+    pub arith: Vec<ArithStats>,
+    pub on_device: Vec<bool>,
+    pub made: Vec<u64>,
+    pub handed: Vec<u64>,
+    pub errors: Vec<String>,
+}
+
+/// The tests of `cs` with the powers on the device: the base chosen on the processor as in
+/// [`crate::kind::sparse_proof::test_member`] (roof and gm-norm: a of Jacobi −1, then a^((N−1)/2) on the device;
+/// em-norm: the primes from 2 other than 3 in turn, a dividing N found on the processor, a^((N−1)/3) on the device
+/// and c = 1 sending the candidate to the next base in the next round). A candidate the device does not take, or
+/// whose call fails (an error, or fewer answers than numbers), is tested on the processor from the start; once
+/// `errors_left` calls have failed the device is not called again and every open candidate goes to the processor.
+/// A composite that the choice of the base decides (a common factor, a square) needs no power and is counted by
+/// neither count. The verdicts are those of the processor's test, the same powers being made; a "prime" is
+/// confirmed with GMP before it is recorded (in the hunt).
+pub fn test_on_device(
+    kind: &SparseKind,
+    level: u32,
+    cs: &[u64],
+    dev: &dyn GeneralDevice,
+    pool: &rayon::ThreadPool,
+    errors_left: usize,
+) -> DeviceTested {
+    struct Slot {
+        n: Integer,
+        bits: u64,
+        a: u32,
+        next: usize,
+        stats: ArithStats,
+        secs: f64,
+        out: Option<Result<SparseOutcome>>,
+        cpu: bool,
+        made: u64,
+        handed: u64,
+    }
+    let em = kind.form() == SparseForm::EmNorm;
+    let bases: Vec<u32> = if em { crate::kind::sparse_proof::em_bases().collect() } else { Vec::new() };
+    let mut errors: Vec<String> = Vec::new();
+    let done = |prime: Option<u32>, st: &ArithStats, secs: f64| {
+        Some(Ok(SparseOutcome { prime, stats: CheckStats { checks: st.gerbicz_checks, failures: st.gerbicz_failures }, seconds: secs }))
+    };
+    let mut slots: Vec<Slot> = cs
+        .iter()
+        .map(|&c| {
+            let mut s = Slot {
+                n: Integer::new(),
+                bits: 0,
+                a: 0,
+                next: 0,
+                stats: ArithStats::default(),
+                secs: 0.0,
+                out: None,
+                cpu: false,
+                made: 0,
+                handed: 0,
+            };
+            if let Err(e) = kind.check(level, c) {
+                s.out = Some(Err(e));
+                return s;
+            }
+            s.n = kind.value(level, c);
+            s.bits = u64::from(s.n.significant_bits());
+            if !em {
+                match proth_base(kind, &s.n) {
+                    Err(e) => s.out = Some(Err(e)),
+                    Ok(None) => s.out = done(None, &s.stats, 0.0),
+                    Ok(Some(a)) => s.a = a,
+                }
+            }
+            s
+        })
+        .collect();
+    loop {
+        // This round's powers: each open candidate with its base (em-norm: the next base not dividing N).
+        let mut round = Vec::new();
+        for (i, s) in slots.iter_mut().enumerate() {
+            if s.out.is_some() || s.cpu {
+                continue;
+            }
+            if em {
+                let Some(&a) = bases.get(s.next) else {
+                    s.out = Some(Err(format!(
+                        "every prime base up to {} other than 3 is a cubic residue (c = 1): no verdict",
+                        crate::kind::sparse_proof::MAX_BASE
+                    )));
+                    continue;
+                };
+                if s.n.is_divisible_u(a) {
+                    s.out = done(None, &s.stats, s.secs);
+                    continue;
+                }
+                s.a = a;
+            }
+            if errors.len() < errors_left && dev.takes(s.bits, u64::from(s.a)) {
+                round.push(i);
+            } else {
+                s.cpu = true;
+                s.handed += 1;
+            }
+        }
+        if round.is_empty() {
+            break;
+        }
+        let per = dev.batch(round.iter().map(|&i| slots[i].bits).max().unwrap_or(0)).max(1);
+        for chunk in round.chunks(per) {
+            let answers = if errors.len() >= errors_left {
+                None
+            } else {
+                let jobs: Vec<(Integer, u64)> = chunk.iter().map(|&i| (slots[i].n.clone(), u64::from(slots[i].a))).collect();
+                let t = Instant::now();
+                let answers: Result<Vec<(Option<Integer>, bool, ArithStats)>> = if em {
+                    dev.third_power(&jobs).map(|v| v.into_iter().map(|(c, st)| (Some(c), false, st)).collect())
+                } else {
+                    dev.half_power(&jobs).map(|v| v.into_iter().map(|(m1, st)| (None, m1, st)).collect())
+                };
+                let each = t.elapsed().as_secs_f64() / chunk.len() as f64;
+                match answers {
+                    Ok(v) if v.len() == chunk.len() => Some((v, each)),
+                    // A device error (or a short answer): kept for the hunt to say.
+                    Ok(v) => {
+                        errors.push(format!("the device gave {} answers for {} numbers", v.len(), chunk.len()));
+                        None
+                    }
+                    Err(e) => {
+                        errors.push(e);
+                        None
+                    }
+                }
+            };
+            let Some((answers, each)) = answers else {
+                // These candidates are tested on the processor.
+                for &i in chunk {
+                    slots[i].cpu = true;
+                    slots[i].handed += 1;
+                }
+                continue;
+            };
+            for (&i, (c, minus_one, st)) in chunk.iter().zip(answers) {
+                let s = &mut slots[i];
+                s.stats.add(&st);
+                s.secs += each;
+                if decided_on_device(&st) {
+                    s.made += 1;
+                } else {
+                    s.handed += 1;
+                }
+                match c {
+                    None => s.out = done(minus_one.then_some(s.a), &s.stats, s.secs),
+                    Some(c) if c == 1u32 => s.next += 1,
+                    Some(c) => {
+                        let cube_root_of_one = (Integer::from(c.square_ref()) + &c + 1u32).is_divisible(&s.n);
+                        s.out = done(cube_root_of_one.then_some(s.a), &s.stats, s.secs);
+                    }
+                }
+            }
+        }
+    }
+    // The candidates for the processor, in parallel; the device's checks before a fallback stay counted.
+    let cpu: Vec<usize> = (0..slots.len()).filter(|&i| slots[i].cpu && slots[i].out.is_none()).collect();
+    let outs: Vec<Result<SparseOutcome>> = pool.install(|| cpu.par_iter().map(|&i| test_candidate(kind, level, cs[i])).collect());
+    for (&i, out) in cpu.iter().zip(outs) {
+        let s = &mut slots[i];
+        s.out = Some(out.map(|mut o| {
+            o.stats.add(CheckStats { checks: s.stats.gerbicz_checks, failures: s.stats.gerbicz_failures });
+            o
+        }));
+    }
+    let on_device = slots.iter().map(|s| !s.cpu).collect();
+    let arith = slots.iter().map(|s| s.stats).collect();
+    let made = slots.iter().map(|s| s.made).collect();
+    let handed = slots.iter().map(|s| s.handed).collect();
+    let outs = slots.into_iter().map(|s| s.out.unwrap_or_else(|| Err("a candidate left without a verdict".into()))).collect();
+    DeviceTested { outs, arith, on_device, made, handed, errors }
+}
+
 /// The candidates whose test is timed: up to 3 of the kind from the middle of the window on (then before it), so
 /// that over a range of p that spans many sizes the time is that of a p inside the range, not of its smallest.
 pub fn timed_candidates(plan: &SparsePlan) -> Vec<u64> {
@@ -793,9 +979,11 @@ pub fn count_text(kind: &SparseKind, n: u64) -> String {
 /// The line that says plainly where the tests run and how the finds are proved.
 pub fn path_line(kind: &SparseKind) -> String {
     format!(
-        "kind {} runs on the processor only, with GMP: one test per candidate, {}, which is also the proof \
+        "kind {} runs on the processor with GMP: one test per candidate, {}, which is also the proof \
          (every {} under the Gerbicz check); every prime gets a certificate that is re-checked by a second \
-         route. The graphics card does not take this kind",
+         route. With --device gpu the graphics card makes the power of each test (under the Gerbicz-Li check, the \
+         base chosen on the processor); a prime it reports is recorded only when its certificate is confirmed with \
+         GMP, and a number it refuses or fails is tested on the processor",
         kind.name(),
         kind.proof_name(),
         if kind.radix() == 3 { "cubing" } else { "squaring" }
@@ -834,7 +1022,13 @@ fn progress_line(kind: &SparseKind, rec: &HuntRecord, session_tests: u64, secs: 
 }
 
 /// The hunt of the sparse family once [`crate::search::hunt_with`] holds the tag's lock; see the module notes.
-pub(crate) fn hunt_sparse_locked(cfg: &HuntConfig, spec: &SparseSpec, stop: &AtomicBool, by_control: &AtomicBool) -> Result<HuntRecord> {
+pub(crate) fn hunt_sparse_locked(
+    cfg: &HuntConfig,
+    spec: &SparseSpec,
+    stop: &AtomicBool,
+    by_control: &AtomicBool,
+    card: Option<&dyn GeneralDevice>,
+) -> Result<HuntRecord> {
     let t0 = Instant::now();
     let started_utc = crate::proof::utc_now();
     let say = |s: &str| say_in(cfg, s);
@@ -968,7 +1162,8 @@ pub(crate) fn hunt_sparse_locked(cfg: &HuntConfig, spec: &SparseSpec, stop: &Ato
             fermat_prp: 0,
             fermat_pseudoprimes: 0,
             trial: None,
-            device: None,
+            // The device the hunt was made on, as for the base kinds: kept when a later session uses another.
+            device: card.and(cfg.device_report.clone()),
             windows: Vec::new(),
         };
         say(&format!(
@@ -995,13 +1190,24 @@ pub(crate) fn hunt_sparse_locked(cfg: &HuntConfig, spec: &SparseSpec, stop: &Ato
     let mut survivors = sieve.survivors();
     drop(sieve);
     let pool = rayon::ThreadPoolBuilder::new().num_threads(cfg.threads).build().map_err(|e| format!("thread pool: {e}"))?;
-    let batch = cfg.batch.unwrap_or_else(|| auto_batch(cfg.threads, rec.t_test));
+    let batch = cfg.batch.unwrap_or_else(|| {
+        // On a card at least one of its batches at the window's largest size.
+        let bits = (rec.pair_digits[1] as f64 * std::f64::consts::LOG2_10).ceil() as u64 + 1;
+        auto_batch(cfg.threads, rec.t_test).max(card.map_or(0, |d| d.batch(bits)))
+    });
     if let Some(p) = &cfg.progress {
         p.stage("testing");
     }
     let tl0 = Instant::now();
     let prior_test = rec.test_seconds;
     let tests0 = rec.first_tests();
+    // The powers of this session the card made and decided, and those it handed to the processor.
+    let card_made = std::cell::Cell::new(0u64);
+    let card_handed = std::cell::Cell::new(0u64);
+    // The card's failed calls in this session (each said once); at CARD_ERRORS the rest of the session runs on the
+    // processor. The failed checks of the card's powers stop the hunt by the rule of the K*2^m hunts.
+    let mut card_errors = 0usize;
+    let mut rule = FailureRule::new();
     let (mut last_ckpt, mut last_prog) = (Instant::now(), Instant::now());
     let mut printed_at = None;
     let save = |rec: &mut HuntRecord, status: &str| -> Result<()> {
@@ -1018,10 +1224,10 @@ pub(crate) fn hunt_sparse_locked(cfg: &HuntConfig, spec: &SparseSpec, stop: &Ato
         seconds: t0.elapsed().as_secs_f64(),
         stop,
         spot_check: 0,
-        simd: String::new(),
-        device: "cpu".into(),
-        card_tests: None,
-        card_to_processor: None,
+        simd: if card.is_some() { "card".into() } else { String::new() },
+        device: card.map_or_else(|| "cpu".into(), |d| d.general_name()),
+        card_tests: card.map(|_| card_made.get()),
+        card_to_processor: card.map(|_| card_handed.get()),
     };
     let fail = |rec: &mut HuntRecord, e: String| -> String {
         rec.sessions.push(session(rec, format!("error: {e}")));
@@ -1066,8 +1272,24 @@ pub(crate) fn hunt_sparse_locked(cfg: &HuntConfig, spec: &SparseSpec, stop: &Ato
             if let Some(mx) = cfg.max_tests {
                 end = end.min(start + (mx - rec.first_tests()) as usize);
             }
-            let outs: Vec<Result<SparseOutcome>> =
-                pool.install(|| order[start - base..end - base].par_iter().map(|&c| test_candidate(kind, level, c)).collect());
+            let cs = &order[start - base..end - base];
+            let tested = card.map(|dev| test_on_device(kind, level, cs, dev, &pool, CARD_ERRORS.saturating_sub(card_errors)));
+            if let (Some(t), Some(dev)) = (&tested, card) {
+                // Each failed call of the card said once, with its text; its numbers went to the processor.
+                for (code, msg) in card_error_notes(&dev.general_name(), &t.errors, &mut card_errors) {
+                    eprintln!("[{}] WARNING: {msg}", cfg.tag);
+                    emit("warning", serde_json::json!({ "code": code, "message": msg }));
+                }
+            }
+            // On the processor: the same shape, nothing on a device.
+            let DeviceTested { outs, arith, on_device, made, handed, .. } = tested.unwrap_or_else(|| DeviceTested {
+                outs: pool.install(|| cs.par_iter().map(|&c| test_candidate(kind, level, c)).collect()),
+                arith: vec![ArithStats::default(); cs.len()],
+                on_device: vec![false; cs.len()],
+                made: vec![0; cs.len()],
+                handed: vec![0; cs.len()],
+                errors: Vec::new(),
+            });
             for (j, out) in outs.into_iter().enumerate() {
                 let idx = start + j;
                 let c = order[idx - base];
@@ -1075,65 +1297,100 @@ pub(crate) fn hunt_sparse_locked(cfg: &HuntConfig, spec: &SparseSpec, stop: &Ato
                     Ok(o) => o,
                     Err(e) => return Err(fail(&mut rec, format!("{} = {c} (position {idx}): {e}", kind.param()))),
                 };
-                let before = (rec.next_index, rec.tests_plus, rec.fermat_prp, rec.gerbicz_checks, rec.gerbicz_failures);
+                let before = (rec.next_index, rec.tests_plus, rec.fermat_prp, rec.gerbicz_checks, rec.gerbicz_failures, rec.fft_fallbacks, rec.max_fft_error);
+                let card_before = (card_made.get(), card_handed.get());
+                // The card's counts are those of the candidates applied, so that a candidate not applied (a target
+                // reached in the batch, an error) is counted once, when a resume tests it.
+                card_made.set(card_made.get() + made[j]);
+                card_handed.set(card_handed.get() + handed[j]);
                 rec.gerbicz_checks += out.stats.checks;
                 rec.gerbicz_failures += out.stats.failures;
+                rec.fft_fallbacks += arith[j].fft_fallbacks;
+                rec.max_fft_error = rec.max_fft_error.max(arith[j].max_error);
                 rec.tests_plus += 1;
                 rec.next_index = idx as u64 + 1;
-                let Some(a) = out.prime else { continue };
-                rec.fermat_prp += 1;
-                let name = cert_name(&cfg.tag, kind, level, c);
-                let text = kind.text(level, c);
-                match prove_find(kind, level, c, a, out.seconds, &certs.join(&name)) {
-                    Ok(()) => {
-                        let digits = kind.digits(level, c);
-                        say(&format!("[{}] prime proven: {text} ({digits} digits)", cfg.tag));
-                        if cfg.progress.as_ref().is_some_and(|p| p.json()) {
-                            emit(
-                                "find",
-                                serde_json::json!({
-                                    "kind": kind.name(),
-                                    kind.param(): c,
-                                    "m": (kind.form() == SparseForm::Roof).then_some(level),
-                                    "digits": digits,
-                                    "index": idx,
-                                    "text": text,
-                                    "members": [serde_json::json!({
-                                        "label": kind.member_label(c),
-                                        "text": text,
+                let undo = |rec: &mut HuntRecord| {
+                    (rec.next_index, rec.tests_plus, rec.fermat_prp, rec.gerbicz_checks, rec.gerbicz_failures, rec.fft_fallbacks, rec.max_fft_error) = before;
+                    card_made.set(card_before.0);
+                    card_handed.set(card_before.1);
+                };
+                if let Some(a) = out.prime {
+                    rec.fermat_prp += 1;
+                    let text = kind.text(level, c);
+                    // A "prime" from the device that GMP does not confirm (the certificate's check over the whole
+                    // exponent, in memory) is an error of the device: the hunt stops and says so; it is neither
+                    // recorded as a find nor dropped. Any later failure (writing or reading back the certificate) is
+                    // handled as on the processor.
+                    if on_device[j] && !verify_sparse_certificate(&SparseCertificate::new(kind, level, c, a, out.seconds)) {
+                        undo(&mut rec);
+                        return Err(fail(
+                            &mut rec,
+                            format!(
+                                "the graphics card answered that {text} is prime, and GMP on the processor does not confirm it; \
+                                 the card and GMP disagree, so nothing is recorded for {} = {c}; the hunt can go on with --device cpu",
+                                kind.param()
+                            ),
+                        ));
+                    }
+                    let name = cert_name(&cfg.tag, kind, level, c);
+                    match prove_find(kind, level, c, a, out.seconds, &certs.join(&name)) {
+                        Ok(()) => {
+                            let digits = kind.digits(level, c);
+                            say(&format!("[{}] prime proven: {text} ({digits} digits)", cfg.tag));
+                            if cfg.progress.as_ref().is_some_and(|p| p.json()) {
+                                emit(
+                                    "find",
+                                    serde_json::json!({
+                                        "kind": kind.name(),
+                                        kind.param(): c,
+                                        "m": (kind.form() == SparseForm::Roof).then_some(level),
                                         "digits": digits,
-                                        "proof": kind.proof_name(),
-                                    })],
-                                    "certificate": format!("certs/{name}"),
-                                    "certificate_path": certs.join(&name).display().to_string(),
-                                    "rechecked": true,
-                                    "seconds": out.seconds,
-                                    "finds": rec.twins.len() + 1,
-                                }),
-                            );
+                                        "index": idx,
+                                        "text": text,
+                                        "members": [serde_json::json!({
+                                            "label": kind.member_label(c),
+                                            "text": text,
+                                            "digits": digits,
+                                            "proof": kind.proof_name(),
+                                        })],
+                                        "certificate": format!("certs/{name}"),
+                                        "certificate_path": certs.join(&name).display().to_string(),
+                                        "rechecked": true,
+                                        "seconds": out.seconds,
+                                        "finds": rec.twins.len() + 1,
+                                    }),
+                                );
+                            }
+                            rec.twins.push(Twin {
+                                k: c.to_string(),
+                                m: if kind.form() == SparseForm::Roof { level } else { c as u32 },
+                                c: None,
+                                digits,
+                                cert: format!("certs/{name}"),
+                                seconds: out.seconds,
+                                index: idx as u64,
+                                status: "proven".into(),
+                            });
                         }
-                        rec.twins.push(Twin {
-                            k: c.to_string(),
-                            m: if kind.form() == SparseForm::Roof { level } else { c as u32 },
-                            c: None,
-                            digits,
-                            cert: format!("certs/{name}"),
-                            seconds: out.seconds,
-                            index: idx as u64,
-                            status: "proven".into(),
-                        });
+                        Err(e) if e.contains(crate::progress::DISK_FULL) => {
+                            undo(&mut rec);
+                            return Err(fail(&mut rec, e));
+                        }
+                        Err(e) => {
+                            eprintln!("[{}] WARNING: prime {text} not recorded as proven: {e}", cfg.tag);
+                            emit(
+                                "warning",
+                                serde_json::json!({ "code": "find_not_proven", "message": format!("prime {text} not recorded as proven: {e}") }),
+                            );
+                            rec.rejected.push(Rejected { k: c.to_string(), m: level, index: idx as u64, reason: e });
+                        }
                     }
-                    Err(e) if e.contains(crate::progress::DISK_FULL) => {
-                        (rec.next_index, rec.tests_plus, rec.fermat_prp, rec.gerbicz_checks, rec.gerbicz_failures) = before;
+                }
+                // The card's failed checks, by the rule of the K*2^m hunts (the candidate itself is applied: it was
+                // tested again on the processor).
+                if let Some(dev) = card {
+                    if let Err(e) = rule.feed(arith[j].gerbicz_failures, &dev.general_name()) {
                         return Err(fail(&mut rec, e));
-                    }
-                    Err(e) => {
-                        eprintln!("[{}] WARNING: prime {text} not recorded as proven: {e}", cfg.tag);
-                        emit(
-                            "warning",
-                            serde_json::json!({ "code": "find_not_proven", "message": format!("prime {text} not recorded as proven: {e}") }),
-                        );
-                        rec.rejected.push(Rejected { k: c.to_string(), m: level, index: idx as u64, reason: e });
                     }
                 }
                 if finds_done(&rec) {
@@ -1745,5 +2002,354 @@ mod tests {
             assert!(SparseSieve::load(&path).unwrap_err().contains("checksum"));
         }
         std::fs::remove_dir_all(&results).ok();
+    }
+
+    use crate::device::gmp_general::{comparable, GmpGeneral};
+    use crate::device::FermatDevice;
+    use crate::search::HuntConfig;
+
+    /// The lines of a certificate without those of the run (found, seconds, program).
+    fn cert_lines(path: &Path) -> Vec<String> {
+        std::fs::read_to_string(path)
+            .unwrap()
+            .lines()
+            .filter(|l| !["found", "seconds", "program"].iter().any(|k| l.starts_with(k)))
+            .map(String::from)
+            .collect()
+    }
+
+    /// A hunt of `spec` on the device `dev` (or the processor) under its own tag.
+    fn hunt_on(spec: SparseSpec, name: &str, dev: Option<&GmpGeneral>) -> (Result<HuntRecord>, PathBuf) {
+        let results = temp_results(name);
+        let rec = hunt_in(&config(spec, "h", &results), dev);
+        (rec, results)
+    }
+
+    /// A hunt (or its resume) of `cfg` on the device `dev`, or on the processor.
+    fn hunt_in(cfg: &HuntConfig, dev: Option<&GmpGeneral>) -> Result<HuntRecord> {
+        crate::search::hunt_with(cfg, &AtomicBool::new(false), dev.map(|d| d as &dyn FermatDevice))
+    }
+
+    /// The same record on the processor and on a device apart from the fields that may differ (the list pinned in
+    /// [`comparable`], as the user guide gives it), the same certificates apart from the lines of the run, and what is
+    /// known of the fields that differ: no failed check, flagged digit or error of the transform on the processor;
+    /// on the device a check per power it made at least, and a failed check or flagged digit only on a power it
+    /// handed to the processor. Sessions are compared when both records have as many.
+    fn same_hunt(cpu: &HuntRecord, cpu_dir: &Path, dev: &HuntRecord, dev_dir: &Path, what: &str) {
+        assert!(!cpu.twins.is_empty(), "{what}: no find to compare");
+        let sessions = cpu.sessions.len() == dev.sessions.len();
+        assert_eq!(comparable(cpu, sessions), comparable(dev, sessions), "{what}");
+        for (a, b) in cpu.twins.iter().zip(&dev.twins) {
+            assert_eq!(cert_lines(&cpu_dir.join(&a.cert)), cert_lines(&dev_dir.join(&b.cert)), "{what}");
+        }
+        assert_eq!((cpu.gerbicz_failures, cpu.fft_fallbacks, cpu.max_fft_error), (0, 0, 0.0), "{what}");
+        let made: u64 = dev.sessions.iter().filter_map(|s| s.card_tests).sum();
+        let handed: u64 = dev.sessions.iter().filter_map(|s| s.card_to_processor).sum();
+        assert!(dev.gerbicz_checks >= made, "{what}: {} checks, {made} powers", dev.gerbicz_checks);
+        assert!(dev.gerbicz_failures + dev.fft_fallbacks <= handed, "{what}");
+    }
+    /// 0.8.0: each sparse kind hunted with its powers on a device (here GMP behind the device's interface, in batches
+    /// of 7) finds what the processor finds, with the same certificates and counts; the session says the device and
+    /// how many powers it made and handed back. A device that refuses numbers above a size, or fails on some calls,
+    /// gives the same record, the numbers it did not decide counted as handed to the processor.
+    #[test]
+    fn device_hunts_match_the_processor() {
+        let cases: [(&'static SparseKind, Option<u32>, u64, u64); 3] =
+            [(&ROOF, Some(40), 3, 3000), (&GM_NORM, None, 3, 700), (&EM_NORM, None, 3, 700)];
+        for (kind, m, lo, hi) in cases {
+            let spec = ranged(kind, m, lo, hi);
+            let (cpu, cpu_dir) = hunt_on(spec, &format!("dcpu_{}", kind.name()), None);
+            let cpu = cpu.unwrap();
+            assert_eq!((cpu.sessions[0].device.as_str(), cpu.sessions[0].card_tests), ("cpu", None));
+            // Every power on the device.
+            let dev = GmpGeneral::new(7);
+            let (got, dir) = hunt_on(spec, &format!("dall_{}", kind.name()), Some(&dev));
+            let got = got.unwrap();
+            same_hunt(&cpu, &cpu_dir, &got, &dir, kind.name());
+            let s = &got.sessions[0];
+            assert_eq!((s.device.as_str(), s.simd.as_str(), s.card_to_processor), ("gmp-general", "card", Some(0)), "{}", kind.name());
+            assert_eq!(s.card_tests, Some(*dev.asked.lock().unwrap() as u64), "{}", kind.name());
+            assert!(s.card_tests.unwrap() >= got.tests_plus, "{}: a power per test at least", kind.name());
+            if kind.form() == SparseForm::EmNorm {
+                // Every find of this range is decided by base 2, so the next round of bases is shown with a device
+                // that answers c = 1 (a cubic residue) for base 2: the same primes, each proved with a later base and
+                // its certificate checked again.
+                let one = GmpGeneral { one_for_base: Some(2), ..GmpGeneral::new(7) };
+                let (later, ldir) = hunt_on(spec, "dlater_em-norm", Some(&one));
+                let later = later.unwrap();
+                let ks = |r: &HuntRecord| r.twins.iter().map(|t| t.k.clone()).collect::<Vec<_>>();
+                assert_eq!(ks(&later), ks(&cpu));
+                for t in &later.twins {
+                    let c = SparseCertificate::from_text(&std::fs::read_to_string(ldir.join(&t.cert)).unwrap()).unwrap();
+                    assert!(c.a > 2 && verify_sparse_certificate(&c), "p = {}: base {}", t.k, c.a);
+                }
+                assert!(later.sessions[0].card_tests.unwrap() > got.sessions[0].card_tests.unwrap());
+                std::fs::remove_dir_all(&ldir).ok();
+            }
+            std::fs::remove_dir_all(&dir).ok();
+            // Refused above a size, and calls 0 and 2 failing: the same record, the rest on the processor.
+            let mid_bits = u64::from(kind.value(m.unwrap_or(0), plan_sparse(&target(0, 0), &spec).unwrap().c_of(cpu.candidates / 2)).significant_bits());
+            let dev = GmpGeneral { max_bits: Some(mid_bits), fail_calls: [0, 2].into_iter().collect(), ..GmpGeneral::new(7) };
+            let (got, dir) = hunt_on(spec, &format!("dpart_{}", kind.name()), Some(&dev));
+            let got = got.unwrap();
+            same_hunt(&cpu, &cpu_dir, &got, &dir, kind.name());
+            let s = &got.sessions[0];
+            assert!(s.card_tests.unwrap() > 0 && s.card_to_processor.unwrap() > 0, "{}: {:?} {:?}", kind.name(), s.card_tests, s.card_to_processor);
+            assert!(got.gerbicz_failures == 0);
+            std::fs::remove_dir_all(&dir).ok();
+            std::fs::remove_dir_all(&cpu_dir).ok();
+        }
+    }
+
+    /// 0.8.0: a device that answers "prime" for a composite number stops the hunt with an error that says the card
+    /// and GMP disagree; the number is not recorded as a find, and every find recorded before it is a prime. (A device
+    /// that answers "composite" for a prime cannot be caught by the hunt: the Gerbicz-Li check on the device is what
+    /// guards that answer, as on the processor.)
+    #[test]
+    fn a_wrong_prime_of_the_device_is_an_error() {
+        for (kind, m, lo, hi) in [(&ROOF, Some(40), 3, 3000), (&GM_NORM, None, 3, 700)] {
+            let dev = GmpGeneral { wrong_prime: ["*".to_string()].into_iter().collect(), ..GmpGeneral::new(7) };
+            let (got, dir) = hunt_on(ranged(kind, m, lo, hi), &format!("dwrong_{}", kind.name()), Some(&dev));
+            let e = got.expect_err("a wrong prime is an error");
+            assert!(e.contains("does not confirm") && e.contains("disagree"), "{e}");
+            let rec = read_record(&dir.join("h.json")).unwrap();
+            assert!(rec.status.starts_with("error"), "{}", rec.status);
+            for t in &rec.twins {
+                let c: u64 = t.k.parse().unwrap();
+                assert_ne!(kind.value(m.unwrap_or(0), c).is_probably_prime(30), IsPrime::No, "{}: {c}", kind.name());
+            }
+            assert!(rec.rejected.is_empty(), "{:?}", rec.rejected);
+            std::fs::remove_dir_all(&dir).ok();
+        }
+    }
+
+    /// A report of the device, as `kt hunt --device gpu` gives the hunt.
+    fn report() -> crate::device::DeviceReport {
+        crate::device::DeviceReport { name: "gmp-general".into(), batch: 7, arith: String::new(), trial: Vec::new(), tests_per_second: 0.0 }
+    }
+
+    /// 0.8.0 review: the notes of the card's failed calls: each said once with its text, and one line more when the
+    /// session's count reaches three.
+    #[test]
+    fn card_error_notes_say_each_error_once() {
+        let mut n = 0;
+        let a = card_error_notes("c", &["e1".into(), "e2".into()], &mut n);
+        assert_eq!(a.iter().map(|x| x.0).collect::<Vec<_>>(), ["card_error", "card_error"]);
+        assert!(a[0].1.contains("(e1)") && a[1].1.contains("(e2)") && a[0].1.contains("tested on the processor"), "{a:?}");
+        let b = card_error_notes("c", &["e3".into()], &mut n);
+        assert_eq!(b.iter().map(|x| x.0).collect::<Vec<_>>(), ["card_error", "card_off"]);
+        assert!(b[1].1.contains("the rest of this session runs on the processor"), "{b:?}");
+        assert_eq!(n, 3);
+        assert!(card_error_notes("c", &[], &mut n).is_empty());
+    }
+
+    /// 0.8.0 review: a card whose calls fail (an error, or a short answer) is called no more after three failures in
+    /// a session; the record is the processor's, every power of the session handed to the processor.
+    #[test]
+    fn three_card_errors_leave_the_card_for_the_session() {
+        let spec = ranged(&GM_NORM, None, 3, 700);
+        let (cpu, cpu_dir) = hunt_on(spec, "eccpu", None);
+        let cpu = cpu.unwrap();
+        let all = GmpGeneral::new(7);
+        let (got, dir) = hunt_on(spec, "ecall", Some(&all));
+        let powers = got.unwrap().sessions[0].card_tests.unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        // A short answer alone: its numbers on the processor, the rest on the card.
+        let short = GmpGeneral { short_calls: [1].into_iter().collect(), ..GmpGeneral::new(7) };
+        let (got, dir) = hunt_on(spec, "ecshort", Some(&short));
+        let got = got.unwrap();
+        same_hunt(&cpu, &cpu_dir, &got, &dir, "a short answer");
+        let s = &got.sessions[0];
+        assert_eq!((s.card_tests.unwrap() + s.card_to_processor.unwrap(), s.card_to_processor.unwrap() > 0), (powers, true));
+        std::fs::remove_dir_all(&dir).ok();
+        // Calls 0 and 2 fail and call 1 answers short: three failures, then no call more.
+        let dev = GmpGeneral { fail_calls: [0, 2, 3, 4].into_iter().collect(), short_calls: [1].into_iter().collect(), ..GmpGeneral::new(7) };
+        let (got, dir) = hunt_on(spec, "ecdev", Some(&dev));
+        let got = got.unwrap();
+        same_hunt(&cpu, &cpu_dir, &got, &dir, "three errors");
+        assert_eq!(*dev.calls.lock().unwrap(), 3);
+        assert_eq!((got.sessions[0].card_tests, got.sessions[0].card_to_processor), (Some(0), Some(powers)));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::remove_dir_all(&cpu_dir).ok();
+    }
+
+    /// 0.8.0 review: the card's counts are those of the candidates applied. A target of finds reached inside a batch
+    /// of 32 gives the counts and the position of a hunt in batches of 1, and its resume to the next find counts each
+    /// power once.
+    #[test]
+    fn counts_of_a_batch_cut_by_the_target() {
+        let spec = ranged(&GM_NORM, None, 3, 1300);
+        let run = |name: &str, batch: usize| {
+            let results = temp_results(name);
+            let mut cfg = config(spec, "h", &results);
+            cfg.batch = Some(batch);
+            cfg.twins = Some(1);
+            let dev = GmpGeneral::new(batch);
+            let one = hunt_in(&cfg, Some(&dev)).unwrap();
+            cfg.twins = Some(2);
+            let two = hunt_in(&cfg, Some(&dev)).unwrap();
+            std::fs::remove_dir_all(&results).ok();
+            (one, two)
+        };
+        let key = |r: &HuntRecord| {
+            (r.next_index, r.tests_plus, r.twins.len(), r.sessions.iter().map(|s| (s.card_tests, s.card_to_processor)).collect::<Vec<_>>())
+        };
+        let (one32, two32) = run("cut32", 32);
+        let (one1, two1) = run("cut1", 1);
+        assert!(one32.next_index % 32 != 0 && one32.twins.len() == 1, "the target is reached inside a batch: {}", one32.next_index);
+        assert_eq!(key(&one32), key(&one1));
+        assert_eq!(key(&two32), key(&two1));
+    }
+
+    /// 0.8.0 review: an answer with a failed check or a flagged digit is counted as handed to the processor (the
+    /// card's lane tested again with GMP) and the record is the processor's; three failed checks in a row stop the
+    /// hunt by the rule of the K*2^m hunts, every find recorded before it a prime.
+    #[test]
+    fn failed_checks_on_the_card() {
+        let spec = ranged(&GM_NORM, None, 3, 700);
+        let (cpu, cpu_dir) = hunt_on(spec, "fccpu", None);
+        let cpu = cpu.unwrap();
+        let all = GmpGeneral::new(7);
+        let (got, dir) = hunt_on(spec, "fcall", Some(&all));
+        let powers = got.unwrap().sessions[0].card_tests.unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        // The first find's number with a failed check.
+        let first = GM_NORM.value(0, cpu.twins[0].k.parse().unwrap()).to_string();
+        let one = GmpGeneral { failed_check: [first].into_iter().collect(), ..GmpGeneral::new(7) };
+        let (got, dir) = hunt_on(spec, "fcone", Some(&one));
+        let got = got.unwrap();
+        same_hunt(&cpu, &cpu_dir, &got, &dir, "one failed check");
+        let s = &got.sessions[0];
+        assert_eq!((s.card_tests, s.card_to_processor, got.gerbicz_failures), (Some(powers - 1), Some(1), 1));
+        std::fs::remove_dir_all(&dir).ok();
+        // Every number flagged.
+        let flag = GmpGeneral { flagged: ["*".to_string()].into_iter().collect(), ..GmpGeneral::new(7) };
+        let (got, dir) = hunt_on(spec, "fcflag", Some(&flag));
+        let got = got.unwrap();
+        same_hunt(&cpu, &cpu_dir, &got, &dir, "flagged");
+        let s = &got.sessions[0];
+        assert_eq!((s.card_tests, s.card_to_processor, got.fft_fallbacks), (Some(0), Some(powers), powers));
+        std::fs::remove_dir_all(&dir).ok();
+        // Every check failing: the hunt stops after three numbers in a row.
+        let bad = GmpGeneral { failed_check: ["*".to_string()].into_iter().collect(), ..GmpGeneral::new(7) };
+        let (got, dir) = hunt_on(spec, "fcbad", Some(&bad));
+        let e = got.expect_err("three failed checks in a row stop the hunt");
+        assert!(e.contains("3 numbers in a row") && e.contains("not reliable"), "{e}");
+        let rec = read_record(&dir.join("h.json")).unwrap();
+        assert!(rec.status.starts_with("error") && rec.next_index >= 3 && rec.next_index < cpu.next_index, "{} {}", rec.status, rec.next_index);
+        for t in &rec.twins {
+            assert_ne!(GM_NORM.value(0, t.k.parse().unwrap()).is_probably_prime(30), IsPrime::No);
+        }
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::remove_dir_all(&cpu_dir).ok();
+    }
+
+    /// 0.8.0 review: a device's "prime" for an em-norm number that is composite (a cube root of one modulo
+    /// N = 3^41 + 3^21 + 1 = 2337001 · 15606752580607, made from those of its two factors) stops the hunt with the
+    /// error that the card and GMP disagree; resumed on the processor the hunt ends as the processor's own.
+    #[test]
+    fn a_wrong_em_norm_prime_of_the_device_is_an_error() {
+        use rug::ops::RemRounding;
+        let n = EM_NORM.value(0, 41);
+        let (q1, q2) = (Integer::from(2_337_001u32), Integer::from(15_606_752_580_607u64));
+        assert_eq!(Integer::from(&q1 * &q2), n);
+        let root = |q: &Integer| {
+            (2u32..).map(|g| Integer::from(g).pow_mod(&(Integer::from(q - 1u32) / 3u32), q).unwrap()).find(|r| *r != 1u32).unwrap()
+        };
+        let (r1, r2) = (root(&q1), root(&q2));
+        let t = (Integer::from(&r2 - &r1) * q1.clone().invert(&q2).unwrap()).rem_euc(&q2);
+        let c = (r1 + Integer::from(&q1 * &t)).rem_euc(&n);
+        assert!((Integer::from(c.square_ref()) + &c + 1u32).is_divisible(&n));
+        let spec = ranged(&EM_NORM, None, 3, 200);
+        let (cpu, cpu_dir) = hunt_on(spec, "wemcpu", None);
+        let cpu = cpu.unwrap();
+        let dev = GmpGeneral { roots: [(n.to_string(), c)].into_iter().collect(), ..GmpGeneral::new(7) };
+        let results = temp_results("wemdev");
+        let cfg = config(spec, "h", &results);
+        let e = hunt_in(&cfg, Some(&dev)).expect_err("a wrong prime is an error");
+        assert!(e.contains("does not confirm") && e.contains("disagree") && e.contains("p = 41"), "{e}");
+        let rec = read_record(&results.join("h.json")).unwrap();
+        assert!(!rec.twins.iter().any(|t| t.k == "41") && rec.rejected.is_empty());
+        // Resumed on the processor: the processor's record.
+        let rec = hunt_in(&cfg, None).unwrap();
+        same_hunt(&cpu, &cpu_dir, &rec, &results, "em-norm resumed after a disagreement");
+        std::fs::remove_dir_all(&results).ok();
+        // The same for gm-norm, its wrong "prime" through the half power.
+        let spec = ranged(&GM_NORM, None, 3, 700);
+        let (cpu, gcpu_dir) = hunt_on(spec, "wgmcpu", None);
+        let cpu = cpu.unwrap();
+        let wrong = GmpGeneral { wrong_prime: ["*".to_string()].into_iter().collect(), ..GmpGeneral::new(7) };
+        let results = temp_results("wgmdev");
+        let cfg = config(spec, "h", &results);
+        assert!(hunt_in(&cfg, Some(&wrong)).unwrap_err().contains("disagree"));
+        let rec = hunt_in(&cfg, None).unwrap();
+        same_hunt(&cpu, &gcpu_dir, &rec, &results, "gm-norm resumed after a disagreement");
+        for d in [results, gcpu_dir, cpu_dir] {
+            std::fs::remove_dir_all(&d).ok();
+        }
+    }
+
+    /// 0.8.0 review: a certificate that cannot be written (a folder in its place) for a card's prime that GMP
+    /// confirms is handled as on the processor: the find is not recorded as proven, the hunt goes on, and nothing
+    /// says the card and GMP disagree.
+    #[test]
+    fn a_certificate_failure_of_a_card_prime_is_not_a_disagreement() {
+        let spec = ranged(&GM_NORM, None, 3, 700);
+        let (cpu, cpu_dir) = hunt_on(spec, "iocpu", None);
+        let c: u64 = cpu.unwrap().twins[0].k.parse().unwrap();
+        std::fs::remove_dir_all(&cpu_dir).ok();
+        let blocked = |name: &str| {
+            let results = temp_results(name);
+            std::fs::create_dir_all(results.join("certs").join(cert_name("h", &GM_NORM, 0, c))).unwrap();
+            results
+        };
+        let (a_dir, b_dir) = (blocked("ioblockcpu"), blocked("ioblockdev"));
+        let mut a = hunt_in(&config(spec, "h", &a_dir), None).unwrap();
+        let dev = GmpGeneral::new(7);
+        let mut b = hunt_in(&config(spec, "h", &b_dir), Some(&dev)).unwrap();
+        assert_eq!(b.rejected.len(), 1);
+        assert!(b.rejected[0].k == c.to_string() && !b.rejected[0].reason.contains("disagree"), "{:?}", b.rejected);
+        // The reasons name each hunt's own folder.
+        for r in a.rejected.iter_mut().chain(b.rejected.iter_mut()) {
+            r.reason.clear();
+        }
+        assert_eq!(comparable(&a, true), comparable(&b, true));
+        std::fs::remove_dir_all(&a_dir).ok();
+        std::fs::remove_dir_all(&b_dir).ok();
+    }
+
+    /// 0.8.0 review: a card hunt stopped inside (its test cap) and resumed on the card or on the processor, and a
+    /// processor's hunt resumed on the card, give the record of the processor's hunt run straight through apart from
+    /// the pinned fields; the record keeps the device the hunt was made on (as for the base kinds).
+    #[test]
+    fn stopped_card_hunts_resume_on_either_device() {
+        let cases: [(&'static SparseKind, Option<u32>, u64, u64); 3] =
+            [(&ROOF, Some(40), 3, 3000), (&GM_NORM, None, 3, 700), (&EM_NORM, None, 3, 700)];
+        for (kind, m, lo, hi) in cases {
+            let spec = ranged(kind, m, lo, hi);
+            let (cpu, cpu_dir) = hunt_on(spec, &format!("rcpu_{}", kind.name()), None);
+            let cpu = cpu.unwrap();
+            for (first_card, second_card) in [(true, true), (true, false), (false, true)] {
+                let what = format!("{} {first_card} {second_card}", kind.name());
+                let results = temp_results(&format!("r{first_card}{second_card}_{}", kind.name()));
+                let mut cfg = config(spec, "h", &results);
+                cfg.batch = Some(7);
+                cfg.max_tests = Some(cpu.tests_plus / 2);
+                let dev = GmpGeneral::new(7);
+                cfg.device_report = first_card.then(report);
+                let first = hunt_in(&cfg, first_card.then_some(&dev)).unwrap();
+                assert_eq!(first.status, "test cap", "{what}");
+                cfg.max_tests = None;
+                cfg.device_report = second_card.then(report);
+                let rec = hunt_in(&cfg, second_card.then_some(&dev)).unwrap();
+                same_hunt(&cpu, &cpu_dir, &rec, &results, &what);
+                assert_eq!(rec.device.as_ref().map(|d| d.name.as_str()), first_card.then_some("gmp-general"), "{what}");
+                let devices: Vec<&str> = rec.sessions.iter().map(|s| s.device.as_str()).collect();
+                let name = |card: bool| if card { "gmp-general" } else { "cpu" };
+                assert_eq!(devices, [name(first_card), name(second_card)], "{what}");
+                std::fs::remove_dir_all(&results).ok();
+            }
+            std::fs::remove_dir_all(&cpu_dir).ok();
+        }
     }
 }

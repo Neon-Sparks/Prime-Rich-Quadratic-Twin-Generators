@@ -2784,20 +2784,22 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
         },
         _ => None,
     };
-    if let (Some(spec), Some(d)) = (&cfg.sparse, device) {
-        return Err(format!(
-            "kind {} runs on the processor only, with GMP; the device {} does not take it",
-            spec.kind.name(),
-            d.name()
-        ));
-    }
-    if let (Some(spec), Some(d)) = (&cfg.spiral, device) {
-        return Err(format!(
-            "kind {} runs on the processor only, with GMP; the device {} does not take it",
-            spec.kind.name(),
-            d.name()
-        ));
-    }
+    // A hunt of the sparse or spiral family runs on a device that has the general engine (a card made for it); else
+    // on the processor only.
+    let family_name = cfg.sparse.as_ref().map(|s| s.kind.name()).or(cfg.spiral.as_ref().map(|s| s.kind.name()));
+    let general_card = match (family_name, device) {
+        (Some(name), Some(d)) => match d.general() {
+            Some(g) => Some(g),
+            None => {
+                return Err(format!(
+                    "kind {name}: the device {} has no general engine (a graphics card opened for the sparse and \
+                     spiral kinds has, with --device gpu)",
+                    d.name()
+                ))
+            }
+        },
+        _ => None,
+    };
     if usize::from(cfg.base.is_some()) + usize::from(cfg.sparse.is_some()) + usize::from(cfg.spiral.is_some()) > 1 {
         return Err("a hunt is of one family: base, sparse or spiral, not two".into());
     }
@@ -2820,8 +2822,8 @@ pub fn hunt_with(cfg: &HuntConfig, stop: &AtomicBool, device: Option<&dyn Fermat
         s.spawn(|| watch_control(cfg, &control, stop, &by_control, &done));
         let r = match (&cfg.base, &cfg.sparse, &cfg.spiral) {
             (Some(spec), _, _) => crate::basehunt::hunt_base_locked(cfg, spec, stop, &by_control, base_card),
-            (None, Some(spec), _) => crate::sparsehunt::hunt_sparse_locked(cfg, spec, stop, &by_control),
-            (None, None, Some(spec)) => crate::spiralhunt::hunt_spiral_locked(cfg, spec, stop, &by_control),
+            (None, Some(spec), _) => crate::sparsehunt::hunt_sparse_locked(cfg, spec, stop, &by_control, general_card),
+            (None, None, Some(spec)) => crate::spiralhunt::hunt_spiral_locked(cfg, spec, stop, &by_control, general_card),
             (None, None, None) => hunt_locked(cfg, stop, device, &by_control),
         };
         done.store(true, Ordering::SeqCst);

@@ -15,7 +15,7 @@ use kt_core::proof::{
     fermat_batch, llr_batch, llr_with, llr_with_stats, proth_batch, proth_with, proth_with_stats, resolve_auto,
     verify_certificate, vfft_lanes, ArithStats, Certificate, LlrResult, ProthResult, Reduce,
 };
-use kt_core::device::FermatDevice;
+use kt_core::device::{FermatDevice, GeneralDevice};
 use kt_core::kind::{AnyKind, Kind};
 use kt_core::basehunt::BaseSpec;
 use kt_core::kind::base::BaseKind;
@@ -271,7 +271,9 @@ enum Cmd {
         /// Where the rate is measured: cpu (the processor's load trial, or threads / its test time), gpu (the
         /// card's batch trial after its check at the size) or auto (default: the faster of the two; the processor
         /// where no card is found). The kinds of a base b: gpu for gfermat, cyclo-plus and cyclo at n = 11 to 23
-        /// (with --no-trial and no --rate: not estimated), auto the processor. The sparse kinds: the processor only.
+        /// (with --no-trial and no --rate: not estimated), auto the processor. The sparse kinds: gpu the card's general
+        /// engine (a short trial after its check on the window's largest numbers), cpu and auto the processor. The
+        /// spiral kinds are not estimated; with gpu the card's rate is measured and given.
         #[arg(long, value_parser = ["cpu", "gpu", "auto"], default_value = "auto")]
         device: String,
         /// The graphics card's number in `kt devices`.
@@ -616,7 +618,9 @@ struct HuntOpts {
     /// may change when a tag is resumed. The kinds of a base b: gpu runs the Fermat tests of every member of
     /// gfermat, cyclo-plus, cyclo-minus and cyclo on the card at n = 11 to 23 and b up to its proved limit at that n
     /// (give --n and a range of b; outside it gpu is refused), auto gives the processor. The sparse and the spiral
-    /// kinds run on the processor only: auto gives the processor and gpu is refused.
+    /// kinds: gpu runs the powers of their tests on the card's general engine (checked against GMP at the hunt's
+    /// size first; a number the card refuses or fails is tested on the processor; bases, proofs and certificates on
+    /// the processor), auto gives the processor.
     #[arg(long, value_parser = ["cpu", "gpu", "auto"], default_value = "auto")]
     device: String,
     /// With --device gpu or auto: the graphics card's number in `kt devices`. A number with no card is an error.
@@ -823,11 +827,13 @@ fn kinds_text() -> String {
          every n; kt kinds --json lists them all), with exact arithmetic under the Gerbicz check; the proofs and every \
          b the card does not take run on the processor. On the processor b^(2^n)+1 and the +1 cyclotomic member have \
          the program's own checked test (--reduce vfft, where it takes n and b), the rest GMP",
-        "roof, gm-norm and em-norm run on the processor only, with GMP: one test per candidate, which is also the proof \
-         (Proth's test; for em-norm Pocklington's with F = 3^((p+1)/2), cubings under the Gerbicz check) (no graphics \
-         card)",
-        "gspiral, gspiral-mirror, gmult and espiral run on the processor only, with GMP: a probable-prime test per \
-         candidate, then an elliptic-curve proof of each probable prime (it costs about forty tests of the same size \
+        "roof, gm-norm and em-norm run on the processor with GMP: one test per candidate, which is also the proof \
+         (Proth's test; for em-norm Pocklington's with F = 3^((p+1)/2), cubings under the Gerbicz check); with \
+         --device gpu the power of each test runs on the graphics card's general engine under the Gerbicz-Li check, \
+         and a prime it reports is recorded only when its certificate is confirmed with GMP",
+        "gspiral, gspiral-mirror, gmult and espiral run on the processor with GMP (with --device gpu the probable-prime \
+         tests on the graphics card's general engine, each probable prime confirmed with GMP): a probable-prime test per \
+         candidate, then an elliptic-curve proof of each probable prime on the processor (it costs about forty tests of the same size \
          in short trials; not yet measured in a recorded test); a probable prime on a line where c*z^L is a whole \
          number times a unit (the axes and diagonals; six lines on the triangular grid) is reported 'not proved', \
          not as a find, unless the power of the ramified prime is odd",
@@ -1949,6 +1955,74 @@ fn cmd_hunt_base(t: Target, spec: BaseSpec, o: &HuntOpts, tag: String) -> Result
     Ok(())
 }
 
+/// The card for a hunt of the sparse or spiral family (`--device gpu`): the refusal of [`front::general_card_refusal`]
+/// for the window's largest numbers `sample`, card number `index` opened, its general engine checked against GMP on
+/// those numbers (48 steps), a short trial of its rate, and the device; `cfg` gets the report. Every reason not to use
+/// the card is an error.
+fn general_card_for_hunt(cfg: &mut HuntConfig, sample: &[(rug::Integer, u64)], index: usize) -> Result<kt_gpu::general::GeneralCardDevice, String> {
+    let tag = cfg.tag.clone();
+    if let Some(why) = front::general_card_refusal(sample) {
+        return Err(format!("--device gpu: {why}; use --device cpu"));
+    }
+    if index > 0 && index >= kt_gpu::devices().len() {
+        return Err(kt_gpu::card::no_such_card(index, kt_gpu::devices().len()));
+    }
+    let card = kt_gpu::Card::open(index)?;
+    let name = card.info().name.clone();
+    let ns: Vec<rug::Integer> = sample.iter().map(|(n, _)| n.clone()).collect();
+    let bases: Vec<u64> = sample.iter().map(|&(_, a)| a).collect();
+    kt_gpu::general::check_general(&card, &ns, &bases, 48).map_err(|e| {
+        format!("--device gpu: the graphics card {name} failed its check at the hunt's size ({e}); use --device cpu")
+    })?;
+    let bits = ns.iter().map(|n| n.significant_bits()).max().unwrap_or(0);
+    human(&format!("[{tag}] the graphics card {name} passed its check of the general engine at {bits} bits (48 steps against GMP)"));
+    let trial = kt_gpu::general::general_trial(&card, &ns, bases[0], 1.0)?;
+    let report = trial.report;
+    human(&format!("[{tag}] the card's arithmetic at this size: {}", report.arith));
+    human(&format!(
+        "[{tag}] trial on {name}: batch {}: {:.3} tests/s ({})",
+        report.batch,
+        report.tests_per_second,
+        front::trial_words(trial.whole)
+    ));
+    emit(
+        "trial",
+        json!({
+            "device": "gpu",
+            "name": name,
+            "card": index,
+            "arith": report.arith,
+            "rows": report.trial.iter().map(|&(b, r)| json!({ "batch": b, "tests_per_second": r })).collect::<Vec<_>>(),
+            "batch": report.batch,
+            "tests_per_second": report.tests_per_second,
+            "rate_source": front::rate_source_of(trial.whole),
+            "kept": false,
+        }),
+    );
+    cfg.device_report = Some(report);
+    Ok(kt_gpu::general::GeneralCardDevice::new(card))
+}
+
+/// The "device" event of a hunt of the sparse or spiral family.
+fn general_device_event(o: &HuntOpts, card: Option<&kt_gpu::general::GeneralCardDevice>, threads: usize) {
+    let why = match o.device.as_str() {
+        "gpu" => "asked for (--device gpu): the tests' powers on the graphics card's general engine, the bases, proofs and certificates on the processor",
+        "auto" => "the processor: --device auto runs this kind on the processor (GMP); give --device gpu for the graphics card",
+        _ => "asked for (--device cpu)",
+    };
+    emit(
+        "device",
+        json!({
+            "device": if card.is_some() { "gpu" } else { "cpu" },
+            "asked": o.device,
+            "name": card.map(|c| c.general_name()),
+            "card": card.is_some().then_some(o.card),
+            "threads": threads,
+            "why": why,
+        }),
+    );
+}
+
 /// The lines of `kt prove` for a kind of the sparse family: Proth's test (em-norm: Pocklington's), which is the
 /// proof, and for a prime the certificate written, read back and re-checked.
 fn prove_sparse(kind: &'static SparseKind, level: u32, c: u64, cert: Option<&Path>, default_dir: &Path) -> Result<Vec<String>, String> {
@@ -1986,16 +2060,21 @@ fn prove_sparse(kind: &'static SparseKind, level: u32, c: u64, cert: Option<&Pat
     Ok(lines)
 }
 
-/// `kt hunt record` for a kind of the sparse family: on the processor with GMP; --device gpu is refused.
+/// `kt hunt record` for a kind of the sparse family: on the processor with GMP, or with --device gpu the powers of
+/// its tests on the graphics card's general engine.
 fn cmd_hunt_sparse(t: Target, spec: SparseSpec, o: &HuntOpts, tag: String) -> Result<(), String> {
     let kind = spec.kind;
     let any = AnyKind::Sparse(kind);
-    if o.device == "gpu" {
-        return Err(format!(
-            "kind {} runs on the processor only, with GMP: the graphics card does not take it (use --device cpu or auto)",
-            kind.name()
-        ));
-    }
+    let sample = if o.device == "gpu" {
+        let s = front::sparse_card_sample(&kt_core::sparsehunt::plan_sparse(&t, &spec)?)
+            .map_err(|why| format!("--device gpu: {why}; use --device cpu"))?;
+        if o.card > 0 && o.card >= kt_gpu::devices().len() {
+            return Err(kt_gpu::card::no_such_card(o.card, kt_gpu::devices().len()));
+        }
+        s
+    } else {
+        Vec::new()
+    };
     let results = o.results.clone().unwrap_or_else(default_results);
     let threads = threads_or_all(o.threads);
     let mut settings = started_settings(&t, o, threads);
@@ -2029,11 +2108,8 @@ fn cmd_hunt_sparse(t: Target, spec: SparseSpec, o: &HuntOpts, tag: String) -> Re
         "off" => Some(false),
         _ => None,
     };
-    let why = if o.device == "auto" { "the processor: this kind runs there only (GMP)" } else { "asked for (--device cpu)" };
-    emit(
-        "device",
-        json!({ "device": "cpu", "asked": o.device, "name": null, "card": null, "threads": threads, "why": why }),
-    );
+    let card = if o.device == "gpu" { Some(general_card_for_hunt(&mut cfg, &sample, o.card)?) } else { None };
+    general_device_event(o, card.as_ref(), threads);
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     let progress = PROGRESS.get().cloned();
@@ -2046,7 +2122,7 @@ fn cmd_hunt_sparse(t: Target, spec: SparseSpec, o: &HuntOpts, tag: String) -> Re
         }
     });
     cfg.progress = PROGRESS.get().cloned();
-    let rec = search::hunt_with(&cfg, &stop, None)?;
+    let rec = search::hunt_with(&cfg, &stop, card.as_ref().map(|c| c as &dyn FermatDevice))?;
     human(&format!(
         "{}: {}, {} tests, depth {}, {} checks of the squarings ({} failed), {:.2} s",
         rec.tag,
@@ -2132,16 +2208,21 @@ fn prove_spiral(kind: &'static SpiralKind, p: SpiralParams, cert: Option<&Path>,
     Ok(lines)
 }
 
-/// `kt hunt record` for a kind of the spiral family: on the processor with GMP; --device gpu is refused.
+/// `kt hunt record` for a kind of the spiral family: on the processor with GMP, or with --device gpu the
+/// probable-prime tests on the graphics card's general engine (the proofs on the processor).
 fn cmd_hunt_spiral(t: Target, spec: SpiralSpec, o: &HuntOpts, tag: String) -> Result<(), String> {
     let kind = spec.kind;
     let any = AnyKind::Spiral(kind);
-    if o.device == "gpu" {
-        return Err(format!(
-            "kind {} runs on the processor only, with GMP: the graphics card does not take it (use --device cpu or auto)",
-            kind.name()
-        ));
-    }
+    let sample = if o.device == "gpu" {
+        let s = front::spiral_card_sample(&kt_core::spiralhunt::plan_spiral(&t, &spec)?)
+            .map_err(|why| format!("--device gpu: {why}; use --device cpu"))?;
+        if o.card > 0 && o.card >= kt_gpu::devices().len() {
+            return Err(kt_gpu::card::no_such_card(o.card, kt_gpu::devices().len()));
+        }
+        s
+    } else {
+        Vec::new()
+    };
     let results = o.results.clone().unwrap_or_else(default_results);
     let threads = threads_or_all(o.threads);
     let mut settings = started_settings(&t, o, threads);
@@ -2177,11 +2258,8 @@ fn cmd_hunt_spiral(t: Target, spec: SpiralSpec, o: &HuntOpts, tag: String) -> Re
         "off" => Some(false),
         _ => None,
     };
-    let why = if o.device == "auto" { "the processor: this kind runs there only (GMP)" } else { "asked for (--device cpu)" };
-    emit(
-        "device",
-        json!({ "device": "cpu", "asked": o.device, "name": null, "card": null, "threads": threads, "why": why }),
-    );
+    let card = if o.device == "gpu" { Some(general_card_for_hunt(&mut cfg, &sample, o.card)?) } else { None };
+    general_device_event(o, card.as_ref(), threads);
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     let progress = PROGRESS.get().cloned();
@@ -2194,7 +2272,7 @@ fn cmd_hunt_spiral(t: Target, spec: SpiralSpec, o: &HuntOpts, tag: String) -> Re
         }
     });
     cfg.progress = PROGRESS.get().cloned();
-    let rec = search::hunt_with(&cfg, &stop, None)?;
+    let rec = search::hunt_with(&cfg, &stop, card.as_ref().map(|c| c as &dyn FermatDevice))?;
     human(&format!(
         "{}: {} proved, {} probable primes not proved by this method, {} tests, depth {}, {} checks of the squarings ({} failed), {:.2} s",
         rec.tag,
@@ -2437,7 +2515,7 @@ fn run() -> Result<(), String> {
                 Ok(())
             }
         }
-        Cmd::Estimate { kind: AnyKind::Sparse(sk), a, device, threads, depth, rate, no_trial, hours, finds, json, .. } => {
+        Cmd::Estimate { kind: AnyKind::Sparse(sk), a, device, card, threads, depth, rate, no_trial, hours, finds, json } => {
             let (target, spec) = sparse_request(sk, &a)?;
             let ask = front::SparseEstimateAsk {
                 target,
@@ -2449,6 +2527,7 @@ fn run() -> Result<(), String> {
                 trial: !no_trial,
                 hours,
                 finds: finds.and_then(Finds::count),
+                card,
             };
             let v = front::estimate_sparse(&ask, &mut |line| eprintln!("{line}"))?;
             if json {
@@ -2458,9 +2537,9 @@ fn run() -> Result<(), String> {
                 Ok(())
             }
         }
-        Cmd::Estimate { kind: AnyKind::Spiral(zk), a, json, .. } => {
+        Cmd::Estimate { kind: AnyKind::Spiral(zk), a, device, card, no_trial, json, .. } => {
             let (target, spec) = spiral_request(zk, &a)?;
-            let v = front::estimate_spiral(&target, &spec)?;
+            let v = front::estimate_spiral(&target, &spec, &device, card, !no_trial, &mut |line| eprintln!("{line}"))?;
             if json {
                 print_json(&v)
             } else {
@@ -3035,12 +3114,12 @@ mod tests {
         }
         // The notes read as one text (their lines are wrapped between words).
         let words = list.split_whitespace().collect::<Vec<_>>().join(" ");
-        assert!(words.contains("gspiral, gspiral-mirror, gmult and espiral run on the processor only"), "{list}");
+        assert!(words.contains("gspiral, gspiral-mirror, gmult and espiral run on the processor with GMP (with --device gpu"), "{list}");
         assert!(words.contains("about forty tests of the same size in short trials"), "{list}");
         assert!(lines.contains(&"espiral        single    Norm((a+bw)^L+w)"), "{list}");
         assert!(lines.contains(&"em-norm        single    3^p+/-3^((p+1)/2)+1"), "{list}");
         assert!(words.contains("the program's own checked test") && !words.contains("fast chain"), "{list}");
-        assert!(words.contains("roof, gm-norm and em-norm run on the processor only"), "{list}");
+        assert!(words.contains("roof, gm-norm and em-norm run on the processor with GMP") && !words.contains("processor only"), "{list}");
         assert!(lines[0] == "twin           double    K*2^m-1, K*2^m+1", "{list}");
         assert!(lines.contains(&"bitwin         quadruple K*2^m-1, K*2^m+1, K*2^(m+1)-1, K*2^(m+1)+1"), "{list}");
         // The program's own lines name its checked test of the powers of a base as the guide does.
@@ -3238,7 +3317,11 @@ mod tests {
         use kt_core::kind::sparse::{GM_NORM, ROOF};
         let j = front::kinds_json();
         let roof = j["kinds"].as_array().unwrap().iter().find(|k| k["name"] == "roof").unwrap().clone();
-        assert_eq!((roof["count"].as_u64(), roof["devices"].clone(), roof["sparse"].as_bool()), (Some(1), json!(["cpu"]), Some(true)));
+        assert_eq!((roof["count"].as_u64(), roof["devices"].clone(), roof["sparse"].as_bool()), (Some(1), json!(["cpu", "gpu"]), Some(true)));
+        // 0.8.0: the card's limits are the general engine's: from 2 digits to its largest number, every test.
+        let (bits, digits) = front::general_card_bits();
+        assert!(bits > 1_000_000 && digits == (bits as f64 * std::f64::consts::LOG10_2) as u64, "{bits} {digits}");
+        assert_eq!(roof["limits"]["gpu"], json!({ "digits_min": 2, "digits_max": digits, "bits_max": bits, "applies_to": "every test" }));
         let parse = |a: &[&str]| Cli::try_parse_from(a.iter().copied());
         let record = |a: &[&str]| match parse(a).unwrap().cmd {
             Cmd::Hunt { mode: HuntMode::Record { a, o } } => (a, o),
@@ -3281,11 +3364,9 @@ mod tests {
         assert!(prove_sparse(&ROOF, 4, 4, None, &dir).is_err(), "k = 4 is not a multiple of 3");
         assert!(prove_sparse(&GM_NORM, 0, 9, None, &dir).is_err(), "p = 9 is not prime");
         std::fs::remove_dir_all(&dir).ok();
-        // The card is refused, before any work.
-        let (a, o) = record(&["kt", "hunt", "record", "--kind", "roof", "--digits", "200", "--device", "gpu"]);
+        // 0.8.0: the card is taken for an estimate (here with a rate given: no card is opened).
+        let (a, _) = record(&["kt", "hunt", "record", "--kind", "roof", "--digits", "200", "--device", "gpu"]);
         let (t, spec) = sparse_request(&ROOF, &a).unwrap();
-        let e = cmd_hunt_sparse(t.clone(), spec, &o, "never_made".into()).unwrap_err();
-        assert!(e.contains("processor only") && e.contains("graphics card"), "{e}");
         let ask = |device: &str, rate: Option<f64>| front::SparseEstimateAsk {
             target: t.clone(),
             spec,
@@ -3296,8 +3377,11 @@ mod tests {
             trial: true,
             hours: None,
             finds: None,
+            card: 0,
         };
-        assert!(front::estimate_sparse(&ask("gpu", Some(1.0)), &mut |_| {}).unwrap_err().contains("processor only"));
+        let v = front::estimate_sparse(&ask("gpu", Some(1.0)), &mut |_| {}).unwrap();
+        assert_eq!((v["device"].as_str(), v["rate"].as_f64(), v["rate_source"].as_str()), (Some("gpu"), Some(1.0), Some("given")), "{v}");
+        assert!(v["why"].as_str().unwrap().contains("graphics card's general engine"), "{v}");
         let v = front::estimate_sparse(&ask("auto", Some(10.0)), &mut |_| {}).unwrap();
         assert_eq!((v["kind"].as_str(), v["digits"].as_u64(), v["device"].as_str()), (Some("roof"), Some(200), Some("cpu")));
         let tpf = v["tests_per_find"].as_f64().unwrap();
@@ -3313,7 +3397,7 @@ mod tests {
         use kt_core::kind::sparse::EM_NORM;
         let j = front::kinds_json();
         let em = j["kinds"].as_array().unwrap().iter().find(|k| k["name"] == "em-norm").unwrap().clone();
-        assert_eq!((em["count"].as_u64(), em["devices"].clone(), em["param"].as_str()), (Some(1), json!(["cpu"]), Some("p")));
+        assert_eq!((em["count"].as_u64(), em["devices"].clone(), em["param"].as_str()), (Some(1), json!(["cpu", "gpu"]), Some("p")));
         assert!(em["proof"].as_str().unwrap().contains("Pocklington"), "{em}");
         let parse = |a: &[&str]| Cli::try_parse_from(a.iter().copied());
         let record = |a: &[&str]| match parse(a).unwrap().cmd {
@@ -3339,10 +3423,8 @@ mod tests {
         assert_eq!(lines.last().unwrap(), "verdict: not a prime", "{lines:?}");
         assert!(prove_sparse(&EM_NORM, 0, 3, None, &dir).is_err(), "p = 3 is outside the kind");
         std::fs::remove_dir_all(&dir).ok();
-        let (a, o) = record(&["kt", "hunt", "record", "--kind", "em-norm", "--digits", "300", "--device", "gpu"]);
+        let (a, _) = record(&["kt", "hunt", "record", "--kind", "em-norm", "--digits", "300", "--device", "gpu"]);
         let (t, spec) = sparse_request(&EM_NORM, &a).unwrap();
-        let e = cmd_hunt_sparse(t.clone(), spec, &o, "never_made".into()).unwrap_err();
-        assert!(e.contains("processor only") && e.contains("graphics card"), "{e}");
         let ask = |device: &str| front::SparseEstimateAsk {
             target: t.clone(),
             spec,
@@ -3353,8 +3435,11 @@ mod tests {
             trial: true,
             hours: None,
             finds: None,
+            card: 0,
         };
-        assert!(front::estimate_sparse(&ask("gpu"), &mut |_| {}).unwrap_err().contains("processor only"));
+        // 0.8.0: an estimate on the card with its rate given.
+        let v = front::estimate_sparse(&ask("gpu"), &mut |_| {}).unwrap();
+        assert_eq!((v["device"].as_str(), v["threads"].clone()), (Some("gpu"), serde_json::Value::Null), "{v}");
         let v = front::estimate_sparse(&ask("auto"), &mut |_| {}).unwrap();
         assert_eq!((v["kind"].as_str(), v["digits"].as_u64()), (Some("em-norm"), Some(300)));
         assert!(v["formula"].as_str().unwrap().starts_with("em-norm: ") && v["formula"].as_str().unwrap().contains("6p"), "{v}");

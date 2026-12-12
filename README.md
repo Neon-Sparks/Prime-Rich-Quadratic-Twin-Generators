@@ -9,7 +9,7 @@ Gaussian and Eisenstein Mersenne norms. The fourth is spiral primes: |z^L ∓ i|
 a + b·i of the square grid or z = a + b·ω of the triangular grid, proved with an elliptic curve. `kt` sieves a
 range of candidates, tests what is left with checked arithmetic, proves every find, and writes a certificate for
 each find that a separate small Python program re-checks. The first family runs on the processor or a graphics
-card; of the other three, the powers of a base can use a graphics card for the tests of their numbers, and the rest run on the processor only. It can be used through a window (`kt gui`) or from the command
+card; the other three can use a graphics card for the tests of their numbers too, with every proof on the processor. It can be used through a window (`kt gui`) or from the command
 line.
 
 **Status (11 Dec 2026): work in progress.** The first release (7 Dec 2026) reached 5,000 digits; version 2, in

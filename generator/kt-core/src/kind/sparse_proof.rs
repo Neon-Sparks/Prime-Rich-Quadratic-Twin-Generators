@@ -187,7 +187,7 @@ pub fn proth_base(kind: &SparseKind, n: &Integer) -> Result<Option<u32>> {
 }
 
 /// The bases of em-norm in the order tried: the primes from 2 to [`MAX_BASE`] other than 3.
-fn em_bases() -> impl Iterator<Item = u32> {
+pub fn em_bases() -> impl Iterator<Item = u32> {
     (2..=MAX_BASE).filter(|&a| a != 3 && crate::kind::base::is_prime_u64(u64::from(a)))
 }
 

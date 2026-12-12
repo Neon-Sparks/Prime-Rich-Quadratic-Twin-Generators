@@ -38,6 +38,91 @@ fn base_limits(k: &kt_core::kind::base::BaseKind) -> Value {
     })
 }
 
+/// The largest number the card's general engine takes in a hunt of the sparse or spiral family, in bits (with the
+/// largest base a hunt gives it), and in decimal digits.
+pub fn general_card_bits() -> (u64, u64) {
+    let bits = kt_gpu::general::largest_bits(kt_gpu::general::HUNT_BASE_MAX, kt_gpu::general::W_MAX);
+    (bits, (bits as f64 * std::f64::consts::LOG10_2).floor() as u64)
+}
+
+/// The card's limits of a kind of the sparse or spiral family in `kt kinds --json`: from 2 digits (the engine needs no
+/// more) to the general engine's largest number; every test of the hunt.
+fn general_limits() -> Value {
+    let (bits, digits) = general_card_bits();
+    json!({ "digits_min": 2, "digits_max": digits, "bits_max": bits, "applies_to": "every test" })
+}
+
+/// Up to four numbers of a hunt of the sparse family, from the end of its window (its largest), with the base the
+/// hunt gives each: for the card's check and its trial; an error (the refusal, in words) where the card does not take
+/// the window's numbers, found from their digits before any number is made.
+pub fn sparse_card_sample(plan: &kt_core::sparsehunt::SparsePlan) -> Result<Vec<(rug::Integer, u64)>, String> {
+    general_card_refusal_digits(plan.digit_range.1)?;
+    let s = sparse_sample(plan);
+    general_card_refusal(&s).map_or(Ok(s), Err)
+}
+
+/// Up to four numbers of a hunt of the spiral family as [`sparse_card_sample`], each with base 3.
+pub fn spiral_card_sample(plan: &kt_core::spiralhunt::SpiralPlan) -> Result<Vec<(rug::Integer, u64)>, String> {
+    general_card_refusal_digits(plan.digit_range.1)?;
+    let s = spiral_sample(plan);
+    general_card_refusal(&s).map_or(Ok(s), Err)
+}
+
+/// The refusal of a window whose numbers have more digits than the general engine takes.
+fn general_card_refusal_digits(digits: u64) -> Result<(), String> {
+    let (bits, most) = general_card_bits();
+    if digits > most {
+        return Err(format!(
+            "the graphics card's general engine takes numbers up to {bits} bits (about {most} digits); this hunt's numbers \
+             reach {digits} digits"
+        ));
+    }
+    Ok(())
+}
+
+fn sparse_sample(plan: &kt_core::sparsehunt::SparsePlan) -> Vec<(rug::Integer, u64)> {
+    let kind = plan.kind;
+    let em = kind.form() == kt_core::kind::sparse::SparseForm::EmNorm;
+    (0..plan.candidates)
+        .rev()
+        .map(|i| plan.c_of(i))
+        .filter(|&c| kind.check(plan.level, c).is_ok())
+        .filter_map(|c| {
+            let n = kind.value(plan.level, c);
+            let a = if em { 2 } else { kt_core::kind::sparse_proof::proth_base(kind, &n).ok().flatten()? };
+            Some((n, u64::from(a)))
+        })
+        .take(4)
+        .collect()
+}
+
+fn spiral_sample(plan: &kt_core::spiralhunt::SpiralPlan) -> Vec<(rug::Integer, u64)> {
+    (0..plan.candidates)
+        .rev()
+        .map(|i| plan.params(plan.a_of(i)))
+        .filter(|p| plan.kind.check(p).is_ok())
+        .map(|p| plan.kind.value(&p))
+        .filter(|n| *n >= 5 && n.is_odd())
+        .take(4)
+        .map(|n| (n, 3))
+        .collect()
+}
+
+/// Why the card does not take a hunt of the sparse or spiral family: no number to test, or its largest number above
+/// the general engine's limit. None when it takes it.
+pub fn general_card_refusal(sample: &[(rug::Integer, u64)]) -> Option<String> {
+    let (bits, digits) = general_card_bits();
+    let Some(top) = sample.iter().map(|(n, _)| u64::from(n.significant_bits())).max() else {
+        return Some("the window has no number for the graphics card to test".into());
+    };
+    (top > bits).then(|| {
+        format!(
+            "the graphics card's general engine takes numbers up to {bits} bits (about {digits} digits); this hunt's reach \
+             {top} bits"
+        )
+    })
+}
+
 /// `kt kinds --json`: every kind with its plain name, the number of its members and each member's equation and
 /// proof, its description, one plain line, how a find is proved, the devices that take it, the card's size limits
 /// and its family (`group`: power2, base, sparse or spiral, and `group_name` in plain words).
@@ -102,7 +187,8 @@ pub fn kinds_json() -> Value {
             "limits": base_limits(k),
         })
     });
-    // The sparse kinds (roof, gm-norm, em-norm): one number per candidate, the processor only.
+    // The sparse kinds (roof, gm-norm, em-norm): one number per candidate, the processor, or the card's general
+    // engine for the powers with --device gpu.
     let sparse = kt_core::kind::sparse::SPARSE_KINDS.iter().map(|&k| {
         let any = AnyKind::Sparse(k);
         json!({
@@ -126,10 +212,12 @@ pub fn kinds_json() -> Value {
             "param": k.param(),
             "limits": {
                 "cpu": { "digits_min": 2, "digits_max": null },
+                "gpu": general_limits(),
             },
         })
     });
-    // The spiral kinds (gspiral, gspiral-mirror, gmult, espiral): one number per candidate a, the processor only.
+    // The spiral kinds (gspiral, gspiral-mirror, gmult, espiral): one number per candidate a, the processor, or the
+    // card's general engine for the probable-prime tests with --device gpu (the proofs on the processor).
     let spiral = kt_core::kind::spiral::SPIRAL_KINDS.iter().map(|&k| {
         let any = AnyKind::Spiral(k);
         json!({
@@ -155,6 +243,7 @@ pub fn kinds_json() -> Value {
             "param": "a",
             "limits": {
                 "cpu": { "digits_min": 2, "digits_max": null },
+                "gpu": general_limits(),
             },
         })
     });
@@ -811,6 +900,41 @@ pub struct SparseEstimateAsk {
     pub trial: bool,
     pub hours: Option<f64>,
     pub finds: Option<u64>,
+    /// With --device gpu: the card's number in `kt devices`.
+    pub card: usize,
+}
+
+/// The card's rate for a hunt of the sparse or spiral family: card number `index` opened, checked against GMP on the
+/// hunt's largest numbers (48 steps of the general engine), then a short trial (about a second) of its rate on them:
+/// whole tests where they fit, else an estimate from part of a test ([`kt_gpu::general::general_trial`]).
+pub fn general_card_trial(sample: &[(rug::Integer, u64)], index: usize) -> Result<kt_gpu::general::GeneralTrial, String> {
+    let card = kt_gpu::Card::open(index)?;
+    let ns: Vec<rug::Integer> = sample.iter().map(|(n, _)| n.clone()).collect();
+    let bases: Vec<u64> = sample.iter().map(|&(_, a)| a).collect();
+    kt_gpu::general::check_general(&card, &ns, &bases, 48)?;
+    kt_gpu::general::general_trial(&card, &ns, bases[0], 1.0)
+}
+
+/// The `rate_source` of a card's trial: `measured` for whole tests, else an estimate from part of a test (not kept
+/// by the window as a measured rate).
+pub fn rate_source_of(whole: bool) -> &'static str {
+    if whole {
+        "measured"
+    } else {
+        PART_OF_A_TEST
+    }
+}
+
+/// The `rate_source` of a card's rate estimated from part of a test.
+pub const PART_OF_A_TEST: &str = "estimated from part of a test";
+
+/// The words for a card's trial in the lines of `kt estimate` and `kt hunt`.
+pub fn trial_words(whole: bool) -> &'static str {
+    if whole {
+        "measured on whole tests in a short trial"
+    } else {
+        "estimated from part of a test in a short trial: a whole test does not fit in it"
+    }
 }
 
 /// `kt estimate` for a kind of the sparse family: the tests per find of the heuristic
@@ -819,18 +943,39 @@ pub struct SparseEstimateAsk {
 /// max(B, 4p + 1), max(B, 6p + 1)) at the roof's middle k, or for gm-norm and em-norm over every prime p of the window
 /// ([`kt_core::sparsehunt::window_tests_per_find`]), and the depth given or of the fixed rule, and with a rate (given,
 /// or threads / the GMP test time on one thread at the window's middle) the time per find and the chances. The
-/// processor only: --device gpu is refused.
+/// processor (cpu, auto), or with --device gpu the card: its rate given, none with --no-trial, or a short trial of the
+/// card on the window's largest numbers after its check against GMP ([`general_card_trial`]); refused where the card
+/// does not take the window's numbers ([`general_card_refusal`]).
 pub fn estimate_sparse(ask: &SparseEstimateAsk, say: &mut dyn FnMut(String)) -> Result<Value, String> {
     let kind = ask.spec.kind;
-    if ask.device == "gpu" {
-        return Err(format!("kind {} runs on the processor only: the graphics card does not take it", kind.name()));
-    }
     let plan = kt_core::sparsehunt::plan_sparse(&ask.target, &ask.spec)?;
+    let gpu = ask.device == "gpu";
+    let mut device_name = None;
+    let sample = if gpu { sparse_card_sample(&plan).map_err(|why| format!("--device gpu: {why}; use --device cpu"))? } else { Vec::new() };
     let threads = ask.threads.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1));
     let (rate, rate_source, t_test) = match ask.rate {
         Some(r) if !(r > 0.0 && r.is_finite()) => return Err(format!("--rate {r}: give tests per second, above 0")),
+        Some(r) if gpu => (Some(r), Some("given"), None),
         Some(r) => (Some(r), Some("given"), Some(threads as f64 / r)),
-        None if !ask.trial => (None, None, None),
+        None if !ask.trial => {
+            if gpu {
+                say("graphics card: not estimated (--no-trial and no --rate)".to_string());
+            }
+            (None, None, None)
+        }
+        None if gpu => {
+            let t = general_card_trial(&sample, ask.card)?;
+            let r = &t.report;
+            say(format!(
+                "graphics card {}: batch {}: {:.3} tests/s ({} of the general engine on the window's largest numbers)",
+                r.name,
+                r.batch,
+                r.tests_per_second,
+                trial_words(t.whole)
+            ));
+            device_name = Some(r.name.clone());
+            (Some(r.tests_per_second), Some(rate_source_of(t.whole)), None)
+        }
         None => {
             let mut v = kt_core::sparsehunt::time_tests(&plan);
             v.sort_by(f64::total_cmp);
@@ -864,10 +1009,15 @@ pub fn estimate_sparse(ask: &SparseEstimateAsk, say: &mut dyn FnMut(String)) -> 
         "range_hi": plan.hi,
         "param": kind.param(),
         "candidates": plan.candidates,
-        "device": "cpu",
-        "device_name": null,
-        "why": "this kind runs on the processor only (GMP)",
-        "threads": threads,
+        "device": if gpu { "gpu" } else { "cpu" },
+        "device_name": device_name,
+        "why": if gpu {
+            "asked for (--device gpu): the powers of the tests on the graphics card's general engine, the bases and the \
+             certificates on the processor"
+        } else {
+            "the processor (GMP): cpu and auto give it for this kind; --device gpu gives the graphics card"
+        },
+        "threads": if gpu { Value::Null } else { Value::from(threads) },
         "rate": rate,
         "rate_source": rate_source,
         "t_test": t_test,
@@ -901,8 +1051,40 @@ pub fn estimate_sparse(ask: &SparseEstimateAsk, say: &mut dyn FnMut(String)) -> 
 /// `kt estimate` for a kind of the spiral family: **not estimated**. No heuristic for the density of primes of these
 /// forms has been checked against a direct count here, so no tests per find, time or chance is given; the answer
 /// names the window the hunt would search and says why.
-pub fn estimate_spiral(target: &kt_core::search::Target, spec: &kt_core::spiralhunt::SpiralSpec) -> Result<Value, String> {
+///
+/// With --device gpu (`card` the card's number, `trial` off with --no-trial) the card is refused where it does not
+/// take the window's numbers, and otherwise its rate is measured by a short trial ([`general_card_trial`]) and given
+/// as `card_rate` (tests per second): a rate, still no time per find.
+pub fn estimate_spiral(
+    target: &kt_core::search::Target,
+    spec: &kt_core::spiralhunt::SpiralSpec,
+    device: &str,
+    card: usize,
+    trial: bool,
+    say: &mut dyn FnMut(String),
+) -> Result<Value, String> {
     let plan = kt_core::spiralhunt::plan_spiral(target, spec)?;
+    let gpu = device == "gpu";
+    let mut card_rate = Value::Null;
+    let mut card_rate_source = Value::Null;
+    let mut device_name = Value::Null;
+    if gpu {
+        let sample = spiral_card_sample(&plan).map_err(|why| format!("--device gpu: {why}; use --device cpu"))?;
+        if trial {
+            let t = general_card_trial(&sample, card)?;
+            let r = &t.report;
+            say(format!(
+                "graphics card {}: batch {}: {:.3} probable-prime tests/s ({} of the general engine on the window's largest numbers)",
+                r.name,
+                r.batch,
+                r.tests_per_second,
+                trial_words(t.whole)
+            ));
+            card_rate = Value::from(r.tests_per_second);
+            card_rate_source = Value::from(rate_source_of(t.whole));
+            device_name = Value::from(r.name.clone());
+        }
+    }
     Ok(json!({
         "v": FORMAT,
         "kind": plan.kind.name(),
@@ -915,7 +1097,10 @@ pub fn estimate_spiral(target: &kt_core::search::Target, spec: &kt_core::spiralh
         "range_hi": plan.hi,
         "param": "a",
         "candidates": plan.candidates,
-        "device": "cpu",
+        "device": if gpu { "gpu" } else { "cpu" },
+        "device_name": device_name,
+        "card_rate": card_rate,
+        "card_rate_source": card_rate_source,
         "window": plan.describe(),
         "reason": "no heuristic for how often these numbers are prime has been checked against a direct count, so the \
                    tests per find, the time and the chances are not given; a short hunt with --minutes shows the rate",

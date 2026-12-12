@@ -50,6 +50,235 @@ pub trait FermatDevice: Send + Sync {
     fn base(&self) -> Option<&dyn BaseDevice> {
         None
     }
+    /// The device's general engine ([`GeneralDevice`]) for the sparse and spiral kinds, where it has one (a card made
+    /// for a hunt of one of those kinds). Default: None.
+    fn general(&self) -> Option<&dyn GeneralDevice> {
+        None
+    }
+}
+
+/// A device that makes the checked powers of the sparse and spiral kinds for a list of plain numbers N (each odd,
+/// from 3 on), under the Gerbicz–Li check, a number whose check fails or whose arithmetic is flagged already
+/// answered with GMP: Fermat's test to base 3 (the spiral kinds), a^((N−1)/2) (roof, gm-norm) and a^((N−1)/3)
+/// (em-norm), each number with its own base a. The hunt chooses the bases, makes the proofs and the records.
+pub trait GeneralDevice: Send + Sync {
+    /// The card's name.
+    fn general_name(&self) -> String;
+    /// Whether the device takes a number of `bits` bits with base a (inside its proved bound).
+    fn takes(&self, bits: u64, a: u64) -> bool;
+    /// Numbers the device wants per call at `bits` bits.
+    fn batch(&self, bits: u64) -> usize;
+    /// Per N whether 3^(N−1) ≡ 1 (mod N), and the counts.
+    fn fermat3(&self, ns: &[Integer]) -> Result<Vec<(bool, ArithStats)>>;
+    /// Per (N, a) whether a^((N−1)/2) ≡ −1 (mod N), and the counts.
+    fn half_power(&self, jobs: &[(Integer, u64)]) -> Result<Vec<(bool, ArithStats)>>;
+    /// Per (N, a) the residue c = a^((N−1)/3) mod N (3 dividing N − 1), and the counts.
+    fn third_power(&self, jobs: &[(Integer, u64)]) -> Result<Vec<(Integer, ArithStats)>>;
+}
+
+/// The failed calls of a general device in one session of a sparse or spiral hunt after which the rest of that
+/// session runs on the processor (each failed call's numbers are tested on the processor in any case).
+pub const CARD_ERRORS: usize = 3;
+
+/// What a sparse or spiral hunt says of its general device's failed calls in a batch, `count` being the session's
+/// failed calls so far (updated): per call a warning `card_error` with the error's text, and once the count reaches
+/// [`CARD_ERRORS`] one warning `card_off` that the rest of the session runs on the processor.
+pub fn card_error_notes(name: &str, errors: &[String], count: &mut usize) -> Vec<(&'static str, String)> {
+    let mut notes = Vec::new();
+    for e in errors {
+        *count += 1;
+        notes.push((
+            "card_error",
+            format!("the graphics card {name} failed a batch ({e}); its numbers were tested on the processor and the hunt goes on"),
+        ));
+        if *count == CARD_ERRORS {
+            notes.push((
+                "card_off",
+                format!("the graphics card {name} failed {CARD_ERRORS} times in this session, so the rest of this session runs on the processor"),
+            ));
+        }
+    }
+    notes
+}
+
+/// Whether the device made and decided a test (its check ran and passed, nothing flagged), from its counts: a test
+/// it did not decide was answered with GMP on the processor.
+pub fn decided_on_device(st: &ArithStats) -> bool {
+    st.gerbicz_checks > 0 && st.gerbicz_failures == 0 && st.fft_fallbacks == 0
+}
+
+/// A general device for the tests: GMP on the processor behind [`GeneralDevice`], with hooks — numbers above
+/// `max_bits` refused, an error or a short answer on chosen calls (counted from 0), a wrong "prime" for chosen N
+/// (Fermat test or half power; a given cube root of one for the third power), right answers with a failed check or
+/// flagged, and c = 1 (a cubic residue) for one base of the third power. Each answer counts as one check made on
+/// the device.
+#[cfg(test)]
+pub(crate) mod gmp_general {
+    use super::*;
+    use std::collections::HashSet;
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    pub struct GmpGeneral {
+        pub max_bits: Option<u64>,
+        pub fail_calls: HashSet<usize>,
+        /// Calls (counted from 0) that answer one number fewer than asked.
+        pub short_calls: HashSet<usize>,
+        pub wrong_prime: HashSet<String>,
+        /// N (or "*") whose answer, right, comes with a failed check (as a card's lane tested again with GMP).
+        pub failed_check: HashSet<String>,
+        /// N (or "*") whose answer, right, comes flagged (a digit of the transform out of bounds, tested again).
+        pub flagged: HashSet<String>,
+        /// A c with c² + c + 1 ≡ 0 (mod N) answered for N (a wrong "prime" of the third power).
+        pub roots: std::collections::HashMap<String, Integer>,
+        pub one_for_base: Option<u64>,
+        pub batch: usize,
+        pub calls: Mutex<usize>,
+        /// Numbers asked, over every call.
+        pub asked: Mutex<usize>,
+    }
+
+    /// The fields of a sparse or spiral hunt record that may differ between a hunt with `--device gpu` and one on the
+    /// processor (as the user guide lists them): the times, the device's counts (one Gerbicz check per power on the
+    /// card against one per segment on the processor; failed checks, flagged digits and the largest error of the
+    /// transform on the card), the device the hunt was made on, and per session its batch, path, device and the
+    /// card's two counts.
+    pub const TIMES: [&str; 5] = ["sieve_seconds", "t_test", "t_test_samples", "test_seconds", "total_seconds"];
+    pub const DEVICE_FIELDS: [&str; 5] = ["gerbicz_checks", "gerbicz_failures", "fft_fallbacks", "max_fft_error", "device"];
+    pub const SESSION_FIELDS: [&str; 7] = ["started_utc", "seconds", "batch", "simd", "device", "card_tests", "card_to_processor"];
+
+    /// A record as JSON without the fields that may differ ([`DEVICE_FIELDS`], [`TIMES`], every `seconds` and
+    /// `thread_seconds_per_removed` inside it, and of each session [`SESSION_FIELDS`]); without the sessions when
+    /// `sessions` is false (a hunt stopped and resumed has more of them).
+    pub fn comparable(rec: &crate::search::HuntRecord, sessions: bool) -> serde_json::Value {
+        fn strip(v: &mut serde_json::Value) {
+            match v {
+                serde_json::Value::Object(m) => {
+                    m.remove("seconds");
+                    m.remove("thread_seconds_per_removed");
+                    m.values_mut().for_each(strip);
+                }
+                serde_json::Value::Array(a) => a.iter_mut().for_each(strip),
+                _ => {}
+            }
+        }
+        let mut v = serde_json::to_value(rec).unwrap();
+        let m = v.as_object_mut().unwrap();
+        for k in TIMES.iter().chain(&DEVICE_FIELDS) {
+            m.remove(*k);
+        }
+        if sessions {
+            for s in m["sessions"].as_array_mut().unwrap() {
+                for k in SESSION_FIELDS {
+                    s.as_object_mut().unwrap().remove(k);
+                }
+            }
+        } else {
+            m.remove("sessions");
+        }
+        strip(&mut v);
+        v
+    }
+
+    impl GmpGeneral {
+        pub fn new(batch: usize) -> Self {
+            GmpGeneral { batch, ..Default::default() }
+        }
+        /// One call of `count` numbers: an error if it is listed, else how many answers to give.
+        fn call(&self, count: usize) -> Result<usize> {
+            let mut c = self.calls.lock().unwrap();
+            let me = *c;
+            *c += 1;
+            *self.asked.lock().unwrap() += count;
+            if self.fail_calls.contains(&me) {
+                return Err(format!("an injected error of the device in call {me}"));
+            }
+            Ok(if self.short_calls.contains(&me) { count.saturating_sub(1) } else { count })
+        }
+        fn listed(set: &HashSet<String>, n: &Integer) -> bool {
+            set.contains("*") || set.contains(&n.to_string())
+        }
+        /// Whether N is answered "prime" wrongly: N listed, or "*" listed (every N).
+        fn wrong(&self, n: &Integer) -> bool {
+            Self::listed(&self.wrong_prime, n)
+        }
+        fn st(&self, n: &Integer) -> ArithStats {
+            ArithStats {
+                gerbicz_checks: 1,
+                gerbicz_failures: u64::from(Self::listed(&self.failed_check, n)),
+                fft_fallbacks: u64::from(Self::listed(&self.flagged, n)),
+                ..ArithStats::default()
+            }
+        }
+    }
+
+    impl FermatDevice for GmpGeneral {
+        fn name(&self) -> String {
+            "gmp-general".into()
+        }
+        fn accepts(&self, _form: &Form) -> bool {
+            false
+        }
+        fn fermat(&self, _forms: &[Form]) -> Result<Vec<(FermatResult, ArithStats)>> {
+            Err("gmp-general: not for K*2^m-1".into())
+        }
+        fn general(&self) -> Option<&dyn GeneralDevice> {
+            Some(self)
+        }
+    }
+
+    impl GeneralDevice for GmpGeneral {
+        fn general_name(&self) -> String {
+            "gmp-general".into()
+        }
+        fn takes(&self, bits: u64, a: u64) -> bool {
+            (2..1 << 32).contains(&a) && self.max_bits.is_none_or(|m| bits <= m)
+        }
+        fn batch(&self, _bits: u64) -> usize {
+            self.batch.max(1)
+        }
+        fn fermat3(&self, ns: &[Integer]) -> Result<Vec<(bool, ArithStats)>> {
+            let give = self.call(ns.len())?;
+            Ok(ns
+                .iter()
+                .take(give)
+                .map(|n| {
+                    let prp = Integer::from(3).pow_mod(&Integer::from(n - 1u32), n).unwrap() == 1u32;
+                    (prp || self.wrong(n), self.st(n))
+                })
+                .collect())
+        }
+        fn half_power(&self, jobs: &[(Integer, u64)]) -> Result<Vec<(bool, ArithStats)>> {
+            let give = self.call(jobs.len())?;
+            Ok(jobs
+                .iter()
+                .take(give)
+                .map(|(n, a)| {
+                    let r = Integer::from(*a).pow_mod(&(Integer::from(n - 1u32) >> 1u32), n).unwrap();
+                    (r == Integer::from(n - 1u32) || self.wrong(n), self.st(n))
+                })
+                .collect())
+        }
+        fn third_power(&self, jobs: &[(Integer, u64)]) -> Result<Vec<(Integer, ArithStats)>> {
+            let give = self.call(jobs.len())?;
+            Ok(jobs
+                .iter()
+                .take(give)
+                .map(|(n, a)| {
+                    // A wrong "prime": a c with c² + c + 1 ≡ 0 given for a composite N (from its factors, by the
+                    // test). `one_for_base` answers c = 1, a cubic residue, for that base, so that the hunt must go
+                    // on to the next base.
+                    if let Some(c) = self.roots.get(&n.to_string()) {
+                        return (c.clone(), self.st(n));
+                    }
+                    if self.one_for_base == Some(*a) {
+                        return (Integer::from(1), self.st(n));
+                    }
+                    (Integer::from(*a).pow_mod(&(Integer::from(n - 1u32) / 3u32), n).unwrap(), self.st(n))
+                })
+                .collect())
+        }
+    }
 }
 
 /// A device that runs the checked Fermat test to base 3 of b^(2^n) + 1, Φ_(3·2^n)(b) or b^(2^n) − b^(2^(n−1)) − 1

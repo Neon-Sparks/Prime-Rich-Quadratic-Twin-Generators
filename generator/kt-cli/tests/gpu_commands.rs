@@ -115,7 +115,8 @@ fn record(dir: &std::path::Path, tag: &str) -> serde_json::Value {
 
 /// `kt kinds` lists the twenty kinds, each on one line that starts with its name and its number of members (its
 /// description on the lines under it), and ends with notes that say which kinds of a base b take the card (and
-/// its levels), and that the sparse kinds and the spiral kinds run on the processor only.
+/// its levels), and that the sparse kinds and the spiral kinds run on the processor, or with --device gpu their
+/// tests on the card's general engine.
 #[test]
 fn kinds_lists_the_kinds() {
     let o = kt(&["kinds"], true);
@@ -124,8 +125,9 @@ fn kinds_lists_the_kinds() {
     let joined = out.split_whitespace().collect::<Vec<_>>().join(" ");
     for note in [
         "gfermat, cyclo-plus, cyclo-minus and cyclo take the graphics card (--device gpu) for the Fermat tests of their members at n = 11 to 23",
-        "roof, gm-norm and em-norm run on the processor only, with GMP",
-        "gspiral, gspiral-mirror, gmult and espiral run on the processor only, with GMP",
+        "roof, gm-norm and em-norm run on the processor with GMP",
+        "with --device gpu the power of each test runs on the graphics card's general engine",
+        "gspiral, gspiral-mirror, gmult and espiral run on the processor with GMP (with --device gpu the probable-prime tests on the graphics card's general engine",
     ] {
         assert!(joined.contains(note), "{note}: {out}");
     }
@@ -747,5 +749,84 @@ fn base_hunt_on_the_card() {
     let o = kt(&[&["estimate", "--kind", "gfermat"][..], &range, &["--device", "gpu", "--no-trial", "--json"]].concat(), false);
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
     assert!(v["rate"].is_null(), "{v}");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// 0.8.0, with a card: `kt hunt record --device gpu` for a sparse kind (gm-norm) and a spiral kind (gspiral) checks
+/// the card's general engine against GMP at the hunt's size, runs a short trial, makes the tests on the card and
+/// records the same finds as the processor's hunt, each certificate re-checked by `kt recheck`; the session names
+/// the card and its counts. `kt estimate --device gpu` measures the card's rate for both.
+#[test]
+fn sparse_and_spiral_hunts_on_the_card() {
+    let cards = kt_gpu::devices();
+    if cards.is_empty() {
+        println!("skipped: no graphics card");
+        return;
+    }
+    let dir = results("general_card");
+    let r = dir.to_str().unwrap();
+    let rows: [(&str, Vec<&str>); 2] = [
+        ("gm-norm", vec!["--p-lo", "3", "--p-hi", "1300"]),
+        ("gspiral", vec!["--l", "4", "--b", "118", "--a-lo", "0", "--a-hi", "1500"]),
+    ];
+    for (kind, range) in rows {
+        let finds = |device: &str| {
+            let tag = format!("{kind}_{device}");
+            let o = kt(&[&["hunt", "record", "--kind", kind][..], &range, &["--finds", "none", "--tag", &tag, "--results", r, "--device", device]].concat(), false);
+            let out = text(&o);
+            println!("{out}");
+            assert_eq!(o.status.code(), Some(0), "{kind} {device}: {out}");
+            (out, record(&dir, &tag))
+        };
+        let (_, cpu) = finds("cpu");
+        let (out, gpu) = finds("gpu");
+        assert!(out.contains("passed its check of the general engine") && out.contains("trial on"), "{out}");
+        let ks = |rec: &serde_json::Value| rec["twins"].as_array().unwrap().iter().map(|t| t["k"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(ks(&gpu), ks(&cpu), "{kind}");
+        assert!(!ks(&gpu).is_empty(), "{kind}: no find");
+        assert_eq!((gpu["tests_plus"].clone(), gpu["rejected"].clone()), (cpu["tests_plus"].clone(), cpu["rejected"].clone()), "{kind}");
+        let s = &gpu["sessions"][0];
+        assert_eq!((s["device"].as_str(), s["simd"].as_str()), (Some(cards[0].name.as_str()), Some("card")), "{kind}");
+        assert!(s["card_tests"].as_u64().unwrap() > 0 && s["card_to_processor"].is_u64(), "{kind}: {s}");
+        assert!(gpu["device"]["tests_per_second"].as_f64().unwrap() > 0.0, "{kind}: {gpu}");
+        assert_eq!(gpu["gerbicz_failures"], 0, "{kind}");
+        for t in gpu["twins"].as_array().unwrap() {
+            let c = dir.join(t["cert"].as_str().unwrap());
+            let o = kt(&["recheck", c.to_str().unwrap()], false);
+            assert_eq!(o.status.code(), Some(0), "{kind}: {}", text(&o));
+        }
+        println!("{kind}: the largest find on the card has {} digits", gpu["twins"].as_array().unwrap().iter().map(|t| t["digits"].as_u64().unwrap()).max().unwrap());
+        let o = kt(&[&["estimate", "--kind", kind][..], &range, &["--device", "gpu", "--json"]].concat(), false);
+        assert_eq!(o.status.code(), Some(0), "{kind}: {}", text(&o));
+        let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+        assert_eq!(v["device"], "gpu", "{v}");
+        let (rate, source) = if kind == "gspiral" { (&v["card_rate"], &v["card_rate_source"]) } else { (&v["rate"], &v["rate_source"]) };
+        assert!(rate.as_f64().unwrap() > 0.0, "{v}");
+        // Numbers this small: whole tests fit in the trial, so the rate is measured, not estimated from part of one.
+        assert_eq!(source, "measured", "{v}");
+        println!("{kind}: estimate on the card {:.1} tests/s ({source})", rate.as_f64().unwrap());
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// 0.8.0: `--device gpu` for a sparse or spiral kind on a PC without a card fails before the sieve, with a plain
+/// message and no record; `--device auto` gives the processor.
+#[test]
+fn sparse_and_spiral_gpu_without_card() {
+    let dir = results("general_nocard");
+    let r = dir.to_str().unwrap();
+    for (kind, range) in [("roof", ["--m", "40", "--k-lo", "3", "--k-hi", "300"]), ("espiral", ["--l", "4", "--b", "100", "--a-lo", "50"])] {
+        let extra: &[&str] = if kind == "espiral" { &["--a-hi", "300"] } else { &[] };
+        let o = kt(&[&["hunt", "record", "--kind", kind][..], &range, extra, &["--finds", "none", "--tag", "n", "--results", r, "--device", "gpu"]].concat(), true);
+        let out = text(&o);
+        assert_eq!(o.status.code(), Some(1), "{kind}: {out}");
+        assert!(out.contains("no graphics card"), "{kind}: {out}");
+        assert!(!dir.join("n.json").exists(), "{kind}: no record");
+        let o = kt(&[&["hunt", "record", "--kind", kind][..], &range, extra, &["--finds", "none", "--tag", kind, "--results", r, "--device", "auto"]].concat(), true);
+        assert_eq!(o.status.code(), Some(0), "{kind}: {}", text(&o));
+        let rec = record(&dir, kind);
+        assert_eq!(rec["sessions"][0]["device"], "cpu", "{kind}");
+        assert!(rec["sessions"][0].get("card_tests").is_none() && rec["device"].is_null(), "{kind}: {rec}");
+    }
     std::fs::remove_dir_all(&dir).ok();
 }

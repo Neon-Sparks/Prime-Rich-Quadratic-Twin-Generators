@@ -1060,6 +1060,8 @@ pub(crate) fn hunt_base_locked(
     // On a card: this session's first-member tests the card made, and those it handed to the processor.
     let card_made = std::cell::Cell::new(0u64);
     let card_handed = std::cell::Cell::new(0u64);
+    // The card's failed checks stop the hunt by the rule of the K*2^m hunts (0.8.0).
+    let mut rule = crate::device::FailureRule::new();
     let session = |rec: &HuntRecord, stop: String| Session {
         started_utc: started_utc.clone(),
         threads: cfg.threads,
@@ -1197,7 +1199,16 @@ pub(crate) fn hunt_base_locked(
                 rec.next_index = idx as u64 + 1;
                 rec.fermat_prp += u64::from(out.prp);
                 rec.fermat_pseudoprimes += u64::from(out.prp && !first_prime);
+                // The card's failed checks (its stats only, with a card), by the rule of the K*2^m hunts; the number
+                // itself is applied, having been tested again on the processor.
+                let rule_fed = |rule: &mut crate::device::FailureRule| match card {
+                    Some(d) => rule.feed(out.stats.gerbicz_failures + out.later_stats.gerbicz_failures, &d.base_name()),
+                    None => Ok(()),
+                };
                 if out.proofs.len() < kind.members().len() {
+                    if let Err(e) = rule_fed(&mut rule) {
+                        return Err(fail(&mut rec, e));
+                    }
                     continue;
                 }
                 let name = format!("{}_{b}_{}.cert", cfg.tag, plan.n);
@@ -1266,6 +1277,9 @@ pub(crate) fn hunt_base_locked(
                         );
                         rec.rejected.push(Rejected { k: b.to_string(), m: plan.n, index: idx as u64, reason: e });
                     }
+                }
+                if let Err(e) = rule_fed(&mut rule) {
+                    return Err(fail(&mut rec, e));
                 }
                 if finds_done(&rec) {
                     break;
@@ -1869,6 +1883,8 @@ mod tests {
         minus_fails: bool,
         /// The device does not take the −1 member (as the card for b = 3 at n = 11).
         minus_refused: bool,
+        /// Every test comes with a failed check (its verdict right, as a card that tested it again with GMP).
+        failed_checks: bool,
     }
 
     impl crate::device::FermatDevice for GmpDevice {
@@ -1901,7 +1917,8 @@ mod tests {
             if self.minus_fails && member == BaseMember::CycloMinus && bs.len() == 1 {
                 return Err("an injected error of the device".into());
             }
-            Ok(bs.iter().map(|&b| (prp(&member.value(b, n)), ArithStats { gerbicz_checks: 1, ..ArithStats::default() })).collect())
+            let st = ArithStats { gerbicz_checks: 1, gerbicz_failures: u64::from(self.failed_checks), ..ArithStats::default() };
+            Ok(bs.iter().map(|&b| (prp(&member.value(b, n)), st)).collect())
         }
     }
 
@@ -1928,7 +1945,7 @@ mod tests {
             v
         };
         for (kind, n, lo, hi) in [(&CYCLO, 7u32, 2u64, 20000u64), (&crate::kind::base::CYCLO_MINUS, 7, 2, 1500)] {
-            let dev = GmpDevice { calls: std::sync::Mutex::new(Vec::new()), minus_fails: false, minus_refused: false };
+            let dev = GmpDevice { calls: std::sync::Mutex::new(Vec::new()), minus_fails: false, minus_refused: false, failed_checks: false };
             let rd = temp_results(&format!("dev_{}", kind.name()));
             let rg = temp_results(&format!("devgmp_{}", kind.name()));
             let on_dev = crate::search::hunt_with(&config(ranged(kind, n, lo, hi), 0, "d", &rd), &AtomicBool::new(false), Some(&dev)).unwrap();
@@ -1964,7 +1981,7 @@ mod tests {
     #[test]
     fn device_error_on_the_minus_member_falls_back_to_gmp() {
         let (n, lo, hi) = (7u32, 2u64, 20000u64);
-        let dev = GmpDevice { calls: std::sync::Mutex::new(Vec::new()), minus_fails: true, minus_refused: false };
+        let dev = GmpDevice { calls: std::sync::Mutex::new(Vec::new()), minus_fails: true, minus_refused: false, failed_checks: false };
         let rd = temp_results("devfail_cyclo");
         let rg = temp_results("devfailgmp_cyclo");
         let on_dev = crate::search::hunt_with(&config(ranged(&CYCLO, n, lo, hi), 0, "d", &rd), &AtomicBool::new(false), Some(&dev))
@@ -1987,7 +2004,7 @@ mod tests {
     #[test]
     fn device_refusing_the_minus_member() {
         let (n, lo, hi) = (7u32, 2u64, 20000u64);
-        let dev = GmpDevice { calls: std::sync::Mutex::new(Vec::new()), minus_fails: false, minus_refused: true };
+        let dev = GmpDevice { calls: std::sync::Mutex::new(Vec::new()), minus_fails: false, minus_refused: true, failed_checks: false };
         let rd = temp_results("devrefuse_cyclo");
         let on_dev = crate::search::hunt_with(&config(ranged(&CYCLO, n, lo, hi), 0, "d", &rd), &AtomicBool::new(false), Some(&dev)).unwrap();
         let later = on_dev.tests_minus;
@@ -2068,5 +2085,21 @@ mod tests {
         std::fs::write(&path, &bytes).unwrap();
         assert!(BaseSieve::load(&path).unwrap_err().contains("checksum"));
         std::fs::remove_dir_all(&results).ok();
+    }
+
+    /// 0.8.0 review: a card whose checks fail on every test stops the hunt by the rule of the K*2^m hunts (three
+    /// numbers in a row) with an error that says the device is not reliable; every find recorded before it is proved.
+    #[test]
+    fn failed_checks_of_the_card_stop_the_hunt() {
+        let kind = &crate::kind::base::CYCLO_MINUS;
+        let dev = GmpDevice { calls: std::sync::Mutex::new(Vec::new()), minus_fails: false, minus_refused: false, failed_checks: true };
+        let rd = temp_results("devchecks");
+        let e = crate::search::hunt_with(&config(ranged(kind, 7, 2, 1500), 0, "d", &rd), &AtomicBool::new(false), Some(&dev))
+            .expect_err("failed checks stop the hunt");
+        assert!(e.contains("3 numbers in a row") && e.contains("not reliable"), "{e}");
+        let rec = read_record(&rd.join("d.json")).unwrap();
+        assert!(rec.status.starts_with("error") && rec.next_index >= 3, "{} {}", rec.status, rec.next_index);
+        assert!(rec.twins.iter().all(|t| t.status == "proven"));
+        std::fs::remove_dir_all(&rd).ok();
     }
 }

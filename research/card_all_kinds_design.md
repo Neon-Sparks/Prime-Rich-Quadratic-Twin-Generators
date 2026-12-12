@@ -312,9 +312,57 @@ stay the caller's, as in kt-core); one batch takes one D, so a batch mixing very
 largest; the cache's key includes the batch, so a new batch size builds again; nothing here is wired into kt-core
 or kt-cli; no new timing was taken (the card was shared).
 
+### Wired into the hunts (0.8.0, in preparation)
+
+**What is wired.** `kt_core::device::GeneralDevice` (reached by `FermatDevice::general()`, None by default) is the
+interface: `takes(bits, a)`, `batch(bits)`, and three batch calls in plain numbers — `fermat3` (per N: probable
+prime, counts), `half_power` (per (N, a): a^((N−1)/2) ≡ −1, counts) and `third_power` (per (N, a): c =
+a^((N−1)/3), counts). `kt_gpu::general::GeneralCardDevice` is the card behind it (the batch calls of the section
+above, the batch from `general_batch` at the largest hunt base, 1000), with `check_general` (48 steps x ← x²·a^bit
+against GMP on the hunt's largest numbers with their bases) and `general_trial` (a batch's steps for about a second,
+checked against GMP, scaled to a whole test; from the review whole tests where they fit). `kt hunt record --device gpu` takes all seven kinds:
+- roof, gm-norm: the Jacobi −1 base chosen on the processor (`proth_base`, unchanged), the half power on the card;
+- em-norm: the bases 2, 5, 7, 11, … in rounds; a base dividing N is found on the processor; c = 1 sends the number
+  to the next base in the next round; the bases running out is the processor's error;
+- the spiral kinds: Fermat to base 3 on the card for N ≥ 5 odd, everything else on the processor.
+A card "prime" is never recorded on the card's word: for the sparse kinds the certificate is written, read back and
+checked by GMP over the whole exponent (`prove_find`, unchanged), for the spiral kinds Fermat's test is run once
+with GMP before the elliptic-curve proof; a disagreement stops the hunt with an error in plain words and records
+nothing for the number. A "composite" rests on the Gerbicz–Li check, as for the base kinds: a device that answered
+"composite" for a prime would lose the prime without a sign, which no hunt can see; the check is what guards it.
+Refused numbers (`takes` false), flagged or failed lanes (already answered by GMP inside the engine) and every number
+of a batch whose call errs are counted in the session's `card_to_processor`; the decided ones in `card_tests`
+(powers, so an em-norm number may count more than once). The record's `device` holds the trial's report of the session that made the hunt; the
+settings, and so `reduce_resolved`, are left as on the processor, so a tag may be resumed on either device.
+
+**Tests.** kt-core, with a GMP device behind the interface: each kind's hunt with the device equals the processor's
+(finds, positions, certificates apart from the lines of the run, rejections, counts), also with refusals above a size
+and with failing calls; a device that answers c = 1 for base 2 sends em-norm to later bases and the same primes are
+proved; a device that answers "prime" for every number stops roof, gm-norm and gspiral hunts with the error. Each
+was seen to fail with the code changed (the check of a card prime removed, the next-base rule broken, a failed call
+not counted). kt-gpu `tests/general_hunts.rs`: the seven kinds on the card equal the processor (largest finds 25 to
+527 digits), refusals above a size, the pre-hunt check up to about 10,000 digits and its refusal above the bound.
+
+**After the review (0.8.0).** The counts are added per applied number (a target reached inside a batch, or an error,
+no longer counts powers whose results were thrown away). A failed call or a short answer is said once with its
+text (`card_error`); after three in a session the session leaves the card (`card_off`). The card's failed checks
+feed `FailureRule` (three in a row, ten per session), in the sparse, spiral and base hunts. A sparse card prime is
+first checked in memory with GMP (`verify_sparse_certificate`): only a failed check there is a disagreement; a
+failure to write or read the certificate is handled as on the processor. The record's `device` is set when the
+hunt is made, as in the base hunt. `general_trial` makes whole tests when one fits in about three times its time
+(a rate measured), else estimates from part of a test, which `kt estimate` labels and the window does not keep.
+The fields that may differ from a processor's hunt are pinned in the tests (`gmp_general::comparable`), which
+compare everything else: stop and resume on either device, a target reached inside a batch, short answers, failed
+and flagged lanes, a wrong em-norm prime (a cube root of one modulo 3^41 + 3^21 + 1 = 2337001 · 15606752580607) and a
+resume on the processor after a disagreement.
+
+**Not wired.** `--device auto` keeps the processor for these kinds (no comparison of rates yet); the FailureRule of
+the K·2^m path (stop after repeated failed checks) is not applied here, each failure being answered by GMP and
+counted; `settings.reduce_resolved` does not say `card`; the window's estimate does not measure the spiral kinds
+(they are not estimated). No timing was taken as a fact (the card was shared).
+
 ### Left for later
 
-- Wiring into hunts, the trial and the command line (after the shared files are merged).
 - Batch sizes above 32 at small sizes; lengths between powers of two (D need not equal LEN/2: any D with 2D ≤ LEN
   works with the same kernels, which would save the carries' share but not the transforms').
 - Saving a transform: the low half of T·N' and the high half of m·N are each only half of a full product.

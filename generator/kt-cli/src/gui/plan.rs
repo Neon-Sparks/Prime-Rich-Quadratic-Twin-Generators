@@ -423,6 +423,17 @@ pub fn form_from_json(v: &Value) -> Result<HuntForm, Vec<FieldError>> {
                 _ => {}
             }
         }
+        // A kind of the sparse or spiral family on the card (0.8.0): up to the general engine's largest number (the
+        // hunt checks its window's numbers again when it starts).
+        if (any.sparse().is_some() || any.spiral().is_some()) && device == "gpu" {
+            let (_, most) = crate::front::general_card_bits();
+            if digits > most {
+                errors.push(FieldError::new(
+                    "device",
+                    format!("The graphics card takes this form up to about {most} digits. Choose fewer digits, Automatic or the processor."),
+                ));
+            }
+        }
     }
     if errors.is_empty() {
         Ok(HuntForm { kind, digits, device, card, stop, tag, seed, k_bits, exact_digits, threads, size })
@@ -857,6 +868,29 @@ mod tests {
         let e = form_from_json(&w).unwrap_err();
         assert_eq!(e[0].field, "digits");
         assert!(e[0].message.contains("no b"), "{e:?}");
+    }
+
+    /// 0.8.0 review: a kind of the sparse or spiral family on the card is taken up to the general engine's largest
+    /// number and refused above it on the device field, with the words of the window; Automatic is not refused.
+    #[test]
+    fn the_card_for_the_sparse_and_spiral_kinds() {
+        let (_, most) = crate::front::general_card_bits();
+        for kind in ["roof", "gm-norm", "em-norm", "gspiral", "espiral"] {
+            let mut w = form();
+            (w["kind"], w["device"], w["digits"]) = (json!(kind), json!("gpu"), json!(300));
+            let a = hunt_args(&form_from_json(&w).unwrap(), Path::new("r"));
+            assert!(a.windows(2).any(|p| p == ["--device", "gpu"]), "{kind}: {a:?}");
+            w["digits"] = json!(most + 1);
+            let e = form_from_json(&w).unwrap_err();
+            let card = e.iter().find(|x| x.field == "device").unwrap_or_else(|| panic!("{kind}: {e:?}"));
+            assert_eq!(
+                card.message,
+                format!("The graphics card takes this form up to about {most} digits. Choose fewer digits, Automatic or the processor."),
+                "{kind}"
+            );
+            w["device"] = json!("auto");
+            assert!(form_from_json(&w).err().is_none_or(|e| e.iter().all(|x| x.field != "device")), "{kind}");
+        }
     }
 
     /// 0.4.0: the New hunt form of the sparse kinds: roof by digits, or with m and a range of k; gm-norm and em-norm

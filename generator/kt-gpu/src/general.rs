@@ -34,7 +34,9 @@
 
 use crate::arith::{digits_to_int, int_to_digits, prime_product, rows, Arith, J2, LB, NK, PRIMES};
 use crate::card::{cl_err, general_twiddles, Card};
-use kt_core::proof::ArithStats;
+use kt_core::device::{DeviceReport, FermatDevice, GeneralDevice};
+use kt_core::family::Form;
+use kt_core::proof::{ArithStats, FermatResult};
 use opencl3::command_queue::CommandQueue;
 use opencl3::context::Context;
 use opencl3::kernel::Kernel;
@@ -1333,6 +1335,192 @@ pub fn third_power_batch(card: &Card, jobs: &[(Integer, u64)]) -> Result<Vec<Out
             Outcome { result, residue: p.residue, stats: p.stats }
         })
         .collect())
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The device of the hunts of the sparse and spiral kinds.
+
+/// The largest base a hunt gives the engine: em-norm's bases are the primes up to 1000 other than 3 (a gm-norm base of
+/// Jacobi −1 is found far below); the sizes the device takes and its batch are those of this base, which holds for
+/// every smaller one.
+pub const HUNT_BASE_MAX: u64 = 1000;
+
+/// The pre-hunt check: a chain of `steps` steps x ← x²·a^bit on the card for the hunt's numbers `ns` with their bases
+/// (a random start and random bits per lane, from a seed made of the numbers), each lane compared with GMP. An error
+/// in plain words when a lane differs or is flagged: the card's arithmetic at this size is not to be trusted.
+pub fn check_general(card: &Card, ns: &[Integer], bases: &[u64], steps: u64) -> Result<()> {
+    if ns.is_empty() || ns.len() != bases.len() {
+        return Err("graphics card: the general engine's check needs one base per number".into());
+    }
+    let mut ch = GeneralChain::new_bases(card, ns, bases, ns.len(), steps.max(1))?;
+    let mut seed = ns.iter().fold(0x51_7CC1_B727_220Au64, |s, n| s ^ u64::from(n.significant_bits()).rotate_left(17) ^ n.to_u64_wrapping());
+    let mut next = || {
+        seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = seed;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    };
+    let mut xs = Vec::with_capacity(ns.len());
+    for (lane, n) in ns.iter().enumerate() {
+        let words: Vec<u64> = (0..n.significant_bits() / 64 + 2).map(|_| next()).collect();
+        let x = Integer::from_digits(&words, rug::integer::Order::Lsf) % n;
+        ch.set(lane, &x)?;
+        xs.push(x);
+    }
+    let pattern: Vec<u64> = (0..ns.len()).map(|_| next()).collect();
+    let bit = |lane: usize, i: u64| (pattern[lane] >> (i % 64)) & 1 == 1;
+    ch.steps(0..steps, &bit)?;
+    for (lane, n) in ns.iter().enumerate() {
+        let mut want = xs[lane].clone();
+        for i in 0..steps {
+            want.square_mut();
+            if bit(lane, i) {
+                want *= bases[lane];
+            }
+            want %= n;
+        }
+        if ch.failed(lane)? || ch.get(lane)? != want {
+            return Err(format!(
+                "graphics card: the general engine differs from GMP after {steps} steps (a number of {} bits, base {}); \
+                 the card's arithmetic is not to be trusted",
+                n.significant_bits(),
+                bases[lane]
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The share of a test's time spent in its squarings (the rest: the check's products and its last L steps, the
+/// readings and the work on the processor), a rough factor from short runs; the trial's rate is scaled by it.
+pub const GENERAL_WHOLE_TEST_FACTOR: f64 = 0.85;
+
+/// The card's rate from [`general_trial`]: its report and whether the rate is from whole tests (false: from part of
+/// a test, an estimate).
+pub struct GeneralTrial {
+    pub report: DeviceReport,
+    pub whole: bool,
+}
+
+/// A short trial of the card's rate for a hunt whose numbers are like `ns` (a few of the hunt's, one base a), on a
+/// batch of [`general_batch`] numbers (the given ones repeated). A few steps are timed first; when a whole test of
+/// the batch fits in about 3 × `secs` seconds, the batch's whole checked tests are made (Fermat's test to base 3 of
+/// each, as a hunt makes them) and the rate is the batch over their time, measured. Otherwise the batch makes steps
+/// for about `secs` seconds, its last state checked against GMP, and the rate is batch × steps per second / the bits
+/// of the exponent × [`GENERAL_WHOLE_TEST_FACTOR`]: an estimate from part of a test.
+pub fn general_trial(card: &Card, ns: &[Integer], a: u64, secs: f64) -> Result<GeneralTrial> {
+    let bits = ns.iter().map(|n| u64::from(n.significant_bits())).max().ok_or("graphics card: no number for the trial")?;
+    let batch = general_batch(card, bits, HUNT_BASE_MAX);
+    let lanes: Vec<Integer> = (0..batch).map(|i| ns[i % ns.len()].clone()).collect();
+    let mut ch = GeneralChain::new_bases(card, &lanes, &vec![a; batch], batch, 64)?;
+    let d = ch.bound().d;
+    let report = |rate: f64| DeviceReport {
+        name: card.info().name.clone(),
+        batch,
+        arith: format!("general engine, D = {d} digits of 30 bits, three-prime transform of length {}", 2 * d),
+        trial: vec![(batch, rate)],
+        tests_per_second: rate,
+    };
+    let starts: Vec<Integer> = lanes.iter().map(|n| Integer::from(n / 3u32) + 7u32).collect();
+    for (l, x) in starts.iter().enumerate() {
+        ch.set(l, x)?;
+    }
+    let no = |_: usize, _: u64| false;
+    let probe = 8u64;
+    let t = std::time::Instant::now();
+    ch.steps(0..probe, &no)?;
+    ch.get(0)?;
+    let per = t.elapsed().as_secs_f64().max(1e-9) / probe as f64;
+    if per * bits as f64 <= 3.0 * secs {
+        // Whole tests: the batch's checked Fermat tests, their verdicts compared with GMP's.
+        drop(ch);
+        let t = std::time::Instant::now();
+        let got = fermat_batch(card, &lanes)?;
+        let seconds = t.elapsed().as_secs_f64().max(1e-9);
+        for (n, o) in ns.iter().zip(&got) {
+            if o.result != Integer::from(3).pow_mod(&Integer::from(n - 1u32), n).is_ok_and(|r| r == 1u32) {
+                return Err(format!(
+                    "graphics card: the general engine's trial test of a number of {} bits differs from GMP; the card's \
+                     arithmetic is not to be trusted",
+                    n.significant_bits()
+                ));
+            }
+        }
+        return Ok(GeneralTrial { report: report(batch as f64 / seconds), whole: true });
+    }
+    let steps = ((secs / per) as u64).clamp(8, 1_000_000);
+    let t = std::time::Instant::now();
+    ch.steps(0..steps, &no)?;
+    let last = ch.get(batch - 1)?;
+    let seconds = t.elapsed().as_secs_f64().max(1e-9);
+    let total = probe + steps;
+    let want = starts[batch - 1].clone().pow_mod(&(Integer::from(1) << total as u32), &lanes[batch - 1]).expect("positive modulus");
+    if ch.failed(batch - 1)? || last != want {
+        return Err(format!(
+            "graphics card: the general engine's trial differs from GMP after {total} steps (batch {batch}, {bits} bits); \
+             the card's arithmetic is not to be trusted"
+        ));
+    }
+    let rate = batch as f64 * steps as f64 / seconds / bits as f64 * GENERAL_WHOLE_TEST_FACTOR;
+    Ok(GeneralTrial { report: report(rate), whole: false })
+}
+
+// The card as the general device of a hunt of the sparse or spiral family (`kt_core::device::GeneralDevice`): the
+/// batches of [`fermat_batch`], [`half_power_batch`] and [`third_power_batch`], one call at a time.
+pub struct GeneralCardDevice {
+    card: Mutex<Card>,
+    name: String,
+}
+
+impl GeneralCardDevice {
+    pub fn new(card: Card) -> Self {
+        let name = card.info().name.clone();
+        GeneralCardDevice { card: Mutex::new(card), name }
+    }
+
+    fn card(&self) -> Result<std::sync::MutexGuard<'_, Card>> {
+        self.card.lock().map_err(|_| format!("graphics card {}: its lock was poisoned by an earlier failure", self.name))
+    }
+}
+
+impl FermatDevice for GeneralCardDevice {
+    fn name(&self) -> String {
+        self.name.clone()
+    }
+    fn accepts(&self, _form: &Form) -> bool {
+        false
+    }
+    fn fermat(&self, _forms: &[Form]) -> Result<Vec<(FermatResult, ArithStats)>> {
+        Err(format!("device {}: made for a hunt of the sparse or spiral family, it does not test K*2^m-1", self.name))
+    }
+    fn general(&self) -> Option<&dyn GeneralDevice> {
+        Some(self)
+    }
+}
+
+impl GeneralDevice for GeneralCardDevice {
+    fn general_name(&self) -> String {
+        self.name.clone()
+    }
+    fn takes(&self, bits: u64, a: u64) -> bool {
+        (2..1 << 32).contains(&a) && bits >= 2 && bits <= largest_bits(a.max(HUNT_BASE_MAX), W_MAX)
+    }
+    fn batch(&self, bits: u64) -> usize {
+        self.card().map_or(1, |c| general_batch(&c, bits, HUNT_BASE_MAX))
+    }
+    fn fermat3(&self, ns: &[Integer]) -> Result<Vec<(bool, ArithStats)>> {
+        let card = self.card()?;
+        Ok(fermat_batch(&card, ns)?.into_iter().map(|o| (o.result, o.stats)).collect())
+    }
+    fn half_power(&self, jobs: &[(Integer, u64)]) -> Result<Vec<(bool, ArithStats)>> {
+        let card = self.card()?;
+        Ok(half_power_batch(&card, jobs)?.into_iter().map(|o| (o.result, o.stats)).collect())
+    }
+    fn third_power(&self, jobs: &[(Integer, u64)]) -> Result<Vec<(Integer, ArithStats)>> {
+        let card = self.card()?;
+        Ok(third_power_batch(&card, jobs)?.into_iter().map(|o| (o.residue, o.stats)).collect())
+    }
 }
 
 #[cfg(test)]

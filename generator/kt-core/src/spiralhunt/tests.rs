@@ -419,3 +419,234 @@ fn sieve_timing_spiral() {
     assert_eq!(s, r);
     eprintln!("timing gspiral L=2^16 {} a to 2^34: reference {tr:.2} s, new {ts:.2} s, {threads} threads", plan.candidates);
 }
+
+use crate::device::gmp_general::{comparable, GmpGeneral};
+use crate::device::FermatDevice;
+
+/// A hunt of `spec` on the device `dev` (or the processor) under its own tag.
+fn hunt_on(spec: SpiralSpec, name: &str, dev: Option<&GmpGeneral>) -> (Result<HuntRecord>, PathBuf) {
+    let results = temp_results(name);
+    let rec = hunt_in(&config(spec, "h", &results), dev);
+    (rec, results)
+}
+
+/// A hunt (or its resume) of `cfg` on the device `dev`, or on the processor.
+fn hunt_in(cfg: &HuntConfig, dev: Option<&GmpGeneral>) -> Result<HuntRecord> {
+    crate::search::hunt_with(cfg, &AtomicBool::new(false), dev.map(|d| d as &dyn FermatDevice))
+}
+
+/// The lines of a certificate without those of the run (found, seconds, program).
+fn cert_lines(path: &Path) -> Vec<String> {
+    std::fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .filter(|l| !["found", "seconds", "program"].iter().any(|k| l.starts_with(k)))
+        .map(String::from)
+        .collect()
+}
+
+/// The same record on the processor and on a device apart from the fields that may differ (the list pinned in
+/// [`comparable`], as the user guide gives it), the same certificates apart from the lines of the run, and what is
+/// known of the fields that differ: no failed check, flagged digit or error of the transform on the processor; on
+/// the device a check per test it made at least, and a failed check or flagged digit only on a test it handed to the
+/// processor. Sessions are compared when both records have as many.
+fn same_hunt(cpu: &HuntRecord, cpu_dir: &Path, dev: &HuntRecord, dev_dir: &Path, what: &str) {
+    assert!(!cpu.twins.is_empty(), "{what}: no find to compare");
+    let sessions = cpu.sessions.len() == dev.sessions.len();
+    assert_eq!(comparable(cpu, sessions), comparable(dev, sessions), "{what}");
+    for (a, b) in cpu.twins.iter().zip(&dev.twins) {
+        assert_eq!(cert_lines(&cpu_dir.join(&a.cert)), cert_lines(&dev_dir.join(&b.cert)), "{what}");
+    }
+    assert_eq!((cpu.gerbicz_failures, cpu.fft_fallbacks, cpu.max_fft_error), (0, 0, 0.0), "{what}");
+    let made: u64 = dev.sessions.iter().filter_map(|s| s.card_tests).sum();
+    let handed: u64 = dev.sessions.iter().filter_map(|s| s.card_to_processor).sum();
+    assert!(dev.gerbicz_checks >= made, "{what}: {} checks, {made} tests", dev.gerbicz_checks);
+    assert!(dev.gerbicz_failures + dev.fft_fallbacks <= handed, "{what}");
+}
+
+// 0.8.0: each spiral kind hunted with its probable-prime tests on a device (GMP behind the device's interface, in
+/// batches of 9) finds and proves what the processor does, with the same certificates, "not proved" lines and
+/// counts; the session names the device and its counts. A device that refuses numbers above a size or fails on some
+/// calls gives the same record, the rest counted as handed to the processor.
+#[test]
+fn device_hunts_match_the_processor() {
+    let rows = [
+        ranged(&GSPIRAL, 4, 118, None, 0, 1200),
+        ranged(&GSPIRAL_MIRROR, 4, 118, None, 0, 1200),
+        ranged(&GMULT, 4, 104, Some(4), 0, 800),
+        ranged(&ESPIRAL, 4, 100, None, 50, 700),
+    ];
+    for (r, spec) in rows.into_iter().enumerate() {
+        let kind = spec.kind;
+        let (cpu, cpu_dir) = hunt_on(spec, &format!("dcpu_{r}"), None);
+        let cpu = cpu.unwrap();
+        assert_eq!((cpu.sessions[0].device.as_str(), cpu.sessions[0].card_tests), ("cpu", None));
+        let dev = GmpGeneral::new(9);
+        let (got, dir) = hunt_on(spec, &format!("dall_{r}"), Some(&dev));
+        let got = got.unwrap();
+        same_hunt(&cpu, &cpu_dir, &got, &dir, kind.name());
+        let s = &got.sessions[0];
+        assert_eq!((s.device.as_str(), s.simd.as_str(), s.card_to_processor), ("gmp-general", "card", Some(0)), "{}", kind.name());
+        assert_eq!(s.card_tests, Some(got.tests_plus), "{}: one test per candidate on the device", kind.name());
+        std::fs::remove_dir_all(&dir).ok();
+        let plan = plan_spiral(&target(0, 0), &spec).unwrap();
+        let mid_bits = u64::from(kind.value(&plan.params(plan.a_of(plan.candidates / 2))).significant_bits());
+        let dev = GmpGeneral { max_bits: Some(mid_bits), fail_calls: [1, 3].into_iter().collect(), ..GmpGeneral::new(9) };
+        let (got, dir) = hunt_on(spec, &format!("dpart_{r}"), Some(&dev));
+        let got = got.unwrap();
+        same_hunt(&cpu, &cpu_dir, &got, &dir, kind.name());
+        let s = &got.sessions[0];
+        assert!(s.card_tests.unwrap() > 0 && s.card_to_processor.unwrap() > 0, "{}: {:?} {:?}", kind.name(), s.card_tests, s.card_to_processor);
+        assert_eq!(s.card_tests.unwrap() + s.card_to_processor.unwrap(), got.tests_plus, "{}", kind.name());
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::remove_dir_all(&cpu_dir).ok();
+    }
+}
+
+/// 0.8.0: a device that answers "probable prime" for a composite number stops the hunt with an error that says the
+/// card and GMP disagree; nothing is recorded for it, neither a find nor a rejection. (A wrong "composite" for a
+/// prime is outside what the hunt can see: the Gerbicz-Li check on the device guards that answer.)
+#[test]
+fn a_wrong_prime_of_the_device_is_an_error() {
+    let spec = ranged(&GSPIRAL, 4, 118, None, 0, 1200);
+    let dev = GmpGeneral { wrong_prime: ["*".to_string()].into_iter().collect(), ..GmpGeneral::new(9) };
+    let (got, dir) = hunt_on(spec, "dwrong", Some(&dev));
+    let e = got.expect_err("a wrong probable prime is an error");
+    assert!(e.contains("does not confirm") && e.contains("disagree"), "{e}");
+    let rec = read_record(&dir.join("h.json")).unwrap();
+    assert!(rec.status.starts_with("error"), "{}", rec.status);
+    let plan = plan_spiral(&target(0, 0), &spec).unwrap();
+    for t in &rec.twins {
+        let a: u64 = t.k.parse().unwrap();
+        assert_ne!(GSPIRAL.value(&plan.params(a)).is_probably_prime(30), IsPrime::No);
+    }
+    assert!(rec.rejected.iter().all(|x| x.reason.starts_with("not proved")), "{:?}", rec.rejected);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A report of the device, as `kt hunt --device gpu` gives the hunt.
+fn report() -> crate::device::DeviceReport {
+    crate::device::DeviceReport { name: "gmp-general".into(), batch: 9, arith: String::new(), trial: Vec::new(), tests_per_second: 0.0 }
+}
+
+/// 0.8.0 review: a card whose calls fail (an error, or a short answer) is called no more after three failures in a
+/// session; the record is the processor's, every test of the session handed to the processor. A short answer alone
+/// sends its numbers to the processor and the rest stay on the card.
+#[test]
+fn three_card_errors_leave_the_card_for_the_session() {
+    let spec = ranged(&GSPIRAL, 4, 118, None, 0, 1200);
+    let (cpu, cpu_dir) = hunt_on(spec, "eccpu", None);
+    let cpu = cpu.unwrap();
+    let short = GmpGeneral { short_calls: [1].into_iter().collect(), ..GmpGeneral::new(9) };
+    let (got, dir) = hunt_on(spec, "ecshort", Some(&short));
+    let got = got.unwrap();
+    same_hunt(&cpu, &cpu_dir, &got, &dir, "a short answer");
+    let s = &got.sessions[0];
+    assert_eq!((s.card_tests.unwrap() + s.card_to_processor.unwrap(), s.card_to_processor.unwrap() > 0), (got.tests_plus, true));
+    std::fs::remove_dir_all(&dir).ok();
+    let dev = GmpGeneral { fail_calls: [0, 2, 3, 4].into_iter().collect(), short_calls: [1].into_iter().collect(), ..GmpGeneral::new(9) };
+    let (got, dir) = hunt_on(spec, "ecdev", Some(&dev));
+    let got = got.unwrap();
+    same_hunt(&cpu, &cpu_dir, &got, &dir, "three errors");
+    assert_eq!(*dev.calls.lock().unwrap(), 3);
+    assert_eq!((got.sessions[0].card_tests, got.sessions[0].card_to_processor), (Some(0), Some(got.tests_plus)));
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::remove_dir_all(&cpu_dir).ok();
+}
+
+/// 0.8.0 review: the card's counts are those of the candidates applied. A target of finds reached inside a batch of
+/// 32 gives the counts and the position of a hunt in batches of 1, and its resume to the next find counts each test
+/// once.
+#[test]
+fn counts_of_a_batch_cut_by_the_target() {
+    let spec = ranged(&GSPIRAL, 4, 118, None, 0, 1200);
+    let run = |name: &str, batch: usize| {
+        let results = temp_results(name);
+        let mut cfg = config(spec, "h", &results);
+        cfg.batch = Some(batch);
+        cfg.twins = Some(1);
+        let dev = GmpGeneral::new(batch);
+        let one = hunt_in(&cfg, Some(&dev)).unwrap();
+        cfg.twins = Some(2);
+        let two = hunt_in(&cfg, Some(&dev)).unwrap();
+        std::fs::remove_dir_all(&results).ok();
+        (one, two)
+    };
+    let key = |r: &HuntRecord| {
+        (r.next_index, r.tests_plus, r.twins.len(), r.sessions.iter().map(|s| (s.card_tests, s.card_to_processor)).collect::<Vec<_>>())
+    };
+    let (one32, two32) = run("cut32", 32);
+    let (one1, two1) = run("cut1", 1);
+    assert!(one32.next_index % 32 != 0 && one32.twins.len() == 1, "the target is reached inside a batch: {}", one32.next_index);
+    assert_eq!(key(&one32), key(&one1));
+    assert_eq!(key(&two32), key(&two1));
+}
+
+/// 0.8.0 review: an answer with a failed check is counted as handed to the processor and the record is the
+/// processor's; three failed checks in a row stop the hunt by the rule of the K*2^m hunts.
+#[test]
+fn failed_checks_on_the_card() {
+    let spec = ranged(&GSPIRAL, 4, 118, None, 0, 1200);
+    let (cpu, cpu_dir) = hunt_on(spec, "fccpu", None);
+    let cpu = cpu.unwrap();
+    let plan = plan_spiral(&target(0, 0), &spec).unwrap();
+    let first = GSPIRAL.value(&plan.params(cpu.twins[0].k.parse().unwrap())).to_string();
+    let one = GmpGeneral { failed_check: [first].into_iter().collect(), ..GmpGeneral::new(9) };
+    let (got, dir) = hunt_on(spec, "fcone", Some(&one));
+    let got = got.unwrap();
+    same_hunt(&cpu, &cpu_dir, &got, &dir, "one failed check");
+    let s = &got.sessions[0];
+    assert_eq!((s.card_tests, s.card_to_processor, got.gerbicz_failures), (Some(got.tests_plus - 1), Some(1), 1));
+    std::fs::remove_dir_all(&dir).ok();
+    let bad = GmpGeneral { failed_check: ["*".to_string()].into_iter().collect(), ..GmpGeneral::new(9) };
+    let (got, dir) = hunt_on(spec, "fcbad", Some(&bad));
+    let e = got.expect_err("three failed checks in a row stop the hunt");
+    assert!(e.contains("3 numbers in a row") && e.contains("not reliable"), "{e}");
+    let rec = read_record(&dir.join("h.json")).unwrap();
+    assert!(rec.status.starts_with("error") && rec.next_index >= 3 && rec.next_index < cpu.next_index, "{} {}", rec.status, rec.next_index);
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::remove_dir_all(&cpu_dir).ok();
+}
+
+/// 0.8.0 review: a card hunt stopped inside (its test cap) and resumed on the card or on the processor, a processor's
+/// hunt resumed on the card, and a hunt stopped by a disagreement of the card resumed on the processor, give the
+/// record of the processor's hunt run straight through apart from the pinned fields; the record keeps the device the
+/// hunt was made on.
+#[test]
+fn stopped_card_hunts_resume_on_either_device() {
+    let rows = [ranged(&GSPIRAL, 4, 118, None, 0, 1200), ranged(&GMULT, 4, 104, Some(4), 0, 800), ranged(&ESPIRAL, 4, 100, None, 50, 700)];
+    for (r, spec) in rows.into_iter().enumerate() {
+        let (cpu, cpu_dir) = hunt_on(spec, &format!("rcpu_{r}"), None);
+        let cpu = cpu.unwrap();
+        for (first_card, second_card) in [(true, true), (true, false), (false, true)] {
+            let what = format!("{} {first_card} {second_card}", spec.kind.name());
+            let results = temp_results(&format!("r{first_card}{second_card}_{r}"));
+            let mut cfg = config(spec, "h", &results);
+            cfg.batch = Some(9);
+            cfg.max_tests = Some(cpu.tests_plus / 2);
+            let dev = GmpGeneral::new(9);
+            cfg.device_report = first_card.then(report);
+            let first = hunt_in(&cfg, first_card.then_some(&dev)).unwrap();
+            assert_eq!(first.status, "test cap", "{what}");
+            cfg.max_tests = None;
+            cfg.device_report = second_card.then(report);
+            let rec = hunt_in(&cfg, second_card.then_some(&dev)).unwrap();
+            same_hunt(&cpu, &cpu_dir, &rec, &results, &what);
+            assert_eq!(rec.device.as_ref().map(|d| d.name.as_str()), first_card.then_some("gmp-general"), "{what}");
+            let devices: Vec<&str> = rec.sessions.iter().map(|s| s.device.as_str()).collect();
+            let name = |card: bool| if card { "gmp-general" } else { "cpu" };
+            assert_eq!(devices, [name(first_card), name(second_card)], "{what}");
+            std::fs::remove_dir_all(&results).ok();
+        }
+        if r == 0 {
+            let wrong = GmpGeneral { wrong_prime: ["*".to_string()].into_iter().collect(), ..GmpGeneral::new(9) };
+            let results = temp_results("rwrong");
+            let cfg = config(spec, "h", &results);
+            assert!(hunt_in(&cfg, Some(&wrong)).unwrap_err().contains("disagree"));
+            let rec = hunt_in(&cfg, None).unwrap();
+            same_hunt(&cpu, &cpu_dir, &rec, &results, "resumed after a disagreement");
+            std::fs::remove_dir_all(&results).ok();
+        }
+        std::fs::remove_dir_all(&cpu_dir).ok();
+    }
+}

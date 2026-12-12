@@ -232,11 +232,15 @@ fn kinds_json() {
         for key in ["plain_name", "description", "line", "proof", "size_word"] {
             assert!(!k[key].as_str().unwrap_or("").is_empty(), "{key}: {k}");
         }
-        // The sparse kinds and the spiral kinds run on the processor only; the card takes every kind of a base b
-        // (each member's Fermat tests) and the kinds of K·2^m ± 1.
-        let cpu_only = k["sparse"] == true || k["spiral"] == true;
-        let devices = if cpu_only { serde_json::json!(["cpu"]) } else { serde_json::json!(["cpu", "gpu"]) };
-        assert_eq!(k["devices"], devices, "{k}");
+        // From 0.8.0 the card takes every kind: the kinds of K·2^m ± 1, each member's Fermat tests of the kinds of a
+        // base b, and the tests of the sparse and spiral kinds on its general engine (from 2 digits to its largest
+        // number, every test).
+        assert_eq!(k["devices"], serde_json::json!(["cpu", "gpu"]), "{k}");
+        if k["sparse"] == true || k["spiral"] == true {
+            let g = &k["limits"]["gpu"];
+            assert_eq!((g["digits_min"].as_u64(), g["applies_to"].as_str()), (Some(2), Some("every test")), "{k}");
+            assert!(g["digits_max"].as_u64().unwrap() > 1_000_000 && g["bits_max"].as_u64().unwrap() > 3_000_000, "{k}");
+        }
     }
     assert_eq!(kinds[0]["plain_name"], "Twin primes");
     assert_eq!(kinds[0]["members"][0]["label"], "K*2^m-1");
@@ -788,7 +792,8 @@ fn spiral_kinds_from_the_command_line() {
     assert_eq!(o.status.code(), Some(0), "{}", text(&o));
     // Refusals: the card, and the options of other families.
     for (args, why) in [
-        (&["hunt", "record", "--kind", "gspiral", "--digits", "100", "--device", "gpu"][..], "processor only"),
+        // 0.8.0: the card takes the spiral kinds up to its general engine's largest number.
+        (&["hunt", "record", "--kind", "gspiral", "--l", "16777216", "--b", "100000", "--a-lo", "1", "--a-hi", "50", "--device", "gpu"][..], "general engine takes numbers up to"),
         (&["hunt", "record", "--kind", "gspiral", "--digits", "100", "--m", "5"][..], "sparse kinds"),
         (&["hunt", "record", "--kind", "gspiral", "--digits", "100", "--j", "2"][..], "no multiplier"),
         (&["hunt", "record", "--kind", "roof", "--digits", "100", "--l", "4"][..], "spiral kinds"),

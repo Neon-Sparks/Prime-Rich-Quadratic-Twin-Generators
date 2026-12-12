@@ -2,6 +2,35 @@
 
 Each version's section is also the text of its release on GitHub.
 
+## 0.8.0
+
+In preparation.
+
+- **The card takes the sparse and spiral kinds.** With `--device gpu`, hunts of `roof`, `gm-norm` and `em-norm` make
+  the power of each test on the graphics card's general engine (exact arithmetic modulo any odd number, under the
+  Gerbicz–Li check), the base still chosen on the processor; hunts of `gspiral`, `gspiral-mirror`, `gmult` and
+  `espiral` make their probable-prime tests there, and every proof stays on the processor. The finds, their
+  positions, the certificates, the rejections and the counts of tests and primes are those of the processor's hunt;
+  the times, the check counts (`gerbicz_checks`: one per power on the card), the card's failed checks, flagged
+  digits and transform error, the record's `device` and the sessions' card fields may differ (the user guide lists
+  them).
+- **Every card prime is confirmed.** A prime the card reports is recorded only after GMP confirms it (the sparse
+  kinds: the certificate written, read back and checked over the whole exponent; the spiral kinds: Fermat's test
+  with GMP before the proof). If GMP does not confirm it, the hunt stops with an error that says so, and nothing is
+  recorded for that number.
+- **Refusals and fallbacks.** A number the card refuses, flags or fails is tested on the processor and counted in the
+  session (`card_tests`, `card_to_processor`), each number when it is applied. An error of the card on one batch
+  sends that batch to the processor, is said once with its text, and the hunt goes on; after three in a session the
+  rest of the session runs on the processor. Failed checks of the card stop the hunt (three numbers in a row or ten
+  in a session), as for the kinds of K·2^m ± 1; the kinds of a base b now follow the same rule. The record's
+  `device` keeps the card the hunt was made on. Before the hunt the card is checked against GMP on the hunt's
+  largest numbers, and a short trial measures its rate on whole tests where one fits, else estimates it from part of
+  a test and says so. `--device auto` still gives the processor for these kinds.
+- **The command line and the window.** `kt kinds --json` gives these kinds `limits.gpu` (from 2 digits to the
+  general engine's largest number); `kt estimate --device gpu` gives the card's rate (for the spiral kinds as
+  `card_rate`, still without a time per find) with its source, measured or estimated from part of a test; the window
+  offers the card for them and keeps only measured rates.
+
 ## 0.7.0
 
 In preparation. A pre-release: it works and is checked, but it is still being developed. The user guide

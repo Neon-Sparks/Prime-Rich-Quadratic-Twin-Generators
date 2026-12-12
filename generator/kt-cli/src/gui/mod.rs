@@ -357,9 +357,8 @@ pub(crate) struct EstimatePlan {
 /// ([`plan::size_args`]), the stop rules as `--finds` and `--hours`, and the rate: given (`rate`), measured now
 /// (`measure`), or the rate file's for this kind's first number ([`rates::rate_key`]) on the device asked for. A
 /// hunt sized by a range of b, k or p is only measured: it has no size in digits to keep a rate under or to scale
-/// one to. The kinds of a base b whose first number the card takes are estimated on the card when it is asked for
-/// (as `kt hunt record` runs them there only with `--device gpu`); the other kinds of a base b and the sparse kinds
-/// on the processor. `Ok(None)`: no rate yet ("not measured on this PC yet").
+/// one to. The kinds of a base b whose first number the card takes, and the sparse kinds, are estimated on the card
+/// when it is asked for (as `kt hunt record` runs them there only with `--device gpu`); the others on the processor. `Ok(None)`: no rate yet ("not measured on this PC yet").
 pub(crate) fn estimate_plan(v: &Value, rates: &[rates::Rate], today: &str) -> Result<Option<EstimatePlan>, String> {
     let kind = kt_core::kind::any_by_name(v["kind"].as_str().unwrap_or("")).map_err(|_| "Pick a form of prime.".to_string())?;
     let digits = v["digits"].as_u64().filter(|&d| d >= 2).ok_or("Give a size in digits.")?;
@@ -370,7 +369,9 @@ pub(crate) fn estimate_plan(v: &Value, rates: &[rates::Rate], today: &str) -> Re
         return Err(e.message.clone());
     }
     let power2 = kind.power2().is_some();
-    let base_card = kind.base().is_some() && kind.devices().contains(&"gpu") && v["device"].as_str() == Some("gpu");
+    // From 0.8.0 the sparse kinds too are estimated on the card when it is asked for (their tests on its general
+    // engine).
+    let base_card = (kind.base().is_some() || kind.sparse().is_some()) && kind.devices().contains(&"gpu") && v["device"].as_str() == Some("gpu");
     let device = if power2 { v["device"].as_str().unwrap_or("auto") } else if base_card { "gpu" } else { "cpu" };
     let card = v["card"].as_u64().unwrap_or(0);
     let key = rates::rate_key(kind);
@@ -585,12 +586,15 @@ impl Gui {
             Ok(e) if code == Some(0) => e,
             _ => return error(500, kt_core::progress::error_code(&msg), msg),
         };
-        if let (Some((key, digits)), Some(dev), Some(r)) = (plan.keep, est["device"].as_str(), est["rate"].as_f64()) {
+        // A card's rate estimated from part of a test is shown as such and not kept as a measured rate.
+        let part = est["rate_source"] == crate::front::PART_OF_A_TEST;
+        if let (false, Some((key, digits)), Some(dev), Some(r)) = (part, plan.keep, est["device"].as_str(), est["rate"].as_f64()) {
             let mut all = rates::load(&rates_path);
             rates::put(&mut all, rates::Rate { device: dev.into(), sign: key, digits, rate: r, date: today() });
             let _ = rates::save(&rates_path, &all);
         }
-        Response::json(200, &json!({ "basis": plan.basis, "basis_digits": plan.basis_digits, "basis_date": plan.basis_date, "estimate": est }))
+        let basis = if part { "part" } else { plan.basis };
+        Response::json(200, &json!({ "basis": basis, "basis_digits": plan.basis_digits, "basis_date": plan.basis_date, "estimate": est }))
     }
 
     /// The form checked and its command: `{ok, errors, args, command}`. A name already used is an error (F5).
