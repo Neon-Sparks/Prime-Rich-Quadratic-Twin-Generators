@@ -381,10 +381,7 @@
   function cardRefusal(kind, digits) {
     var k = kindOf(kind || S.kind), g = cardLimits(k);
     var d = digits || S.digits;
-    if (!g) {
-      var fam = familyOf(k);
-      return 'the graphics card does not take this hunt';
-    }
+    if (!g) return 'the graphics card does not take this hunt';
     if (g.n_min !== undefined) {
       // A form of a base b: the card takes n from n_min to n_max and b up to b_max[n]; the hunt checks the range.
       var n = fieldNumber('size-n');

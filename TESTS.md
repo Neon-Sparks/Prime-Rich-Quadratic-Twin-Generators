@@ -3407,8 +3407,10 @@ stored records hold 24) records (roof 6,061, gm-norm 10,904, em-norm 8,079
   4. Controls on the processor over whole ranges (`--finds none`), T57's ranges: `gfermat --n 8 --b-lo 64700000
      --b-hi 64704000`; `roof --m 2490 --k-lo 2379852357570600000 --k-hi 2379852357570618000`; `gmult --l 64
      --b 63435988 --j 1 --a-lo 7340000 --a-hi 7343000`.
-  5. A hunt of K·2^m ± 1 on the card to a fixed number of tests: `kt hunt record --digits 3000 --device gpu
-     --finds none --max-tests 300` (twins, the default kind).
+  5. A hunt of K·2^m ± 1 on the card to a fixed number of tests: `kt hunt record --digits 5000 --device gpu
+     --finds none --max-tests 300` (twins, the default kind). Amended 12 Dec 2026, before any run of the test: as
+     first written it asked for 3,000 digits, which both builds refuse on the card (its table begins at 5,000
+     digits; seen with a five-test try that is not part of the result).
   6. A control on the card over a whole range: `kt hunt record --kind cyclo-minus --n 11 --b-lo 20000 --b-hi 20100
      --device gpu --finds none`.
 - **Predictions** (each can fail):
@@ -3424,6 +3426,8 @@ stored records hold 24) records (roof 6,061, gm-norm 10,904, em-norm 8,079
      threads) by at least two stages, and its total time to the 300 tests is not higher by more than 5% in the median.
   6. Command 6: the finds are the same set on both builds; the new build's total time is lower in the median.
   7. Every find of every run is proven and its certificate re-checked (`kt recheck`).
+- **Noted 12 Dec 2026, before any run:** the lines of a find carry no time, so the seconds of the proofs of a run's
+  finds are taken as the wall time of `kt prove` for each find on the same build, run after the hunt.
 - **Failure:** any prediction not met. A different set of finds over a whole range (predictions 4 and 6) is a fault
   of the product, not of the prediction.
 - **What it does not show:** large hunts (the windows here hold 100 to 6,000 candidates); the sparse and spiral
